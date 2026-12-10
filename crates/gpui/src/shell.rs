@@ -527,6 +527,94 @@ fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> boo
     awaiting && session_ended && has_factory
 }
 
+/// Pairing codes die after about three minutes, the
+/// egui `PAIR_CODE_TTL`.
+const PAIR_CODE_TTL: Duration = Duration::from_secs(180);
+
+/// The phone form seeded from the shared country
+/// table: the device locale's country preselected
+/// (Indonesia where the locale names none, the egui
+/// fallback), the full roster behind the picker.
+fn phone_form_seed() -> connect::PhoneForm {
+    let country = core::countries::default_country();
+    connect::PhoneForm {
+        country_name: country.name.to_owned(),
+        flag: core::countries::flag_emoji(country.iso),
+        dial_code: country.dial.to_owned(),
+        national_number: String::new(),
+        picker_open: false,
+        picker_query: String::new(),
+        countries: country_options(""),
+        selected_iso: country.iso.to_owned(),
+        code_shown: false,
+    }
+}
+
+/// The picker rows matching `query`, from the shared
+/// table, flags as regional-indicator pairs.
+fn country_options(query: &str) -> Vec<connect::CountryOption> {
+    core::countries::COUNTRIES
+        .iter()
+        .filter(|country| core::countries::matches(country, query))
+        .map(|country| connect::CountryOption {
+            iso: country.iso.to_owned(),
+            name: country.name.to_owned(),
+            dial: country.dial.to_owned(),
+            flag: core::countries::flag_emoji(country.iso),
+        })
+        .collect()
+}
+
+/// The ceremony snapshot the connect surface paints,
+/// mapped from the shared ceremony slot one for one.
+fn ceremony_snapshot(slot: &passkey::CeremonySlot) -> connect::PasskeyCeremony {
+    connect::PasskeyCeremony {
+        phase: slot.phase.map(|phase| match phase {
+            passkey::CeremonyPhase::Starting => connect::CeremonyPhase::Starting,
+            passkey::CeremonyPhase::SearchingKey => connect::CeremonyPhase::SearchingKey,
+            passkey::CeremonyPhase::TouchKey => connect::CeremonyPhase::TouchKey,
+            passkey::CeremonyPhase::PhoneQr => connect::CeremonyPhase::PhoneQr,
+            passkey::CeremonyPhase::PhoneConnecting => connect::CeremonyPhase::PhoneConnecting,
+            passkey::CeremonyPhase::PhoneConnected => connect::CeremonyPhase::PhoneConnected,
+            passkey::CeremonyPhase::PhoneAuthenticating => {
+                connect::CeremonyPhase::PhoneAuthenticating
+            }
+            passkey::CeremonyPhase::UvRetry { attempts_left } => {
+                connect::CeremonyPhase::UvRetry { attempts_left }
+            }
+        }),
+        pin_prompt: slot.pin_prompt.as_ref().map(|pending| connect::PinPrompt {
+            set_new: pending.prompt.set_new,
+            attempts_left: pending.prompt.attempts_left,
+            draft_len: slot.pin_draft.chars().count(),
+        }),
+        submitted: slot.submitted,
+        hybrid_qr: slot.hybrid_qr.clone().map(connect::QrMatrix::from_backend),
+    }
+}
+
+/// The account-switch decision, pure for its test:
+/// switching to the running slot is a no-op return to
+/// the chats (the egui rule); any other registered
+/// slot parks and respawns; an unregistered id never
+/// spawns a session store by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwitchDecision {
+    AlreadyCurrent,
+    Respawn,
+    Refused,
+}
+
+fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -> SwitchDecision {
+    if current == Some(target) {
+        SwitchDecision::AlreadyCurrent
+    } else if registered.iter().any(|id| id == target) {
+        SwitchDecision::Respawn
+    } else {
+        SwitchDecision::Refused
+    }
+}
+
 fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) -> bool {
     if !state.phase.is_pairing() || state.passkey.is_some() {
         return false;
@@ -1022,6 +1110,13 @@ enum TextTarget {
     Profile(settings_deep::ProfileField),
     /// The open gradient stop editor's hex draft.
     GradientStop,
+    /// The connect phone form's national number.
+    PhoneNumber,
+    /// The country picker's search query.
+    CountrySearch,
+    /// The passkey ceremony's PIN draft (masked paint,
+    /// wiped on answer or cancel, never stored).
+    PasskeyPin,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1426,6 +1521,10 @@ enum ConfirmAction {
     /// The confirm carries the native wording; nothing
     /// dispatches before it.
     LogOut,
+    /// Connect screen: start fresh over stranded data.
+    /// Destructive in effect (the slot pairs from
+    /// zero), so nothing moves before the confirm.
+    StartFresh,
 }
 
 /// One settings chat-history sweep over every chat.
@@ -1513,14 +1612,42 @@ struct PendingOutgoingCall {
 // Entity
 // ---------------------------------------------------------------------------
 
-/// Spawns a fresh backend session for relinking after a
-/// log out: the host's own spawn (the same slot, archive
-/// and settings document, prepared fresh), handed back
-/// as a port the shell connects at once. The shell never
-/// spawns a session itself; without a factory a logged
-/// out shell names the state and relinking waits for a
-/// fresh launch, the demo standing.
-pub type BackendFactory = Box<dyn FnMut() -> Box<dyn BackendPort>>;
+/// What a respawn is for: the host spawns the named
+/// slot's session, prepared as the request says, and
+/// hands it back as a port the shell connects at once.
+/// The shell never spawns a session itself; without a
+/// factory a logged out shell names the state and
+/// relinking waits for a fresh launch, the demo
+/// standing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RespawnRequest {
+    /// Relink the current slot after a log out: the
+    /// ended account's persisted state clears first,
+    /// the egui end-of-session teardown.
+    Relink,
+    /// Resume a stored slot (account switch, leaving
+    /// the demo, crash restart): its session store and
+    /// archive stand exactly as parked.
+    Slot(String),
+    /// Pair a fresh added-account slot: an empty store,
+    /// so pairing shows a new code, never the linked
+    /// state of the account already on the device.
+    AddAccount(String),
+    /// Start fresh over stranded data in the named
+    /// slot, after the user's confirm: the host sets
+    /// that slot's session store and archive aside
+    /// (moved, never deleted) and spawns it empty.
+    /// Scoped to this binary's slot, so the egui
+    /// binary's stores in the shared data directory
+    /// are never touched.
+    StartFresh(String),
+}
+
+/// Spawns a fresh backend session for a
+/// [`RespawnRequest`]: the host's own spawn (slot,
+/// archive and settings document prepared as the
+/// request names).
+pub type BackendFactory = Box<dyn FnMut(RespawnRequest) -> Box<dyn BackendPort>>;
 
 /// The shell view entity. Construct with [`Shell::new`] inside
 /// `cx.new`; it creates and subscribes to the composer entity
@@ -1789,7 +1916,26 @@ pub struct Shell {
     connection: ConnectionState,
     banner_dismissed: bool,
     phone_form: connect::PhoneForm,
-    ceremony: connect::PasskeyCeremony,
+    /// When the standing pairing code was issued, for
+    /// the egui three-minute expiry sweep.
+    pair_code_at: Option<Instant>,
+    /// The running passkey ceremony's slot (phase, PIN
+    /// prompt and draft, hybrid QR, submitted latch),
+    /// the shared crate's type both shells drive.
+    ceremony_slot: passkey::CeremonySlot,
+    /// The worker crash standing over the shell, with
+    /// whether the supervisor already restarted it:
+    /// restart is offered only when it did not.
+    crash: Option<(String, bool)>,
+    /// The slot parked when the demo was entered from a
+    /// live shell, resumed on exit, the egui rule.
+    demo_return_slot: Option<String>,
+    /// The slot parked for an added account's pairing,
+    /// named as the way back while that pairing stands.
+    return_account: Option<String>,
+    /// A failed live start's plain-language reason,
+    /// painted inline in the connect slot.
+    start_error: Option<String>,
     account_open: bool,
     /// The update dialog stands open. A manual check
     /// that finds a newer release opens it; Later and
@@ -2153,8 +2299,16 @@ impl Shell {
                 (ShellMode::Live, None) => ConnectionState::Offline,
             },
             banner_dismissed: false,
-            phone_form: connect::PhoneForm::default(),
-            ceremony: connect::PasskeyCeremony::default(),
+            phone_form: phone_form_seed(),
+            pair_code_at: None,
+            ceremony_slot: passkey::CeremonySlot::default(),
+            crash: None,
+            demo_return_slot: None,
+            return_account: None,
+            start_error: match mode {
+                ShellMode::Live => connect_error.as_ref().map(ToString::to_string),
+                ShellMode::Demo => None,
+            },
             account_open: false,
             update_dialog_open: false,
             update_check_silent: false,
@@ -2480,30 +2634,41 @@ impl Shell {
             return false;
         }
         self.awaiting_respawn = false;
-        // The old spawn drops before the factory runs:
-        // its archive handle and settings document must
-        // be released before the host prepares the slot
-        // fresh (archive removed, lock cleared) and the
-        // new spawn reads them back. The demo backend
-        // stands in for the swap only and never paints.
+        self.respawn_to(RespawnRequest::Relink)
+    }
+
+    /// Respawns the session for `request`: the old spawn
+    /// drops before the factory runs (its archive handle
+    /// and settings document must be released before the
+    /// host prepares the slot and the new spawn reads
+    /// them back; the demo backend stands in for the
+    /// swap only and never paints), account mirrors
+    /// reset whole, and pairing or restore starts on
+    /// its own. A connect that fails parks on the
+    /// failed phase with the inline start error instead
+    /// of looping, the egui failed-start rule. Returns
+    /// whether a factory stood to respawn through.
+    fn respawn_to(&mut self, request: RespawnRequest) -> bool {
+        if self.respawn.is_none() {
+            return false;
+        }
         let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
         drop(old);
         let Some(factory) = &mut self.respawn else {
             return false;
         };
-        self.backend = factory();
+        self.backend = factory(request);
+        self.mode = ShellMode::Live;
         self.reset_account_state();
-        // Pairing starts on its own, the way a first run
-        // does: the connect screen is the plain login
-        // page again, not a panel waiting on a tap.
-        self.platform.connect.restart_pairing();
+        self.platform.connect = platform::ConnectState::default();
         match self.backend.connect() {
             Ok(()) => {
                 self.connection = ConnectionState::Offline;
             }
             Err(error) => {
-                eprintln!("whatNext-gpui: relink connect failed: {error}");
+                eprintln!("whatNext-gpui: respawn connect failed: {error}");
                 self.connection = ConnectionState::Lost(error.to_string());
+                self.start_error = Some(error.to_string());
                 self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
             }
         }
@@ -2635,8 +2800,11 @@ impl Shell {
         self.forward_state = media::ForwardState::default();
         self.connection = ConnectionState::Offline;
         self.banner_dismissed = false;
-        self.phone_form = connect::PhoneForm::default();
-        self.ceremony = connect::PasskeyCeremony::default();
+        self.phone_form = phone_form_seed();
+        self.pair_code_at = None;
+        self.ceremony_slot = passkey::CeremonySlot::default();
+        self.crash = None;
+        self.start_error = None;
         self.account_open = false;
         self.focus_registry = FocusRegistry::new();
         self.focus_stop = Some("nav-chats".to_owned());
@@ -2703,6 +2871,12 @@ impl Shell {
     /// mutations so the next read is never stale. Returns
     /// whether events arrived.
     fn drain_backend_events(&mut self) -> bool {
+        // The ceremony thread and the pairing-code clock
+        // move on this cadence too: progress, a PIN
+        // prompt, a finished assertion and an expired
+        // code land here, never on a paint.
+        let ceremony_moved = self.poll_passkey_ceremony();
+        let code_expired = self.sweep_pair_code_expiry();
         let events = self.backend.drain_events();
         if events.is_empty() {
             // The old run may have ended since the drain
@@ -2715,7 +2889,7 @@ impl Shell {
             // arriving, rotating or expiring moves nothing
             // else, so the sync stands on this cadence too
             // and its change is the repaint signal.
-            return self.sync_qr_payload();
+            return ceremony_moved || code_expired || self.sync_qr_payload();
         }
         let mut refresh_rows = false;
         let mut mark_open_read = false;
@@ -2735,6 +2909,13 @@ impl Shell {
                 BackendEvent::Connected => {
                     self.connection = ConnectionState::Online;
                     self.banner_dismissed = false;
+                    self.start_error = None;
+                    self.crash = None;
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.return_account = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatNext-gpui: list fetch failed: {error}");
@@ -2769,6 +2950,72 @@ impl Shell {
                         self.destination = Destination::Connect;
                         self.pending_notices.push("The device was logged out.".to_owned());
                         self.awaiting_respawn = self.respawn.is_some();
+                    }
+                }
+                BackendEvent::PairCodeReady(code) => {
+                    if self.platform.connect.code_ready(code) {
+                        self.pair_code_at = Some(Instant::now());
+                        self.phone_form.code_shown = true;
+                    }
+                }
+                BackendEvent::PasskeyRequired { request_options_json } => {
+                    // A new gate retires whatever ceremony
+                    // the previous stage left behind, so a
+                    // stale ceremony can never answer it,
+                    // the egui rule.
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.pair_code_at = None;
+                    self.platform.connect.passkey_required(request_options_json);
+                    self.destination = Destination::Connect;
+                }
+                BackendEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
+                    if skip_handoff_ux {
+                        // Continuity already proven: the
+                        // code is never shown, but the
+                        // confirmation command is still
+                        // owed, the egui rule.
+                        if let Err(error) = self.backend.confirm_passkey_link() {
+                            self.pending_notices.push(error.to_string());
+                        }
+                    } else {
+                        self.ceremony_slot.retire();
+                        self.ceremony_slot.submitted = false;
+                        self.platform.connect.passkey_assertion_accepted(code);
+                    }
+                    self.destination = Destination::Connect;
+                }
+                BackendEvent::PasskeyFailed { message, continuation } => {
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.passkey_failed_stage(&message, continuation);
+                    self.destination = Destination::Connect;
+                }
+                BackendEvent::WorkerCrashed { summary, restarted } => {
+                    self.connection = ConnectionState::Offline;
+                    self.banner_dismissed = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.platform.bugs.log_error(
+                        &summary,
+                        platform::Severity::Critical,
+                        self.snapshot_now_unix(),
+                    );
+                    self.platform.connect.crashed(summary.clone());
+                    if restarted {
+                        // The supervisor revived the
+                        // worker: pairing or restore runs
+                        // again from Starting, so a fresh
+                        // QR is never refused behind the
+                        // crash phase. The dialog stands
+                        // until closed or the link lands.
+                        self.platform.connect.restart_pairing();
+                    }
+                    self.crash = Some((summary, restarted));
+                    if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
                     }
                 }
                 BackendEvent::SettingsChanged(settings) => {
@@ -3582,7 +3829,14 @@ impl Shell {
     /// a standing no-op there.
     fn sync_qr_payload(&mut self) -> bool {
         let payload = self.backend.qr_payload();
-        sync_connect_qr(&mut self.platform.connect, payload)
+        let moved = sync_connect_qr(&mut self.platform.connect, payload);
+        if moved && matches!(self.crash, Some((_, true))) {
+            // The restarted worker is pairing again;
+            // its crash dialog has said its piece.
+            self.crash = None;
+            return true;
+        }
+        moved
     }
 
     /// Ask the backend for About and photo of the chat
@@ -4957,6 +5211,9 @@ impl Shell {
             ConfirmAction::LogOut => {
                 unreachable!("log out confirm has its own path")
             }
+            ConfirmAction::StartFresh => {
+                unreachable!("start fresh confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -5112,6 +5369,17 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::StartFresh => {
+                let slot = self.backend.current_account_slot().unwrap_or_else(|| "gpui".to_owned());
+                if self.respawn.is_none() {
+                    self.unavailable("Start fresh", cx);
+                } else {
+                    self.park_current_session();
+                    self.return_account = None;
+                    self.respawn_to(RespawnRequest::StartFresh(slot));
+                    cx.notify();
+                }
+            }
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -12980,7 +13248,10 @@ impl Shell {
     /// Connect strings with the catalog's wording where the
     /// core subset carries the key.
     fn connect_strings(&self) -> ConnectStrings {
-        let mut strings = ConnectStrings::default();
+        let mut strings = match self.locale {
+            Locale::Id => ConnectStrings::indonesian(),
+            Locale::En => ConnectStrings::default(),
+        };
         strings.back = self.label("common.back", strings.back);
         strings.close = self.label("common.close", strings.close);
         strings.add_account = self.label("account.add_account", strings.add_account);
@@ -12998,18 +13269,449 @@ impl Shell {
         cx.notify();
     }
 
+    /// The pairing-code expiry sweep, the egui rule: a
+    /// code older than the TTL retires, the panel
+    /// returns to the request form and the expiry is
+    /// named once. Returns whether it fired.
+    fn sweep_pair_code_expiry(&mut self) -> bool {
+        let expired = self.platform.connect.pair_code.is_some()
+            && self.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
+        if !expired || !self.platform.connect.code_expired() {
+            return false;
+        }
+        self.pair_code_at = None;
+        self.phone_form.code_shown = false;
+        let strings = self.connect_strings();
+        self.pending_notices.push(strings.code_expired.to_owned());
+        true
+    }
+
+    /// Starts the passkey ceremony for the outstanding
+    /// gate with the platform engine, on its own thread,
+    /// the egui `start_passkey_ceremony_with` seam. A
+    /// start with no assertion outstanding, or while a
+    /// ceremony already runs or was submitted, refuses;
+    /// unusable server options fail the gate at once in
+    /// the ceremony failure words.
+    fn start_passkey_ceremony(
+        &mut self,
+        transport: connect::PasskeyTransport,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_passkey_ceremony_with(transport, passkey::platform_engine(), cx);
+    }
+
+    fn start_passkey_ceremony_with(
+        &mut self,
+        transport: connect::PasskeyTransport,
+        engine: Box<dyn passkey::AssertionEngine>,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        let request_options_json = {
+            let Some(platform::PasskeyStage::AwaitingAssertion { request_options_json }) =
+                &self.platform.connect.passkey
+            else {
+                return false;
+            };
+            if self.ceremony_slot.is_running() || self.ceremony_slot.submitted {
+                return false;
+            }
+            request_options_json.clone()
+        };
+        let request = match passkey::PasskeyRequest::parse(&request_options_json) {
+            Ok(request) => request,
+            Err(failure) => {
+                self.platform.connect.passkey_failed_stage(&failure.describe(), false);
+                return true;
+            }
+        };
+        let transport = match transport {
+            connect::PasskeyTransport::SecurityKey => passkey::PasskeyTransport::SecurityKey,
+            connect::PasskeyTransport::Phone => passkey::PasskeyTransport::Phone,
+        };
+        let pin_wait = request.budget() + Duration::from_secs(60);
+        let (tx, rx) = std::sync::mpsc::channel::<passkey::CeremonyMessage>();
+        let done_tx = tx.clone();
+        let ui: Arc<dyn passkey::CeremonyUi> =
+            Arc::new(passkey::ChannelUi::new(tx, Arc::new(|| {}), pin_wait));
+        self.ceremony_slot.inbox = Some(rx);
+        self.ceremony_slot.phase = Some(passkey::CeremonyPhase::Starting);
+        self.platform.connect.ceremony_running = true;
+        let spawned =
+            std::thread::Builder::new().name("passkey-ceremony".to_owned()).spawn(move || {
+                let mut engine = engine;
+                let result = engine.get_assertion(&request, transport, &ui);
+                let _ = done_tx.send(passkey::CeremonyMessage::Finished(result));
+            });
+        if spawned.is_err() {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            self.platform
+                .connect
+                .passkey_failed_stage("the passkey check could not be started", false);
+        }
+        true
+    }
+
+    /// Drains the ceremony inbox into the slot and
+    /// settles its outcome, the egui poll: a produced
+    /// assertion submits only while its gate still
+    /// stands, a failure settles the gate in the stage
+    /// words. Returns whether anything moved.
+    fn poll_passkey_ceremony(&mut self) -> bool {
+        if self.ceremony_slot.inbox.is_none() {
+            return false;
+        }
+        let mut produced: Option<passkey::ProducedAssertion> = None;
+        let mut failure: Option<passkey::PasskeyFailure> = None;
+        let mut moved = false;
+        if let Some(inbox) = self.ceremony_slot.inbox.take() {
+            let mut finished = false;
+            loop {
+                match inbox.try_recv() {
+                    Ok(passkey::CeremonyMessage::Event(event)) => {
+                        moved = true;
+                        match event {
+                            passkey::CeremonyEvent::Searching => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::SearchingKey);
+                            }
+                            passkey::CeremonyEvent::TouchKey => {
+                                self.ceremony_slot.phase = Some(passkey::CeremonyPhase::TouchKey);
+                            }
+                            passkey::CeremonyEvent::PhoneQr(payload) => {
+                                if let Ok(matrix) = backend::qr_matrix(&payload) {
+                                    self.ceremony_slot.hybrid_qr = Some(matrix);
+                                }
+                                self.ceremony_slot.phase = Some(passkey::CeremonyPhase::PhoneQr);
+                            }
+                            passkey::CeremonyEvent::PhoneConnecting => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneConnecting);
+                            }
+                            passkey::CeremonyEvent::PhoneConnected => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneConnected);
+                            }
+                            passkey::CeremonyEvent::PhoneAuthenticating => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneAuthenticating);
+                            }
+                            passkey::CeremonyEvent::UvRetry { attempts_left } => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::UvRetry { attempts_left });
+                            }
+                        }
+                    }
+                    Ok(passkey::CeremonyMessage::PinPrompt { prompt, reply }) => {
+                        moved = true;
+                        self.ceremony_slot.pin_prompt = Some(passkey::PendingPin { prompt, reply });
+                    }
+                    Ok(passkey::CeremonyMessage::Finished(result)) => {
+                        moved = true;
+                        match result {
+                            Ok(assertion) => produced = Some(assertion),
+                            Err(error) => failure = Some(error),
+                        }
+                        finished = true;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        moved = true;
+                        if produced.is_none() && failure.is_none() {
+                            failure = Some(passkey::PasskeyFailure::Engine(
+                                "the passkey check stopped unexpectedly".to_owned(),
+                            ));
+                        }
+                        finished = true;
+                        break;
+                    }
+                }
+            }
+            if !finished {
+                self.ceremony_slot.inbox = Some(inbox);
+            }
+        }
+        let outstanding = matches!(
+            self.platform.connect.passkey,
+            Some(platform::PasskeyStage::AwaitingAssertion { .. })
+        );
+        if let Some(assertion) = produced {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            if outstanding {
+                self.ceremony_slot.submitted = true;
+                if let Err(error) = self
+                    .backend
+                    .submit_passkey_assertion(assertion.assertion_json, assertion.credential_id)
+                {
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.passkey_failed_stage(&error.to_string(), false);
+                }
+            }
+        } else if let Some(failure) = failure {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            if outstanding {
+                self.platform.connect.passkey_failed_stage(&failure.describe(), false);
+            }
+        }
+        moved
+    }
+
+    /// Answers the ceremony PIN prompt (or cancels with
+    /// `None`), wiping the draft either way, the egui
+    /// rule. The PIN never leaves the reply channel.
+    fn answer_passkey_pin(&mut self, answer: Option<String>) -> bool {
+        let Some(pending) = self.ceremony_slot.pin_prompt.take() else {
+            return false;
+        };
+        self.ceremony_slot.pin_draft.clear();
+        let _ = pending.reply.send(answer);
+        true
+    }
+
+    /// Parks the running session without unlinking it,
+    /// the egui account-switch park. A refusal is
+    /// logged and the switch still proceeds: dropping
+    /// the spawn ends the worker either way, and the
+    /// slot store stands.
+    fn park_current_session(&mut self) {
+        if let Err(error) = self.backend.park_session() {
+            eprintln!("whatNext-gpui: parking the session failed: {error}");
+        }
+    }
+
+    /// Switches to a registered slot through the
+    /// respawn factory, the egui `switch_account`.
+    fn switch_account(&mut self, target: &str, cx: &mut Context<Self>) {
+        self.account_open = false;
+        let registered: Vec<String> =
+            self.backend.account_slots().into_iter().map(|slot| slot.id).collect();
+        match switch_decision(self.backend.current_account_slot().as_deref(), target, &registered) {
+            SwitchDecision::AlreadyCurrent => self.go(Destination::Chats, cx),
+            SwitchDecision::Refused => {
+                let strings = self.connect_strings();
+                self.toast(ToastKind::Info, strings.account_not_stored, None, cx);
+            }
+            SwitchDecision::Respawn => {
+                if self.respawn.is_none() {
+                    self.unavailable("Switch account", cx);
+                    return;
+                }
+                self.park_current_session();
+                self.return_account = None;
+                self.demo_return_slot = None;
+                self.respawn_to(RespawnRequest::Slot(target.to_owned()));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Add account: a fresh pairing in a fresh slot,
+    /// the parked account named as the way back, the
+    /// egui `add_account`.
+    fn add_account(&mut self, cx: &mut Context<Self>) {
+        self.account_open = false;
+        if self.respawn.is_none() {
+            self.unavailable("Add account", cx);
+            return;
+        }
+        let taken: Vec<String> =
+            self.backend.account_slots().into_iter().map(|slot| slot.id).collect();
+        let fresh = crate::backend::next_gpui_slot(&taken);
+        self.return_account = self.backend.current_account_slot();
+        self.park_current_session();
+        self.respawn_to(RespawnRequest::AddAccount(fresh));
+        cx.notify();
+    }
+
+    /// Enters the demo from a live shell: the live
+    /// session parks untouched and resumes on exit, the
+    /// egui `enter_demo_session`. Demo data is labelled
+    /// by the mode everywhere it paints.
+    fn enter_demo(&mut self, cx: &mut Context<Self>) {
+        if self.mode == ShellMode::Demo {
+            self.go(Destination::Chats, cx);
+            return;
+        }
+        self.demo_return_slot = self.backend.current_account_slot();
+        self.park_current_session();
+        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
+        drop(old);
+        self.mode = ShellMode::Demo;
+        self.reset_account_state();
+        self.platform.connect.linked();
+        self.connection = ConnectionState::Online;
+        self.destination = Destination::Chats;
+        self.open_chat = self.view.visible_chats().first().map(|chat| chat.id);
+        self.refresh_view();
+        self.refresh_rows(RowsRefresh::Reset);
+        cx.notify();
+    }
+
+    /// Leaves the demo: back to the parked live slot
+    /// through the factory, or, for a plain `--demo`
+    /// launch with no factory, to the connect screen
+    /// naming the demo state instead of pretending a
+    /// live session stands behind it.
+    fn exit_demo(&mut self, cx: &mut Context<Self>) {
+        self.account_open = false;
+        if self.mode != ShellMode::Demo {
+            cx.notify();
+            return;
+        }
+        match (self.demo_return_slot.take(), self.respawn.is_some()) {
+            (Some(slot), true) => {
+                self.respawn_to(RespawnRequest::Slot(slot));
+            }
+            _ => {
+                self.destination = Destination::Connect;
+                self.platform.connect = platform::ConnectState::default();
+            }
+        }
+        cx.notify();
+    }
+
+    /// Crash restart: respawn the current slot through
+    /// the factory (its store stands; only the worker
+    /// died), the crash dialog's restart. Without a
+    /// factory the honest word stands.
+    fn crash_restart(&mut self, cx: &mut Context<Self>) {
+        let slot = self.backend.current_account_slot();
+        self.crash = None;
+        match slot {
+            Some(slot) if self.respawn.is_some() => {
+                self.park_current_session();
+                self.respawn_to(RespawnRequest::Slot(slot));
+            }
+            _ => self.unavailable("Restart", cx),
+        }
+        cx.notify();
+    }
+
+    /// Reports one bug entry (or the standing crash
+    /// when `index` is `None`) as a prefilled GitHub
+    /// issue over scrubbed text, the egui bug center:
+    /// opening sends nothing, the user reviews and
+    /// submits. A reported entry moves to Reported; a
+    /// crash entry dismisses, the egui rule.
+    fn report_bug(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        match index {
+            Some(index) => {
+                let Some(entry) = self.platform.bugs.entries().get(index).cloned() else {
+                    cx.notify();
+                    return;
+                };
+                let title =
+                    format!("Bug report: {}", core::crash::scrub_for_display(&entry.message));
+                let body = format!(
+                    "{}\n\n- App version: {}\n- OS: {} ({})\n- Count: {}\n",
+                    core::crash::scrub_for_display(&entry.message),
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    entry.count,
+                );
+                cx.open_url(&core::error_report::issue_url_for(&title, &body));
+                if entry.kind == platform::BugKind::Crash {
+                    self.platform.bugs.dismiss(index);
+                } else {
+                    self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
+                }
+            }
+            None => {
+                let url = match &self.crash {
+                    Some((summary, _)) => core::error_report::issue_url_for(
+                        &format!("Crash: {}", core::crash::scrub_for_display(summary)),
+                        &format!(
+                            "{}\n\n- App version: {}\n- OS: {} ({})\n",
+                            core::crash::scrub_for_display(summary),
+                            env!("CARGO_PKG_VERSION"),
+                            std::env::consts::OS,
+                            std::env::consts::ARCH,
+                        ),
+                    ),
+                    None => core::crash::bug_issue_url(),
+                };
+                cx.open_url(&url);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Reports every visible bug entry as one bundle
+    /// issue, the egui report-all: the scrubbed bundle
+    /// rides the URL, error entries move to Reported.
+    fn report_all_bugs(&mut self, cx: &mut Context<Self>) {
+        let visible: Vec<usize> = self
+            .platform
+            .bugs
+            .visible_indices(self.bug_filter)
+            .into_iter()
+            .filter(|index| {
+                let query = self.bug_query.trim().to_lowercase();
+                query.is_empty()
+                    || self
+                        .platform
+                        .bugs
+                        .entries()
+                        .get(*index)
+                        .is_some_and(|entry| entry.message.to_lowercase().contains(&query))
+            })
+            .collect();
+        if visible.is_empty() {
+            cx.notify();
+            return;
+        }
+        let bundle = self.bug_bundle();
+        let title = format!("Bug report bundle ({} issues)", visible.len());
+        cx.open_url(&core::error_report::issue_url_for(&title, &bundle));
+        for index in visible {
+            if self
+                .platform
+                .bugs
+                .entries()
+                .get(index)
+                .is_some_and(|entry| entry.kind == platform::BugKind::Error)
+            {
+                self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
+            }
+        }
+        cx.notify();
+    }
+
     fn on_connect_action(&mut self, action: ConnectAction, cx: &mut Context<Self>) {
         match action {
-            ConnectAction::Back | ConnectAction::TryDemo => {
-                // A live shell has no demo to fall back to
-                // and no chats to return to before linking;
-                // the gate holds until the backend links.
+            ConnectAction::Back => {
+                // Back from an added account's pairing
+                // cancels it and resumes the parked
+                // account, the egui cancel-add rule; the
+                // fresh slot's empty store stays on disk
+                // unregistered, never linked by accident.
+                if let Some(previous) = self.return_account.take() {
+                    if self.respawn.is_some() {
+                        self.park_current_session();
+                        self.respawn_to(RespawnRequest::Slot(previous));
+                        cx.notify();
+                        return;
+                    }
+                    self.return_account = Some(previous);
+                }
+                // A plain pairing gate has no exit and no
+                // chats to return to before linking; the
+                // gate holds until the backend links.
                 if self.mode == ShellMode::Live && self.platform.connect.gate_holds() {
                     cx.notify();
                     return;
                 }
                 self.account_open = false;
                 self.go(Destination::Chats, cx);
+            }
+            ConnectAction::TryDemo => {
+                self.account_open = false;
+                self.enter_demo(cx);
             }
             ConnectAction::SetPairMode(mode) => {
                 self.platform.connect.pair_mode = mode;
@@ -13023,34 +13725,137 @@ impl Shell {
                 self.phone_form.picker_open = !self.phone_form.picker_open;
                 cx.notify();
             }
-            ConnectAction::FocusCountrySearch
-            | ConnectAction::FocusPhoneNumber
-            | ConnectAction::FocusPasskeyPin => {
-                // The editors belong to a text field this
-                // shell does not own yet; focus intent is
-                // recorded on the shell root.
+            ConnectAction::FocusCountrySearch => {
+                self.text_target = TextTarget::CountrySearch;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::FocusPhoneNumber => {
+                self.text_target = TextTarget::PhoneNumber;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::FocusPasskeyPin => {
+                self.text_target = TextTarget::PasskeyPin;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ConnectAction::PickCountry(iso) => {
-                if let Some(country) =
-                    self.phone_form.countries.iter().find(|c| c.iso == iso).cloned()
-                {
-                    self.phone_form.country_name = country.name;
-                    self.phone_form.flag = country.flag;
-                    self.phone_form.dial_code = country.dial;
-                    self.phone_form.selected_iso = country.iso;
+                if let Some(country) = core::countries::by_iso(&iso) {
+                    self.phone_form.country_name = country.name.to_owned();
+                    self.phone_form.flag = core::countries::flag_emoji(country.iso);
+                    self.phone_form.dial_code = country.dial.to_owned();
+                    self.phone_form.selected_iso = country.iso.to_owned();
                 }
                 self.phone_form.picker_open = false;
+                self.phone_form.picker_query.clear();
+                self.phone_form.countries = country_options("");
+                self.text_target = TextTarget::PhoneNumber;
                 cx.notify();
+            }
+            ConnectAction::RequestPairCode => {
+                let national: String =
+                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
+                if national.is_empty() {
+                    let strings = self.connect_strings();
+                    self.toast(ToastKind::Info, strings.enter_number_first, None, cx);
+                    return;
+                }
+                let phone = core::countries::compose_number(&self.phone_form.dial_code, &national);
+                match self.backend.request_pair_code(&phone) {
+                    Ok(()) => cx.notify(),
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
+            ConnectAction::RetryStart => {
+                if self.respawn.is_none() {
+                    self.unavailable("Connect retry", cx);
+                    return;
+                }
+                let request = match self.backend.current_account_slot() {
+                    Some(slot) => RespawnRequest::Slot(slot),
+                    None => RespawnRequest::Relink,
+                };
+                self.park_current_session();
+                self.respawn_to(request);
+                cx.notify();
+            }
+            ConnectAction::StartFresh => {
+                // Destructive in effect: the confirm
+                // carries the egui wording and nothing
+                // moves before it.
+                let title = self.label("connect.start_fresh_title", "Start fresh?");
+                let body = self.label(
+                    "connect.start_fresh_body",
+                    "Your saved chats cannot be opened. Starting fresh sets them \
+                     aside in a backup folder and starts over. You will need to \
+                     link your phone again.",
+                );
+                let label = self.label("connect.start_fresh", "Start fresh");
+                self.open_confirm(title, body, label, true, ConfirmAction::StartFresh, cx);
+            }
+            ConnectAction::GetStarted => {
+                cx.open_url("https://www.whatsapp.com/download");
+            }
+            ConnectAction::StartPasskeyCeremony(transport) => {
+                self.start_passkey_ceremony(transport, cx);
+                cx.notify();
+            }
+            ConnectAction::AnswerPasskeyPin => {
+                let pin = self.ceremony_slot.pin_draft.clone();
+                if self.answer_passkey_pin(Some(pin)) {
+                    self.text_target = TextTarget::None;
+                }
+                cx.notify();
+            }
+            ConnectAction::CancelPasskeyPin => {
+                self.answer_passkey_pin(None);
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            ConnectAction::ConfirmPasskey => {
+                if self.platform.connect.can_confirm_passkey() {
+                    if let Err(error) = self.backend.confirm_passkey_link() {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        return;
+                    }
+                }
+                cx.notify();
+            }
+            ConnectAction::SwitchAccount(slot) => {
+                self.switch_account(&slot, cx);
+            }
+            ConnectAction::ExitDemo => {
+                self.exit_demo(cx);
+            }
+            ConnectAction::Quit => {
+                self.platform.tray.quit_requested = true;
+                cx.quit();
+            }
+            ConnectAction::CrashRestart => {
+                self.crash_restart(cx);
+            }
+            ConnectAction::ReportBug(index) => {
+                self.report_bug(index, cx);
+            }
+            ConnectAction::ReportAllBugs => {
+                self.report_all_bugs(cx);
             }
             ConnectAction::MyProfile => {
                 self.account_open = false;
                 self.open_profile_editor(None, cx);
             }
-            ConnectAction::ManageProfiles | ConnectAction::AddAccount => {
-                self.account_open = false;
-                self.go(Destination::Connect, cx);
+            ConnectAction::ManageProfiles => {
+                // The switcher itself is the manage
+                // surface: it stands open with every
+                // stored slot's switch row.
+                self.account_open = true;
+                cx.notify();
+            }
+            ConnectAction::AddAccount => {
+                self.add_account(cx);
             }
             ConnectAction::LockNow => {
                 self.lock_app_now(cx);
@@ -13107,6 +13912,7 @@ impl Shell {
             }
             ConnectAction::ClosePanel => {
                 self.bug_open = false;
+                self.crash = None;
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
@@ -13153,6 +13959,11 @@ impl Shell {
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
                     .map(|entry| core::crash::scrub_for_display(&entry.message))
+                    .or_else(|| {
+                        self.crash
+                            .as_ref()
+                            .map(|(summary, _)| core::crash::scrub_for_display(summary))
+                    })
                     .unwrap_or_else(|| self.bug_bundle());
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 self.toast(ToastKind::Info, "Error details copied", None, cx);
@@ -13190,26 +14001,6 @@ impl Shell {
                         self.toast(ToastKind::Error, "Could not export the bug bundle.", None, cx);
                     }
                 }
-            }
-            _ => {
-                let what = match action {
-                    ConnectAction::RequestPairCode => "Pairing code request",
-                    ConnectAction::RetryStart => "Connect retry",
-                    ConnectAction::StartFresh => "Start fresh",
-                    ConnectAction::GetStarted => "Get started",
-                    ConnectAction::StartPasskeyCeremony(_) => "Passkey ceremony",
-                    ConnectAction::AnswerPasskeyPin => "Passkey PIN",
-                    ConnectAction::CancelPasskeyPin => "Passkey PIN cancel",
-                    ConnectAction::ConfirmPasskey => "Passkey confirmation",
-                    ConnectAction::SwitchAccount(_) => "Switch account",
-                    ConnectAction::ExitDemo => "Exit demo",
-                    ConnectAction::Quit => "Quit",
-                    ConnectAction::CrashRestart => "Restart",
-                    ConnectAction::ReportBug(_) => "Report bug",
-                    ConnectAction::ReportAllBugs => "Report all bugs",
-                    _ => "Connect action",
-                };
-                self.unavailable(what, cx);
             }
         }
     }
@@ -13969,6 +14760,8 @@ impl Shell {
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.menu.is_some() {
             self.close_menu();
+        } else if self.crash.is_some() {
+            self.crash = None;
         } else if self.bug_open {
             self.bug_open = false;
             self.text_target = TextTarget::None;
@@ -14406,6 +15199,9 @@ impl Shell {
             }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::GradientStop => self.save_gradient_stop(cx),
+            TextTarget::PhoneNumber => self.on_connect_action(ConnectAction::RequestPairCode, cx),
+            TextTarget::CountrySearch => cx.notify(),
+            TextTarget::PasskeyPin => self.on_connect_action(ConnectAction::AnswerPasskeyPin, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -14602,6 +15398,30 @@ impl Shell {
                 GroupField::MemberSearch => edit(&mut self.group_member_search),
                 GroupField::MemberLabel => edit(&mut self.group_label_draft),
             },
+            TextTarget::PhoneNumber => {
+                edit(&mut self.phone_form.national_number);
+                // Digits and the typed separators only,
+                // capped past any national number.
+                self.phone_form
+                    .national_number
+                    .retain(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')' | '+'));
+                if self.phone_form.national_number.chars().count() > 20 {
+                    self.phone_form.national_number =
+                        self.phone_form.national_number.chars().take(20).collect();
+                }
+            }
+            TextTarget::CountrySearch => {
+                edit(&mut self.phone_form.picker_query);
+                self.phone_form.countries = country_options(&self.phone_form.picker_query);
+            }
+            TextTarget::PasskeyPin => {
+                edit(&mut self.ceremony_slot.pin_draft);
+                self.ceremony_slot.pin_draft.retain(|c| c.is_ascii_digit());
+                if self.ceremony_slot.pin_draft.chars().count() > 63 {
+                    self.ceremony_slot.pin_draft =
+                        self.ceremony_slot.pin_draft.chars().take(63).collect();
+                }
+            }
             TextTarget::Media(field) => match field {
                 media::FieldId::Caption => edit(&mut self.staged_caption),
                 media::FieldId::ForwardSearch => edit(&mut self.forward_state.query),
@@ -16372,19 +17192,41 @@ impl Shell {
         }
         let strings = self.connect_strings();
         let settings = &self.model().settings;
+        let current_slot = self.backend.current_account_slot();
         let current = connect::AccountSlotView {
             id: match self.mode {
                 ShellMode::Demo => "demo".to_owned(),
-                ShellMode::Live => "live".to_owned(),
+                ShellMode::Live => current_slot.clone().unwrap_or_else(|| "live".to_owned()),
             },
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
             initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
             unread: self.backend.unread_badge_count(),
         };
+        // The other stored slots of this binary, labels
+        // from the shared registry only; an unlabelled
+        // slot paints the stored-account words in the
+        // switcher, never an invented name. Demo stands
+        // alone: its roster is not the live one.
+        let others: Vec<connect::AccountSlotView> = if self.mode == ShellMode::Demo {
+            Vec::new()
+        } else {
+            self.backend
+                .account_slots()
+                .into_iter()
+                .filter(|slot| Some(slot.id.as_str()) != current_slot.as_deref())
+                .map(|slot| connect::AccountSlotView {
+                    initial: slot.label.chars().next().unwrap_or('Y').to_string(),
+                    id: slot.id,
+                    label: slot.label,
+                    subtitle: String::new(),
+                    unread: 0,
+                })
+                .collect()
+        };
         let view = connect::AccountSwitcherView {
             current: &current,
-            others: &[],
+            others: &others,
             can_log_out: self.backend.can_log_out(),
             demo_active: self.mode == ShellMode::Demo,
             app_lock_enabled: self.settings_state.app_lock_enabled,
@@ -16406,6 +17248,40 @@ impl Shell {
                     )),
             )
             .with_priority(2)
+            .into_any_element(),
+        )
+    }
+
+    /// The crash recovery dialog over whatever stands:
+    /// the scrubbed summary, report and copy actions,
+    /// and restart only when the supervisor's budget
+    /// was spent (`restarted` false). Closing dismisses
+    /// the dialog; the bug log keeps the entry.
+    fn crash_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (summary, restarted) = self.crash.clone()?;
+        let strings = self.connect_strings();
+        let message = core::crash::scrub_for_display(&summary);
+        let view = connect::CrashView { message: &message, details: None, can_restart: !restarted };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(connect::crash_recovery(
+                        theme,
+                        &view,
+                        &strings,
+                        cx,
+                        Self::on_connect_action,
+                    )),
+            )
+            .with_priority(3)
             .into_any_element(),
         )
     }
@@ -16524,14 +17400,15 @@ impl Shell {
     /// returns to the chats only once linked.
     fn connect_body(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let strings = self.connect_strings();
+        let ceremony = ceremony_snapshot(&self.ceremony_slot);
         let view = connect::ConnectView {
             state: &self.platform.connect,
             qr: None,
             phone: &self.phone_form,
-            ceremony: &self.ceremony,
-            start_error: None,
+            ceremony: &ceremony,
+            start_error: self.start_error.as_deref(),
             demo: self.mode == ShellMode::Demo,
-            can_go_back: !self.platform.connect.gate_holds(),
+            can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
             window_width: self.platform.window.width,
         };
         connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
@@ -16844,6 +17721,9 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.bug_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.crash_overlay(theme, cx) {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.update_overlay(theme, cx) {
@@ -18135,5 +19015,46 @@ mod tests {
         assert!(yuyv_to_rgba(&[0u8; 4], 2, 2).is_none());
         assert!(yuyv_to_rgba(&[0u8; 6], 3, 1).is_none());
         assert!(yuyv_to_rgba(&[], 0, 0).is_none());
+    }
+
+    #[test]
+    fn account_switch_decision_refuses_unregistered_slots() {
+        let registered = vec!["gpui".to_owned(), "gpui-2".to_owned()];
+        assert_eq!(
+            switch_decision(Some("gpui"), "gpui", &registered),
+            SwitchDecision::AlreadyCurrent
+        );
+        assert_eq!(switch_decision(Some("gpui"), "gpui-2", &registered), SwitchDecision::Respawn);
+        assert_eq!(switch_decision(Some("gpui"), "default", &registered), SwitchDecision::Refused);
+        assert_eq!(switch_decision(None, "gpui-9", &registered), SwitchDecision::Refused);
+    }
+
+    #[test]
+    fn phone_form_seeds_from_the_shared_country_table() {
+        let form = phone_form_seed();
+        assert!(!form.selected_iso.is_empty());
+        assert!(!form.dial_code.is_empty());
+        assert!(form.countries.len() > 200);
+        assert!(form.countries.iter().any(|country| country.iso == form.selected_iso));
+        let indonesia = country_options("indonesia");
+        assert_eq!(indonesia.len(), 1);
+        assert_eq!(indonesia[0].iso, "ID");
+        assert_eq!(indonesia[0].dial, "62");
+        assert!(country_options("no such country").is_empty());
+    }
+
+    #[test]
+    fn ceremony_snapshot_maps_phase_pin_and_submitted() {
+        let slot = passkey::CeremonySlot {
+            phase: Some(passkey::CeremonyPhase::TouchKey),
+            pin_draft: "1234".to_owned(),
+            submitted: true,
+            ..passkey::CeremonySlot::default()
+        };
+        let snapshot = ceremony_snapshot(&slot);
+        assert_eq!(snapshot.phase, Some(connect::CeremonyPhase::TouchKey));
+        assert!(snapshot.submitted);
+        assert_eq!(snapshot.pin_prompt, None);
+        assert_eq!(snapshot.hybrid_qr, None);
     }
 }

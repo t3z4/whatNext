@@ -18,6 +18,7 @@
 #![warn(missing_docs)]
 
 pub mod bidi;
+pub mod countries;
 pub mod crash;
 pub mod credentials;
 pub mod debug;

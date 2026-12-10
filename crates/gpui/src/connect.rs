@@ -493,6 +493,12 @@ pub struct ConnectStrings {
     pub bug_severity_high: &'static str,
     /// Bug severity label: critical.
     pub bug_severity_critical: &'static str,
+    /// Pairing-code request with no number typed.
+    pub enter_number_first: &'static str,
+    /// The standing pairing code expired unscanned.
+    pub code_expired: &'static str,
+    /// A switch target no stored slot stands behind.
+    pub account_not_stored: &'static str,
 }
 
 impl Default for ConnectStrings {
@@ -631,6 +637,167 @@ impl Default for ConnectStrings {
             bug_severity_medium: "Medium",
             bug_severity_high: "High",
             bug_severity_critical: "Critical",
+            enter_number_first: "Enter your phone number first.",
+            code_expired: "That pairing code expired. Request a new one.",
+            account_not_stored: "That account is not stored on this device.",
+        }
+    }
+}
+
+impl ConnectStrings {
+    /// The Indonesian table: the egui catalogs'
+    /// `id/shell.toml` and `id/common.toml` wording
+    /// copied verbatim where a key exists, authored in
+    /// the same voice where the GPUI surface paints a
+    /// string the egui shell folds elsewhere (update
+    /// dialog, bug actions), the deep-settings rule.
+    #[must_use]
+    pub fn indonesian() -> Self {
+        Self {
+            back: "Kembali",
+            title: "Pindai untuk masuk",
+            step_open_phone: "Buka WhatsApp di telepon Anda",
+            step_linked_devices: "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut",
+            step_point_phone: "Arahkan telepon Anda ke layar ini untuk menangkap kode",
+            need_help: "Butuh bantuan?",
+            link_with_number: "Masuk dengan nomor telepon",
+            link_with_qr: "Masuk dengan kode QR",
+            waiting_qr: "Menyiapkan kode QR Anda\u{2026}",
+            waiting_code: "Menyiapkan kode penautan Anda\u{2026}",
+            enter_phone_number: "Masukkan nomor telepon Anda",
+            phone_subtitle: "Pilih negara Anda, lalu masukkan nomor telepon Anda.",
+            search_country: "Cari negara",
+            get_pairing_code: "Berikutnya",
+            enter_code_on_phone: "Masukkan kode ini di telepon Anda",
+            demo_title: "Mode demo",
+            demo_body: "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. \
+                        Jalankan whatNext dalam mode live untuk menautkan akun.",
+            try_demo: "Coba demo",
+            try_again: "Coba lagi",
+            start_fresh: "Mulai dari awal",
+            no_account: "Belum punya akun WhatsApp?",
+            get_started: "Mulai",
+            footer_encrypted: "Pesan pribadi Anda terenkripsi secara end-to-end",
+            terms_privacy: "Ketentuan & Kebijakan Privasi",
+            disclaimer: "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan \
+                         layanan WhatsApp.",
+            passkey_title: "Verifikasi passkey",
+            passkey_waiting_body: "WhatsApp memerlukan pemeriksaan passkey untuk akun ini \
+                                   sebelum komputer ini dapat ditautkan. Pilih cara \
+                                   menampilkan passkey yang tersimpan untuk WhatsApp.",
+            passkey_use_key: "Gunakan kunci keamanan",
+            passkey_use_phone: "Gunakan telepon saya",
+            passkey_searching: "Mencari kunci keamanan Anda\u{2026}",
+            passkey_touch_key: "Sentuh kunci keamanan Anda untuk menyelesaikan pemeriksaan.",
+            passkey_phone_scan: "Pindai kode ini dengan telepon Anda untuk menggunakannya \
+                                 dalam pemeriksaan passkey.",
+            passkey_phone_connecting: "Telepon Anda sedang terhubung\u{2026}",
+            passkey_phone_connected: "Telepon terhubung. Setujui pemeriksaan di telepon Anda.",
+            passkey_phone_authenticating: "Menunggu persetujuan di telepon Anda\u{2026}",
+            passkey_uv_retry: "Percobaan itu tidak diterima. Coba lagi.",
+            passkey_pin_title: "Masukkan PIN kunci keamanan Anda",
+            passkey_pin_set_title: "Atur PIN untuk kunci keamanan Anda",
+            passkey_pin_body: "Kunci keamanan Anda meminta PIN-nya untuk menyelesaikan \
+                               pemeriksaan. PIN hanya dikirim ke kunci tersebut; PIN \
+                               tidak pernah disimpan.",
+            passkey_pin_set_body: "Kunci keamanan Anda belum memiliki PIN. Pilih PIN untuk \
+                                   menyelesaikan pemeriksaan. PIN diatur pada kunci itu \
+                                   sendiri dan tidak pernah disimpan di sini.",
+            passkey_pin_continue: "Lanjutkan",
+            passkey_pin_cancel: "Batal",
+            passkey_verifying: "Passkey diterima. Menyelesaikan penautan\u{2026}",
+            passkey_confirm_body: "Periksa kode ini cocok dengan kode yang ditampilkan \
+                                   untuk penautan ini, lalu konfirmasikan.",
+            passkey_confirm_button: "Konfirmasi",
+            my_profile: "Profil saya",
+            manage_profiles: "Kelola profil",
+            add_account: "Tambah akun",
+            lock_now: "Kunci sekarang",
+            exit_demo: "Keluar demo",
+            log_out: "Keluar dari akun",
+            quit: "Keluar",
+            stored_account: "Akun tersimpan",
+            status_connecting: "Menghubungkan\u{2026}",
+            status_waiting_scan: "Menunggu pemindaian, arahkan telepon Anda ke kode tersebut.",
+            status_code_ready: "Kode siap, masukkan di telepon Anda.",
+            status_passkey_required: "Verifikasi passkey diperlukan.",
+            status_passkey_confirm: "Konfirmasikan kode passkey untuk menyelesaikan penautan.",
+            status_linked: "Tertaut, komputer ini terhubung.",
+            status_logging_out: "Logout\u{2026}",
+            status_logged_out: "Sudah keluar, tautkan lagi untuk melanjutkan.",
+            status_crashed: "Koneksi berhenti",
+            loading_title: "Memuat chat Anda\u{2026}",
+            syncing: "Menyinkronkan\u{2026}",
+            sync_paused: "Sinkronisasi dijeda",
+            sync_paused_sub: "Kami akan melanjutkan saat koneksi kembali.",
+            offline_title: "Tidak ada koneksi internet",
+            offline_sub: "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
+            reconnecting: "Menyambung lagi\u{2026}",
+            connection_stopped: "Koneksi berhenti",
+            account_banned: "Akun ini diblokir sementara.",
+            retry: "Coba lagi",
+            close: "Tutup",
+            update_title_available: "Pembaruan tersedia",
+            update_title_ready: "Pembaruan siap",
+            update_title_failed: "Pembaruan gagal",
+            update_title_up_to_date: "Sudah versi terbaru",
+            update_current_version: "Versi saat ini",
+            update_new_version: "Versi baru",
+            update_notes_heading: "Yang baru",
+            update_later: "Nanti",
+            update_now: "Perbarui sekarang",
+            update_restart_now: "Mulai ulang sekarang",
+            update_install_now: "Pasang sekarang",
+            update_retry: "Coba lagi",
+            update_checking: "Memeriksa pembaruan\u{2026}",
+            update_up_to_date: "whatNext sudah versi terbaru.",
+            update_system_package_body: "Salinan ini berasal dari paket sistem dan tidak \
+                                         dapat memperbarui dirinya sendiri. Perbarui \
+                                         lewat pengelola paket Anda, atau unduh dari \
+                                         halaman rilis.",
+            update_release_page: "Buka halaman rilis",
+            crash_title: "Crash aplikasi",
+            crash_restart: "Mulai ulang whatNext",
+            report: "Laporkan",
+            copy_details: "Salin detail error",
+            bug_center: "Pusat bug",
+            bug_search_hint: "Cari issue",
+            bug_empty: "Belum ada error",
+            bug_empty_caption: "Kalau ada yang gagal, muncul di sini.",
+            bug_no_matches: "Tidak ada issue yang cocok.",
+            bug_report_all: "Laporkan semua",
+            bug_copy_bundle: "Salin bundle",
+            bug_export_bundle: "Ekspor bundle",
+            bug_clear_all: "Hapus semua",
+            bug_privacy_note: "Laporan dibersihkan dulu: tanpa nomor telepon, identitas \
+                               chat, isi pesan, atau nama kontak.",
+            bug_crash: "Crash aplikasi",
+            bug_last: "terakhir",
+            bug_details: "Detail",
+            bug_hide_details: "Sembunyikan detail",
+            bug_mark_seen: "Tandai terlihat",
+            bug_mark_reported: "Tandai terlapor",
+            bug_mark_fixed: "Tandai beres",
+            bug_reopen: "Buka lagi",
+            bug_filter_all: "Semua",
+            bug_filter_new: "Baru",
+            bug_filter_seen: "Terlihat",
+            bug_filter_reported: "Terlapor",
+            bug_filter_fixed: "Beres",
+            bug_severity_low: "Rendah",
+            bug_severity_medium: "Sedang",
+            bug_severity_high: "Tinggi",
+            bug_severity_critical: "Kritis",
+            enter_number_first: "Masukkan nomor telepon Anda terlebih dahulu.",
+            code_expired: "Kode penautan itu kedaluwarsa. Minta yang baru.",
+            account_not_stored: "Akun itu tidak tersimpan di perangkat ini.",
+            // The wordmark and the numeric placeholders
+            // read the same in both locales; naming them
+            // here keeps the table exhaustive, so a new
+            // field cannot silently paint English.
+            wordmark: "whatNext",
+            phone_placeholder: "812 3456 7890",
+            passkey_pin_placeholder: "PIN",
         }
     }
 }
@@ -3983,5 +4150,17 @@ mod tests {
         assert_eq!(strings.passkey_title, "Passkey verification");
         assert_eq!(strings.bug_center, "Bug center");
         assert!(!strings.disclaimer.is_empty());
+    }
+
+    #[test]
+    fn indonesian_strings_cover_the_connect_surface() {
+        let en = ConnectStrings::default();
+        let id = ConnectStrings::indonesian();
+        assert_ne!(en.title, id.title);
+        assert_ne!(en.enter_number_first, id.enter_number_first);
+        assert_ne!(en.code_expired, id.code_expired);
+        assert!(!id.passkey_title.is_empty());
+        assert!(!id.crash_title.is_empty());
+        assert!(!id.add_account.is_empty());
     }
 }

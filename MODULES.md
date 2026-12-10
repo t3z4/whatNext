@@ -389,9 +389,10 @@ Outside the two seams, platform code is confined to
 single-purpose modules that are platform glue by
 definition: `crates/macos-url` (a macOS-only crate),
 `crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
-`crates/app/src/passkey/` (its own seam in miniature:
-`engine.rs` is the Linux engine and the unsupported
-engine in `mod.rs` is its no-op sibling),
+`crates/passkey/` (its own seam in miniature, shared by
+both shells since batch 28: `src/engine.rs` is the Linux
+engine and the unsupported engine in `src/lib.rs` is its
+no-op sibling),
 `crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
 and the per-OS branches in `crates/app/src/main.rs`,
 `crates/app/src/settings/notifications.rs`, and

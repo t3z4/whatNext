@@ -54,9 +54,10 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 88 shots, the shell in both schemes on desktop
-//! and mobile, 32 module surfaces in both schemes, and the
-//! ten deep settings pages again in Indonesian in both
+//! report: 96 shots, the shell in both schemes on desktop
+//! and mobile, 35 module surfaces in both schemes, and the
+//! ten deep settings pages plus the connect screen again in
+//! Indonesian in both
 //! schemes at the same 440 pt panel framing (chat list,
 //! conversation, settings root and the account, privacy,
 //! chats, notifications, storage, shortcuts, help, theme and
@@ -1101,6 +1102,9 @@ mod driver {
         MediaViewer,
         Business,
         Connect,
+        ConnectCode,
+        ConnectPasskey,
+        CrashDialog,
         InfoDock,
         InfoDockMedia,
         DrawerPush,
@@ -1119,7 +1123,7 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 32] = [
+        const ALL: [(Self, &'static str, f32); 35] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1137,6 +1141,9 @@ mod driver {
             (Self::MediaViewer, "media-viewer", 1000.0),
             (Self::Business, "business", 440.0),
             (Self::Connect, "connect", 1440.0),
+            (Self::ConnectCode, "connect-code", 1440.0),
+            (Self::ConnectPasskey, "connect-passkey", 1440.0),
+            (Self::CrashDialog, "crash-dialog", 1000.0),
             (Self::InfoDock, "info-dock", info_dock::WIDTH),
             (Self::InfoDockMedia, "info-dock-media", info_dock::WIDTH),
             (Self::DrawerPush, "drawer-push", 1440.0),
@@ -1154,13 +1161,16 @@ mod driver {
             (Self::Location, "location", 440.0),
         ];
 
-        /// The deep settings pages, the surfaces the
-        /// Indonesian pass repaints: root plus every
-        /// sub-page the English pass already frames.
-        const fn is_settings(self) -> bool {
+        /// The surfaces the Indonesian pass repaints:
+        /// the deep settings pages (root plus every
+        /// sub-page) and the connect screen, whose
+        /// strings table gained its Indonesian half in
+        /// batch 28.
+        const fn is_indonesian(self) -> bool {
             matches!(
                 self,
-                Self::Settings
+                Self::Connect
+                    | Self::Settings
                     | Self::SettingsAccount
                     | Self::SettingsPrivacy
                     | Self::SettingsChats
@@ -1758,8 +1768,28 @@ mod driver {
                 business_payments: business::PaymentsAvailability::Unavailable(
                     "Payments are not available in this build".to_owned(),
                 ),
-                connect_state: ConnectState::default(),
-                phone_form: connect::PhoneForm::default(),
+                connect_state: {
+                    // The auth states batch 28 wired,
+                    // seeded the way the wire events seed
+                    // them. The pairing code is a labelled
+                    // fixture: it paints the tile anatomy,
+                    // never a real link.
+                    let mut state = ConnectState::default();
+                    match kind {
+                        ShotKind::ConnectCode => {
+                            state.code_ready("ABCD-1234".to_owned());
+                        }
+                        ShotKind::ConnectPasskey => {
+                            state.passkey_required("{}".to_owned());
+                        }
+                        _ => {}
+                    }
+                    state
+                },
+                phone_form: connect::PhoneForm {
+                    code_shown: kind == ShotKind::ConnectCode,
+                    ..connect::PhoneForm::default()
+                },
                 ceremony: connect::PasskeyCeremony::default(),
                 composer,
             }
@@ -2034,6 +2064,26 @@ mod driver {
                 .into_any_element()
         }
 
+        /// The crash recovery dialog as the shell anchors
+        /// it over the scrim, restart on offer (the spent
+        /// supervisor budget state). The summary is the
+        /// labelled fixture the bug center tests carry,
+        /// scrubbed the same way.
+        fn crash_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let strings = ConnectStrings::default();
+            let message = "worker stopped unexpectedly";
+            let view = connect::CrashView { message, details: None, can_restart: true };
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.colors.modal_backdrop.gpui())
+                .child(connect::crash_recovery(theme, &view, &strings, cx, ignore_connect))
+                .into_any_element()
+        }
+
         /// The update dialog in the one state that needs no
         /// invented release: the running build is current, so
         /// the dialog paints its up-to-date wording over the
@@ -2249,8 +2299,11 @@ mod driver {
                     };
                     business::render(&props, cx, ignore_business).into_any_element()
                 }
-                ShotKind::Connect => {
-                    let strings = ConnectStrings::default();
+                ShotKind::Connect | ShotKind::ConnectCode | ShotKind::ConnectPasskey => {
+                    let strings = match self.locale {
+                        Locale::Id => ConnectStrings::indonesian(),
+                        Locale::En => ConnectStrings::default(),
+                    };
                     let view = connect::ConnectView {
                         state: &self.connect_state,
                         qr: None,
@@ -2313,6 +2366,7 @@ mod driver {
                 }
                 ShotKind::Primitives => self.primitives_element(cx),
                 ShotKind::AccountSwitcher => self.account_switcher_element(cx),
+                ShotKind::CrashDialog => self.crash_dialog_element(cx),
                 ShotKind::UpdateDialog => self.update_dialog_element(cx),
                 // The deep location picker over its empty
                 // state: no pin, no places, no tile image, so
@@ -2401,8 +2455,8 @@ mod driver {
     /// English pair instead of resting on catalog tests
     /// alone. Writes one PNG per shot into `out_dir` and
     /// returns the measured report for each: 4 shell shots,
-    /// 32 surfaces times 2 schemes, and 10 Indonesian
-    /// settings pages times 2 schemes.
+    /// 35 surfaces times 2 schemes, and 11 Indonesian
+    /// surfaces times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -2435,7 +2489,7 @@ mod driver {
             }
         }
         for (kind, slug, width) in ShotKind::ALL {
-            if !kind.is_settings() {
+            if !kind.is_indonesian() {
                 continue;
             }
             for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
@@ -2468,7 +2522,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 88);
+        assert_eq!(reports.len(), 96);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -2500,6 +2554,7 @@ mod capture_tests {
             "settings-help",
             "settings-theme",
             "settings-app-lock",
+            "connect",
         ] {
             for scheme in ["light", "dark"] {
                 let english = by_name(&format!("{slug}-{scheme}-desktop"));

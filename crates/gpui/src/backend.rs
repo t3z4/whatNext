@@ -174,6 +174,45 @@ pub enum BackendEvent {
     /// confirmed log out or from the phone: the device
     /// is unlinked and pairing starts over.
     LoggedOut,
+    /// A pairing code was issued for the typed number
+    /// (the wire `PairCode`): the connect tiles paint it
+    /// until it links, expires or the gate replaces it.
+    PairCodeReady(String),
+    /// The server gated this link behind a passkey check
+    /// (the wire `PasskeyRequired`): the verbatim WebAuthn
+    /// request options the ceremony signs against.
+    PasskeyRequired {
+        /// The server's request options, verbatim JSON.
+        request_options_json: String,
+    },
+    /// The passkey link reached verification (the wire
+    /// `PasskeyConfirmation`): show `code` for the user's
+    /// confirm, or confirm at once when `skip_handoff_ux`
+    /// says continuity was already proven, the egui rule.
+    PasskeyConfirmation {
+        /// The verification code.
+        code: String,
+        /// Whether the code display may be skipped.
+        skip_handoff_ux: bool,
+    },
+    /// The passkey link failed (the wire `PasskeyFailed`);
+    /// `continuation` names the verification stage.
+    PasskeyFailed {
+        /// Human-readable failure description.
+        message: String,
+        /// Whether the failure was at verification.
+        continuation: bool,
+    },
+    /// The backend worker crashed (the wire `Crashed`,
+    /// summary already scrubbed by the supervisor);
+    /// `restarted` says whether its bounded restart
+    /// budget still had a restart to spend.
+    WorkerCrashed {
+        /// Scrubbed failure summary.
+        summary: String,
+        /// Whether the supervisor restarted the worker.
+        restarted: bool,
+    },
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
@@ -1274,6 +1313,137 @@ pub(crate) fn validate_quick_reply(
 // ---------------------------------------------------------------------------
 // Port
 // ---------------------------------------------------------------------------
+
+/// One registered account slot: its folder id under
+/// `accounts/` and the label the registry recorded for
+/// it (empty when none was recorded; the switcher then
+/// paints its stored-account words, never an invented
+/// name).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountSlotInfo {
+    /// Slot id, the folder name under `accounts/`.
+    pub id: String,
+    /// Recorded label, empty when unknown.
+    pub label: String,
+}
+
+/// Whether `id` names a slot this binary owns: its first
+/// slot `gpui` and the added-account slots `gpui-<n>` it
+/// mints. The egui binary's slots (`default`,
+/// `account-<n>`) share the data directory and the
+/// registry, but never this binary's roster: opening one
+/// here could run two binaries on one session store.
+#[must_use]
+pub fn is_gpui_slot(id: &str) -> bool {
+    id == "gpui"
+        || id
+            .strip_prefix("gpui-")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The next free added-account slot id given the ids
+/// already taken, the egui `next_account_id` rule in
+/// this binary's namespace: ids are never reused while
+/// taken, so an added account can never inherit a
+/// previous slot's session store by accident.
+#[must_use]
+pub fn next_gpui_slot(taken: &[String]) -> String {
+    let mut n = 2;
+    loop {
+        let candidate = format!("gpui-{n}");
+        if !taken.iter().any(|id| id == &candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Parses the shared accounts registry (`id<TAB>label`
+/// lines, labels only) down to this binary's slots,
+/// first occurrence wins, the egui registry contract.
+#[must_use]
+pub fn parse_gpui_registry(text: &str) -> Vec<AccountSlotInfo> {
+    let mut slots: Vec<AccountSlotInfo> = Vec::new();
+    for line in text.lines() {
+        let Some((id, label)) = line.split_once('\t') else { continue };
+        let id = id.trim();
+        if !is_gpui_slot(id) || slots.iter().any(|slot| slot.id == id) {
+            continue;
+        }
+        slots.push(AccountSlotInfo { id: id.to_owned(), label: label.trim().to_owned() });
+    }
+    slots
+}
+
+/// The registry text with `slot`'s label recorded,
+/// every other line (the egui binary's slots included)
+/// preserved verbatim: this binary updates its own
+/// roster entry and never rewrites the other's.
+#[must_use]
+pub fn record_registry_label(text: &str, slot: &str, label: &str) -> String {
+    let label = label.replace(['\t', '\n', '\r'], " ");
+    let mut out = String::new();
+    let mut recorded = false;
+    for line in text.lines() {
+        if line.split_once('\t').is_some_and(|(id, _)| id.trim() == slot) {
+            if !recorded {
+                out.push_str(&format!("{slot}\t{label}\n"));
+                recorded = true;
+            }
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !recorded {
+        out.push_str(&format!("{slot}\t{label}\n"));
+    }
+    out
+}
+
+/// Every slot of this binary stored under `data_dir`:
+/// the registry's labels merged with the slot
+/// directories actually holding a session store, plus
+/// `current` even before its store lands, so the
+/// switcher always names the running account. Sorted
+/// with the first slot first, the egui roster order.
+#[must_use]
+pub fn discover_gpui_slots(
+    data_dir: &std::path::Path,
+    current: Option<&str>,
+) -> Vec<AccountSlotInfo> {
+    let mut slots = std::fs::read_to_string(data_dir.join("accounts-registry.txt"))
+        .map(|text| parse_gpui_registry(&text))
+        .unwrap_or_default();
+    let mut on_disk: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) {
+        for entry in entries.flatten() {
+            if entry.path().join("session.db").is_file() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if is_gpui_slot(name) {
+                        on_disk.push(name.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(current) = current {
+        if is_gpui_slot(current) && !on_disk.iter().any(|id| id == current) {
+            on_disk.push(current.to_owned());
+        }
+    }
+    for id in on_disk {
+        if !slots.iter().any(|slot| slot.id == id) {
+            slots.push(AccountSlotInfo { id, label: String::new() });
+        }
+    }
+    slots.retain(|slot| {
+        Some(slot.id.as_str()) == current
+            || data_dir.join("accounts").join(&slot.id).join("session.db").is_file()
+    });
+    slots.sort_by(|a, b| (a.id != "gpui").cmp(&(b.id != "gpui")).then(a.id.cmp(&b.id)));
+    slots
+}
 
 /// The contract every GPUI surface is sliced against.
 ///
@@ -2884,6 +3054,59 @@ pub trait BackendPort {
     /// backend with no run to end (the demo) never ends.
     fn session_ended(&self) -> bool {
         false
+    }
+
+    /// Requests an 8-character pairing code for `phone`
+    /// (international format, digits only). The answer
+    /// lands as [`BackendEvent::PairCodeReady`], or the
+    /// passkey gate replaces it. The demo backend refuses:
+    /// demo pairing is not real and invents no code.
+    fn request_pair_code(&mut self, _phone: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("pairing code"))
+    }
+
+    /// Hands the ceremony's finished assertion to the
+    /// backend (the wire `SubmitPasskeyAssertion`), only
+    /// while a passkey gate stands outstanding. The
+    /// answer is [`BackendEvent::PasskeyConfirmation`]
+    /// or [`BackendEvent::PasskeyFailed`].
+    fn submit_passkey_assertion(
+        &mut self,
+        _assertion_json: Vec<u8>,
+        _credential_id: Vec<u8>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("passkey assertion"))
+    }
+
+    /// Confirms the passkey verification code (the wire
+    /// `ConfirmPasskeyLink`), only at the confirmation
+    /// stage. The link then completes or fails.
+    fn confirm_passkey_link(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("passkey confirmation"))
+    }
+
+    /// Parks this session without unlinking it (the wire
+    /// `Shutdown`): the worker stops, the slot's session
+    /// store and archive stay on disk ready to resume,
+    /// the egui account-switch park. The demo backend
+    /// has no worker and parks as a no-op success only
+    /// through its own override; the default refuses.
+    fn park_session(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("park session"))
+    }
+
+    /// Every registered account slot on this device,
+    /// current included, labels only (never credentials):
+    /// the account switcher's roster. The demo backend
+    /// registers none beyond itself and answers empty.
+    fn account_slots(&self) -> Vec<AccountSlotInfo> {
+        Vec::new()
+    }
+
+    /// The slot this session runs on, when the backend
+    /// owns one. `None` in demo.
+    fn current_account_slot(&self) -> Option<String> {
+        None
     }
 
     /// Asks the backend for the About line and profile
@@ -5385,6 +5608,13 @@ impl BackendPort for DemoBackend {
         std::mem::take(&mut self.events)
     }
 
+    fn park_session(&mut self) -> BackendResult<()> {
+        // No worker stands behind the demo data; parking
+        // it for an account switch is a no-op the shell
+        // may always perform.
+        Ok(())
+    }
+
     /// The exact demo model, demo clock included, so demo
     /// renders and headless shots stay byte-stable.
     fn snapshot(&self) -> DemoModel {
@@ -6891,5 +7121,61 @@ mod tests {
         assert_eq!(BackendError::EmptyMessage.to_string(), "message body is empty");
         assert_eq!(BackendError::UnknownChat(ChatId(7)).to_string(), "unknown chat 7");
         assert!(BackendError::PinLimitReached.to_string().contains('3'));
+    }
+
+    #[test]
+    fn gpui_slots_stay_in_their_own_namespace() {
+        assert!(is_gpui_slot("gpui"));
+        assert!(is_gpui_slot("gpui-2"));
+        assert!(!is_gpui_slot("default"));
+        assert!(!is_gpui_slot("account-2"));
+        assert!(!is_gpui_slot("gpui-"));
+        assert!(!is_gpui_slot("gpui-x"));
+        assert_eq!(next_gpui_slot(&["gpui".to_owned()]), "gpui-2");
+        assert_eq!(
+            next_gpui_slot(&["gpui".to_owned(), "gpui-2".to_owned(), "gpui-4".to_owned()]),
+            "gpui-3"
+        );
+    }
+
+    #[test]
+    fn registry_parse_and_record_preserve_the_other_binary() {
+        let text = "default\tEgui Account\ngpui\tMain\ngpui-2\tWork\ngpui\tDupe\nbad line\n";
+        let slots = parse_gpui_registry(text);
+        assert_eq!(
+            slots,
+            [
+                AccountSlotInfo { id: "gpui".to_owned(), label: "Main".to_owned() },
+                AccountSlotInfo { id: "gpui-2".to_owned(), label: "Work".to_owned() },
+            ]
+        );
+        let recorded = record_registry_label(text, "gpui-2", "Work\tPhone");
+        assert!(recorded.starts_with("default\tEgui Account\n"));
+        assert!(recorded.contains("gpui-2\tWork Phone\n"));
+        assert_eq!(recorded.matches("gpui-2\t").count(), 1);
+        let added = record_registry_label(&recorded, "gpui-3", "New");
+        assert!(added.ends_with("gpui-3\tNew\n"));
+    }
+
+    #[test]
+    fn discover_slots_merges_registry_disk_and_current() {
+        let dir = std::env::temp_dir().join(format!("gpui-slots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for slot in ["gpui", "gpui-2", "default"] {
+            let slot_dir = dir.join("accounts").join(slot);
+            std::fs::create_dir_all(&slot_dir).unwrap();
+            std::fs::write(slot_dir.join("session.db"), b"x").unwrap();
+        }
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "gpui\tMain\ngpui-9\tGone\ndefault\tEgui\n",
+        )
+        .unwrap();
+        let slots = discover_gpui_slots(&dir, Some("gpui-3"));
+        let ids: Vec<&str> = slots.iter().map(|slot| slot.id.as_str()).collect();
+        assert_eq!(ids, ["gpui", "gpui-2", "gpui-3"]);
+        assert_eq!(slots[0].label, "Main");
+        assert_eq!(slots[1].label, "");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

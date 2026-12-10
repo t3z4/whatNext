@@ -24,7 +24,7 @@ use libwebauthn::UvUpdate;
 const MAX_ATTEMPTS: u32 = 3;
 
 /// The `libwebauthn`-backed assertion engine.
-pub(crate) struct LibWebAuthnEngine;
+pub struct LibWebAuthnEngine;
 
 impl AssertionEngine for LibWebAuthnEngine {
     fn get_assertion(

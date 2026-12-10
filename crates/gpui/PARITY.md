@@ -4486,3 +4486,111 @@ Main and staging are never touched. PR #624 stays draft.
   lane entries above name, none of it re-proven by
   this gate, which proves the seams and the paint
   layout only.
+- Batch 28 auth lane (branch `feat/gpui-auth28`, base
+  `e41748a`): the surface map A12 cluster wired end to
+  end, no anatomy or wording invented; every flow
+  follows the egui shell that already sliced native.
+  - Pairing code: the phone form seeds from the shared
+    country table (moved to `core::countries`, the egui
+    file is a shim), locale country preselected with
+    the egui Indonesia fallback, picker search filters
+    the full roster, typed number edits through the
+    shell text seam, and Next dispatches the wire
+    `ConnectPairCode` with the composed digits. The
+    `PairCode` answer lands on the standing tiles; the
+    egui three-minute expiry sweep retires a stale code
+    and names the expiry once. An empty number refuses
+    in the connect strings before any dispatch; the
+    demo backend refuses and invents no code.
+  - Passkey: the ceremony extracted to the shared
+    `crates/passkey` (request parsing, Linux
+    `libwebauthn` engine, assertion assembly, ceremony
+    slot and channel bridge; the egui paths are shims,
+    its tests moved with it). `PasskeyRequired` arms
+    the standing gate and retires any stale ceremony,
+    the transport choice starts the ceremony thread
+    with the platform engine, progress and the PIN
+    prompt paint through the standing snapshot, the
+    PIN draft is digits-only, masked, wiped on answer
+    or cancel and never stored, a produced assertion
+    submits only while its gate stands (the live
+    adapter latches the stage and refuses a stale
+    submit or confirm), `PasskeyConfirmation` shows
+    the code or confirms at once under
+    `skip_handoff_ux`, and `PasskeyFailed` settles in
+    the egui stage words without unsettling a linked
+    session. Off Linux the engine fails honestly, the
+    egui standing.
+  - Multi-account: the switcher lists this binary's
+    stored slots from the shared registry labels plus
+    the slot directories holding a session store,
+    current included, unlabelled slots painting the
+    stored-account words. Switch parks the running
+    session (`Shutdown`, never the unlinking
+    disconnect) and respawns the named slot through
+    the host factory; add account pairs fresh in a
+    fresh `gpui-<n>` slot with the parked account as
+    the way back, and Back cancels back to it. The
+    registry write preserves every other line. One
+    recorded deviation from the egui roster: this
+    binary keeps its own slot namespace (`gpui`,
+    `gpui-<n>`) inside the shared data directory and
+    never lists or opens the egui binary's `default`
+    or `account-<n>` slots, so the two binaries can
+    never run one session store at once; accounts
+    added in one shell do not appear in the other.
+  - Crash, bug report, demo, quit: the wire `Crashed`
+    lands in the bug log and the crash dialog over
+    whatever stands, restart offered only when the
+    supervisor budget was spent, a restarted worker
+    re-pairs behind the dialog and its fresh QR
+    dismisses it. Report opens a prefilled issue over
+    scrubbed text and settles the entry the egui way
+    (crash dismisses, error moves to Reported);
+    report-all bundles the visible entries. Try demo
+    parks the live slot and exit resumes it; a plain
+    demo launch exits to the connect screen naming
+    the demo state. Quit quits. Start fresh confirms
+    in the egui wording first, then the host sets the
+    slot's session store and archive aside (moved,
+    never deleted) and spawns it empty, scoped to
+    this binary's slot. A failed respawn connect parks
+    on the failed phase with the inline start error.
+  - i18n: the connect strings table gains its full
+    Indonesian half (egui catalog wording copied where
+    a key exists, authored in the same voice where the
+    GPUI surface folds elsewhere), exhaustive by
+    construction so a new field cannot silently paint
+    English; the start-fresh confirm joins the core
+    tables from the catalogs, key-identical. The
+    `unavailable` toast sentence and its action names
+    stay English, the standing A18 remainder.
+  - Shots: connect-code, connect-passkey and
+    crash-dialog join in both schemes (the pairing
+    code and crash summary are labelled fixtures
+    painting anatomy, never a real link), and the
+    connect screen joins the Indonesian pass.
+  - Gate on the lane box (folk-upstash-auth28,
+    keen-catfish-56109, created for this lane after
+    the assigned box refused resume, tree transferred
+    as a binary patch from `e41748a` with the gzip
+    sha256 verified identical local and box before
+    applying): fmt clean, clippy `--all-targets
+  -D warnings` clean for gpui-app in both
+  configurations (default and `headless-shots`) and
+  for passkey, core and app, 599 gpui-app tests
+  passed in both configurations (590 at batch 26;
+  1 ignored capture with the feature, 2 ignored doc
+  tests), 14 passkey tests, 274 core tests, 1676 app
+  tests with 5 ignored (the passkey suite now counts
+  under its own crate), and the capture wrote 96 PNG
+  (88 before: connect-code, connect-passkey and
+  crash-dialog in both schemes, plus the connect
+  screen in Indonesian in both schemes) with
+  `missing_tiles=0` on every shot. Still UNVERIFIED: a live
+    pairing code, passkey ceremony and account switch
+    against a real linked account (no QR scan or live
+    session in this lane), the authenticator transports
+    on real hardware, the connect and crash paint in a
+    real GPU window, and Windows or macOS runtime of
+    the slot respawn and quit paths.

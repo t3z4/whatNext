@@ -2876,6 +2876,51 @@ impl ConnectState {
         self.phase = ConnectPhase::Failed(message);
     }
 
+    /// The wire passkey failure, worded by stage exactly
+    /// as the egui gate settles it: verification
+    /// (`continuation`) and assertion failures read
+    /// differently, and a linked session is never
+    /// unsettled by a late failure.
+    pub fn passkey_failed_stage(&mut self, message: &str, continuation: bool) {
+        if self.phase.is_linked() {
+            return;
+        }
+        let stage = if continuation {
+            "Passkey confirmation failed"
+        } else {
+            "Passkey verification failed"
+        };
+        self.passkey_failed(format!("{stage}: {message}"));
+    }
+
+    /// The standing pairing code expired unscanned
+    /// (the egui three-minute sweep): the code retires
+    /// and the phase leaves CodeReady with it, back to
+    /// the pre-code waiting state, so the tiles never
+    /// keep painting a dead code as live and the panel
+    /// returns to the request form. A code held under a
+    /// terminal phase expires without rewriting it.
+    /// Returns whether a code was standing.
+    pub fn code_expired(&mut self) -> bool {
+        if self.pair_code.is_none() || self.phase.is_linked() {
+            return false;
+        }
+        self.pair_code = None;
+        if self.phase == ConnectPhase::CodeReady {
+            self.phase = ConnectPhase::WaitingQr;
+        }
+        true
+    }
+
+    /// The backend worker crashed: pairing secrets
+    /// retire and the phase names the crash. A restarted
+    /// worker re-pairs or restores on its own; the shell
+    /// offers restart only when the budget is spent.
+    pub fn crashed(&mut self, summary: String) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Crashed(summary);
+    }
+
     /// The link completed. Every pairing secret retires
     /// with it.
     pub fn linked(&mut self) {
@@ -3974,5 +4019,47 @@ mod tests {
         assert_eq!(dropped.staged.len(), 1);
         assert_eq!(dropped.refused[0].refusal, AttachRefusal::NotAFile);
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn pair_code_expiry_retires_the_code_and_phase() {
+        let mut connect = ConnectState::default();
+        assert!(!connect.code_expired());
+        assert!(connect.code_ready("ABCD-1234".to_owned()));
+        assert_eq!(connect.phase, ConnectPhase::CodeReady);
+        assert!(connect.code_expired());
+        assert_eq!(connect.pair_code, None);
+        assert_eq!(connect.phase, ConnectPhase::WaitingQr);
+        assert!(!connect.code_expired());
+    }
+
+    #[test]
+    fn crash_and_passkey_failure_settle_by_stage() {
+        let mut connect = ConnectState::default();
+        assert!(connect.passkey_required("{}".to_owned()));
+        connect.passkey_failed_stage("no credential", false);
+        assert_eq!(
+            connect.phase,
+            ConnectPhase::Failed("Passkey verification failed: no credential".to_owned())
+        );
+        assert_eq!(connect.passkey, None);
+        let mut confirm = ConnectState::default();
+        assert!(confirm.passkey_required("{}".to_owned()));
+        confirm.passkey_failed_stage("mismatch", true);
+        assert_eq!(
+            confirm.phase,
+            ConnectPhase::Failed("Passkey confirmation failed: mismatch".to_owned())
+        );
+        let mut linked = ConnectState::default();
+        linked.linked();
+        linked.passkey_failed_stage("late", false);
+        assert_eq!(linked.phase, ConnectPhase::Linked);
+        let mut crashed = ConnectState::default();
+        assert!(crashed.qr_received("payload".to_owned()));
+        crashed.crashed("worker died".to_owned());
+        assert_eq!(crashed.phase, ConnectPhase::Crashed("worker died".to_owned()));
+        assert_eq!(crashed.qr_payload, None);
+        assert!(crashed.restart_pairing());
+        assert_eq!(crashed.phase, ConnectPhase::Starting);
     }
 }

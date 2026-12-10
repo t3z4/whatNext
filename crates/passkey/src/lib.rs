@@ -5,7 +5,7 @@
 //! The protocol library deliberately stops at the ceremony
 //! boundary: it hands the app the server's
 //! `PublicKeyCredentialRequestOptions` JSON (see
-//! [`crate::passkey::PasskeyStage::AwaitingAssertion`]) and accepts
+//! [PasskeyStage::AwaitingAssertion]) and accepts
 //! a finished assertion through
 //! `BackendCommand::SubmitPasskeyAssertion`. Producing that
 //! assertion is this module's job.
@@ -61,7 +61,7 @@ const DEFAULT_RP_ID: &str = "web.whatsapp.com";
 /// Which authenticator transport the user picked for one
 /// ceremony.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PasskeyTransport {
+pub enum PasskeyTransport {
     /// A FIDO2 security key, over USB HID first and Bluetooth
     /// LE second.
     SecurityKey,
@@ -74,7 +74,7 @@ pub(crate) enum PasskeyTransport {
 /// WebAuthn user-verification requirement, mirrored from the
 /// server's request options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UserVerification {
+pub enum UserVerification {
     Required,
     Preferred,
     Discouraged,
@@ -85,20 +85,20 @@ pub(crate) enum UserVerification {
 /// engine parses it again itself, and reformatting it could
 /// change what gets signed.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PasskeyRequest {
+pub struct PasskeyRequest {
     /// Server challenge, base64url-decoded.
-    pub(crate) challenge: Vec<u8>,
+    pub challenge: Vec<u8>,
     /// Relying-party id the authenticator must sign for.
-    pub(crate) rp_id: Option<String>,
+    pub rp_id: Option<String>,
     /// Allowed credential ids, base64url-decoded; empty means
     /// the credential is discoverable on the authenticator.
-    pub(crate) allow_credentials: Vec<Vec<u8>>,
+    pub allow_credentials: Vec<Vec<u8>>,
     /// The server's user-verification requirement.
-    pub(crate) user_verification: UserVerification,
+    pub user_verification: UserVerification,
     /// Ceremony timeout from the server, when it set one.
-    pub(crate) timeout: Option<Duration>,
+    pub timeout: Option<Duration>,
     /// The server's options JSON, verbatim.
-    pub(crate) raw_options_json: String,
+    pub raw_options_json: String,
 }
 
 impl PasskeyRequest {
@@ -107,7 +107,7 @@ impl PasskeyRequest {
     /// library applies: a malformed field is an error, never a
     /// silently weakened request (a dropped allow-list entry
     /// would turn a named credential into a discoverable one).
-    pub(crate) fn parse(json: &str) -> Result<Self, PasskeyFailure> {
+    pub fn parse(json: &str) -> Result<Self, PasskeyFailure> {
         let invalid = |why: &str| PasskeyFailure::InvalidOptions(why.to_owned());
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|e| invalid(&e.to_string()))?;
@@ -174,7 +174,7 @@ impl PasskeyRequest {
     /// server's, or WhatsApp's when the server left the WebAuthn
     /// default in place.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub(crate) fn effective_rp_id(&self) -> &str {
+    pub fn effective_rp_id(&self) -> &str {
         self.rp_id.as_deref().unwrap_or(DEFAULT_RP_ID)
     }
 
@@ -183,13 +183,13 @@ impl PasskeyRequest {
     /// pairing flow, so the origin is derived from that rpId,
     /// never from caller or user input.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub(crate) fn origin(&self) -> String {
+    pub fn origin(&self) -> String {
         format!("https://{}", self.effective_rp_id())
     }
 
     /// The ceremony budget: the server's timeout when it set
     /// one, the library-scale default otherwise.
-    pub(crate) fn budget(&self) -> Duration {
+    pub fn budget(&self) -> Duration {
         self.timeout.unwrap_or(DEFAULT_TIMEOUT)
     }
 }
@@ -219,7 +219,7 @@ fn encode_b64url(bytes: &[u8]) -> String {
 /// construction; every interpolated value is base64url or a
 /// fixed literal, so no escaping question arises.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) fn assemble_assertion_json(
+pub fn assemble_assertion_json(
     credential_id: &[u8],
     client_data_json: &[u8],
     authenticator_data: &[u8],
@@ -243,11 +243,11 @@ pub(crate) fn assemble_assertion_json(
 /// A finished assertion, ready for
 /// `BackendCommand::SubmitPasskeyAssertion`.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ProducedAssertion {
+pub struct ProducedAssertion {
     /// The WhatsApp-shaped assertion JSON.
-    pub(crate) assertion_json: Vec<u8>,
+    pub assertion_json: Vec<u8>,
     /// The raw credential id bytes.
-    pub(crate) credential_id: Vec<u8>,
+    pub credential_id: Vec<u8>,
 }
 
 /// Why a ceremony ended without an assertion. Each variant
@@ -255,7 +255,7 @@ pub(crate) struct ProducedAssertion {
 /// with; the connect panel never has to invent a reason.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) enum PasskeyFailure {
+pub enum PasskeyFailure {
     /// The user cancelled (at the PIN prompt, or the
     /// authenticator reported the cancellation).
     Cancelled,
@@ -281,7 +281,7 @@ impl PasskeyFailure {
     /// The sentence the link status settles with, after the
     /// "Passkey verification failed: " prefix the gate already
     /// uses for server-side failures.
-    pub(crate) fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         match self {
             Self::Cancelled => "the passkey check was cancelled".to_owned(),
             Self::NoAuthenticator => {
@@ -305,7 +305,7 @@ impl PasskeyFailure {
 /// Why the authenticator is asking for a PIN.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) enum PinReason {
+pub enum PinReason {
     /// The relying party (WhatsApp) required a PIN.
     RelyingPartyRequest,
     /// The authenticator's own policy requires one.
@@ -326,21 +326,21 @@ pub(crate) enum PinReason {
 /// string the panel collects; it travels back over a one-shot
 /// channel and is dropped with the ceremony.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PinPrompt {
+pub struct PinPrompt {
     /// True when the key has no PIN and this answer SETS one,
     /// false when it enters the existing PIN.
-    pub(crate) set_new: bool,
+    pub set_new: bool,
     /// Why the PIN is being asked for.
-    pub(crate) reason: PinReason,
+    pub reason: PinReason,
     /// PIN attempts left in total, when the authenticator
     /// reported them.
-    pub(crate) attempts_left: Option<u32>,
+    pub attempts_left: Option<u32>,
 }
 
 /// Progress the ceremony reports while it runs.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) enum CeremonyEvent {
+pub enum CeremonyEvent {
     /// Looking for an authenticator on the chosen transport.
     Searching,
     /// The authenticator is waiting for a touch (or a
@@ -367,7 +367,7 @@ pub(crate) enum CeremonyEvent {
 /// production implementation bridges to the connect panel over
 /// channels; tests script it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) trait CeremonyUi: Send + Sync {
+pub trait CeremonyUi: Send + Sync {
     /// Reports a progress event. Never blocks.
     fn event(&self, event: CeremonyEvent);
     /// Asks for a PIN and waits for the answer. `None` means
@@ -377,7 +377,7 @@ pub(crate) trait CeremonyUi: Send + Sync {
 }
 
 /// The assertion engine seam: one ceremony per call.
-pub(crate) trait AssertionEngine: Send {
+pub trait AssertionEngine: Send {
     /// Runs the ceremony for `request` over `transport`,
     /// reporting progress and collecting PINs through `ui`.
     fn get_assertion(
@@ -393,7 +393,7 @@ pub(crate) trait AssertionEngine: Send {
 /// can never run. Also exercised by tests on every platform,
 /// so the stub itself is always type-checked.
 #[cfg(any(not(target_os = "linux"), test))]
-pub(crate) struct UnsupportedEngine;
+pub struct UnsupportedEngine;
 
 #[cfg(any(not(target_os = "linux"), test))]
 impl AssertionEngine for UnsupportedEngine {
@@ -412,7 +412,7 @@ impl AssertionEngine for UnsupportedEngine {
 }
 
 /// The production engine for this platform.
-pub(crate) fn platform_engine() -> Box<dyn AssertionEngine> {
+pub fn platform_engine() -> Box<dyn AssertionEngine> {
     #[cfg(target_os = "linux")]
     {
         Box::new(engine::LibWebAuthnEngine)
@@ -430,7 +430,7 @@ pub(crate) fn platform_engine() -> Box<dyn AssertionEngine> {
 /// can swap its card content without disturbing the QR/code
 /// state underneath.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum PasskeyStage {
+pub enum PasskeyStage {
     /// The server presented WebAuthn request options; an
     /// assertion from the authenticator holding the account's
     /// passkey is still outstanding. The options JSON is kept
@@ -452,7 +452,7 @@ pub(crate) enum PasskeyStage {
 /// One message from a running ceremony to the session that
 /// owns it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) enum CeremonyMessage {
+pub enum CeremonyMessage {
     /// A progress event.
     Event(CeremonyEvent),
     /// A PIN answer is owed. The reply sender is answered
@@ -468,17 +468,17 @@ pub(crate) enum CeremonyMessage {
 }
 
 /// A PIN prompt the panel has not answered yet.
-pub(crate) struct PendingPin {
+pub struct PendingPin {
     /// What is being asked, and why.
-    pub(crate) prompt: PinPrompt,
+    pub prompt: PinPrompt,
     /// Where the answer goes; dropping it cancels the PIN at
     /// the engine, which is how a retired prompt unwinds.
-    pub(crate) reply: std::sync::mpsc::SyncSender<Option<String>>,
+    pub reply: std::sync::mpsc::SyncSender<Option<String>>,
 }
 
 /// The panel-visible phase of a running ceremony.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CeremonyPhase {
+pub enum CeremonyPhase {
     /// The ceremony thread has started; nothing reported yet.
     Starting,
     /// Looking for a security key.
@@ -506,28 +506,28 @@ pub(crate) enum CeremonyPhase {
 /// beside the passkey stage on the live session; `Default` is
 /// the idle state every session literal starts from.
 #[derive(Default)]
-pub(crate) struct CeremonySlot {
+pub struct CeremonySlot {
     /// The current phase, when a ceremony is running.
-    pub(crate) phase: Option<CeremonyPhase>,
+    pub phase: Option<CeremonyPhase>,
     /// The PIN prompt awaiting an answer, when one is.
-    pub(crate) pin_prompt: Option<PendingPin>,
+    pub pin_prompt: Option<PendingPin>,
     /// The phone transport's QR matrix, once reported.
-    pub(crate) hybrid_qr: Option<backend::QrMatrix>,
+    pub hybrid_qr: Option<backend::QrMatrix>,
     /// The panel's PIN field draft. Cleared when the prompt is
     /// answered and whenever the ceremony ends; never stored
     /// anywhere else.
-    pub(crate) pin_draft: String,
+    pub pin_draft: String,
     /// The ceremony's message inbox, while it runs.
-    pub(crate) inbox: Option<std::sync::mpsc::Receiver<CeremonyMessage>>,
+    pub inbox: Option<std::sync::mpsc::Receiver<CeremonyMessage>>,
     /// An assertion was produced and submitted; the gate is
     /// waiting for the server's verdict. Blocks a second
     /// ceremony start under the same gate.
-    pub(crate) submitted: bool,
+    pub submitted: bool,
 }
 
 impl CeremonySlot {
     /// Whether a ceremony is running (started, not finished).
-    pub(crate) fn is_running(&self) -> bool {
+    pub fn is_running(&self) -> bool {
         self.inbox.is_some()
     }
 
@@ -535,7 +535,7 @@ impl CeremonySlot {
     /// (the thread's later sends fail silently), a pending PIN
     /// prompt drops (cancelling the PIN at the engine), and the
     /// draft is wiped. `submitted` is the caller's to manage.
-    pub(crate) fn retire(&mut self) {
+    pub fn retire(&mut self) {
         self.phase = None;
         self.pin_prompt = None;
         self.hybrid_qr = None;
@@ -550,7 +550,7 @@ impl CeremonySlot {
 /// (ceremony) thread until the panel answers or the wait
 /// budget runs out.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) struct ChannelUi {
+pub struct ChannelUi {
     tx: std::sync::mpsc::Sender<CeremonyMessage>,
     wake: Arc<dyn Fn() + Send + Sync>,
     pin_wait: Duration,
@@ -560,7 +560,7 @@ impl ChannelUi {
     /// Builds the bridge over the ceremony's message channel.
     /// `pin_wait` bounds how long a PIN prompt may go
     /// unanswered before the ceremony cancels itself.
-    pub(crate) fn new(
+    pub fn new(
         tx: std::sync::mpsc::Sender<CeremonyMessage>,
         wake: Arc<dyn Fn() + Send + Sync>,
         pin_wait: Duration,
