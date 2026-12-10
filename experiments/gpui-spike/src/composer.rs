@@ -1672,8 +1672,7 @@ mod tests {
 
     #[test]
     fn undo_redo_and_history_limit() {
-        let mut config = ComposerConfig::default();
-        config.undo_limit = 2;
+        let config = ComposerConfig { undo_limit: 2, ..Default::default() };
         let mut composer = ComposerState::with_config(config);
         composer.insert_text("one");
         composer.insert_text(" two");
@@ -1885,8 +1884,10 @@ mod tests {
 
     #[test]
     fn grapheme_cap_truncates_on_cluster_boundary() {
-        let mut config = ComposerConfig::default();
-        config.max_graphemes = Some(3);
+        let config = ComposerConfig {
+            max_graphemes: Some(3),
+            ..Default::default()
+        };
         let mut composer = ComposerState::with_config(config);
         composer.insert_text("ab\u{1f600}cd");
         assert_eq!(composer.text(), "ab\u{1f600}");

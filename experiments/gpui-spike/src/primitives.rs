@@ -931,6 +931,7 @@ pub fn surface(theme: Theme) -> Div {
 /// One menu row at the standard metrics. `context` switches to
 /// the measured context-menu anatomy (41 pt row, label at 52 pt,
 /// wash mixed off the context fill).
+#[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     theme: Theme,
     item: &MenuItem,
@@ -1105,6 +1106,7 @@ pub enum DialogAction {
 /// accent (danger only when the action itself is destructive).
 /// Fills its parent; the caller renders it as the top layer and
 /// feeds Escape through [`DialogState`].
+#[allow(clippy::too_many_arguments)]
 pub fn dialog<T: 'static>(
     theme: Theme,
     title: &str,
@@ -1193,6 +1195,7 @@ pub fn dialog<T: 'static>(
 /// in flow. The caller anchors the list as a popover when the
 /// surface needs to escape its parent; the state and handler
 /// contract stay the same.
+#[allow(clippy::too_many_arguments)]
 pub fn combobox<T: 'static>(
     theme: Theme,
     state: &ComboboxState,

@@ -493,7 +493,7 @@ pub fn synthetic_bubble_heights(count: usize, seed: u64) -> Vec<f32> {
                 0..=4 => 34.0,                             // one line
                 5..=7 => 34.0 + (state % 4) as f32 * 19.0 + jitter, // wrapped text
                 8 => 92.0,                                 // reply quote
-                _ => 240.0 + (state % 5) as f32 * 36.0 + jitter,    // media
+                _ => 234.0 + (state % 5) as f32 * 36.0 + jitter,    // media
             }
         })
         .collect()

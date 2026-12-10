@@ -1,3 +1,7 @@
+// Modules land ahead of shell wiring during the rewrite; dead code
+// warnings return once every surface is wired.
+#![allow(dead_code)]
+
 use gpui::{div, prelude::*, px, rgb, App, Context, QuitMode, Window, WindowOptions};
 use std::time::Instant;
 
