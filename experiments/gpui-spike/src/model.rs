@@ -342,13 +342,8 @@ impl DemoModel {
         alya.favorite = true;
         alya.unread_count = 2;
 
-        let mut studio = Chat::new(
-            2,
-            "Studio Slicing",
-            ChatKind::Group,
-            "Alya, Bimo, Citra, You",
-            at(3, 17, 5),
-        );
+        let mut studio =
+            Chat::new(2, "Studio Slicing", ChatKind::Group, "Alya, Bimo, Citra, You", at(3, 17, 5));
         studio.pinned = true;
         studio.unread_count = 5;
 
@@ -364,13 +359,8 @@ impl DemoModel {
         let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
         citra.unread_count = 1;
 
-        let mut family = Chat::new(
-            5,
-            "Keluarga",
-            ChatKind::Group,
-            "Ibu, Ayah, Dimas, You",
-            at(2, 20, 14),
-        );
+        let mut family =
+            Chat::new(5, "Keluarga", ChatKind::Group, "Ibu, Ayah, Dimas, You", at(2, 20, 14));
         family.muted = true;
         family.unread_count = 12;
 
@@ -805,11 +795,8 @@ impl DemoModel {
     /// Messages of one chat, oldest first.
     #[must_use]
     pub fn messages_for(&self, chat_id: ChatId) -> Vec<&Message> {
-        let mut messages: Vec<&Message> = self
-            .messages
-            .iter()
-            .filter(|message| message.chat_id == chat_id)
-            .collect();
+        let mut messages: Vec<&Message> =
+            self.messages.iter().filter(|message| message.chat_id == chat_id).collect();
         messages.sort_by_key(|message| (message.sent_at, message.id));
         messages
     }
@@ -927,11 +914,8 @@ impl DemoModel {
     pub fn toggle_reaction(&mut self, id: MessageId, reaction: char) -> bool {
         match self.messages.iter_mut().find(|m| m.id == id) {
             Some(message) => {
-                message.reaction = if message.reaction == Some(reaction) {
-                    None
-                } else {
-                    Some(reaction)
-                };
+                message.reaction =
+                    if message.reaction == Some(reaction) { None } else { Some(reaction) };
                 true
             }
             None => false,
@@ -972,10 +956,7 @@ impl DemoModel {
 
     #[must_use]
     pub fn unseen_status_count(&self) -> usize {
-        self.statuses
-            .iter()
-            .filter(|status| !status.seen && !status.author_muted)
-            .count()
+        self.statuses.iter().filter(|status| !status.seen && !status.author_muted).count()
     }
 
     pub fn mark_status_seen(&mut self, id: StatusId) -> bool {
@@ -1051,10 +1032,7 @@ impl DemoModel {
 
     #[must_use]
     pub fn missed_call_count(&self) -> usize {
-        self.calls
-            .iter()
-            .filter(|call| call.direction == CallDirection::Missed)
-            .count()
+        self.calls.iter().filter(|call| call.direction == CallDirection::Missed).count()
     }
 
     // -- settings --------------------------------------------------------------

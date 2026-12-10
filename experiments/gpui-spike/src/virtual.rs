@@ -55,11 +55,7 @@ pub struct Window {
 
 impl Window {
     fn empty(total_height: f64) -> Self {
-        Self {
-            range: 0..0,
-            offset_top: 0.0,
-            total_height,
-        }
+        Self { range: 0..0, offset_top: 0.0, total_height }
     }
 
     /// Height of the bottom spacer: content below the rendered range.
@@ -124,10 +120,7 @@ pub struct UniformList {
 impl UniformList {
     #[must_use]
     pub fn new(count: usize, row_height: f32) -> Self {
-        Self {
-            count,
-            row_height: sane_height(row_height, 1.0),
-        }
+        Self { count, row_height: sane_height(row_height, 1.0) }
     }
 
     #[must_use]
@@ -176,11 +169,7 @@ impl UniformList {
         let start = ((top / row) as usize).min(self.count);
         let end = (bottom / row).ceil() as usize;
         let end = end.clamp(start, self.count);
-        Window {
-            offset_top: start as f64 * row,
-            range: start..end,
-            total_height: total,
-        }
+        Window { offset_top: start as f64 * row, range: start..end, total_height: total }
     }
 
     #[must_use]
@@ -226,10 +215,8 @@ impl VariableList {
     #[must_use]
     pub fn from_heights(heights: impl IntoIterator<Item = f32>, estimated_height: f32) -> Self {
         let estimated_height = sane_height(estimated_height, 1.0);
-        let heights: Vec<f32> = heights
-            .into_iter()
-            .map(|height| sane_height(height, estimated_height))
-            .collect();
+        let heights: Vec<f32> =
+            heights.into_iter().map(|height| sane_height(height, estimated_height)).collect();
         let count = heights.len();
         Self {
             heights,
@@ -318,11 +305,7 @@ impl VariableList {
         if self.heights.is_empty() || viewport_height <= 0.0 {
             return Window::empty(total);
         }
-        let overscan = if overscan_px.is_finite() {
-            overscan_px.max(0.0)
-        } else {
-            0.0
-        };
+        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
         let scroll_top = sane_scroll(scroll_top).min(total);
         let top = (scroll_top - overscan).max(0.0);
         let bottom = (scroll_top + viewport_height + overscan).min(total);
@@ -331,22 +314,12 @@ impl VariableList {
         let start = if top >= total {
             self.heights.len()
         } else {
-            self.prefix
-                .partition_point(|&sum| sum <= top)
-                .saturating_sub(1)
-                .min(self.heights.len())
+            self.prefix.partition_point(|&sum| sum <= top).saturating_sub(1).min(self.heights.len())
         };
         // First item whose top edge is at or below `bottom`.
-        let end = self
-            .prefix
-            .partition_point(|&sum| sum < bottom)
-            .clamp(start, self.heights.len());
+        let end = self.prefix.partition_point(|&sum| sum < bottom).clamp(start, self.heights.len());
 
-        Window {
-            offset_top: self.prefix[start],
-            range: start..end,
-            total_height: total,
-        }
+        Window { offset_top: self.prefix[start], range: start..end, total_height: total }
     }
 
     pub fn clamp_scroll(&mut self, scroll_top: f64, viewport_height: f64) -> f64 {
@@ -436,17 +409,10 @@ impl VariableList {
     pub fn splice(&mut self, start: usize, delete_count: usize, insert_count: usize) -> f64 {
         let start = start.min(self.heights.len());
         let end = start.saturating_add(delete_count).min(self.heights.len());
-        let removed: f64 = self.heights[start..end]
-            .iter()
-            .map(|&height| f64::from(height))
-            .sum();
+        let removed: f64 = self.heights[start..end].iter().map(|&height| f64::from(height)).sum();
         let inserted = insert_count as f64 * f64::from(self.estimated_height);
-        self.heights.splice(
-            start..end,
-            std::iter::repeat_n(self.estimated_height, insert_count),
-        );
-        self.measured
-            .splice(start..end, std::iter::repeat_n(false, insert_count));
+        self.heights.splice(start..end, std::iter::repeat_n(self.estimated_height, insert_count));
+        self.measured.splice(start..end, std::iter::repeat_n(false, insert_count));
         self.prefix.resize(self.heights.len() + 1, 0.0);
         self.mark_dirty(start);
         inserted - removed
@@ -464,10 +430,7 @@ impl VariableList {
     /// Pin the current scroll position to the item under it.
     pub fn anchor_at(&mut self, scroll_top: f64) -> Option<ScrollAnchor> {
         let index = self.index_at_offset(scroll_top)?;
-        Some(ScrollAnchor {
-            index,
-            offset_in_item: sane_scroll(scroll_top) - self.prefix[index],
-        })
+        Some(ScrollAnchor { index, offset_in_item: sane_scroll(scroll_top) - self.prefix[index] })
     }
 
     /// Scroll position that puts the anchored item back where it was.
@@ -476,9 +439,7 @@ impl VariableList {
             return 0.0;
         }
         let index = anchor.index.min(self.heights.len() - 1);
-        let within = anchor
-            .offset_in_item
-            .clamp(0.0, f64::from(self.heights[index]));
+        let within = anchor.offset_in_item.clamp(0.0, f64::from(self.heights[index]));
         let target = self.offset_of(index) + within;
         self.clamp_scroll(target, viewport_height)
     }
@@ -492,10 +453,7 @@ impl VariableList {
         viewport_height: f64,
     ) -> f64 {
         self.scroll_for_anchor(
-            ScrollAnchor {
-                index: anchor.index + prepended,
-                ..anchor
-            },
+            ScrollAnchor { index: anchor.index + prepended, ..anchor },
             viewport_height,
         )
     }
@@ -531,10 +489,10 @@ pub fn synthetic_bubble_heights(count: usize, seed: u64) -> Vec<f32> {
             state ^= state >> 7;
             state ^= state << 17;
             match state % 10 {
-                0..=4 => 34.0,                       // one line
+                0..=4 => 34.0,                             // one line
                 5..=7 => 34.0 + (state % 4) as f32 * 19.0, // wrapped text
-                8 => 92.0,                           // reply quote
-                _ => 240.0 + (state % 5) as f32 * 36.0, // media
+                8 => 92.0,                                 // reply quote
+                _ => 240.0 + (state % 5) as f32 * 36.0,    // media
             }
         })
         .collect()
@@ -573,20 +531,11 @@ pub fn benchmark_window_queries(
     let started = Instant::now();
     let mut checksum = 0usize;
     for step in 0..iterations {
-        let fraction = if iterations <= 1 {
-            0.0
-        } else {
-            step as f64 / (iterations - 1) as f64
-        };
+        let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
         let window = list.window(total * fraction, viewport_height, overscan_px);
         checksum += black_box(window.range.end - window.range.start);
     }
-    BenchReport {
-        items: list.len(),
-        iterations,
-        elapsed: started.elapsed(),
-        checksum,
-    }
+    BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
 }
 
 #[cfg(test)]
