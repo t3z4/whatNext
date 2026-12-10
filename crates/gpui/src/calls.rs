@@ -76,10 +76,11 @@
 //! action tiles, a fetch in flight renders loading rows
 //! and never the empty text, a failure says so with its
 //! retry, and a participant with no frame keeps the avatar
-//! tile. The video action is offered only while
-//! [`CallsProps::camera_available`]: the egui shell hides
-//! it on Windows, where no camera capture exists, and
-//! offering it would promise a camera that can never open.
+//! tile. Favorite, picker and detail rows always carry the
+//! video action beside the voice action, the native row
+//! anatomy; [`CallsProps::camera_available`] gates only the
+//! in-call stage camera disc, and a video tap the caller
+//! cannot serve stops honestly there, never as a fake call.
 //!
 //! Theme, icons, i18n and a11y ride the shared facades:
 //! every color is a [`Theme`] token (the only raw values
@@ -139,6 +140,9 @@ pub const PICKER_ROW_H: f32 = 44.0;
 /// Favorites rows shown before See all (egui
 /// `FAVORITES_COLLAPSED`).
 pub const FAVORITES_COLLAPSED: usize = 3;
+/// Trailing call actions on a favorite row, in native
+/// order: video beside voice, never voice alone.
+pub const FAVORITE_CALL_KINDS: [CallKind; 2] = [CallKind::Video, CallKind::Voice];
 /// In-call control disc diameter (egui `CALL_DISC`).
 pub const DISC: f32 = 56.0;
 /// Stage identity avatar diameter (egui
@@ -2480,8 +2484,9 @@ pub struct CallsProps<'a> {
     /// the caller enforces it, the surfaces paint the same.
     pub live_mode: bool,
     /// A camera can open on this machine. While false the
-    /// video action is not offered anywhere (the Windows
-    /// rule) and the camera disc leaves the stage row.
+    /// camera disc leaves the in-call stage row; the video
+    /// call action on list rows stands regardless, as
+    /// native paints it.
     pub camera_available: bool,
     /// Caller's clock, unix seconds, for relative days.
     pub now_unix: i64,
@@ -2500,12 +2505,6 @@ impl<'a> CallsProps<'a> {
     #[must_use]
     pub fn contact(&self, id: &str) -> Option<&'a Contact> {
         self.contacts.iter().find(|c| c.id == id)
-    }
-
-    /// Whether the video action may be offered.
-    #[must_use]
-    pub const fn offers_video(&self) -> bool {
-        self.camera_available
     }
 }
 
@@ -3350,9 +3349,8 @@ fn favorites_page<T: 'static>(
 }
 
 /// One favorite row: avatar, name, video and voice discs
-/// at the trailing edge (voice alone without a camera).
-/// The row body opens the chat; the discs start real
-/// calls.
+/// at the trailing edge. The row body opens the chat; the
+/// discs start real calls.
 fn favorite_row<T: 'static>(
     props: &CallsProps<'_>,
     contact: &Contact,
@@ -3395,30 +3393,20 @@ fn favorite_row<T: 'static>(
                 .text_color(colors.text_primary.gpui())
                 .child(contact.name.clone()),
         );
-    if props.offers_video() {
+    for kind in FAVORITE_CALL_KINDS {
         row = row.child(call_disc_button(
             props,
-            ("calls-favorite-video", position),
-            CallKind::Video,
+            ("calls-favorite-call", position * 2 + usize::from(kind.is_video())),
+            kind,
             &contact.name,
-            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
+            CallsAction::StartCall { peer_id: peer_id.clone(), kind },
             cx,
             on_action,
         ));
     }
-    row = row
-        .child(call_disc_button(
-            props,
-            ("calls-favorite-voice", position),
-            CallKind::Voice,
-            &contact.name,
-            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Voice },
-            cx,
-            on_action,
-        ))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, CallsAction::OpenChat(peer_id.clone()), cx);
-        }));
+    row = row.on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, CallsAction::OpenChat(peer_id.clone()), cx);
+    }));
     node.apply(row)
 }
 
@@ -3891,8 +3879,8 @@ fn history_detail<T: 'static>(
     )
 }
 
-/// The detail page's action row: voice, video (while a
-/// camera can open), message. Discs with labels under,
+/// The detail page's action row: voice, video, message.
+/// Discs with labels under,
 /// the native identity-action construction.
 fn detail_actions<T: 'static>(
     props: &CallsProps<'_>,
@@ -3900,7 +3888,7 @@ fn detail_actions<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Div {
-    let mut row = div()
+    let row = div()
         .px(px(props.theme.spacing.s6))
         .pb(px(props.theme.spacing.s2))
         .flex()
@@ -3914,9 +3902,8 @@ fn detail_actions<T: 'static>(
             CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Voice },
             cx,
             on_action,
-        ));
-    if props.offers_video() {
-        row = row.child(detail_action(
+        ))
+        .child(detail_action(
             props,
             "calls-detail-video",
             Icon::Video,
@@ -3925,7 +3912,6 @@ fn detail_actions<T: 'static>(
             cx,
             on_action,
         ));
-    }
     row.child(detail_action(
         props,
         "calls-detail-message",
@@ -4291,17 +4277,15 @@ fn picker_row<T: 'static>(
         cx,
         on_action,
     ));
-    if props.offers_video() {
-        row = row.child(call_disc_button(
-            props,
-            ("calls-picker-video", position),
-            CallKind::Video,
-            &contact.name,
-            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
-            cx,
-            on_action,
-        ));
-    }
+    row = row.child(call_disc_button(
+        props,
+        ("calls-picker-video", position),
+        CallKind::Video,
+        &contact.name,
+        CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
+        cx,
+        on_action,
+    ));
     let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
         on_action(this, CallsAction::SelectPickerContact(peer_id.clone()), cx);
     }));
@@ -6055,6 +6039,11 @@ mod tests {
         assert!(!search_matches("Alya", Some("+62 812"), "62"), "two digits never match by number");
         assert!(!search_matches("Alya", None, "bima"));
         assert!(search_matches("Alya", None, "  "));
+    }
+
+    #[test]
+    fn favorite_rows_carry_video_beside_voice() {
+        assert_eq!(FAVORITE_CALL_KINDS, [CallKind::Video, CallKind::Voice]);
     }
 
     #[test]
