@@ -2071,10 +2071,11 @@ mod driver {
     }
 
     /// Capture every surface at fixed sizes: the shell
-    /// (dark, desktop and mobile framing) plus each module
-    /// surface in light and dark. Writes one PNG per shot
-    /// into `out_dir` and returns the measured report for
-    /// each: 2 shell shots and 22 surfaces times 2 schemes.
+    /// (light and dark, desktop and mobile framing) plus
+    /// each module surface in light and dark. Writes one
+    /// PNG per shot into `out_dir` and returns the measured
+    /// report for each: 4 shell shots and 22 surfaces times
+    /// 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -2083,6 +2084,20 @@ mod driver {
         })?);
         reports.push(capture_one(out_dir, "shell-dark-mobile", 405.0, 720.0, |window, cx| {
             cx.new(|cx| shell::Shell::new(window, cx))
+        })?);
+        reports.push(capture_one(out_dir, "shell-light-desktop", 1440.0, 900.0, |window, cx| {
+            cx.new(|cx| {
+                let mut shell = shell::Shell::new(window, cx);
+                shell.set_scheme(Scheme::Light, cx);
+                shell
+            })
+        })?);
+        reports.push(capture_one(out_dir, "shell-light-mobile", 405.0, 720.0, |window, cx| {
+            cx.new(|cx| {
+                let mut shell = shell::Shell::new(window, cx);
+                shell.set_scheme(Scheme::Light, cx);
+                shell
+            })
         })?);
         for (kind, slug, width) in ShotKind::ALL {
             for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {

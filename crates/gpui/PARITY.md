@@ -517,3 +517,7 @@ Main and staging are never touched. PR #624 stays draft.
     sport, travel or flag outline, and the tones are emoji
     content) and the viewer ten-second seek pair (no
     replay-10 or forward-10 outline in the facade yet).
+  - The shot driver now captures the shell in light as
+    well as dark, desktop and mobile framing (48 shots),
+    so the mobile header disc stands proven in both
+    schemes instead of dark alone.
