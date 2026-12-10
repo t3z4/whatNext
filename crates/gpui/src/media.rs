@@ -1,8 +1,9 @@
 //! Media surfaces for the GPUI rewrite: the media gallery
 //! (global and per chat), the photo and video viewer overlay,
 //! the attach picker with its staged tray, the emoji, sticker
-//! and GIF picker, and the location, contact, poll and event
-//! pickers the attach menu opens.
+//! and GIF picker, the camera capture dialog, and the
+//! location, contact, poll and event pickers the attach menu
+//! opens.
 //!
 //! Discipline, following `primitives` and `info_dock`: pure
 //! state structs the caller entity owns ([`GalleryState`],
@@ -399,6 +400,38 @@ impl MediaItem {
             _ => {}
         }
         haystacks.iter().any(|text| text.to_lowercase().contains(&query))
+    }
+}
+
+/// Where opening one gallery item lands. Viewable kinds
+/// enter the viewer; documents download and links open
+/// through the system opener, the egui gallery's paths;
+/// view-once media is never painted here, so opening it
+/// locates the message in its chat instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenRoute {
+    /// Open the viewer overlay on the item.
+    Viewer,
+    /// Download the document through the port.
+    Download,
+    /// Open the link through the system opener.
+    OpenLink(String),
+    /// Locate the message in its chat (view-once).
+    LocateInChat,
+}
+
+/// The open route for one item, by kind and view-once flag.
+#[must_use]
+pub fn open_route(item: &MediaItem) -> OpenRoute {
+    if item.view_once {
+        return OpenRoute::LocateInChat;
+    }
+    match &item.kind {
+        MediaKind::Photo | MediaKind::Video { .. } | MediaKind::Gif { .. } | MediaKind::Sticker => {
+            OpenRoute::Viewer
+        }
+        MediaKind::Document { .. } => OpenRoute::Download,
+        MediaKind::Link { url, .. } => OpenRoute::OpenLink(url.clone()),
     }
 }
 
@@ -1480,6 +1513,37 @@ impl std::fmt::Debug for GifItem {
     }
 }
 
+/// Stable id for one file on this device (a sticker pack
+/// file, a local GIF): FNV-1a over the path, so favorites
+/// and recents keep naming the same file across rescans
+/// and pack reordering. Never zero, so a missing id cannot
+/// alias a real file.
+#[must_use]
+pub fn local_media_id(path: &std::path::Path) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in path.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash.max(1)
+}
+
+/// The mime one local GIF file sends with, by extension:
+/// an animated GIF image, or a looping clip container.
+/// `None` for anything else, so the scan never offers a
+/// file the looping send cannot carry.
+#[must_use]
+pub fn gif_mime(path: &std::path::Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "gif" => Some("image/gif"),
+        "mp4" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        "mov" => Some("video/quicktime"),
+        _ => None,
+    }
+}
+
 /// Picker state the caller owns: tab, category, query, skin
 /// tone and the open sticker pack (`None` is favorites and
 /// recents, the native first stop).
@@ -2137,6 +2201,10 @@ pub enum MediaAction {
     ToggleStickerFavorite(u64),
     /// Send a local GIF.
     PickGif(u64),
+    /// Take the photo from the live camera preview.
+    CameraTakePhoto,
+    /// Close the camera dialog without staging.
+    CameraCancel,
     /// Run the place search.
     LocationSearch,
     /// Pick a place result by index.
@@ -4797,10 +4865,11 @@ fn gif_body<T: 'static>(
                                 .bg(colors.modal_backdrop.gpui())
                                 .text_color(ON_SCRIM.gpui())
                                 .text_size(px(theme.type_scale.caption))
-                                .child(format!(
-                                    "GIF \u{b7} {}",
-                                    format_duration(gif.duration_secs)
-                                )),
+                                .child(if gif.duration_secs == 0 {
+                                    "GIF".to_string()
+                                } else {
+                                    format!("GIF \u{b7} {}", format_duration(gif.duration_secs))
+                                }),
                         )
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, MediaAction::PickGif(id), cx);
@@ -4812,6 +4881,125 @@ fn gif_body<T: 'static>(
         })
         .collect();
     div().px(px(theme.spacing.s4)).flex().flex_col().gap(px(GRID_GAP)).children(rows)
+}
+
+// ----------------------------------------------------------------
+// Camera capture render
+// ----------------------------------------------------------------
+
+/// One frame of the camera capture dialog, caller-resolved
+/// from the capture session: the latest preview frame, or
+/// the honest reason there is none yet.
+#[derive(Clone, Copy)]
+pub struct CameraProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Latest preview frame; `None` while opening or failed.
+    pub preview: Option<&'a ImageSource>,
+    /// The camera opened and frames are landing.
+    pub ready: bool,
+    /// Why no camera could open, or why it stopped.
+    pub error: Option<&'a str>,
+    /// Panel width; the preview keeps the 4:3 capture shape.
+    pub width: f32,
+}
+
+impl std::fmt::Debug for CameraProps<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CameraProps")
+            .field("preview", &self.preview.map(|_| "<image>"))
+            .field("ready", &self.ready)
+            .field("error", &self.error)
+            .field("width", &self.width)
+            .finish()
+    }
+}
+
+/// Render the attach Camera row's capture dialog: the live
+/// preview, Take photo to stage the frame, Cancel to close
+/// without staging. Take photo stays disabled until a
+/// frame stands, so a frozen or missing preview is never
+/// staged as fresh; a camera that cannot open says so and
+/// offers nothing to take, the egui dialog's rule.
+pub fn render_camera<T: 'static>(
+    props: &CameraProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let preview_w = (props.width - theme.spacing.s4 * 2.0).max(160.0);
+    let preview_h = preview_w * 0.75;
+    let stage: AnyElement = if let Some(error) = props.error {
+        div()
+            .w(px(preview_w))
+            .h(px(preview_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(theme.spacing.s6))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(error.to_owned())
+            .into_any_element()
+    } else if let Some(source) = props.preview {
+        sized_image(theme, source, preview_w, preview_h, ObjectFit::Cover)
+    } else {
+        div()
+            .w(px(preview_w))
+            .h(px(preview_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(theme.spacing.s2))
+            .text_color(colors.text_secondary.gpui())
+            .child(icons::element_resting(
+                Icon::PhotoCamera,
+                icons::SIZE_LARGE,
+                colors.text_secondary,
+            ))
+            .child(div().text_size(px(theme.type_scale.body2)).child("Opening the camera\u{2026}"))
+            .into_any_element()
+    };
+    let can_take = props.ready && props.preview.is_some() && props.error.is_none();
+    surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Camera", MediaAction::CameraCancel, cx, on_action))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .child(div().rounded(px(theme.radius.small)).overflow_hidden().child(stage)),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s4))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(text_button(
+                    theme,
+                    "media-camera-cancel",
+                    "Cancel",
+                    MediaAction::CameraCancel,
+                    cx,
+                    on_action,
+                ))
+                .child(pill_button(
+                    theme,
+                    "media-camera-take",
+                    "Take photo".to_string(),
+                    can_take,
+                    MediaAction::CameraTakePhoto,
+                    cx,
+                    on_action,
+                )),
+        )
+        .into_any_element()
 }
 
 // ----------------------------------------------------------------
@@ -6289,5 +6477,45 @@ mod tests {
         assert!(!view_once_offered(&[staged(StagedKind::Document)]));
         assert!(!view_once_offered(&[staged(StagedKind::Photo), staged(StagedKind::Photo)]));
         assert!(!view_once_offered(&[]));
+    }
+    #[test]
+    fn open_route_follows_the_kind_and_view_once() {
+        assert_eq!(open_route(&item(1, MediaKind::Photo)), OpenRoute::Viewer);
+        assert_eq!(open_route(&item(2, MediaKind::Video { duration_secs: 3 })), OpenRoute::Viewer);
+        assert_eq!(
+            open_route(&item(
+                3,
+                MediaKind::Document { name: "a.pdf".to_string(), size_bytes: 1, page_count: None }
+            )),
+            OpenRoute::Download
+        );
+        assert_eq!(
+            open_route(&item(
+                4,
+                MediaKind::Link { url: "https://example.com".to_string(), title: String::new() }
+            )),
+            OpenRoute::OpenLink("https://example.com".to_string())
+        );
+        let mut once = item(5, MediaKind::Photo);
+        once.view_once = true;
+        assert_eq!(open_route(&once), OpenRoute::LocateInChat);
+    }
+
+    #[test]
+    fn local_media_ids_are_stable_and_never_zero() {
+        let a = std::path::Path::new("/data/plugin-state/stickers/pack/a.png");
+        let b = std::path::Path::new("/data/plugin-state/stickers/other/a.png");
+        assert_eq!(local_media_id(a), local_media_id(a));
+        assert_ne!(local_media_id(a), local_media_id(b));
+        assert_ne!(local_media_id(a), 0);
+    }
+
+    #[test]
+    fn gif_mime_names_only_looping_containers() {
+        assert_eq!(gif_mime(std::path::Path::new("loop.GIF")), Some("image/gif"));
+        assert_eq!(gif_mime(std::path::Path::new("loop.mp4")), Some("video/mp4"));
+        assert_eq!(gif_mime(std::path::Path::new("loop.webm")), Some("video/webm"));
+        assert_eq!(gif_mime(std::path::Path::new("still.png")), None);
+        assert_eq!(gif_mime(std::path::Path::new("noext")), None);
     }
 }
