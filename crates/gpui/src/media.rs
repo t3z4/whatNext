@@ -55,9 +55,10 @@ use gpui::{
     ImageSource, ObjectFit, Role, Stateful, StyledImage,
 };
 
+use crate::icons::{self, Icon};
 use crate::model::ChatId;
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
-use crate::theme::Theme;
+use crate::theme::{Theme, ON_SCRIM};
 
 // ----------------------------------------------------------------
 // Geometry
@@ -904,18 +905,19 @@ impl AttachKind {
         }
     }
 
-    /// Glyph stand-in for the WDS icon, until assets land.
+    /// The vector icon the attach row paints, the native
+    /// attach vocabulary.
     #[must_use]
-    pub const fn glyph(self) -> &'static str {
+    pub const fn icon(self) -> Icon {
         match self {
-            Self::PhotoVideo => "\u{25a3}",
-            Self::Document => "\u{25a4}",
-            Self::Camera => "\u{25ce}",
-            Self::Audio => "\u{266a}",
-            Self::Location => "\u{2316}",
-            Self::Contact => "\u{25cd}",
-            Self::Poll => "\u{2630}",
-            Self::Event => "\u{25f7}",
+            Self::PhotoVideo => Icon::Image,
+            Self::Document => Icon::Document,
+            Self::Camera => Icon::PhotoCamera,
+            Self::Audio => Icon::Headphones,
+            Self::Location => Icon::LocationOn,
+            Self::Contact => Icon::Person,
+            Self::Poll => Icon::Poll,
+            Self::Event => Icon::CalendarMonth,
         }
     }
 
@@ -2105,10 +2107,52 @@ pub struct EventProps<'a> {
 // Render helpers
 // ----------------------------------------------------------------
 
-/// A round icon control: hit target, hover wash, one action.
+/// A round icon control: hit target, hover wash, one action,
+/// painting a WDS vector icon through the facade so the
+/// chrome never falls back to tofu. `selected` paints the
+/// filled variant (the starred state).
+#[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
     id: impl Into<gpui::ElementId>,
+    icon: Icon,
+    selected: bool,
+    ink: crate::theme::Color,
+    label: &'static str,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let mark = if selected {
+        icons::element_selected(icon, icons::SIZE_MENU, ink)
+    } else {
+        icons::element_resting(icon, icons::SIZE_MENU, ink)
+    };
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .size(px(theme.layout.hit_target_min))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(mark)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
+/// The ten-second seek control. The icon facade carries no
+/// replay-10 or forward-10 outline yet, so this one control
+/// keeps its circular-arrow glyph until the facade grows
+/// the pair; every other media control paints vector paths.
+fn seek_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
     glyph: &'static str,
     label: &'static str,
     action: MediaAction,
@@ -2125,7 +2169,7 @@ fn icon_button<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(theme.colors.text_primary.gpui())
+        .text_color(ON_SCRIM.gpui())
         .text_size(px(theme.type_scale.heading))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
@@ -2221,7 +2265,7 @@ fn search_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .cursor_pointer()
-        .child(div().text_color(colors.text_secondary.gpui()).child("\u{2315}"))
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_secondary))
         .child(
             div()
                 .flex_1()
@@ -2243,9 +2287,8 @@ fn search_field<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
                 .cursor_pointer()
-                .child("\u{2715}")
+                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::ClearSearch(target), cx);
                 })),
@@ -2365,7 +2408,7 @@ fn toggle_row<T: 'static>(
 
 /// The native empty state: centred title over its caption,
 /// nothing else, centred in the space it is given.
-fn empty_state(theme: Theme, glyph: &'static str, title: String, body: String) -> Div {
+fn empty_state(theme: Theme, icon: Icon, title: String, body: String) -> Div {
     let colors = theme.colors;
     div()
         .flex_1()
@@ -2385,9 +2428,7 @@ fn empty_state(theme: Theme, glyph: &'static str, title: String, body: String) -
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.headline1))
-                .child(glyph),
+                .child(icons::element_resting(icon, icons::SIZE_LARGE, colors.text_secondary)),
         )
         .child(
             div()
@@ -2404,30 +2445,36 @@ fn empty_state(theme: Theme, glyph: &'static str, title: String, body: String) -
         )
 }
 
-/// An honest tile for pixels that are not there: loading,
-/// failed, not downloaded, or view-once. Never a fake image.
-fn tile_placeholder(theme: Theme, glyph: &'static str, label: &str, size: f32) -> Div {
+/// An honest square tile for pixels that are not there:
+/// loading, failed, not downloaded, or view-once. Never a
+/// fake image.
+fn tile_placeholder(theme: Theme, icon: Icon, label: &str, size: f32) -> Div {
+    stage_placeholder(theme, icon, label, size, size)
+}
+
+/// The rectangular form for the viewer stage: the honest
+/// placeholder stands at the full stage measure with a
+/// vector mark, so a photo without pixels still centers at
+/// stage width instead of shrinking the stage to a square.
+fn stage_placeholder(theme: Theme, icon: Icon, label: &str, width: f32, height: f32) -> Div {
     let colors = theme.colors;
     div()
-        .size(px(size))
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
         .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(theme.spacing.s1))
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.heading))
-                .child(glyph),
-        )
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_faint))
         .when(!label.is_empty(), |tile| {
             tile.child(
                 div()
                     .px(px(theme.spacing.s2))
-                    .text_size(px(theme.type_scale.caption))
+                    .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
                     .child(label.to_string()),
             )
@@ -2459,8 +2506,11 @@ fn sized_image(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(loading.colors.text_secondary.gpui())
-                .child("\u{25a3}")
+                .child(icons::element_resting(
+                    Icon::Image,
+                    icons::SIZE_MENU,
+                    loading.colors.text_secondary,
+                ))
                 .into_any_element()
         })
         .with_fallback(move || {
@@ -2471,8 +2521,11 @@ fn sized_image(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(fallback.colors.text_secondary.gpui())
-                .child("\u{2298}")
+                .child(icons::element_resting(
+                    Icon::Block,
+                    icons::SIZE_MENU,
+                    fallback.colors.text_secondary,
+                ))
                 .into_any_element()
         })
         .into_any_element()
@@ -2493,7 +2546,17 @@ fn panel_header<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
-        .child(icon_button(theme, "media-panel-close", "\u{2715}", "Close", close, cx, on_action))
+        .child(icon_button(
+            theme,
+            "media-panel-close",
+            Icon::X,
+            false,
+            theme.colors.text_primary,
+            "Close",
+            close,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .flex_1()
@@ -2619,7 +2682,9 @@ fn gallery_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-gallery-close",
-            "\u{2190}",
+            Icon::ArrowBack,
+            false,
+            theme.colors.text_primary,
             "Back",
             MediaAction::CloseGallery,
             cx,
@@ -2764,20 +2829,20 @@ fn gallery_empty(props: &GalleryProps<'_>) -> Div {
     if !state.query.trim().is_empty() {
         return empty_state(
             theme,
-            "\u{2315}",
+            Icon::Search,
             format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
             "Try a different search.".to_string(),
         );
     }
     let global = matches!(state.scope, GalleryScope::Global);
     let (title, body) = state.tab.empty(global);
-    let glyph = match state.tab {
-        GalleryTab::Photos => "\u{25a3}",
-        GalleryTab::Videos => "\u{25b6}",
-        GalleryTab::Documents => "\u{25a4}",
-        GalleryTab::Links => "\u{221e}",
+    let icon = match state.tab {
+        GalleryTab::Photos => Icon::Image,
+        GalleryTab::Videos => Icon::Play,
+        GalleryTab::Documents => Icon::Document,
+        GalleryTab::Links => Icon::Link,
     };
-    empty_state(theme, glyph, title.to_string(), body.to_string())
+    empty_state(theme, icon, title.to_string(), body.to_string())
 }
 
 fn gallery_grid<T: 'static>(
@@ -2831,23 +2896,23 @@ fn media_cell<T: 'static>(
     let state = props.state;
     let selected = state.selection.contains(&item.id);
     let content: AnyElement = if item.view_once {
-        tile_placeholder(theme, "\u{26bf}", "View once", cell).into_any_element()
+        tile_placeholder(theme, Icon::LooksOne, "View once", cell).into_any_element()
     } else {
         match (item.load, &item.thumb) {
             (LoadState::Ready, Some(source)) => {
                 sized_image(theme, source, cell, cell, ObjectFit::Cover)
             }
             (LoadState::Loading, _) => {
-                tile_placeholder(theme, "\u{25a3}", "Loading", cell).into_any_element()
+                tile_placeholder(theme, Icon::Image, "Loading", cell).into_any_element()
             }
             (LoadState::Failed, _) => {
-                tile_placeholder(theme, "\u{2298}", "Could not load", cell).into_any_element()
+                tile_placeholder(theme, Icon::Block, "Could not load", cell).into_any_element()
             }
             (LoadState::NotDownloaded, _) => {
-                tile_placeholder(theme, "\u{2193}", "Download", cell).into_any_element()
+                tile_placeholder(theme, Icon::Download, "Download", cell).into_any_element()
             }
             (LoadState::Ready, None) => {
-                tile_placeholder(theme, "\u{25a3}", item.kind.label(), cell).into_any_element()
+                tile_placeholder(theme, Icon::Image, item.kind.label(), cell).into_any_element()
             }
         }
     };
@@ -2876,9 +2941,7 @@ fn media_cell<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.popup.gpui())
-                        .text_size(px(theme.type_scale.body))
-                        .child("\u{25b6}"),
+                        .child(icons::element_selected(Icon::Play, icons::SIZE_MENU, ON_SCRIM)),
                 )
                 .child(
                     div()
@@ -2889,7 +2952,7 @@ fn media_cell<T: 'static>(
                         .py(px(theme.spacing.half))
                         .rounded(px(theme.radius.tiny))
                         .bg(colors.modal_backdrop.gpui())
-                        .text_color(colors.popup.gpui())
+                        .text_color(ON_SCRIM.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(format_duration(duration_secs)),
                 );
@@ -2901,9 +2964,7 @@ fn media_cell<T: 'static>(
                 .absolute()
                 .left(px(theme.spacing.s1_5))
                 .bottom(px(theme.spacing.s1))
-                .text_color(colors.warning.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .child("\u{2605}"),
+                .child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, colors.warning)),
         );
     }
     if let Some(progress) = item.progress {
@@ -2932,9 +2993,13 @@ fn media_cell<T: 'static>(
                 .bg(if selected { colors.accent } else { colors.popup }.gpui())
                 .border_1()
                 .border_color(colors.hairline.gpui())
-                .text_color(colors.on_accent.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .when(selected, |disc| disc.child("\u{2713}")),
+                .when(selected, |disc| {
+                    disc.child(icons::element_resting(
+                        Icon::Check,
+                        icons::SIZE_BADGE,
+                        colors.on_accent,
+                    ))
+                }),
         );
     }
     let id = item.id;
@@ -2951,9 +3016,8 @@ fn media_cell<T: 'static>(
             .items_center()
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
-            .text_color(colors.popup.gpui())
             .cursor_pointer()
-            .child("\u{22ee}")
+            .child(icons::element_resting(Icon::MoreVert, icons::SIZE_ROW, ON_SCRIM))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, MediaAction::OpenItemMenu(id), cx);
             })),
@@ -2982,18 +3046,18 @@ fn gallery_rows<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let (glyph, title, subtitle) = match &item.kind {
+            let (icon, title, subtitle) = match &item.kind {
                 MediaKind::Document { name, size_bytes, page_count } => {
                     let pages =
                         page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
-                    ("\u{25a4}", name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
+                    (Icon::Document, name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
                 }
                 MediaKind::Link { url, title } => {
                     let shown =
                         if title.is_empty() { link_host(url).to_string() } else { title.clone() };
-                    ("\u{221e}", shown, url.clone())
+                    (Icon::Link, shown, url.clone())
                 }
-                kind => ("\u{25a3}", kind.label().to_string(), item.caption.clone()),
+                kind => (Icon::Image, kind.label().to_string(), item.caption.clone()),
             };
             let meta = if global && !item.chat_name.is_empty() {
                 format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
@@ -3022,9 +3086,11 @@ fn gallery_rows<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .child(glyph),
+                        .child(icons::element_resting(
+                            icon,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
                 )
                 .child(
                     div()
@@ -3055,7 +3121,7 @@ fn gallery_rows<T: 'static>(
                         ),
                 )
                 .when(item.starred, |row| {
-                    row.child(div().text_color(colors.warning.gpui()).child("\u{2605}"))
+                    row.child(icons::element_selected(Icon::Star, icons::SIZE_ROW, colors.warning))
                 })
                 .child(
                     div()
@@ -3066,10 +3132,13 @@ fn gallery_rows<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.text_secondary.gpui())
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_tile.gpui()))
-                        .child("\u{22ee}")
+                        .child(icons::element_resting(
+                            Icon::MoreVert,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        ))
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, MediaAction::OpenItemMenu(id), cx);
                         })),
@@ -3165,12 +3234,21 @@ pub fn render_viewer<T: 'static>(
     let item = props.item;
     let viewable: Vec<MediaId> = props.strip.iter().map(|entry| entry.id).collect();
     let position = state.position_in(&viewable).map_or(0, |index| index + 1);
+    // The viewer owns the whole surface it stands on: full
+    // width and height, flexing inside a row parent and
+    // allowed to shrink to it, so header, stage and strip
+    // center on the real width instead of huddling at the
+    // widest child's measure on the left.
     let mut root = div()
-        .size_full()
+        .w(px(props.width))
+        .max_w_full()
+        .h_full()
+        .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .bg(colors.modal_backdrop.gpui())
-        .text_color(colors.popup.gpui());
+        .text_color(ON_SCRIM.gpui());
     if state.chrome {
         root = root.child(viewer_header(props, position, cx, on_action));
     }
@@ -3179,8 +3257,12 @@ pub fn render_viewer<T: 'static>(
         if !item.caption.is_empty() && !item.view_once {
             root = root.child(
                 div()
+                    .w_full()
+                    .flex_none()
                     .px(px(theme.spacing.s6))
                     .py(px(theme.spacing.s2))
+                    .flex()
+                    .justify_center()
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .child(item.caption.clone()),
@@ -3200,8 +3282,10 @@ fn viewer_header<T: 'static>(
     let theme = props.theme;
     let item = props.item;
     let id = item.id;
-    let star = if item.starred { "\u{2605}" } else { "\u{2606}" };
+    let ink = ON_SCRIM;
     div()
+        .w_full()
+        .flex_none()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s3))
         .flex()
@@ -3210,7 +3294,9 @@ fn viewer_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-close",
-            "\u{2715}",
+            Icon::X,
+            false,
+            ink,
             "Close",
             MediaAction::ViewerClose,
             cx,
@@ -3239,7 +3325,9 @@ fn viewer_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-star",
-            star,
+            Icon::Star,
+            item.starred,
+            ink,
             "Star",
             MediaAction::Item { id, action: ItemAction::ToggleStar },
             cx,
@@ -3249,7 +3337,9 @@ fn viewer_header<T: 'static>(
             header.child(icon_button(
                 theme,
                 "media-viewer-download",
-                "\u{2193}",
+                Icon::Download,
+                false,
+                ink,
                 "Download",
                 MediaAction::Item { id, action: ItemAction::Download },
                 cx,
@@ -3260,7 +3350,9 @@ fn viewer_header<T: 'static>(
             header.child(icon_button(
                 theme,
                 "media-viewer-forward",
-                "\u{21aa}",
+                Icon::Forward,
+                false,
+                ink,
                 "Forward",
                 MediaAction::Item { id, action: ItemAction::Forward },
                 cx,
@@ -3270,12 +3362,25 @@ fn viewer_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-fullscreen",
-            "\u{26f6}",
+            Icon::Fullscreen,
+            false,
+            ink,
             "Fullscreen",
             MediaAction::ViewerToggleFullscreen,
             cx,
             on_action,
         ))
+}
+
+/// The stage measure for a viewer `width` wide: 86 percent
+/// of the surface, floored so a narrow window still stages
+/// a usable photo, height at the settled 0.72 ratio. The
+/// placeholder and the contain image share this measure, so
+/// centering holds with or without pixels.
+fn viewer_stage_size(width: f32) -> (f32, f32) {
+    let stage_w = (width * 0.86).max(240.0);
+    let stage_h = (stage_w * 0.72).max(200.0);
+    (stage_w, stage_h)
 }
 
 fn viewer_stage<T: 'static>(
@@ -3287,11 +3392,16 @@ fn viewer_stage<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     let item = props.item;
-    let stage_w = (props.width * 0.86).max(240.0);
-    let stage_h = (stage_w * 0.72).max(200.0);
+    let (stage_w, stage_h) = viewer_stage_size(props.width);
     let media: AnyElement = if item.view_once {
-        tile_placeholder(theme, "\u{26bf}", "View once media opens in the chat.", stage_h)
-            .into_any_element()
+        stage_placeholder(
+            theme,
+            Icon::LooksOne,
+            "View once media opens in the chat.",
+            stage_w,
+            stage_h,
+        )
+        .into_any_element()
     } else {
         match (item.load, item.viewer_source()) {
             (LoadState::Ready, Some(source)) => {
@@ -3299,25 +3409,29 @@ fn viewer_stage<T: 'static>(
                 sized_image(theme, source, stage_w * zoom, stage_h * zoom, ObjectFit::Contain)
             }
             (LoadState::Loading, _) => {
-                tile_placeholder(theme, "\u{25a3}", "Loading", stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h)
+                    .into_any_element()
             }
             (LoadState::Failed, _) => {
                 let label = match item.kind {
                     MediaKind::Video { .. } => "This video could not be loaded.",
                     _ => "This photo could not be loaded.",
                 };
-                tile_placeholder(theme, "\u{2298}", label, stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Block, label, stage_w, stage_h).into_any_element()
             }
             (LoadState::NotDownloaded, _) => {
-                tile_placeholder(theme, "\u{2193}", "Download to view", stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Download, "Download to view", stage_w, stage_h)
+                    .into_any_element()
             }
             (LoadState::Ready, None) => {
-                tile_placeholder(theme, "\u{25a3}", item.kind.label(), stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Image, item.kind.label(), stage_w, stage_h)
+                    .into_any_element()
             }
         }
     };
     let mut stage = div()
         .id("media-viewer-stage")
+        .w_full()
         .flex_1()
         .relative()
         .flex()
@@ -3351,7 +3465,9 @@ fn viewer_stage<T: 'static>(
                 .child(icon_button(
                     theme,
                     "media-viewer-zoom-out",
-                    "\u{2212}",
+                    Icon::Minus,
+                    false,
+                    ON_SCRIM,
                     "Zoom out",
                     MediaAction::ViewerZoomOut,
                     cx,
@@ -3360,7 +3476,9 @@ fn viewer_stage<T: 'static>(
                 .child(icon_button(
                     theme,
                     "media-viewer-zoom-reset",
-                    "\u{25ce}",
+                    Icon::FullscreenExit,
+                    false,
+                    ON_SCRIM,
                     "Reset zoom",
                     MediaAction::ViewerZoomReset,
                     cx,
@@ -3369,7 +3487,9 @@ fn viewer_stage<T: 'static>(
                 .child(icon_button(
                     theme,
                     "media-viewer-zoom-in",
-                    "\u{ff0b}",
+                    Icon::Plus,
+                    false,
+                    ON_SCRIM,
                     "Zoom in",
                     MediaAction::ViewerZoomIn,
                     cx,
@@ -3396,10 +3516,12 @@ fn viewer_arrow<T: 'static>(
         .items_center()
         .justify_center()
         .bg(theme.colors.modal_backdrop.gpui())
-        .text_color(theme.colors.popup.gpui())
-        .text_size(px(theme.type_scale.headline1))
         .cursor_pointer()
-        .child(if previous { "\u{2039}" } else { "\u{203a}" })
+        .child(icons::element_resting(
+            if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
+            icons::SIZE_LARGE,
+            ON_SCRIM,
+        ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(
                 this,
@@ -3443,13 +3565,15 @@ fn viewer_transport<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-play",
-            if state.playing { "\u{23f8}" } else { "\u{25b6}" },
+            if state.playing { Icon::Pause } else { Icon::Play },
+            true,
+            ON_SCRIM,
             if state.playing { "Pause" } else { "Play" },
             MediaAction::ViewerTogglePlay,
             cx,
             on_action,
         ))
-        .child(icon_button(
+        .child(seek_button(
             theme,
             "media-viewer-seek-back",
             "\u{21ba}",
@@ -3491,7 +3615,7 @@ fn viewer_transport<T: 'static>(
                 ),
         )
         .child(div().text_size(px(theme.type_scale.caption)).child(format_duration(duration)))
-        .child(icon_button(
+        .child(seek_button(
             theme,
             "media-viewer-seek-forward",
             "\u{21bb}",
@@ -3520,7 +3644,7 @@ fn viewer_strip<T: 'static>(
                 Some(source) if !entry.view_once => {
                     sized_image(theme, source, thumb, thumb, ObjectFit::Cover)
                 }
-                _ => tile_placeholder(theme, "\u{25a3}", "", thumb).into_any_element(),
+                _ => stage_placeholder(theme, Icon::Image, "", thumb, thumb).into_any_element(),
             };
             let id = entry.id;
             div()
@@ -3538,10 +3662,16 @@ fn viewer_strip<T: 'static>(
                 .into_any_element()
         })
         .collect();
+    // Centered under the stage like the native strip; a
+    // strip wider than the surface clips symmetrically
+    // instead of running off the right edge.
     div()
+        .w_full()
+        .flex_none()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .flex()
+        .justify_center()
         .gap(px(GRID_GAP))
         .overflow_hidden()
         .children(cells)
@@ -3594,8 +3724,11 @@ pub fn render_attach<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.accent.gpui())
-                        .child(kind.glyph()),
+                        .child(icons::element_resting(
+                            kind.icon(),
+                            icons::SIZE_MENU,
+                            if disabled { colors.text_faint } else { colors.accent },
+                        )),
                 )
                 .child(div().flex_1().child(kind.label()));
             if disabled {
@@ -3635,9 +3768,8 @@ pub fn render_staged<T: 'static>(
         .map(|(index, item)| {
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(theme, source, tile, tile, ObjectFit::Cover),
-                None => {
-                    tile_placeholder(theme, "\u{25a4}", item.kind.label(), tile).into_any_element()
-                }
+                None => tile_placeholder(theme, Icon::Document, item.kind.label(), tile)
+                    .into_any_element(),
             };
             let id = item.id;
             div()
@@ -3666,10 +3798,8 @@ pub fn render_staged<T: 'static>(
                                 .items_center()
                                 .justify_center()
                                 .bg(colors.modal_backdrop.gpui())
-                                .text_color(colors.popup.gpui())
-                                .text_size(px(theme.type_scale.caption))
                                 .cursor_pointer()
-                                .child("\u{2715}")
+                                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, ON_SCRIM))
                                 .on_click(cx.listener(move |this, _event, _window, cx| {
                                     on_action(this, MediaAction::RemoveStaged(id), cx);
                                 })),
@@ -3906,7 +4036,7 @@ fn emoji_body<T: 'static>(
         } else {
             ("No emoji".to_string(), "No emoji in this category yet.".to_string())
         };
-        empty_state(theme, "\u{263a}", title, body).into_any_element()
+        empty_state(theme, Icon::Smile, title, body).into_any_element()
     } else {
         let cell = (props.width - theme.spacing.s4 * 2.0) / EMOJI_COLS as f32;
         let rows: Vec<AnyElement> = visible
@@ -3986,7 +4116,7 @@ fn sticker_body<T: 'static>(
     if props.packs.is_empty() {
         return empty_state(
             theme,
-            "\u{25a3}",
+            Icon::Sticker,
             "No stickers".to_string(),
             "No sticker packs on this device.".to_string(),
         );
@@ -3994,7 +4124,7 @@ fn sticker_body<T: 'static>(
     let mut pack_row: Vec<AnyElement> = vec![pack_chip(
         theme,
         0,
-        "\u{2605}".to_string(),
+        None,
         "Favorites and recents".to_string(),
         state.pack.is_none(),
         None,
@@ -4007,7 +4137,7 @@ fn sticker_body<T: 'static>(
         pack_row.push(pack_chip(
             theme,
             index + 1,
-            initial,
+            Some(initial),
             pack.name.clone(),
             state.pack == Some(index),
             Some(index),
@@ -4030,7 +4160,7 @@ fn sticker_body<T: 'static>(
         } else {
             ("No stickers".to_string(), "This pack has no stickers yet.".to_string())
         };
-        empty_state(theme, "\u{25a3}", title, body).into_any_element()
+        empty_state(theme, Icon::Sticker, title, body).into_any_element()
     } else {
         let cell = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
             / STICKER_COLS as f32;
@@ -4047,7 +4177,7 @@ fn sticker_body<T: 'static>(
                             Some(source) => {
                                 sized_image(theme, source, cell, cell, ObjectFit::Contain)
                             }
-                            None => tile_placeholder(theme, "\u{25a3}", &sticker.label, cell)
+                            None => tile_placeholder(theme, Icon::Sticker, &sticker.label, cell)
                                 .into_any_element(),
                         };
                         let id = sticker.id;
@@ -4087,17 +4217,17 @@ fn sticker_body<T: 'static>(
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_color(
+                                    .cursor_pointer()
+                                    .child(icons::element(
+                                        Icon::Star,
+                                        icons::SIZE_ROW,
                                         if sticker.favorite {
                                             colors.warning
                                         } else {
                                             colors.text_faint
-                                        }
-                                        .gpui(),
-                                    )
-                                    .text_size(px(theme.type_scale.caption))
-                                    .cursor_pointer()
-                                    .child(if sticker.favorite { "\u{2605}" } else { "\u{2606}" })
+                                        },
+                                        sticker.favorite,
+                                    ))
                                     .on_click(cx.listener(move |this, _event, _window, cx| {
                                         on_action(this, MediaAction::ToggleStickerFavorite(id), cx);
                                     })),
@@ -4149,7 +4279,7 @@ fn sticker_body<T: 'static>(
 fn pack_chip<T: 'static>(
     theme: Theme,
     index: usize,
-    glyph: String,
+    glyph: Option<String>,
     label: String,
     active: bool,
     pack: Option<usize>,
@@ -4172,7 +4302,14 @@ fn pack_chip<T: 'static>(
         .when(active, |chip| chip.bg(colors.chip_active.gpui()))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(glyph)
+        .when(glyph.is_none(), |chip| {
+            chip.child(icons::element_resting(
+                Icon::Star,
+                icons::SIZE_MENU,
+                if active { colors.accent } else { colors.text_secondary },
+            ))
+        })
+        .when_some(glyph, |chip, glyph| chip.child(glyph))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, MediaAction::SelectStickerPack(pack), cx);
         }))
@@ -4196,7 +4333,7 @@ fn gif_body<T: 'static>(
         } else {
             ("No GIFs yet".to_string(), "GIFs you send or save will appear here.".to_string())
         };
-        return empty_state(theme, "\u{25b6}", title, body);
+        return empty_state(theme, Icon::Play, title, body);
     }
     let cell_w = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32;
     let cell_h = cell_w * 0.66;
@@ -4247,7 +4384,7 @@ fn gif_body<T: 'static>(
                                 .py(px(theme.spacing.half))
                                 .rounded(px(theme.radius.tiny))
                                 .bg(colors.modal_backdrop.gpui())
-                                .text_color(colors.popup.gpui())
+                                .text_color(ON_SCRIM.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(format!(
                                     "GIF \u{b7} {}",
@@ -4381,8 +4518,11 @@ pub fn render_location<T: 'static>(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_color(colors.accent.gpui())
-                            .child("\u{2316}"),
+                            .child(icons::element_resting(
+                                Icon::LocationOn,
+                                icons::SIZE_MENU,
+                                colors.accent,
+                            )),
                     )
                     .child(
                         div()
@@ -4474,9 +4614,11 @@ pub fn render_location<T: 'static>(
                             .items_center()
                             .justify_center()
                             .bg(colors.accent.gpui())
-                            .text_color(colors.on_accent.gpui())
-                            .text_size(px(theme.type_scale.heading))
-                            .child("\u{2316}"),
+                            .child(icons::element_selected(
+                                Icon::LocationOn,
+                                icons::SIZE_MENU,
+                                colors.on_accent,
+                            )),
                     )
                     .child(
                         div()
@@ -4489,7 +4631,9 @@ pub fn render_location<T: 'static>(
                             .child(icon_button(
                                 theme,
                                 "media-location-zoom-in",
-                                "\u{ff0b}",
+                                Icon::Plus,
+                                false,
+                                theme.colors.text_primary,
                                 "Zoom in",
                                 MediaAction::LocationZoomBy(1),
                                 cx,
@@ -4498,7 +4642,9 @@ pub fn render_location<T: 'static>(
                             .child(icon_button(
                                 theme,
                                 "media-location-zoom-out",
-                                "\u{2212}",
+                                Icon::Minus,
+                                false,
+                                theme.colors.text_primary,
                                 "Zoom out",
                                 MediaAction::LocationZoomBy(-1),
                                 cx,
@@ -4581,7 +4727,7 @@ pub fn render_contacts<T: 'static>(
         if !state.query.trim().is_empty() {
             empty_state(
                 theme,
-                "\u{2315}",
+                Icon::Search,
                 format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
                 "Try a different search.".to_string(),
             )
@@ -4589,7 +4735,7 @@ pub fn render_contacts<T: 'static>(
         } else {
             empty_state(
                 theme,
-                "\u{25cd}",
+                Icon::Person,
                 "No contacts".to_string(),
                 "No contacts with a phone number yet.".to_string(),
             )
@@ -4686,9 +4832,13 @@ pub fn render_contacts<T: 'static>(
                             .border_color(
                                 if selected { colors.accent } else { colors.hairline }.gpui(),
                             )
-                            .text_color(colors.on_accent.gpui())
-                            .text_size(px(theme.type_scale.caption))
-                            .when(selected, |disc| disc.child("\u{2713}")),
+                            .when(selected, |disc| {
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_BADGE,
+                                    colors.on_accent,
+                                ))
+                            }),
                     )
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, MediaAction::ToggleContact(id), cx);
@@ -4785,7 +4935,9 @@ pub fn render_poll<T: 'static>(
                     row.child(icon_button(
                         theme,
                         ("media-poll-remove", index),
-                        "\u{2715}",
+                        Icon::X,
+                        false,
+                        theme.colors.text_primary,
                         "Remove option",
                         MediaAction::PollRemoveOption(index),
                         cx,
@@ -5279,6 +5431,17 @@ mod tests {
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
         assert_eq!(grid_columns(f32::NAN), 3);
         assert!(grid_cell(376.0, 3) > 120.0);
+    }
+
+    #[test]
+    fn viewer_stage_spans_the_surface_measure() {
+        // The 1000 pt critic surface: the stage stands at
+        // 860 wide, not the old square placeholder's 619.
+        let (w, h) = viewer_stage_size(1000.0);
+        assert!((w - 860.0).abs() < 0.01);
+        assert!((h - 619.2).abs() < 0.01);
+        // Narrow windows keep the floors.
+        assert_eq!(viewer_stage_size(200.0), (240.0, 200.0));
     }
 
     #[test]

@@ -85,9 +85,13 @@ const FAILED_DISC: f32 = 20.0;
 const SCROLL_PILL: f32 = 46.0;
 /// Header presence size, one step under the name.
 const PRESENCE_SIZE: f32 = 13.0;
-/// Media tile geometry inside a bubble.
-const MEDIA_W: f32 = 320.0;
-const MEDIA_H: f32 = 220.0;
+/// Media tile geometry inside a bubble: the settled egui
+/// photo tile caps at 300 wide and, while the aspect is still
+/// unknown, stands 300 by 200. The model carries no pixels or
+/// dimensions yet, so the tile keeps that honest fallback
+/// proportion instead of a larger invented card.
+const MEDIA_W: f32 = 300.0;
+const MEDIA_H: f32 = 200.0;
 const LOCATION_H: f32 = 180.0;
 const VOICE_W: f32 = 280.0;
 
@@ -705,7 +709,12 @@ fn bubble<T: 'static>(
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
     bubble = bubble.child(message_body(theme, message, locale));
-    bubble = bubble.child(meta_line(theme, message, locale));
+    // A captionless photo carries its meta as an overlay on
+    // the tile, the native placement; every other bubble
+    // keeps the meta line under its body.
+    if !meta_overlays_media(message) {
+        bubble = bubble.child(meta_line(theme, message, locale, false));
+    }
     if let Some(reaction) = message.reaction {
         bubble = bubble.child(reaction_pill(theme, reaction, outgoing));
     }
@@ -766,7 +775,7 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
 fn message_body(theme: Theme, message: &Message, locale: Locale) -> Div {
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
-        MessageKind::Image => media_body(theme, message),
+        MessageKind::Image => media_body(theme, message, locale),
         MessageKind::Voice => voice_body(theme, message),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, message, locale),
@@ -780,23 +789,69 @@ fn text_body(theme: Theme, body: &str) -> Div {
         .child(body.to_owned())
 }
 
-fn media_body(theme: Theme, message: &Message) -> Div {
+/// Whether the meta cluster overlays the media tile: only a
+/// photo without a caption, exactly where native paints the
+/// time and ticks over the image corner. With a caption the
+/// meta line returns under the caption text.
+fn meta_overlays_media(message: &Message) -> bool {
+    message.kind == MessageKind::Image && message.body.is_empty()
+}
+
+/// Photo body: the thumbnail tile, the caption under it when
+/// one stands, and the meta overlay on the tile corner when
+/// no caption does. No pixels reach this pane yet, so the
+/// tile is an honest labelled placeholder at the native
+/// fallback proportion, never a fake photo: the vector image
+/// mark over a plain "Photo" label on the tile rung.
+fn media_body(theme: Theme, message: &Message, locale: Locale) -> Div {
     let colors = theme.colors;
-    let tile = div()
+    let mut tile = div()
+        .relative()
         .w(px(MEDIA_W))
         .h(px(MEDIA_H))
         .rounded(px(theme.radius.micro))
+        .overflow_hidden()
         .bg(colors.bg_tile.gpui())
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .child(icons::element_resting(Icon::Image, icons::SIZE_DISPLAY, colors.text_faint));
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                // No core i18n key for the photo label yet; the
+                // model preview uses the same word.
+                .child("Photo"),
+        );
+    if meta_overlays_media(message) {
+        tile = tile.child(meta_overlay(theme, message, locale));
+    }
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body
     } else {
-        body.child(text_body(theme, &message.body))
+        body.child(
+            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+        )
     }
+}
+
+/// The meta cluster over a captionless photo: time and ticks
+/// on a translucent dark pill at the tile's bottom right,
+/// readable over any pixels once they land.
+fn meta_overlay(theme: Theme, message: &Message, locale: Locale) -> Div {
+    div()
+        .absolute()
+        .right(px(theme.spacing.s2))
+        .bottom(px(theme.spacing.s2))
+        .px(px(theme.spacing.s1_5))
+        .rounded_full()
+        .bg(theme.colors.modal_backdrop.gpui())
+        .child(meta_line(theme, message, locale, true))
 }
 
 fn voice_body(theme: Theme, message: &Message) -> Div {
@@ -923,17 +978,25 @@ fn location_body(theme: Theme, message: &Message, locale: Locale) -> Div {
 
 /// Time, starred mark and delivery ticks, bottom-right in the
 /// bubble like the native meta cluster.
-fn meta_line(theme: Theme, message: &Message, locale: Locale) -> Div {
+fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> Div {
     let colors = theme.colors;
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
-    let meta_color = if failed { colors.danger } else { colors.text_faint };
+    // On the dark overlay pill the ink is the popup white in
+    // both schemes; in the bubble it rests faint.
+    let meta_color = if failed {
+        colors.danger
+    } else if overlay {
+        crate::theme::ON_SCRIM
+    } else {
+        colors.text_faint
+    };
     let mut line = div()
         .flex()
         .justify_end()
         .items_center()
         .gap(px(theme.spacing.s1))
-        .pt(px(theme.spacing.half))
+        .when(!overlay, |line| line.pt(px(theme.spacing.half)))
         .text_color(meta_color.gpui())
         .text_size(px(theme.type_scale.caption));
     if message.starred {
@@ -945,6 +1008,11 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale) -> Div {
     line = line.child(div().child(format_clock(message.sent_at)));
     if outgoing && !failed {
         let (ticks, color) = tick_icon(message.status, theme);
+        let color = if overlay && message.status != MessageStatus::Read {
+            crate::theme::ON_SCRIM
+        } else {
+            color
+        };
         if let Some(ticks) = ticks {
             line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
         }
@@ -1226,6 +1294,32 @@ mod tests {
         assert_eq!(stream_margin_for_width(200.0), 14.0);
         assert_eq!(stream_margin_for_width(2000.0), 72.0);
         assert_eq!(stream_margin_for_width(f32::NAN), STREAM_MARGIN);
+    }
+
+    #[test]
+    fn photo_tile_and_meta_overlay_follow_native_anatomy() {
+        // The egui fallback proportion, not a larger card.
+        assert_eq!((MEDIA_W, MEDIA_H), (300.0, 200.0));
+        let (_model, rows) = demo_rows();
+        let photo = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) if row.message.kind == MessageKind::Image => {
+                    Some(row.message.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        // The demo photo carries a caption, so its meta line
+        // stands under the caption, not over the tile.
+        assert!(!photo.body.is_empty());
+        assert!(!meta_overlays_media(&photo));
+        let mut captionless = photo.clone();
+        captionless.body.clear();
+        assert!(meta_overlays_media(&captionless));
+        let mut text = captionless;
+        text.kind = MessageKind::Text;
+        assert!(!meta_overlays_media(&text));
     }
 
     #[test]

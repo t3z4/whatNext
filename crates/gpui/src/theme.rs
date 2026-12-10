@@ -68,6 +68,11 @@ pub struct Color {
     pub alpha: u8,
 }
 
+/// Ink on the modal scrim: white in both schemes, because
+/// the scrim itself (`modal_backdrop`) is the same dark
+/// tint in both. The popup rung is a surface, not this ink.
+pub const ON_SCRIM: Color = Color::opaque(0xff_ffff);
+
 impl Color {
     /// An opaque token color.
     #[must_use]

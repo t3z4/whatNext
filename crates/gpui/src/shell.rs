@@ -4730,9 +4730,18 @@ impl Shell {
     /// single-pane. The modules paint their fixed 440 pt; the
     /// wrapper clips or pads, never reflows them.
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
+        // The chat list paints at the theme's fixed 440
+        // measure; on a surface narrower than that (the
+        // portrait phone, a yielded two-pane window) the
+        // measure follows the panel the shell actually
+        // paints, or the header discs clip at the right
+        // edge. Wider surfaces keep 440 exactly.
+        let paint_width = panel_paint_width(width, self.platform.mode, self.platform.window.width);
+        let mut list_theme = theme;
+        list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
         let content: gpui::AnyElement = match self.destination {
             Destination::Chats => chat_list::render(
-                theme,
+                list_theme,
                 self.model(),
                 &self.chat_list_state,
                 cx,
@@ -4833,10 +4842,11 @@ impl Shell {
         if let Some(banner) = banner {
             wrapper = wrapper.child(banner);
         }
-        let wrapper = wrapper.child(div().flex_1().overflow_hidden().child(content));
+        let wrapper =
+            wrapper.child(div().flex_1().min_w(px(0.0)).w_full().overflow_hidden().child(content));
         match width {
             Some(width) => wrapper.w(px(width)).flex_none(),
-            None => wrapper.flex_1(),
+            None => wrapper.flex_1().min_w(px(0.0)),
         }
     }
 
@@ -5058,7 +5068,7 @@ impl Shell {
                 )
                 .child(self.conversation_column(theme, cx));
         }
-        div().flex_1().h_full().flex().child(self.panel(theme, None, cx))
+        div().flex_1().min_w(px(0.0)).h_full().flex().child(self.panel(theme, None, cx))
     }
 
     // -- overlays -----------------------------------------------------------
@@ -5797,6 +5807,26 @@ fn two_pane_panel_width(window_width: f32) -> f32 {
     platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
 }
 
+/// The width the panel actually paints at: the caller's
+/// measure in two-pane, the page minus the rail in
+/// single-pane, the full page in portrait. Non-finite or
+/// negative inputs rest at zero, never a negative measure.
+fn panel_paint_width(width: Option<f32>, mode: LayoutMode, window_width: f32) -> f32 {
+    let width = match width {
+        Some(width) => width,
+        None => match mode {
+            LayoutMode::TwoPane => platform::LIST_PANEL_WIDTH,
+            LayoutMode::SinglePane => window_width - platform::RAIL_WIDTH,
+            LayoutMode::Portrait => window_width,
+        },
+    };
+    if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 /// The conversation zone beside the painted panel. Computed
 /// from the painted widths, not the platform share rule, so
 /// drawer placement measures the zone that is actually on
@@ -6197,6 +6227,18 @@ mod tests {
         assert_eq!(conversation_zone_width(480.0, LayoutMode::SinglePane), 416.0);
         assert_eq!(conversation_zone_width(405.0, LayoutMode::Portrait), 405.0);
         assert_eq!(conversation_zone_width(f32::NAN, LayoutMode::TwoPane), 0.0);
+    }
+
+    #[test]
+    fn panel_paint_width_follows_the_surface() {
+        // Portrait phone: the panel is the whole 405 page,
+        // so the chat list measure yields under 440 and the
+        // new-chat disc stands inside the right edge.
+        assert_eq!(panel_paint_width(None, LayoutMode::Portrait, 405.0), 405.0);
+        assert_eq!(panel_paint_width(None, LayoutMode::SinglePane, 480.0), 416.0);
+        assert_eq!(panel_paint_width(Some(396.0), LayoutMode::TwoPane, 900.0), 396.0);
+        assert_eq!(panel_paint_width(Some(440.0), LayoutMode::TwoPane, 1440.0), 440.0);
+        assert_eq!(panel_paint_width(None, LayoutMode::Portrait, f32::NAN), 0.0);
     }
 
     #[test]

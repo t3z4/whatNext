@@ -492,3 +492,65 @@ Main and staging are never touched. PR #624 stays draft.
   WDS chat icon, and warning maps to info. Still
   UNVERIFIED: GPU-window compositing and frame time, and
   a live QR payload on connect.
+- Batch 9 media and shell critic lane (branch
+  `fix/gpui-critic-media`): the batch 8 critic gaps on the
+  conversation photo, the media viewer, the info drawer
+  media grid and the mobile shell header, one commit each.
+  - Conversation photo: the tile stands at the settled
+    300 by 200 fallback proportion instead of the oversized
+    320 by 220 card, labelled honestly with the vector
+    image mark while no pixels reach the pane, caption
+    under the tile at tile width, and the meta cluster
+    overlays the tile corner on a dark pill when the photo
+    carries no caption, the native placement.
+  - Media viewer: the root owns the full surface (full
+    width, flexing, shrinkable) and header, stage, caption
+    and thumbnail strip all stand at full width with the
+    strip and caption centered, so nothing huddles in the
+    left three fifths. The no-pixels placeholder stands at
+    the full 86 percent stage measure with a vector mark
+    instead of a square at stage height, and the header,
+    arrows and zoom controls paint WDS vector icons
+    instead of glyphs.
+  - Info drawer media: grid tiles stand at a fixed square
+    measure, three across the 408 drawer between its
+    insets, so one photo is one thumbnail cell at the left
+    instead of a full-width caption card. The caption
+    leaves the tile face and rides only in the accessible
+    label; the cell paints the vector image mark on the
+    tile rung while no pixels reach the dock.
+  - Mobile shell: the panel paint width follows the
+    surface (full page in portrait, page minus rail in
+    single-pane, the yielded measure in narrow two-pane)
+    and the chat list measure yields under 440 to match,
+    with the flex chain allowed to shrink to zero minimum,
+    so the header new-chat disc stands inside the right
+    edge on a 405 pt phone instead of clipping.
+  - Gate repair and glyph migration: the drawer tile now
+    takes its element id before its button role (the lane
+    head did not compile), the shell paint width is
+    rustfmt clean, and the remaining unicode icon glyphs
+    in `media.rs` and `info_dock.rs` paint WDS and
+    Material vector paths through the icon facade: gallery
+    header, search, empty states, grid and row marks,
+    viewer play and pause, attach rows, staged and sticker
+    marks, location discs and zoom, contact and poll
+    controls, the drawer header, identity action circles,
+    every dock row icon and the encryption disc. Still
+    glyphs, recorded as gaps: the emoji category selector
+    and skin tone row (the facade carries no paw, food,
+    sport, travel or flag outline, and the tones are emoji
+    content) and the viewer ten-second seek pair (no
+    replay-10 or forward-10 outline in the facade yet).
+  - The shot driver now captures the shell in light as
+    well as dark, desktop and mobile framing (48 shots),
+    so the mobile header disc stands proven in both
+    schemes instead of dark alone.
+  - Viewer proof repair: the captured viewer still
+    shrink-wrapped to the 860 pt stage inside the 1000 pt
+    surface and its chrome ink was the popup surface rung,
+    near-black on the dark scrim. The root now stands at
+    the caller width capped by the parent, and scrim ink
+    is the white `ON_SCRIM` token in both schemes, in the
+    viewer, the grid and staged marks, and the
+    conversation photo meta overlay.
