@@ -1,0 +1,1490 @@
+//! Floating-surface primitives for the GPUI rewrite: menu, context
+//! menu, dialog, combobox, slider, popover, tooltip and toast.
+//!
+//! Discipline, following GPUI's entity model: every primitive is
+//! split into a pure state struct the caller entity owns
+//! ([`MenuState`], [`DialogState`], and friends: keyboard logic,
+//! highlight movement, expiry, all testable without a window) and
+//! a render helper that builds a fresh `Div` tree from that state
+//! each frame. Render helpers never own state and never spawn
+//! entities; the one callback each takes is a plain function
+//! pointer into the caller entity, wired through
+//! `Context::listener`, so ownership stays in one place.
+//!
+//! Metrics and behaviour port the settled egui widgets, not new
+//! inventions: menu rows 32 pt (context rows 41 pt, label at
+//! 52 pt), menu width clamped 168..=256, dialog radius 32 with
+//! 24 pt padding and a 400 pt card class, slider track 4 pt with
+//! a 20 pt thumb, tooltip delay 500 ms with a 200 ms grace
+//! window, toast TTLs 5 s info / 10 s error / busy never expires
+//! (the WA Web snackbar rhythm the egui notice already keeps).
+//! Placement is the caller's job: helpers render the surface,
+//! the caller anchors it (absolute positioning today,
+//! `anchored`/`deferred` when the shell lands) and clamps with
+//! [`clamp_origin`].
+//!
+//! Known approximations, stated plainly: GPUI preset shadows
+//! (`shadow_lg`) stand in for the exact two-layer native shadow
+//! recorded in `theme::Shadow`; font weights are not applied yet
+//! (the WDS medium/semibold steps need the bundled font families
+//! registered first); the toast surface wears the popup fill,
+//! UNVERIFIED against a native snackbar capture.
+
+use std::time::Duration;
+
+use gpui::{div, prelude::*, px, Context, Div};
+
+use crate::theme::Theme;
+
+// ----------------------------------------------------------------
+// Shared keyboard vocabulary
+// ----------------------------------------------------------------
+
+/// The keys every primitive answers, mapped by the caller from
+/// GPUI key events so the state logic stays window-free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavKey {
+    /// Arrow up.
+    Up,
+    /// Arrow down.
+    Down,
+    /// Arrow left.
+    Left,
+    /// Arrow right.
+    Right,
+    /// Home.
+    Home,
+    /// End.
+    End,
+    /// Page up.
+    PageUp,
+    /// Page down.
+    PageDown,
+    /// Enter or Space: activate the highlighted row.
+    Activate,
+    /// Escape: dismiss without picking.
+    Escape,
+    /// Tab: move focus forward (dialog trap, menu close).
+    Tab,
+    /// Shift+Tab: move focus backward.
+    BackTab,
+    /// A printable character: menu typeahead.
+    Char(char),
+}
+
+// ----------------------------------------------------------------
+// Menu and context menu
+// ----------------------------------------------------------------
+
+/// Narrowest a popup menu may be; it hugs its longest label.
+pub const MENU_MIN_W: f32 = 168.0;
+/// Widest a standard popup menu may be; longer labels truncate.
+pub const MENU_MAX_W: f32 = 256.0;
+/// Standard menu row height.
+pub const MENU_ROW_H: f32 = 32.0;
+/// Context menu row height, measured from the native frame.
+pub const CONTEXT_ROW_H: f32 = 41.0;
+/// Context menu vertical frame padding (9 pt, native frame).
+pub const CONTEXT_PAD_Y: f32 = 9.0;
+
+/// One menu row. Build with [`MenuItem::new`] and the builder
+/// methods; separators and disabled rows are never highlighted
+/// or picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    /// Row label.
+    pub label: String,
+    /// Optional glyph rendered in the icon gutter. The caller
+    /// supplies the WDS glyph string; this module draws no icons
+    /// of its own.
+    pub icon: Option<String>,
+    /// Right-aligned shortcut hint. Only for shortcuts that
+    /// really exist.
+    pub hint: Option<String>,
+    /// Destructive tail row: danger ink.
+    pub danger: bool,
+    /// Visible but not pickable.
+    pub disabled: bool,
+    /// Hairline divider instead of a row.
+    pub separator: bool,
+    /// Trailing chevron: a flyout opens beside this row.
+    pub submenu: bool,
+}
+
+impl MenuItem {
+    /// A plain pickable row.
+    #[must_use]
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            icon: None,
+            hint: None,
+            danger: false,
+            disabled: false,
+            separator: false,
+            submenu: false,
+        }
+    }
+
+    /// A destructive row.
+    #[must_use]
+    pub fn danger(label: impl Into<String>) -> Self {
+        Self { danger: true, ..Self::new(label) }
+    }
+
+    /// A divider between row groups.
+    #[must_use]
+    pub fn separator() -> Self {
+        Self { separator: true, ..Self::new("") }
+    }
+
+    /// This row with an icon-gutter glyph.
+    #[must_use]
+    pub fn icon(mut self, glyph: impl Into<String>) -> Self {
+        self.icon = Some(glyph.into());
+        self
+    }
+
+    /// This row with a shortcut hint.
+    #[must_use]
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// This row disabled.
+    #[must_use]
+    pub fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
+    }
+
+    /// This row opening a submenu flyout.
+    #[must_use]
+    pub fn submenu(mut self) -> Self {
+        self.submenu = true;
+        self
+    }
+
+    /// Whether keyboard navigation may land on this row.
+    #[must_use]
+    pub fn pickable(&self) -> bool {
+        !self.separator && !self.disabled
+    }
+}
+
+/// What one key did to a menu, so the caller can react (run the
+/// picked action, return focus to the trigger) without diffing
+/// state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuOutcome {
+    /// Nothing changed.
+    None,
+    /// The highlight moved.
+    Highlighted,
+    /// A row was picked; the menu is now closed.
+    Picked(usize),
+    /// Dismissed without picking; the menu is now closed.
+    Closed,
+}
+
+/// Menu open/highlight state, owned by the caller entity. The
+/// item list itself stays with the caller and is passed to each
+/// call, so rows can be rebuilt per frame without stale copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MenuState {
+    /// Whether the menu stands open.
+    pub open: bool,
+    /// Highlighted row index, always pickable when `Some`.
+    pub highlighted: Option<usize>,
+}
+
+impl MenuState {
+    /// A closed menu.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Open with the first pickable row highlighted (keyboard
+    /// entry from the trigger).
+    pub fn open_first(&mut self, items: &[MenuItem]) {
+        self.open = true;
+        self.highlighted = items.iter().position(MenuItem::pickable);
+    }
+
+    /// Open with the last pickable row highlighted (ArrowUp
+    /// entry from the trigger).
+    pub fn open_last(&mut self, items: &[MenuItem]) {
+        self.open = true;
+        self.highlighted = items.iter().rposition(MenuItem::pickable);
+    }
+
+    /// Open with nothing highlighted (pointer entry: the hover
+    /// wash is the highlight until the keyboard speaks).
+    pub fn open_pointer(&mut self) {
+        self.open = true;
+        self.highlighted = None;
+    }
+
+    /// Close and clear the highlight. The caller returns focus
+    /// to the trigger; this state holds no focus handle.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.highlighted = None;
+    }
+
+    /// Move the highlight by `delta` pickable rows, wrapping at
+    /// both ends, skipping separators and disabled rows.
+    pub fn move_highlight(&mut self, items: &[MenuItem], delta: i32) {
+        let pickable: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.pickable())
+            .map(|(index, _)| index)
+            .collect();
+        if pickable.is_empty() {
+            self.highlighted = None;
+            return;
+        }
+        let current = self.highlighted.and_then(|index| pickable.iter().position(|&i| i == index));
+        let next = match current {
+            Some(position) => {
+                let len = pickable.len() as i32;
+                ((position as i32 + delta).rem_euclid(len)) as usize
+            }
+            None if delta < 0 => pickable.len() - 1,
+            None => 0,
+        };
+        self.highlighted = Some(pickable[next]);
+    }
+
+    /// Typeahead: highlight the next pickable row whose label
+    /// starts with `ch` (case-insensitive), cycling past the
+    /// current row so repeated presses walk the matches.
+    pub fn typeahead(&mut self, items: &[MenuItem], ch: char) {
+        let start = self.highlighted.map_or(0, |index| index + 1);
+        let found = (0..items.len()).map(|offset| (start + offset) % items.len()).find(|&index| {
+            items[index].pickable()
+                && items[index]
+                    .label
+                    .chars()
+                    .next()
+                    .is_some_and(|first| first.eq_ignore_ascii_case(&ch))
+        });
+        if let Some(index) = found {
+            self.highlighted = Some(index);
+        }
+    }
+
+    /// Pick a row by index (pointer click). Returns the index
+    /// and closes, or `None` for a separator/disabled row, which
+    /// leaves the menu open.
+    pub fn pick(&mut self, items: &[MenuItem], index: usize) -> Option<usize> {
+        if items.get(index).is_some_and(MenuItem::pickable) {
+            self.close();
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    /// One keyboard step. Tab closes (focus moves on, the native
+    /// menu rule); Escape closes; Activate picks the highlight.
+    pub fn handle_key(&mut self, items: &[MenuItem], key: NavKey) -> MenuOutcome {
+        if !self.open {
+            return MenuOutcome::None;
+        }
+        match key {
+            NavKey::Down => {
+                self.move_highlight(items, 1);
+                MenuOutcome::Highlighted
+            }
+            NavKey::Up => {
+                self.move_highlight(items, -1);
+                MenuOutcome::Highlighted
+            }
+            NavKey::Home => {
+                self.highlighted = items.iter().position(MenuItem::pickable);
+                MenuOutcome::Highlighted
+            }
+            NavKey::End => {
+                self.highlighted = items.iter().rposition(MenuItem::pickable);
+                MenuOutcome::Highlighted
+            }
+            NavKey::Activate => match self.highlighted {
+                Some(index) => match self.pick(items, index) {
+                    Some(picked) => MenuOutcome::Picked(picked),
+                    None => MenuOutcome::None,
+                },
+                None => MenuOutcome::None,
+            },
+            NavKey::Escape | NavKey::Tab | NavKey::BackTab => {
+                self.close();
+                MenuOutcome::Closed
+            }
+            NavKey::Char(ch) => {
+                self.typeahead(items, ch);
+                MenuOutcome::Highlighted
+            }
+            NavKey::Left | NavKey::Right | NavKey::PageUp | NavKey::PageDown => MenuOutcome::None,
+        }
+    }
+}
+
+/// A context menu: menu state plus the point it opened at. The
+/// caller clamps the origin into the window with
+/// [`clamp_origin`] before rendering.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ContextMenuState {
+    /// The shared menu state.
+    pub menu: MenuState,
+    /// Open point, window coordinates.
+    pub origin: (f32, f32),
+}
+
+impl ContextMenuState {
+    /// A closed context menu.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Open at a point (right-click), pointer entry.
+    pub fn open_at(&mut self, x: f32, y: f32) {
+        self.origin = (x, y);
+        self.menu.open_pointer();
+    }
+
+    /// Close.
+    pub fn close(&mut self) {
+        self.menu.close();
+    }
+}
+
+// ----------------------------------------------------------------
+// Dialog
+// ----------------------------------------------------------------
+
+/// How a dialog ended. The caller runs the confirmed action;
+/// cancel and confirm are the only exits, never a silent close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogOutcome {
+    /// Still open.
+    None,
+    /// The confirming action was chosen.
+    Confirmed,
+    /// Cancel, Escape or backdrop click.
+    Cancelled,
+}
+
+/// Centered-dialog state: open flag plus the focus trap. Focus
+/// indices run over the dialog's focusable controls in tab
+/// order; the caller maps the index to its focus handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DialogState {
+    /// Whether the dialog stands open.
+    pub open: bool,
+    /// Focused control index inside the trap.
+    pub focus_index: usize,
+    /// How many controls the trap cycles through.
+    pub focus_count: usize,
+}
+
+impl DialogState {
+    /// A closed dialog trapping `focus_count` controls.
+    #[must_use]
+    pub fn new(focus_count: usize) -> Self {
+        Self { open: false, focus_index: 0, focus_count }
+    }
+
+    /// Open with focus on the safe action (index 0, the cancel
+    /// side), the native confirmation rule.
+    pub fn open(&mut self) {
+        self.open = true;
+        self.focus_index = 0;
+    }
+
+    /// Close without an outcome (the caller already has one).
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// One keyboard step inside the trap: Tab and Shift+Tab
+    /// cycle and never leave, Escape cancels.
+    pub fn handle_key(&mut self, key: NavKey) -> DialogOutcome {
+        if !self.open {
+            return DialogOutcome::None;
+        }
+        match key {
+            NavKey::Escape => {
+                self.close();
+                DialogOutcome::Cancelled
+            }
+            NavKey::Tab if self.focus_count > 0 => {
+                self.focus_index = (self.focus_index + 1) % self.focus_count;
+                DialogOutcome::None
+            }
+            NavKey::BackTab if self.focus_count > 0 => {
+                self.focus_index = (self.focus_index + self.focus_count - 1) % self.focus_count;
+                DialogOutcome::None
+            }
+            _ => DialogOutcome::None,
+        }
+    }
+
+    /// A click on the scrim cancels; a click on the card never
+    /// reaches this (the card sits a layer above).
+    pub fn backdrop_click(&mut self) -> DialogOutcome {
+        if self.open {
+            self.close();
+            DialogOutcome::Cancelled
+        } else {
+            DialogOutcome::None
+        }
+    }
+
+    /// The confirming action was chosen.
+    pub fn confirm(&mut self) -> DialogOutcome {
+        if self.open {
+            self.close();
+            DialogOutcome::Confirmed
+        } else {
+            DialogOutcome::None
+        }
+    }
+
+    /// The content width for the 400 pt dialog class (352 of
+    /// content inside 24 pt padding), yielding on narrow windows
+    /// so the card keeps a 16 pt margin from each edge.
+    #[must_use]
+    pub fn content_width(window_width: f32) -> f32 {
+        352.0_f32.min((window_width - 80.0).max(0.0))
+    }
+}
+
+// ----------------------------------------------------------------
+// Combobox
+// ----------------------------------------------------------------
+
+/// Combobox state: query text, open flag, highlight over the
+/// filtered options. Unlike the menu, arrow movement clamps at
+/// both ends instead of wrapping (the country-picker rule the
+/// egui shell already ships).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ComboboxState {
+    /// Whether the option list stands open.
+    pub open: bool,
+    /// Filter text.
+    pub query: String,
+    /// Highlighted position inside the filtered list.
+    pub highlighted: usize,
+    /// Selected option index in the caller's full list.
+    pub selected: Option<usize>,
+}
+
+impl ComboboxState {
+    /// A closed combobox with no selection.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Indices of the options matching the query
+    /// (case-insensitive substring), in caller order.
+    #[must_use]
+    pub fn filtered(&self, options: &[String]) -> Vec<usize> {
+        let query = self.query.to_lowercase();
+        options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| query.is_empty() || option.to_lowercase().contains(&query))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Replace the query: the list opens and the highlight
+    /// returns to the first match.
+    pub fn set_query(&mut self, query: impl Into<String>) {
+        self.query = query.into();
+        self.open = true;
+        self.highlighted = 0;
+    }
+
+    /// Move the highlight by `delta`, clamped to the filtered
+    /// list: it rests on the first/last match, never wraps.
+    pub fn move_highlight(&mut self, options: &[String], delta: i32) {
+        let len = self.filtered(options).len();
+        if len == 0 {
+            self.highlighted = 0;
+            return;
+        }
+        let next = self.highlighted as i32 + delta;
+        self.highlighted = next.clamp(0, len as i32 - 1) as usize;
+    }
+
+    /// Pick the highlighted option: records the selection,
+    /// closes, clears the query, returns the caller's index.
+    pub fn pick_highlighted(&mut self, options: &[String]) -> Option<usize> {
+        let index = *self.filtered(options).get(self.highlighted)?;
+        self.selected = Some(index);
+        self.open = false;
+        self.query.clear();
+        self.highlighted = 0;
+        Some(index)
+    }
+
+    /// One keyboard step. Returns the picked index on Activate,
+    /// `None` otherwise (Escape closes, arrows move or open).
+    pub fn handle_key(&mut self, options: &[String], key: NavKey) -> Option<usize> {
+        match key {
+            NavKey::Down => {
+                if self.open {
+                    self.move_highlight(options, 1);
+                } else {
+                    self.open = true;
+                }
+                None
+            }
+            NavKey::Up => {
+                if self.open {
+                    self.move_highlight(options, -1);
+                } else {
+                    self.open = true;
+                }
+                None
+            }
+            NavKey::Activate if self.open => self.pick_highlighted(options),
+            NavKey::Escape => {
+                self.open = false;
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Slider
+// ----------------------------------------------------------------
+
+/// Slider state: a snapped value inside a range. Pointer
+/// position enters as a fraction of the track, so the geometry
+/// stays with the render helper and the logic stays pure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderState {
+    /// Range low end.
+    pub min: f32,
+    /// Range high end.
+    pub max: f32,
+    /// Snap step; `0.0` means continuous.
+    pub step: f32,
+    /// Current value, always inside the range and on a step.
+    pub value: f32,
+    /// Whether a drag is in flight.
+    pub dragging: bool,
+}
+
+impl SliderState {
+    /// A slider over `min..=max` resting at `value`, snapped.
+    #[must_use]
+    pub fn new(min: f32, max: f32, step: f32, value: f32) -> Self {
+        let mut state =
+            Self { min, max: max.max(min), step: step.max(0.0), value: min, dragging: false };
+        state.set_value(value);
+        state
+    }
+
+    /// Set the value, clamped to the range and snapped to the
+    /// step grid anchored at `min`. Non-finite input is ignored:
+    /// a broken pointer read must not slam the thumb to an end.
+    pub fn set_value(&mut self, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
+        let clamped = value.clamp(self.min, self.max);
+        self.value = if self.step > 0.0 {
+            let snapped = self.min + ((clamped - self.min) / self.step).round() * self.step;
+            snapped.clamp(self.min, self.max)
+        } else {
+            clamped
+        };
+    }
+
+    /// The value as a fraction of the track, `0.0..=1.0`.
+    #[must_use]
+    pub fn fraction(&self) -> f32 {
+        if self.max <= self.min {
+            return 0.0;
+        }
+        ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+
+    /// Set from a pointer fraction of the track (tap or drag).
+    pub fn set_fraction(&mut self, fraction: f32) {
+        if fraction.is_finite() {
+            self.set_value(self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min));
+        }
+    }
+
+    /// Step by `count` steps (keyboard arrows); a continuous
+    /// slider steps by a hundredth of its range.
+    pub fn step_by(&mut self, count: i32) {
+        let unit = if self.step > 0.0 { self.step } else { (self.max - self.min) / 100.0 };
+        self.set_value(self.value + unit * count as f32);
+    }
+
+    /// One keyboard step: arrows step, Home/End jump,
+    /// PageUp/PageDown step by ten. Returns whether the value
+    /// moved, so the caller only notifies on a real change.
+    pub fn handle_key(&mut self, key: NavKey) -> bool {
+        let before = self.value;
+        match key {
+            NavKey::Right | NavKey::Up => self.step_by(1),
+            NavKey::Left | NavKey::Down => self.step_by(-1),
+            NavKey::PageUp => self.step_by(10),
+            NavKey::PageDown => self.step_by(-10),
+            NavKey::Home => self.set_value(self.min),
+            NavKey::End => self.set_value(self.max),
+            _ => {}
+        }
+        self.value != before
+    }
+}
+
+// ----------------------------------------------------------------
+// Popover, tooltip, toast
+// ----------------------------------------------------------------
+
+/// Which side of its anchor a popover hangs from. The caller
+/// flips the placement when the preferred side has no room;
+/// [`clamp_origin`] is the final guard either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Placement {
+    /// Below the anchor, left edges aligned.
+    #[default]
+    Below,
+    /// Above the anchor, left edges aligned.
+    Above,
+    /// Below the anchor, right edges aligned (kebab menus).
+    BelowEnd,
+    /// Above the anchor, right edges aligned.
+    AboveEnd,
+}
+
+/// Popover open state. Content and anchoring stay with the
+/// caller; this is the toggle/dismiss logic only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PopoverState {
+    /// Whether the popover stands open.
+    pub open: bool,
+    /// Preferred placement.
+    pub placement: Placement,
+}
+
+impl PopoverState {
+    /// A closed popover with the default placement.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Toggle from the trigger.
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+    }
+
+    /// Dismiss (Escape or outside click).
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// One keyboard step: Escape dismisses, everything else is
+    /// the content's business.
+    pub fn handle_key(&mut self, key: NavKey) -> bool {
+        if self.open && key == NavKey::Escape {
+            self.close();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Clamp a floating surface's origin so the whole surface stays
+/// inside the viewport with `margin` to spare. A surface larger
+/// than the viewport pins to the margin instead of going
+/// negative.
+#[must_use]
+pub fn clamp_origin(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    viewport: (f32, f32),
+    margin: f32,
+) -> (f32, f32) {
+    let clamp_axis = |origin: f32, size: f32, extent: f32| {
+        let max = (extent - size - margin).max(margin);
+        origin.clamp(margin, max)
+    };
+    (clamp_axis(x, width, viewport.0), clamp_axis(y, height, viewport.1))
+}
+
+/// How long the pointer must rest before a tooltip shows.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+/// How long a shown tooltip survives crossing to a neighbour.
+pub const TOOLTIP_GRACE: Duration = Duration::from_millis(200);
+
+/// Tooltip timing state, driven by the caller's clock in
+/// milliseconds. GPUI's built-in `tooltip` on a stateful element
+/// is the preferred integration; this state exists for surfaces
+/// that paint their own bubble and must keep the native rhythm:
+/// show only when still for [`TOOLTIP_DELAY`], then follow
+/// across neighbouring controls inside [`TOOLTIP_GRACE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TooltipState {
+    hover_since_ms: Option<u64>,
+    shown_since_ms: Option<u64>,
+    left_at_ms: Option<u64>,
+}
+
+impl TooltipState {
+    /// No hover, nothing shown.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The pointer entered (or moved within) the control. Moving
+    /// restarts the stillness clock until the tooltip shows.
+    pub fn hover(&mut self, now_ms: u64) {
+        if self.shown_since_ms.is_none() {
+            self.hover_since_ms = Some(now_ms);
+        }
+        self.left_at_ms = None;
+    }
+
+    /// The pointer left the control.
+    pub fn leave(&mut self, now_ms: u64) {
+        self.hover_since_ms = None;
+        if self.shown_since_ms.is_some() {
+            self.left_at_ms = Some(now_ms);
+        }
+    }
+
+    /// Whether the bubble paints at `now_ms`. Call per frame;
+    /// the state settles its own show/hide transitions.
+    pub fn visible_at(&mut self, now_ms: u64) -> bool {
+        if let Some(left) = self.left_at_ms {
+            if now_ms.saturating_sub(left) > TOOLTIP_GRACE.as_millis() as u64 {
+                self.shown_since_ms = None;
+                self.left_at_ms = None;
+                return false;
+            }
+            return self.shown_since_ms.is_some();
+        }
+        if self.shown_since_ms.is_some() {
+            return true;
+        }
+        if let Some(since) = self.hover_since_ms {
+            if now_ms.saturating_sub(since) >= TOOLTIP_DELAY.as_millis() as u64 {
+                self.shown_since_ms = Some(now_ms);
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// What a toast is doing, in the egui notice's voice: an
+/// ordinary result, work in flight, or a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    /// Ordinary result; dismisses itself after 5 s.
+    Info,
+    /// Work in flight; never expires, replaced by its result.
+    Busy,
+    /// Failure; dismisses itself after 10 s.
+    Error,
+}
+
+impl ToastKind {
+    /// Self-dismiss delay, `None` for busy.
+    #[must_use]
+    pub const fn ttl(self) -> Option<Duration> {
+        match self {
+            Self::Info => Some(Duration::from_secs(5)),
+            Self::Busy => None,
+            Self::Error => Some(Duration::from_secs(10)),
+        }
+    }
+}
+
+/// One standing toast. A new toast replaces the old wholesale,
+/// so a busy toast never outlives the result that ends it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    /// Voice of the toast.
+    pub kind: ToastKind,
+    /// The message.
+    pub text: String,
+    /// The one action label, when the operation genuinely
+    /// supports it (the native snackbar's single action).
+    pub action_label: Option<String>,
+    /// When it was raised, caller clock in milliseconds.
+    pub created_ms: u64,
+}
+
+impl Toast {
+    /// Whether the TTL has elapsed by `now_ms`.
+    #[must_use]
+    pub fn expired_at(&self, now_ms: u64) -> bool {
+        self.kind
+            .ttl()
+            .is_some_and(|ttl| now_ms.saturating_sub(self.created_ms) >= ttl.as_millis() as u64)
+    }
+}
+
+/// The standing toast, if any. One at a time, centered: the
+/// toast discipline the shell already keeps (not every event
+/// earns one).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ToastState {
+    current: Option<Toast>,
+}
+
+impl ToastState {
+    /// No toast standing.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Raise a toast, replacing whatever stands.
+    pub fn push(
+        &mut self,
+        kind: ToastKind,
+        text: impl Into<String>,
+        action_label: Option<String>,
+        now_ms: u64,
+    ) {
+        self.current = Some(Toast { kind, text: text.into(), action_label, created_ms: now_ms });
+    }
+
+    /// The standing toast.
+    #[must_use]
+    pub fn current(&self) -> Option<&Toast> {
+        self.current.as_ref()
+    }
+
+    /// Dismiss now (action taken, or the surface it belonged to
+    /// closed).
+    pub fn dismiss(&mut self) {
+        self.current = None;
+    }
+
+    /// Clear a busy toast only: the in-flight marker whose
+    /// completion landed without a result of its own. A standing
+    /// info/error result is never cleared by this.
+    pub fn clear_busy(&mut self) {
+        if self.current.as_ref().is_some_and(|t| t.kind == ToastKind::Busy) {
+            self.current = None;
+        }
+    }
+
+    /// Per-frame expiry: clears and returns `true` when the
+    /// standing toast just dismissed itself.
+    pub fn tick(&mut self, now_ms: u64) -> bool {
+        if self.current.as_ref().is_some_and(|t| t.expired_at(now_ms)) {
+            self.current = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Render helpers
+// ----------------------------------------------------------------
+
+/// Callback into the caller entity when a row is picked. A plain
+/// function pointer, so render helpers stay stateless and the
+/// entity keeps sole ownership of the resulting mutation.
+pub type PickHandler<T> = fn(&mut T, usize, &mut Context<T>);
+
+/// The shared floating surface: popup fill, hairline edge,
+/// overlay shadow, panel radius. Menus, popovers, combobox
+/// lists and toasts frame through here so they cannot drift
+/// into per-surface dialects.
+pub fn surface(theme: Theme) -> Div {
+    div()
+        .bg(theme.colors.popup.gpui())
+        .border_1()
+        .border_color(theme.colors.hairline.gpui())
+        .rounded(px(theme.radius.panel))
+        .shadow_lg()
+        .text_color(theme.colors.text_primary.gpui())
+}
+
+/// One menu row at the standard metrics. `context` switches to
+/// the measured context-menu anatomy (41 pt row, label at 52 pt,
+/// wash mixed off the context fill).
+fn menu_row<T: 'static>(
+    theme: Theme,
+    item: &MenuItem,
+    index: usize,
+    highlighted: bool,
+    context: bool,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+) -> Div {
+    if item.separator {
+        return div()
+            .h(px(theme.spacing.s2 + 1.0))
+            .flex()
+            .items_center()
+            .child(div().w(px(theme.spacing.s4)))
+            .child(div().flex_1().h(px(1.0)).bg(theme.colors.hairline.gpui()))
+            .child(div().w(px(theme.spacing.s4)));
+    }
+    let colors = theme.colors;
+    let ink = if item.disabled {
+        colors.text_faint
+    } else if item.danger {
+        if context {
+            colors.context_menu_danger
+        } else {
+            colors.danger
+        }
+    } else {
+        colors.text_primary
+    };
+    let wash = if context { colors.context_menu_hover() } else { colors.menu_hover() };
+    let label_inset = if context { 52.0 } else { 38.0 };
+    let row = div()
+        .id((id_prefix, index))
+        .h(px(if context { CONTEXT_ROW_H } else { MENU_ROW_H }))
+        .flex()
+        .items_center()
+        .px(px(theme.spacing.s4))
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .text_color(ink.gpui())
+        .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
+        .when(highlighted, |row| row.bg(wash.gpui()))
+        .when(item.pickable(), |row| row.cursor_pointer());
+    let row = match &item.icon {
+        Some(glyph) => row.child(
+            div()
+                .w(px(label_inset - theme.spacing.s4))
+                .flex()
+                .justify_center()
+                .child(glyph.clone()),
+        ),
+        None => row.child(div().w(px(label_inset - theme.spacing.s4))),
+    };
+    let row = row.child(div().flex_1().child(item.label.clone()));
+    let row = match &item.hint {
+        Some(hint) => row.child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(hint.clone()),
+        ),
+        None => row,
+    };
+    let row = if item.submenu {
+        row.child(div().text_color(colors.text_faint.gpui()).child("\u{203a}"))
+    } else {
+        row
+    };
+    if item.pickable() {
+        row.on_click(cx.listener(move |this, _event, _window, cx| {
+            on_pick(this, index, cx);
+        }))
+    } else {
+        row
+    }
+}
+
+/// A popup menu surface at the native metrics: 8 pt vertical
+/// frame padding, rows edge to edge, width clamped to
+/// [`MENU_MIN_W`]..=[`MENU_MAX_W`]. The caller anchors it and
+/// owns dismissal (Escape/outside click through [`MenuState`]).
+pub fn menu<T: 'static>(
+    theme: Theme,
+    state: &MenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+) -> Div {
+    let rows: Vec<Div> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            menu_row(
+                theme,
+                item,
+                index,
+                state.highlighted == Some(index),
+                false,
+                id_prefix,
+                cx,
+                on_pick,
+            )
+        })
+        .collect();
+    surface(theme)
+        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .py(px(theme.layout.menu_pad_y))
+        .flex()
+        .flex_col()
+        .children(rows)
+}
+
+/// A context menu surface: the measured context fill, 9 pt
+/// vertical padding, 41 pt rows. Same state and handler contract
+/// as [`menu`].
+pub fn context_menu<T: 'static>(
+    theme: Theme,
+    state: &ContextMenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+) -> Div {
+    let rows: Vec<Div> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            menu_row(
+                theme,
+                item,
+                index,
+                state.menu.highlighted == Some(index),
+                true,
+                id_prefix,
+                cx,
+                on_pick,
+            )
+        })
+        .collect();
+    div()
+        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .py(px(CONTEXT_PAD_Y))
+        .flex()
+        .flex_col()
+        .bg(theme.colors.context_menu.gpui())
+        .border_1()
+        .border_color(theme.colors.hairline.gpui())
+        .rounded(px(theme.radius.panel))
+        .shadow_lg()
+        .text_color(theme.colors.text_primary.gpui())
+        .children(rows)
+}
+
+/// The dialog action row's two exits, reported to the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogAction {
+    /// The quiet safe action, first.
+    Cancel,
+    /// The confirming action, last.
+    Confirm,
+}
+
+/// A centered dialog over the tinted WDS scrim: radius 32,
+/// 24 pt padding, 20 pt title, 15 pt body, safe action first as
+/// the quiet outline and the confirming action last in the
+/// accent (danger only when the action itself is destructive).
+/// Fills its parent; the caller renders it as the top layer and
+/// feeds Escape through [`DialogState`].
+pub fn dialog<T: 'static>(
+    theme: Theme,
+    title: &str,
+    body: &str,
+    cancel_label: &str,
+    confirm_label: &str,
+    confirm_danger: bool,
+    cx: &mut Context<T>,
+    on_action: fn(&mut T, DialogAction, &mut Context<T>),
+) -> Div {
+    let colors = theme.colors;
+    let confirm_bg = if confirm_danger { colors.danger } else { colors.accent };
+    let confirm_ink = if confirm_danger { colors.on_danger } else { colors.on_accent };
+    let card = div()
+        .w(px(400.0))
+        .p(px(theme.layout.dialog_padding))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s3))
+        .bg(colors.popup.gpui())
+        .border_1()
+        .border_color(colors.hairline.gpui())
+        .rounded(px(theme.radius.dialog))
+        .shadow_lg()
+        .child(
+            div()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.dialog_title))
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.dialog_body))
+                .child(body.to_string()),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(theme.spacing.s2))
+                .pt(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .id("dialog-cancel")
+                        .px(px(theme.spacing.s4))
+                        .py(px(theme.spacing.s2))
+                        .rounded(px(theme.radius.button_medium))
+                        .border_1()
+                        .border_color(colors.hairline.gpui())
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .cursor_pointer()
+                        .child(cancel_label.to_string())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, DialogAction::Cancel, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id("dialog-confirm")
+                        .px(px(theme.spacing.s4))
+                        .py(px(theme.spacing.s2))
+                        .rounded(px(theme.radius.button_medium))
+                        .bg(confirm_bg.gpui())
+                        .text_color(confirm_ink.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .cursor_pointer()
+                        .child(confirm_label.to_string())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, DialogAction::Confirm, cx);
+                        })),
+                ),
+        );
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.modal_backdrop.gpui())
+        .child(card)
+}
+
+/// A combobox: the trigger row (selected label or placeholder,
+/// chevron) and, while open, the filtered option list under it
+/// in flow. The caller anchors the list as a popover when the
+/// surface needs to escape its parent; the state and handler
+/// contract stay the same.
+pub fn combobox<T: 'static>(
+    theme: Theme,
+    state: &ComboboxState,
+    options: &[String],
+    placeholder: &str,
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let trigger_label = if !state.query.is_empty() {
+        state.query.clone()
+    } else {
+        state
+            .selected
+            .and_then(|index| options.get(index).cloned())
+            .unwrap_or_else(|| placeholder.to_string())
+    };
+    let trigger = div()
+        .h(px(theme.layout.search_pill))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .justify_between()
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_search.gpui())
+        .text_color(colors.text_primary.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .child(trigger_label)
+        .child(div().text_color(colors.text_faint.gpui()).child(if state.open {
+            "\u{2303}"
+        } else {
+            "\u{2304}"
+        }));
+    let mut root = div().w(px(width)).flex().flex_col().child(trigger);
+    if state.open {
+        let filtered = state.filtered(options);
+        let rows: Vec<Div> = filtered
+            .iter()
+            .enumerate()
+            .map(|(position, &index)| {
+                let selected = state.selected == Some(index);
+                div()
+                    .id((id_prefix, index))
+                    .h(px(MENU_ROW_H))
+                    .px(px(theme.spacing.s4))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.micro))
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .cursor_pointer()
+                    .when(state.highlighted == position, |row| row.bg(colors.menu_hover().gpui()))
+                    .child(div().flex_1().child(options[index].clone()))
+                    .when(selected, |row| {
+                        row.child(div().text_color(colors.accent.gpui()).child("\u{2713}"))
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_pick(this, index, cx);
+                    }))
+            })
+            .collect();
+        root = root
+            .child(surface(theme).py(px(theme.layout.menu_pad_y)).flex().flex_col().children(rows));
+    }
+    root
+}
+
+/// A slider in the native anatomy: a 4 pt rounded track filled
+/// in the accent up to a 20 pt thumb with a panel-colored ring.
+/// Visual only: pointer fractions enter through
+/// [`SliderState::set_fraction`] once the shell reports track
+/// bounds, keyboard through [`SliderState::handle_key`].
+pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
+    let colors = theme.colors;
+    let track_width = (width - 20.0).max(0.0);
+    let filled = track_width * state.fraction();
+    div()
+        .w(px(width))
+        .h(px(28.0))
+        .relative()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .absolute()
+                .left(px(10.0))
+                .w(px(track_width))
+                .h(px(4.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.bg_search.gpui()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(10.0))
+                .w(px(filled))
+                .h(px(4.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.accent.gpui()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(filled))
+                .size(px(20.0))
+                .rounded_full()
+                .bg(colors.accent.gpui())
+                .border_1()
+                .border_color(colors.bg_panel.gpui()),
+        )
+}
+
+/// A padded popover surface around caller content: the shared
+/// frame at the WDS popover padding. Row menus keep [`menu`],
+/// whose rows carry their own insets.
+pub fn popover(theme: Theme, content: Div) -> Div {
+    surface(theme).p(px(theme.layout.popover_padding)).child(content)
+}
+
+/// A tooltip bubble: caption text on the popup surface at the
+/// small radius, hairline edge like every floating surface.
+pub fn tooltip(theme: Theme, text: &str) -> Div {
+    div()
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
+        .rounded(px(theme.radius.small))
+        .bg(theme.colors.popup.gpui())
+        .border_1()
+        .border_color(theme.colors.hairline.gpui())
+        .shadow_lg()
+        .text_color(theme.colors.text_primary.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .child(text.to_string())
+}
+
+/// The standing toast, centered in a full-width bar the caller
+/// anchors to the bottom of the window. Error speaks in the
+/// danger token, busy carries the accent dot, and the single
+/// action rides at the trailing edge when present.
+pub fn toast<T: 'static>(
+    theme: Theme,
+    toast: &Toast,
+    cx: &mut Context<T>,
+    on_action: fn(&mut T, &mut Context<T>),
+) -> Div {
+    let colors = theme.colors;
+    let ink = if toast.kind == ToastKind::Error { colors.danger } else { colors.text_primary };
+    let mut card = surface(theme)
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .text_size(px(theme.type_scale.body2));
+    if toast.kind == ToastKind::Busy {
+        card = card.child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()));
+    }
+    card = card.child(div().text_color(ink.gpui()).child(toast.text.clone()));
+    if let Some(action) = &toast.action_label {
+        card = card.child(
+            div()
+                .id("toast-action")
+                .text_color(colors.accent.gpui())
+                .cursor_pointer()
+                .child(action.clone())
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, cx);
+                })),
+        );
+    }
+    div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn items() -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("Contact info"),
+            MenuItem::separator(),
+            MenuItem::new("Mute notifications").disabled(),
+            MenuItem::new("Clear chat"),
+            MenuItem::danger("Delete chat"),
+        ]
+    }
+
+    #[test]
+    fn menu_navigation_skips_and_wraps() {
+        let items = items();
+        let mut menu = MenuState::new();
+        menu.open_first(&items);
+        assert_eq!(menu.highlighted, Some(0));
+        menu.handle_key(&items, NavKey::Down);
+        assert_eq!(menu.highlighted, Some(3), "separator and disabled skipped");
+        menu.handle_key(&items, NavKey::Down);
+        assert_eq!(menu.highlighted, Some(4));
+        menu.handle_key(&items, NavKey::Down);
+        assert_eq!(menu.highlighted, Some(0), "wraps to the top");
+        menu.handle_key(&items, NavKey::Up);
+        assert_eq!(menu.highlighted, Some(4), "wraps to the bottom");
+        assert_eq!(menu.handle_key(&items, NavKey::Activate), MenuOutcome::Picked(4));
+        assert!(!menu.open);
+    }
+
+    #[test]
+    fn menu_typeahead_cycles_matches() {
+        let items = vec![MenuItem::new("Archive"), MenuItem::new("Audio call")];
+        let mut menu = MenuState::new();
+        menu.open_pointer();
+        menu.handle_key(&items, NavKey::Char('a'));
+        assert_eq!(menu.highlighted, Some(0));
+        menu.handle_key(&items, NavKey::Char('a'));
+        assert_eq!(menu.highlighted, Some(1));
+        assert_eq!(menu.handle_key(&items, NavKey::Escape), MenuOutcome::Closed);
+    }
+
+    #[test]
+    fn dialog_trap_cycles_and_escape_cancels() {
+        let mut dialog = DialogState::new(2);
+        dialog.open();
+        dialog.handle_key(NavKey::Tab);
+        assert_eq!(dialog.focus_index, 1);
+        dialog.handle_key(NavKey::Tab);
+        assert_eq!(dialog.focus_index, 0, "trap never leaves");
+        dialog.handle_key(NavKey::BackTab);
+        assert_eq!(dialog.focus_index, 1);
+        assert_eq!(dialog.handle_key(NavKey::Escape), DialogOutcome::Cancelled);
+        assert_eq!(DialogState::content_width(1440.0), 352.0);
+        assert_eq!(DialogState::content_width(320.0), 240.0);
+    }
+
+    #[test]
+    fn combobox_filters_clamps_and_picks() {
+        let options: Vec<String> =
+            ["Brazil", "Brunei", "Canada"].iter().map(ToString::to_string).collect();
+        let mut combo = ComboboxState::new();
+        combo.set_query("br");
+        assert_eq!(combo.filtered(&options), vec![0, 1]);
+        combo.move_highlight(&options, 5);
+        assert_eq!(combo.highlighted, 1, "rests on the last match");
+        combo.move_highlight(&options, -5);
+        assert_eq!(combo.highlighted, 0, "rests on the first match");
+        combo.move_highlight(&options, 1);
+        assert_eq!(combo.handle_key(&options, NavKey::Activate), Some(1));
+        assert_eq!(combo.selected, Some(1));
+        assert!(!combo.open);
+    }
+
+    #[test]
+    fn slider_snaps_clamps_and_steps() {
+        let mut slider = SliderState::new(0.25, 2.0, 0.05, 1.0);
+        slider.set_fraction(0.5);
+        assert!((slider.value - 1.15).abs() < 0.001, "snapped: {}", slider.value);
+        slider.set_value(f32::NAN);
+        assert!((slider.value - 1.15).abs() < 0.001, "non-finite ignored");
+        assert!(slider.handle_key(NavKey::End));
+        assert_eq!(slider.value, 2.0);
+        assert!(!slider.handle_key(NavKey::Right), "clamped at the end");
+        assert_eq!(slider.fraction(), 1.0);
+    }
+
+    #[test]
+    fn popover_clamp_keeps_the_surface_on_screen() {
+        assert_eq!(clamp_origin(900.0, 700.0, 256.0, 200.0, (1000.0, 800.0), 8.0), (736.0, 592.0));
+        assert_eq!(clamp_origin(-50.0, -50.0, 256.0, 200.0, (1000.0, 800.0), 8.0), (8.0, 8.0));
+    }
+
+    #[test]
+    fn tooltip_waits_for_stillness_then_graces() {
+        let mut tip = TooltipState::new();
+        tip.hover(0);
+        assert!(!tip.visible_at(499));
+        assert!(tip.visible_at(500));
+        tip.leave(600);
+        assert!(tip.visible_at(800), "inside the grace window");
+        assert!(!tip.visible_at(801), "grace elapsed");
+    }
+
+    #[test]
+    fn toast_ttl_and_busy_rules() {
+        let mut toasts = ToastState::new();
+        toasts.push(ToastKind::Busy, "Downloading", None, 0);
+        assert!(!toasts.tick(60_000), "busy never expires");
+        toasts.push(ToastKind::Info, "Saved", None, 60_000);
+        assert!(!toasts.tick(64_999));
+        assert!(toasts.tick(65_000), "info dismisses at 5 s");
+        toasts.push(ToastKind::Error, "Failed", Some("Retry".into()), 0);
+        toasts.clear_busy();
+        assert!(toasts.current().is_some(), "results survive clear_busy");
+        assert!(toasts.tick(10_000), "error dismisses at 10 s");
+    }
+}
