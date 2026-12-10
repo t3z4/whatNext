@@ -561,7 +561,7 @@ fn header<T: 'static>(
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action, cx);
+                    on_action(this, action.clone(), cx);
                 })),
         )
         .child(
@@ -704,7 +704,7 @@ fn action_circle<T: 'static>(
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, 24.0, theme.colors.accent))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action, cx);
+                    on_action(this, action.clone(), cx);
                 })),
         )
         .child(div().text_size(px(theme.type_scale.body2)).child(label))
@@ -1622,13 +1622,13 @@ fn row<T: 'static>(
         Some(index) => el
             .id((spec.id, index))
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action, cx);
+                on_action(this, action.clone(), cx);
             }))
             .into_any_element(),
         None => el
             .id(spec.id)
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action, cx);
+                on_action(this, action.clone(), cx);
             }))
             .into_any_element(),
     }
