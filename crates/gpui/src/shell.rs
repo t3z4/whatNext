@@ -16821,7 +16821,7 @@ impl Shell {
             .rev()
             .map(|message| {
                 let sender = match &message.sender {
-                    Sender::Me => "You".to_owned(),
+                    Sender::Me => i18n::t("profile.you", self.locale).to_owned(),
                     Sender::Other(name) => name.clone(),
                 };
                 (sender, crate::model::format_clock(message.sent_at), message.preview())
@@ -16835,7 +16835,7 @@ impl Shell {
         // never the subtitle: admin badges, labels and
         // the self row are the backend's facts. The
         // search filters name, member label and the
-        // self row's "You", and the painted list caps
+        // self row's localized "You", and the painted list caps
         // at the egui 200 until See all lifts it; each
         // row keeps its full-list index for its actions.
         let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
@@ -16853,13 +16853,17 @@ impl Shell {
                                 .member_label
                                 .as_deref()
                                 .is_some_and(|label| label.to_lowercase().contains(&query))
-                            || (member.is_self && "you".contains(&query))
+                            || (member.is_self
+                                && (i18n::t("profile.you", self.locale)
+                                    .to_lowercase()
+                                    .contains(&query)
+                                    || "you".contains(&query)))
                     })
                     .map(|(index, member)| {
                         let name = if member.is_self {
-                            "You".to_owned()
+                            i18n::t("profile.you", self.locale).to_owned()
                         } else if member.label.is_empty() {
-                            "Unknown".to_owned()
+                            i18n::t("call.unknown", self.locale).to_owned()
                         } else {
                             member.label.clone()
                         };
@@ -16926,6 +16930,7 @@ impl Shell {
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
+        props.locale = self.locale;
         props.business =
             business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
                 profile,
