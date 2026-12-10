@@ -1,11 +1,22 @@
-//! Headless pairing harness for real-device tests.
-//! Takes the phone number (digits) as an argument or from stdin,
-//! requests a pairing code through the real backend, prints the
-//! code and the event summaries, and exits after Connected plus a
-//! short linger. Message bodies are never printed.
+//! Headless live-test harness for real-device tests.
 //!
-//! Run it with:
-//! `cargo run --release -p backend --example pair_harness -- 12025550123`
+//! Safety first: without `--live` this is a dry run. It validates
+//! the arguments and the allowlist, prints the plan as JSON, and
+//! touches no network and no session. A live run additionally
+//! requires the pairing number in `WHATNEXT_LIVE_ALLOWLIST`
+//! (comma-separated digits, set by the owner), uses the isolated
+//! `pairtest` account slot, and never exports session credentials.
+//! Sending is a separate opt-in: `--allow-send --send-to <digits>`
+//! with the target also allowlisted and different from the pairing
+//! number. Event summaries and the final report carry kinds and
+//! case results only: no numbers, names, JIDs, titles, or bodies.
+//! The pairing code itself is printed once, for the owner at the
+//! terminal, and never written into the report.
+//!
+//! Dry run (default):
+//! `cargo run -p backend --example pair_harness -- 12025550123`
+//! Live, owner present:
+//! `WHATNEXT_LIVE_ALLOWLIST=12025550123,12025550124 cargo run --release -p backend --example pair_harness -- 12025550123 --live --allow-send --send-to 12025550124`
 
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
@@ -19,26 +30,24 @@ fn summarize(event: &BackendEvent) -> String {
     match event {
         BackendEvent::QrCode { .. } => "QrCode".to_owned(),
         BackendEvent::QrExpired => "QrExpired".to_owned(),
-        BackendEvent::PairCode { code } => format!("PairCode {code}"),
-        BackendEvent::Connected { account } => format!("Connected account={account}"),
+        BackendEvent::PairCode { .. } => "PairCode".to_owned(),
+        BackendEvent::Connected { .. } => "Connected".to_owned(),
         BackendEvent::LoggedOut => "LoggedOut".to_owned(),
         BackendEvent::TemporaryBan { code } => format!("TemporaryBan code={code}"),
         BackendEvent::ChatUpsert(_) => "ChatUpsert".to_owned(),
         BackendEvent::MessageUpsert(_) => "MessageUpsert".to_owned(),
-        BackendEvent::MessageSent { message_id, .. } => format!("MessageSent id={message_id}"),
+        BackendEvent::MessageSent { .. } => "MessageSent".to_owned(),
         BackendEvent::Receipt { kind, .. } => format!("Receipt {kind:?}"),
         BackendEvent::ReactionUpdate { .. } => "ReactionUpdate".to_owned(),
         BackendEvent::ReactionFailed { message, .. } => {
-            format!("ReactionFailed {message}")
+            "Failed".to_owned()
         }
-        BackendEvent::StarFailed { message, .. } => format!("StarFailed {message}"),
-        BackendEvent::PinFailed { message, .. } => format!("PinFailed {message}"),
+        BackendEvent::StarFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::PinFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::StatusPosted { .. } => "StatusPosted".to_owned(),
-        BackendEvent::CommunityCreated { jid, name } => {
-            format!("CommunityCreated {name} jid={jid}")
-        }
+        BackendEvent::CommunityCreated { .. } => "CommunityCreated".to_owned(),
         BackendEvent::StatusPostFailed { message, .. } => {
-            format!("StatusPostFailed {message}")
+            "Failed".to_owned()
         }
         BackendEvent::PollVote { selected, .. } => {
             format!("PollVote {} option(s)", selected.len())
@@ -74,16 +83,16 @@ fn summarize(event: &BackendEvent) -> String {
         BackendEvent::MediaSaved { .. } => "MediaSaved".to_owned(),
         BackendEvent::PhotoBytes { bytes, .. } => format!("PhotoBytes {} bytes", bytes.len()),
         BackendEvent::PhotoFetchFailed { message, .. } => {
-            format!("PhotoFetchFailed {message}")
+            "Failed".to_owned()
         }
         BackendEvent::VoiceBytes { bytes, .. } => format!("VoiceBytes {} bytes", bytes.len()),
         BackendEvent::VoiceFetchFailed { message, .. } => {
-            format!("VoiceFetchFailed {message}")
+            "Failed".to_owned()
         }
         BackendEvent::VideoBytes { bytes, .. } => format!("VideoBytes {} bytes", bytes.len()),
-        BackendEvent::VideoReady { path, .. } => format!("VideoReady {path}"),
+        BackendEvent::VideoReady { .. } => "VideoReady".to_owned(),
         BackendEvent::VideoFetchFailed { message, .. } => {
-            format!("VideoFetchFailed {message}")
+            "Failed".to_owned()
         }
         BackendEvent::TypingReceived { .. } => "TypingReceived".to_owned(),
         BackendEvent::PresenceReceived { .. } => "PresenceReceived".to_owned(),
@@ -92,32 +101,105 @@ fn summarize(event: &BackendEvent) -> String {
         BackendEvent::GroupApprovalState { .. } => "GroupApprovalState".to_owned(),
         BackendEvent::GroupModesState { .. } => "GroupModesState".to_owned(),
         BackendEvent::JoinRequests { .. } => "JoinRequests".to_owned(),
-        BackendEvent::ConnectionLost { reason } => format!("ConnectionLost {reason}"),
+        BackendEvent::ConnectionLost { .. } => "ConnectionLost".to_owned(),
         BackendEvent::SyncProgress { percent } => match percent {
             Some(p) => format!("SyncProgress {p}%"),
             None => "SyncProgress".to_owned(),
         },
         BackendEvent::SyncCompleted => "SyncCompleted".to_owned(),
-        BackendEvent::ChatRenamed { chat_jid, title, .. } => {
-            format!("ChatRenamed {chat_jid} -> {title}")
-        }
-        BackendEvent::SenderNamed { sender_jid, name } => {
-            format!("SenderNamed {sender_jid} -> {name}")
-        }
-        BackendEvent::Crashed { summary, restarted } => {
-            format!("Crashed restarted={restarted} {summary}")
-        }
-        BackendEvent::Error { message } => format!("Error {message}"),
-        BackendEvent::OwnProfile(profile) => {
-            format!("OwnProfile name={:?} about={:?}", profile.name, profile.about)
-        }
-        BackendEvent::OwnProfileSaveFailed { message } => {
-            format!("OwnProfileSaveFailed {message}")
-        }
+        BackendEvent::ChatRenamed { .. } => "ChatRenamed".to_owned(),
+        BackendEvent::SenderNamed { .. } => "SenderNamed".to_owned(),
+        BackendEvent::Crashed { restarted, .. } => format!("Crashed restarted={restarted}"),
+        BackendEvent::Error { .. } => "Error".to_owned(),
+        BackendEvent::OwnProfile(_) => "OwnProfile".to_owned(),
+        BackendEvent::OwnProfileSaveFailed { .. } => "OwnProfileSaveFailed".to_owned(),
         // Media, avatar, sync and call-history events carry no
         // pairing signal; the harness names them generically.
         other => format!("{:?}", std::mem::discriminant(other)),
     }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    phone: String,
+    live: bool,
+    allow_send: bool,
+    send_to: Option<String>,
+}
+
+fn digits(raw: &str) -> String {
+    raw.chars().filter(char::is_ascii_digit).collect()
+}
+
+fn parse_options(args: &[String]) -> Result<Options, String> {
+    let mut options = Options::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--live" => options.live = true,
+            "--allow-send" => options.allow_send = true,
+            "--send-to" => {
+                let raw = iter.next().ok_or("--send-to needs a number")?;
+                options.send_to = Some(digits(raw));
+            }
+            flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
+            _ if options.phone.is_empty() => options.phone = digits(arg),
+            other => return Err(format!("unexpected argument {other}")),
+        }
+    }
+    if !(9..=15).contains(&options.phone.len()) {
+        return Err("pairing number must be 9 to 15 digits".to_owned());
+    }
+    if options.send_to.is_some() && !options.allow_send {
+        return Err("--send-to requires --allow-send".to_owned());
+    }
+    if options.allow_send && options.send_to.is_none() {
+        return Err("--allow-send requires --send-to".to_owned());
+    }
+    if let Some(target) = &options.send_to {
+        if !(9..=15).contains(&target.len()) {
+            return Err("send target must be 9 to 15 digits".to_owned());
+        }
+        if target == &options.phone {
+            return Err("send target must differ from the pairing number".to_owned());
+        }
+    }
+    Ok(options)
+}
+
+fn allowlist(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or_default()
+        .split(',')
+        .map(digits)
+        .filter(|n| (9..=15).contains(&n.len()))
+        .collect()
+}
+
+/// The live gate: explicit --live plus every number this run can
+/// touch present in the owner-set allowlist. Dry runs skip the
+/// allowlist so the plan can be checked before it is set.
+fn check_live_gate(options: &Options, allowed: &[String]) -> Result<(), String> {
+    if !options.live {
+        return Ok(());
+    }
+    if !allowed.contains(&options.phone) {
+        return Err("pairing number is not in WHATNEXT_LIVE_ALLOWLIST".to_owned());
+    }
+    if let Some(target) = &options.send_to {
+        if !allowed.contains(target) {
+            return Err("send target is not in WHATNEXT_LIVE_ALLOWLIST".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn plan_json(options: &Options) -> String {
+    format!(
+        "{{\"schema\":1,\"mode\":\"{}\",\"account_slot\":\"pairtest\",\"cases\":[\"pair\",\"connect\"{ }],\"sends_message\":{}}}",
+        if options.live { "live" } else { "dry-run" },
+        if options.send_to.is_some() { ",\"send_text\"" } else { "" },
+        options.send_to.is_some(),
+    )
 }
 
 fn main() {
@@ -142,24 +224,27 @@ fn main() {
         .try_init();
 
     let started = Instant::now();
-    // Phone number: first CLI argument, else one line from stdin.
-    // Digits only, international format (e.g. 12025550123).
-    let mut input = std::env::args().nth(1).unwrap_or_default();
-    if input.chars().filter(char::is_ascii_digit).count() < 9 {
-        eprint!("Phone number (digits, international format): ");
-        let _ = std::io::Write::flush(&mut std::io::stderr());
-        let mut line = String::new();
-        if std::io::stdin().read_line(&mut line).is_err() {
-            eprintln!("HARNESS no stdin");
-            std::process::exit(9);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let options = match parse_options(&args) {
+        Ok(options) => options,
+        Err(message) => {
+            eprintln!("HARNESS {message}");
+            std::process::exit(2);
         }
-        input = line;
+    };
+    let allowed = allowlist(std::env::var("WHATNEXT_LIVE_ALLOWLIST").ok().as_deref());
+    if let Err(message) = check_live_gate(&options, &allowed) {
+        eprintln!("HARNESS refused: {message}");
+        std::process::exit(2);
     }
-    let phone: String = input.chars().filter(char::is_ascii_digit).collect();
-    if phone.len() < 9 {
-        eprintln!("HARNESS bad phone input");
-        std::process::exit(9);
+    println!("PLAN {}", plan_json(&options));
+    if !options.live {
+        println!("HARNESS dry run only; pass --live with the owner present to pair");
+        return;
     }
+    let phone = options.phone.clone();
+    let mut cases: Vec<(&str, bool)> = Vec::new();
+    let mut send_requested = false;
 
     // Same platform data dir as the app, separate account slot, so a
     // test session never touches the real account's data.
@@ -187,9 +272,25 @@ fn main() {
             std::process::exit(3);
         }
         if let Some(t) = connected_at {
-            if t.elapsed() > Duration::from_secs(90) {
-                println!("HARNESS done, linger over");
-                std::process::exit(0);
+            let send_done = options.send_to.is_none()
+                || cases.iter().any(|(name, _)| *name == "send_text");
+            if (send_done && t.elapsed() > Duration::from_secs(5))
+                || t.elapsed() > Duration::from_secs(90)
+            {
+                if options.send_to.is_some() && !send_done {
+                    cases.push(("send_text", false));
+                }
+                let passed = cases.iter().filter(|(_, ok)| *ok).count();
+                let detail: Vec<String> = cases
+                    .iter()
+                    .map(|(name, ok)| format!("{{\"case\":\"{name}\",\"ok\":{ok}}}"))
+                    .collect();
+                println!(
+                    "REPORT {{\"schema\":1,\"mode\":\"live\",\"cases\":[{}],\"passed\":{passed},\"total\":{}}}",
+                    detail.join(","),
+                    cases.len()
+                );
+                std::process::exit(if passed == cases.len() { 0 } else { 1 });
             }
         }
         match channels.events.recv_timeout(Duration::from_secs(2)) {
@@ -204,8 +305,35 @@ fn main() {
                     BackendEvent::Connected { .. } => {
                         if connected_at.is_none() {
                             connected_at = Some(Instant::now());
-                            println!("HARNESS connected, lingering 90s");
+                            cases.push(("pair", saw_code));
+                            cases.push(("connect", true));
+                            println!("HARNESS connected");
+                            if let Some(target) = &options.send_to {
+                                let text = format!(
+                                    "whatNext live test {}",
+                                    std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_secs())
+                                        .unwrap_or_default()
+                                );
+                                send_requested = channels
+                                    .commands
+                                    .send(BackendCommand::SendText {
+                                        chat_jid: format!("{target}@s.whatsapp.net"),
+                                        send_id: None,
+                                        body: text,
+                                        mentions: Vec::new(),
+                                        quoted: None,
+                                        ephemeral_secs: 0,
+                                    })
+                                    .is_ok();
+                                println!("HARNESS send requested={send_requested}");
+                            }
                         }
+                    }
+                    BackendEvent::MessageSent { .. } if send_requested => {
+                        cases.push(("send_text", true));
+                        send_requested = false;
                     }
                     BackendEvent::TemporaryBan { .. } => {
                         println!("HARNESS banned, stopping");
@@ -297,5 +425,60 @@ mod tests {
         let out = String::from_utf8_lossy(&sink.0.lock().unwrap()).into_owned();
         assert!(!out.contains("812-3456"), "phone leaked through the harness writer: {out}");
         assert!(!out.contains("zzz999888"), "secret leaked through the harness writer: {out}");
+    }
+
+    #[test]
+    fn dry_run_is_the_default_and_live_needs_the_allowlist() {
+        let args = vec!["12025550123".to_owned()];
+        let options = super::parse_options(&args).unwrap();
+        assert!(!options.live);
+        assert!(super::check_live_gate(&options, &[]).is_ok());
+        let live = super::parse_options(&[
+            "12025550123".to_owned(),
+            "--live".to_owned(),
+        ])
+        .unwrap();
+        assert!(super::check_live_gate(&live, &[]).is_err());
+        let allowed = super::allowlist(Some("12025550123, 12025550124"));
+        assert!(super::check_live_gate(&live, &allowed).is_ok());
+    }
+
+    #[test]
+    fn sending_needs_both_flags_and_a_distinct_allowlisted_target() {
+        assert!(super::parse_options(&[
+            "12025550123".to_owned(),
+            "--send-to".to_owned(),
+            "12025550124".to_owned(),
+        ])
+        .is_err());
+        assert!(super::parse_options(&[
+            "12025550123".to_owned(),
+            "--allow-send".to_owned(),
+            "--send-to".to_owned(),
+            "12025550123".to_owned(),
+        ])
+        .is_err());
+        let options = super::parse_options(&[
+            "12025550123".to_owned(),
+            "--live".to_owned(),
+            "--allow-send".to_owned(),
+            "--send-to".to_owned(),
+            "12025550124".to_owned(),
+        ])
+        .unwrap();
+        let partial = super::allowlist(Some("12025550123"));
+        assert!(super::check_live_gate(&options, &partial).is_err());
+    }
+
+    #[test]
+    fn summaries_and_plan_carry_no_numbers_or_names() {
+        let connected = backend::BackendEvent::Connected {
+            account: "12025550123".to_owned(),
+        };
+        assert_eq!(super::summarize(&connected), "Connected");
+        let options = super::parse_options(&["12025550123".to_owned()]).unwrap();
+        let plan = super::plan_json(&options);
+        assert!(!plan.contains("12025550123"), "{plan}");
+        assert!(plan.contains("dry-run"), "{plan}");
     }
 }

@@ -88,6 +88,36 @@ writes `dev-protocol/screenshot.png` on the next frame.
 a local file in the owner-only data directory; it exists only
 while `--dev-protocol` is passed.
 
+## Live test (owner present, opt-in)
+
+Real-device pairing is never a default. The `pair_harness`
+example dry-runs unless `--live` is passed, and a live run
+refuses to start unless every number it can touch is in the
+owner-set `WHATNEXT_LIVE_ALLOWLIST`. It uses the isolated
+`pairtest` account slot, exports no session credentials, and
+its plan, event summaries, and final `REPORT` JSON carry case
+results only: no numbers, names, JIDs, or message bodies. The
+pairing code is printed once for the owner at the terminal.
+
+```bash
+# Dry run: validate arguments, print the plan, touch nothing.
+cargo run -p backend --example pair_harness -- <pairing-number>
+
+# Live, owner present to enter the pairing code. Sending one
+# test message to the owner's second number is a separate
+# opt-in and the target must also be allowlisted.
+WHATNEXT_LIVE_ALLOWLIST=<pairing-number>,<second-number> \
+  cargo run --release -p backend --example pair_harness -- \
+  <pairing-number> --live --allow-send --send-to <second-number>
+```
+
+Cases are `pair`, `connect`, and, when sending, `send_text`;
+the report lists each case with `ok` true or false and the
+exit code is 0 only when every case passed. Ready-made prompt:
+"Live-test pairing and one send to my second number" means run
+the dry run first, show the plan, and run the live command only
+with the owner present to enter the code.
+
 ## Verify your change
 
 Run the public checks from section 4 of `CONTRIBUTING.md`
