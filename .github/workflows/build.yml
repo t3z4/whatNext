@@ -163,7 +163,7 @@ jobs:
         run: scripts/ci/package-linux.sh
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: whatNext-linux-x86_64
           path: |
@@ -313,7 +313,7 @@ jobs:
           }
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: whatNext-windows-x86_64-setup
           path: |
@@ -526,7 +526,7 @@ jobs:
           echo "signed and notarized: $dmg"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: whatNext-macos-arm64
           path: |
