@@ -2601,3 +2601,50 @@ Main and staging are never touched. PR #624 stays draft.
   Still UNVERIFIED: every batch 19 live wire path
   against a real linked account (no QR scan in this
   batch) and GPU-window compositing.
+- Batch 20 notify wire lane (branch
+  `feat/gpui-notify20-wire`, base `4c2027f`): OS
+  notification posting is real, through notify-rust, the
+  egui shell's own poster (same crate and major line),
+  because the GPUI system-notification value carries no
+  sound or icon and the sound switch must stay real; the
+  platform planner's unused system-notification
+  conversion is gone. A live incoming message queues in
+  the shell drain and posts through the planner, honoring
+  the persisted master, messages, groups, sound and
+  preview switches (preview off means no message text
+  leaves the app, a view-once caption never rides, a
+  locked chat stays generic), per-chat mute, block,
+  archive with the mention exception, and the focused
+  open chat (window activation now feeds the shell).
+  History never queues: the live adapter stamps the
+  connect second and marks catch-up on the message event,
+  with the wire's mentioned JIDs against the account's
+  own. An adopted incoming call in a background window
+  posts through the Calls switch with the same mute,
+  block, lock and preview discipline. The Settings test
+  notification row posts for real, sound switch riding,
+  category switches not gating the explicit test. Gate on
+  the lane box (folk-upstash-notify20, blessed-koi-68537,
+  created for this lane, cloned at `4c2027f`, patch gzip
+  sha256 verified before applying, formatted diff synced
+  back hash-identical, box paused after; the box needed
+  pkg-config, fontconfig, xcb, xkbcommon with its x11
+  part, wayland, ssl, alsa, opus and cmake dev
+  packages): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without `headless-shots`,
+  513 tests passed in both configurations (1 ignored
+  capture with the feature). Still honestly unwired:
+  status-post OS popups (the status event conflates new
+  posts with media and seen updates, so no honest
+  new-post signal stands yet), tray residence (the egui
+  backends are ksni on Linux and tray-icon on Windows
+  and macOS behind a close-hide shell the GPUI window
+  does not have yet; the platform tray state machine
+  stands, no backend renders it), and autostart
+  registration (the entry text and reconcile state stand
+  in the platform module, but no switch, persisted
+  setting or OS registration writes yet). Still
+  UNVERIFIED: a real popup on a desktop with a
+  notification daemon, the sound and Linux themed icon
+  on that desktop, and every live wire path against a
+  real linked account (no QR scan in this lane).
