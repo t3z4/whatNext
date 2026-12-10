@@ -4911,11 +4911,7 @@ impl Shell {
     fn drawer(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
         let chat = self.open_chat.and_then(|id| self.model().chat(id))?;
         let messages = self.model().messages_for(chat.id);
-        let counts = MediaCounts {
-            media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
-            links: messages.iter().filter(|m| m.body.contains("http")).count(),
-            docs: messages.iter().filter(|m| m.kind == MessageKind::Document).count(),
-        };
+        let counts = MediaCounts::from_messages(messages.iter().copied());
         let tab = match self.drawer_subpage {
             InfoSubpage::Media(tab) => tab,
             _ => MediaTab::Media,
@@ -4924,7 +4920,9 @@ impl Shell {
             .iter()
             .filter(|message| match tab {
                 MediaTab::Media => message.kind == MessageKind::Image,
-                MediaTab::Links => message.body.contains("http"),
+                MediaTab::Links => {
+                    message.kind == MessageKind::Text && message.body.contains("http")
+                }
                 MediaTab::Docs => message.kind == MessageKind::Document,
             })
             .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))

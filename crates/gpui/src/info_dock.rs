@@ -39,7 +39,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Div};
 
 use crate::icons::{self, Icon};
-use crate::model::{Chat, ChatKind};
+use crate::model::{Chat, ChatKind, Message, MessageKind};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
@@ -199,6 +199,27 @@ pub struct MediaCounts {
 }
 
 impl MediaCounts {
+    /// Count one chat's loaded messages by gallery tab. The
+    /// single rule every caller shares, so the entry row, the
+    /// tab chips and the gallery items behind them can never
+    /// disagree: photos are image messages, docs are document
+    /// messages, and links are text messages carrying a URL
+    /// (a caption URL on a photo stays a photo, the same rule
+    /// the shell gallery mapping uses).
+    #[must_use]
+    pub fn from_messages<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Self {
+        let mut counts = Self::default();
+        for message in messages {
+            match message.kind {
+                MessageKind::Image => counts.media += 1,
+                MessageKind::Document => counts.docs += 1,
+                MessageKind::Text if message.body.contains("http") => counts.links += 1,
+                _ => {}
+            }
+        }
+        counts
+    }
+
     /// The total the entry row prints.
     #[must_use]
     pub const fn total(self) -> usize {
@@ -1500,6 +1521,27 @@ mod tests {
     fn danger_tail_is_delete_for_contacts_and_exit_for_groups() {
         assert_eq!(trailing_danger(ChatKind::Direct), InfoAction::DeleteChat);
         assert_eq!(trailing_danger(ChatKind::Group), InfoAction::ExitGroup);
+    }
+
+    #[test]
+    fn counts_come_from_the_same_messages_as_the_gallery() {
+        let model = crate::model::DemoModel::demo();
+        let chat = model
+            .chats()
+            .iter()
+            .find(|chat| {
+                model
+                    .messages_for(chat.id)
+                    .iter()
+                    .any(|message| message.kind == MessageKind::Image)
+            })
+            .expect("demo model carries a photo chat");
+        let messages = model.messages_for(chat.id);
+        let counts = MediaCounts::from_messages(messages.iter().copied());
+        let photos =
+            messages.iter().filter(|message| message.kind == MessageKind::Image).count();
+        assert_eq!(counts.media, photos);
+        assert!(counts.total() >= 1, "root count matches the media sub-page");
     }
 
     #[test]
