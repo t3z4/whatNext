@@ -735,3 +735,80 @@ Main and staging are never touched. PR #624 stays draft.
   and frame time, the Meta AI flower pixels, the tint
   slot assignment, and profile photos end to end (no demo
   surface carries a photo source into the facade yet).
+- Batch 11 avatar adoption lane (branch
+  `fix/gpui-adopt-batch11`): the surfaces batch 10 left
+  behind adopt the one avatar facade, so no surface draws
+  its own initial disc any more.
+  - Chat list rows snapshot the chat kind with the row and
+    paint `AvatarKind::Group` for groups and
+    `AvatarKind::Person` for direct chats in the same
+    49 pt seat; the model carries no profile photo, so the
+    native default form paints (one initial letter in the
+    identity tint pair, the silhouette for a bare number,
+    the group glyph in its pair).
+  - Channels paints `AvatarKind::Channel` for followed,
+    directory, header, info, report and create-preview
+    avatars (the caller's photo when fetched, else the
+    channel glyph in the neutral pair) and
+    `AvatarKind::Person` for follower and admin rows.
+    The batch 10 observation is fixed: the Find channels
+    door centres its glyph in the avatar seat, so the
+    glyph takes the avatar centre and its label lines up
+    with the channel names and the create row (label ink
+    starts at 78.5 pt in the capture against the 77 pt
+    label column, icon ink centred at 39.5 pt against the
+    40.5 pt avatar centre). Info-page nav rows keep their
+    plain glyph seat; only the door under the followed
+    rows takes the avatar seat.
+  - Conversation header paints the facade at the header
+    size, and group bubbles gain the native sender avatar
+    column the egui stream carries: a 36 pt column
+    reserved for every incoming group bubble, the 26 pt
+    disc in the sender's tint pair painted only on the
+    run's last bubble, bottom-aligned with it
+    (`avatar_column` and `show_avatar` on the row snapshot,
+    mirroring the egui layout facts). Direct rows reserve
+    no column. The two-letter `initials` helper is gone;
+    its last callers were these surfaces.
+  - Connect account switcher paints the own-account
+    silhouette in the neutral pair (the egui account
+    menu's `paint_own_avatar`) for the current account
+    header and the stored-account rows, replacing the
+    accent initial discs. The snapshot's `initial` field
+    stays for the caller; no initial paints until a
+    profile photo source stands.
+  - Meta AI flower: still no honest caller, recorded
+    rather than faked. The GPUI chat model carries no
+    Meta AI flag (the egui model drives its row and
+    header from `chat.meta_ai`, and `ChatKind` here is
+    only direct or group), the shell rail carries no
+    Meta AI stop, and the facade kind is never guessed
+    from a display name. A hardcoded chat-list row would
+    be fake data with no chat behind it and a rail stop
+    is the shell lane's surface with no destination
+    behind it yet, so the gradient pixels stay
+    UNVERIFIED until the model flag or the rail stop
+    lands.
+  - Gate on the lane box (folk-upstash-adopt11): fmt
+    clean, 387 tests passed, clippy clean with and
+    without `headless-shots` (only the pre-existing
+    manifest lints warnings in other crates), 387 tests
+    with `headless-shots` (1 ignored capture). Capture
+    re-ran all 48 shots painted, zero missing tiles and
+    zero skipped backgrounds; chat list paths 12 glyphs
+    332, channels paths 14 glyphs 170, conversation
+    paths 8 glyphs 328, in light and dark. The touched
+    surfaces plus shell and connect in light and dark
+    are in `~/workspace/gpui-evidence/batch11-adopt/`
+    with the shot report. Tint consistency measured in
+    the captures: the Alya disc paints (43, 33, 53) in
+    dark and (232, 224, 255) in light on both the chat
+    list row and the conversation header. Still
+    UNVERIFIED: GPU-window compositing and frame time,
+    the Meta AI flower pixels, the tint slot assignment,
+    profile photos on chat list, conversation and
+    connect (no photo field stands in those models), the
+    group sender disc and the account switcher in pixels
+    (the conversation capture stands on a direct chat and
+    the connect capture on the link screen, so both are
+    proven by unit tests and code, not by a shot).
