@@ -3122,3 +3122,84 @@ Main and staging are never touched. PR #624 stays draft.
   close-to-tray residence (gpui-ce 0.2.2 has no
   window hide API, closing quits), and GPU-window
   compositing.
+- Batch 22 desktop lane (branch
+  `feat/gpui-desktop22-wire`, base `2ddc8b4`): desktop
+  install and deep links, the unported half of the tray
+  checkbox. The scheme is the egui shell's own
+  `whatNext://` with its two payloads, `chat/<jid>` and
+  `join/<code>` (a bare `https://chat.whatsapp.com/`
+  invite parses as the join payload; `wa.me` and
+  `whatsapp://` are not handled, as in egui); the parser
+  and held-link state already stood in `platform.rs`.
+  Delivery per OS, read in the pinned gpui-ce 0.2.2
+  sources on the lane box: the Linux and Windows
+  platforms store the `Application::on_open_urls`
+  callback and never invoke it and answer
+  `register_url_scheme` unimplemented, so there the OS
+  launches a second process with the URL as one argv
+  element, `main` captures it before the single-instance
+  lock, and a held lock forwards the validated link
+  through the link inbox (atomic file, eight files and
+  16 KiB per drain, oversize and non-UTF-8 dropped) to
+  the running app, which re-validates, holds until
+  linked and past the app gate, then opens the roster
+  chat at that JID (never past the locked folder) or
+  pre-fills the join dialog; nothing sends or joins by
+  itself. The lock and inbox live in this binary's
+  account slot (`accounts/gpui/`), apart from the egui
+  app's, because the two own separate session stores.
+  Linux registration and install are real: a live launch
+  self-installs the user desktop entry (`Exec` at the
+  running binary with `%u`, `MimeType=
+  x-scheme-handler/whatNext`, `Icon` and
+  `StartupWMClass` at `whatNext`) and the eight plate
+  icons with their set marker, compare-first and
+  atomic, the egui self-install; whichever binary
+  launched last owns the shared entry, the autostart
+  rule. Windows registration writes the per-user
+  `Software\Classes\whatNext` protocol keys on launch,
+  the egui write copied whole, with the open command
+  text unit-tested on Linux. macOS delivery is
+  gpui-ce's own: `Application::on_open_urls` queues into
+  the same drain and `App::register_url_scheme` sets
+  the default handler for a bundled app, beside the
+  bundle's `CFBundleURLTypes` declaration; the egui
+  `macos-url` Apple Event handler is not reused,
+  because gpui-ce's delegate already owns that
+  delivery. Gate on the lane box
+  (folk-upstash-desktop22, gentle-elk-06451, created
+  for this lane, cloned at `2ddc8b4`, patch gzip sha256
+  verified identical local and box before applying,
+  every changed file sha256 identical local and box
+  after formatting, dev packages including dbus
+  installed with sudo): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 543 tests passed in both
+  configurations (536 before, 7 new; 1 ignored capture
+  with the feature, 2 ignored doc tests in both). The
+  built binary proved the Linux halves end to end on
+  the box: with the slot lock held, a second launch
+  carrying a join link exited 0, printed the
+  already-running line, and left exactly that link in
+  the inbox, while an invalid link wrote nothing; a
+  first launch into a scratch data home installed the
+  desktop entry with the running binary's `Exec %u` and
+  scheme `MimeType`, all eight icons, and the set
+  marker. Still UNVERIFIED: a clicked link on a real
+  desktop resolving through the installed entry to a
+  running window (no desktop session on the box), the
+  chat-open and join-prefill landings against a real
+  linked account (no QR scan in this batch; an empty
+  roster holds a chat link instead of reporting it
+  missing, and an account with genuinely no chats
+  holds it until one appears), every Windows path (the
+  registry write and argv forwarding compile only
+  behind `cfg(windows)`, which no Linux gate proves),
+  every macOS path (`on_open_urls` delivery and
+  `register_url_scheme` on a bundled app), and logout
+  discarding the inbox and queue, which waits on the
+  shell logout wiring (`desktop::discard_link_inbox`
+  and the platform held-link discard stand ready).
+  The tray checkbox stays open: Windows and macOS tray
+  rendering and the Windows Run-key autostart write
+  remain unported stubs from batch 21.
