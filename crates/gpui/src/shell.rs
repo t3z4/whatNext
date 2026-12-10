@@ -2731,10 +2731,8 @@ impl Shell {
                         // no `Context` to leave fullscreen
                         // through: latch the exit for the
                         // next render pass or poll tick.
-                        self.fullscreen_exit.note_viewer_transition(
-                            true,
-                            self.status_state.viewer.is_some(),
-                        );
+                        self.fullscreen_exit
+                            .note_viewer_transition(true, self.status_state.viewer.is_some());
                     }
                 }
                 BackendEvent::MessageEdited { chat_id, .. } => {
@@ -16353,10 +16351,7 @@ mod tests {
         assert!(!latch.take());
         // The run ends on its own: exactly one exit.
         let was_open = state.viewer.is_some();
-        assert_eq!(
-            state.tick_viewer(99.0, 1, status::VIEW_SECONDS),
-            status::ViewerTick::Closed
-        );
+        assert_eq!(state.tick_viewer(99.0, 1, status::VIEW_SECONDS), status::ViewerTick::Closed);
         assert!(state.viewer.is_none());
         assert!(latch.note_viewer_transition(was_open, state.viewer.is_some()));
         assert!(latch.take(), "the latched exit applies once");
