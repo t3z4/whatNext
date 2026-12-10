@@ -233,10 +233,8 @@ fn main() {
 
 fn report_and_exit_code(cases: &[(&str, bool)]) -> i32 {
     let passed = cases.iter().filter(|(_, ok)| *ok).count();
-    let detail: Vec<String> = cases
-        .iter()
-        .map(|(name, ok)| format!("{{\"case\":\"{name}\",\"ok\":{ok}}}"))
-        .collect();
+    let detail: Vec<String> =
+        cases.iter().map(|(name, ok)| format!("{{\"case\":\"{name}\",\"ok\":{ok}}}")).collect();
     println!(
         "REPORT {{\"schema\":1,\"mode\":\"live\",\"cases\":[{}],\"passed\":{passed},\"total\":{}}}",
         detail.join(","),
