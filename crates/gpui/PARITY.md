@@ -1588,3 +1588,58 @@ Main and staging are never touched. PR #624 stays draft.
   real linked account (no QR scan in this lane), the
   deep door pages and Back return in a real GPU window,
   and GPU-window compositing.
+- Batch 16 media lane (10 Dec 2026, branch
+  `feat/gpui-media16-wire`): the media and composer
+  unavailable toasts became real actions over new port
+  vocabulary (`send_media`, `send_location`,
+  `contacts`, `send_contact`, `forward_message`,
+  `download_media`, `MediaSaved`) with demo, live and
+  wire-exact tests, each following the egui settlement
+  rule. Staged attachments stage from the platform
+  file picker, conversation drop and composer paste
+  into the tray above the composer (caption, remove,
+  view-once on a single photo or video) and send
+  through the wire `SendMedia`, a GIF as looping
+  video; the sticker picker reads the packs on this
+  device from the egui layout (`plugin-state/stickers`)
+  when it opens, converts a pick to the 512x512 WebP
+  and sends it as a sticker, with session favorites
+  and recents (the wire carries no favorite write, so
+  they never pretend to sync; synced favorites and
+  recents by reference stay unwired). Location search
+  runs the egui Nominatim query off the UI thread
+  (new `ureq` and `serde_json` dependencies, the same
+  pair and bounds the egui app carries), a picked
+  place drops the pin, and Send location rides
+  `SendLocation`. Contacts resolve from direct chats
+  whose address is a phone number, alphabetical, the
+  number under the name, and send as `SendContact`
+  cards; the demo roster carries no numbers, so its
+  picker paints the empty state. Forwarding opens the
+  native "Forward message to" picker (search, picked
+  chips, recent chats, five-chat cap with the native
+  limit notice) from the gallery selection and item
+  menu, dispatching `ForwardMessage` per pair with no
+  optimistic copy live and a filed copy in demo;
+  view-once refuses in the egui wording. Download
+  dispatches `DownloadMedia` and settles from
+  `MediaSaved` ("Saved to <path>") or the failure
+  notice; no archived document reference rides the
+  port model yet, so a pre-session document answers
+  through the backend failure event. Still honestly
+  unavailable: the GIF tab (local only by ruling and
+  no local GIF source feeds it yet, so it paints its
+  empty state), camera capture, and the map tiles
+  behind the location pin. Gate on the lane box
+  (folk-upstash-137, ethical-lizard-79151, patch
+  sha256 verified identical before and after
+  formatting): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 465 tests passed in both
+  configurations (1 ignored capture with the
+  feature), and the headless capture re-ran painted
+  (1 passed, 165 s CPU raster). Still UNVERIFIED:
+  every new live wire path against a real linked
+  account (no QR scan in this lane), the file picker,
+  drop and place search in a real GPU window, and
+  GPU-window compositing.
