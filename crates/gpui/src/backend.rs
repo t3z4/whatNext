@@ -1276,6 +1276,15 @@ pub trait BackendPort {
 
     fn chat(&self, id: ChatId) -> BackendResult<Chat>;
 
+    /// The chat this account already has at `jid`, for a
+    /// `whatNext://chat/<jid>` deep link. Only a chat in
+    /// the roster resolves; a link never creates one. The
+    /// default resolves nothing (the demo model carries no
+    /// JIDs), the live adapter answers from its roster.
+    fn chat_id_for_jid(&self, _jid: &str) -> Option<ChatId> {
+        None
+    }
+
     /// Rail badge count: unread outside the archive, muted excluded.
     fn unread_badge_count(&self) -> u32;
 

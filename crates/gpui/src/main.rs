@@ -13,12 +13,32 @@
 //! an explicit `--demo` flag (or `WHATNEXT_GPUI_DEMO=1`) for
 //! shots and surface work; `--live` stays accepted as the
 //! explicit spelling of the default.
+//!
+//! A `whatNext://` deep link arrives the way the egui shell
+//! receives it per OS: on Linux and Windows the OS launches
+//! this binary with the URL as one argv element (the desktop
+//! entry's `%u`, the protocol command's `"%1"`), captured
+//! here before the single-instance lock so a second process
+//! can forward it to the running app through the link inbox
+//! and exit; on macOS gpui-ce delivers it through
+//! `Application::on_open_urls` and registration is
+//! `App::register_url_scheme`, the pinned 0.2.2 surface
+//! (its Linux and Windows platforms store that callback and
+//! never invoke it, and answer `register_url_scheme`
+//! unimplemented, which is why argv plus inbox carry those
+//! platforms). A live launch takes the slot's instance
+//! lock, self-installs the Linux desktop entry and icons,
+//! and refreshes the Windows protocol keys, all best-effort
+//! and silent like the egui startup; demo and bench launches
+//! take no lock and install nothing.
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
-use gpui_app::{emoji_font, live::LiveBackend, r#virtual, shell, storage::StorageRoots};
+use gpui_app::{
+    desktop, emoji_font, live::LiveBackend, platform, r#virtual, shell, storage::StorageRoots,
+};
 
 /// Resident set size of this process from `/proc`, Linux
 /// only; `None` elsewhere rather than a made-up zero.
@@ -199,27 +219,104 @@ fn main() {
     if demo {
         eprintln!("whatNext-gpui: demo shell (--demo); a plain launch runs the live shell");
     }
-    gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(
-        move |cx: &mut App| {
-            // Before the window opens and any text lays
-            // out: a fallback shaped first can enter
-            // GPUI's layout cache, and there is no epoch
-            // hook to invalidate it later (see
-            // emoji_font). Synchronous and never fatal;
-            // the outcome is in the log either way.
-            emoji_font::register(cx);
-            shell::register(cx);
-            cx.open_window(shell::window_options(), move |window, cx| {
-                cx.new(|cx| {
-                    if demo {
-                        shell::Shell::new(window, cx)
-                    } else {
-                        shell::Shell::live(window, cx, spawn_live())
-                    }
-                })
-            })
-            .expect("open main window");
-            cx.activate(true);
-        },
-    );
+    // Arguments are read before the instance lock is
+    // taken: reading argv has no side effects, and the
+    // held branch below needs the captured deep link, if
+    // any, so it can forward it to the running instance
+    // before exiting.
+    let mut deep_link: Option<String> = None;
+    for arg in std::env::args().skip(1) {
+        platform::capture_link_arg(&mut deep_link, &arg);
+    }
+    // One live instance per account slot: a second full
+    // instance would sync the same account twice and
+    // write the same files concurrently, so a second
+    // launch forwards its link and exits instead of
+    // opening another window. The lock lives in this
+    // binary's slot, apart from the egui app's, because
+    // the two own separate session stores. Demo takes no
+    // lock: it is a shots and surface-work launch, and
+    // its link ends in the demo notice.
+    let _instance_lock = if demo {
+        None
+    } else {
+        match desktop::acquire_instance_lock_in(&desktop::gpui_slot_dir()) {
+            desktop::LockOutcome::Acquired(lock) => Some(lock),
+            desktop::LockOutcome::Held => {
+                if let Some(link) = &deep_link {
+                    desktop::forward_link(&desktop::gpui_slot_dir(), link);
+                }
+                eprintln!("whatNext is already running; not starting a second instance.");
+                return;
+            }
+            desktop::LockOutcome::Failed(error) => {
+                eprintln!("whatNext could not take its instance lock: {error}");
+                std::process::exit(1);
+            }
+        }
+    };
+    if !demo {
+        // Desktop integration (Wayland icon resolution and
+        // the scheme handler) is user-level state the app
+        // maintains itself; see desktop.rs for why a bare
+        // binary must.
+        #[cfg(target_os = "linux")]
+        desktop::ensure_desktop_integration();
+        // The Windows protocol registration refreshes
+        // beside it (a no-op on Linux and macOS, where
+        // registration rides on the desktop entry and the
+        // bundle plus register_url_scheme respectively).
+        desktop::sync_protocol_handler();
+    }
+    let app = gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed);
+    // The macOS delivery: gpui-ce's delegate hands the
+    // URLs here, cold launch and running app alike, and
+    // the shell poll drains the queue through the same
+    // validation as an argv link. On Linux and Windows
+    // the pinned platform never invokes this.
+    app.on_open_urls(desktop::queue_open_urls);
+    app.run(move |cx: &mut App| {
+        // Before the window opens and any text lays
+        // out: a fallback shaped first can enter
+        // GPUI's layout cache, and there is no epoch
+        // hook to invalidate it later (see
+        // emoji_font). Synchronous and never fatal;
+        // the outcome is in the log either way.
+        emoji_font::register(cx);
+        shell::register(cx);
+        // macOS scheme registration: gpui-ce sets this
+        // bundle as the default handler for the scheme
+        // (the bundle declaration in
+        // packaging/macos/Info.plist is the other half).
+        // Best-effort and silent, like every desktop
+        // integration refresh at startup; an unbundled
+        // dev binary simply cannot register. Linux and
+        // Windows answer unimplemented here, so the
+        // call stands macOS-only and their registration
+        // rides on the desktop entry and protocol keys.
+        #[cfg(target_os = "macos")]
+        if !demo {
+            for scheme in platform::DEEP_LINK_SCHEMES {
+                cx.register_url_scheme(scheme).detach();
+            }
+        }
+        cx.open_window(shell::window_options(), move |window, cx| {
+            let entity = cx.new(|cx| {
+                if demo {
+                    shell::Shell::new(window, cx)
+                } else {
+                    shell::Shell::live(window, cx, spawn_live())
+                }
+            });
+            // The cold-start link rides the shell queue
+            // until the session can act on it; the
+            // drain validates it like any other link.
+            if let Some(link) = deep_link {
+                entity.update(cx, |shell, _cx| shell.queue_deep_link(link));
+            }
+            entity
+        })
+        .expect("open main window");
+        cx.activate(true);
+    });
 }

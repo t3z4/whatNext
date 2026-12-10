@@ -142,3 +142,11 @@ zbus = "4"
 # the same crate and major line the egui app carries.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 directories = "6"
+
+# The Windows protocol registration (the whatNext://
+# scheme keys under Software\Classes), the same crate and
+# major line the egui app carries. gpui-ce's own
+# register_url_scheme is unimplemented on Windows in the
+# pinned 0.2.2, so the registry write is ours, as in egui.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
