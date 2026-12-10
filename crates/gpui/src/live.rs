@@ -152,14 +152,14 @@ use backend::{
 };
 
 use crate::backend::{
-    assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
-    EventDraftFields, SearchHit,
+    assemble_snapshot, valid_user_jid, BackendError, BackendEvent as PortEvent, BackendPort,
+    BackendResult, EventDraftFields, SearchHit,
 };
 use crate::model::{
-    format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
-    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
-    MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings, StatusId, StatusUpdate,
-    MAX_PINNED_CHATS,
+    format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
+    ChannelPoll, ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter,
+    ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId, MessageKind,
+    MessageStatus, PhotoBytes, Privacy, Sender, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -327,6 +327,15 @@ struct MessageMeta {
     /// kept for view-once media.
     photo_ref: Option<PhotoRef>,
     photo_fetch: PhotoFetch,
+    /// Channel post facts the port message cannot carry:
+    /// the server id votes and counters key on, the poll
+    /// standing, the reaction summary, and the view
+    /// count, all from the wire message whole.
+    server_id: Option<u64>,
+    poll: Option<ChannelPoll>,
+    reactions: Vec<(String, u32)>,
+    my_reaction: Option<String>,
+    views: Option<u64>,
 }
 
 struct StatusEntry {
@@ -336,7 +345,6 @@ struct StatusEntry {
 
 struct ChannelEntry {
     channel: Channel,
-    description: String,
 }
 
 /// Wire identity to port id interning, one map pair per kind.
@@ -480,6 +488,11 @@ pub struct LiveBackend {
     /// Pre-write channel follow standings awaiting
     /// settlement, keyed by channel JID.
     pending_channel_follows: BTreeMap<String, bool>,
+    /// Pre-vote poll standings awaiting settlement,
+    /// keyed by (channel JID, server id): a
+    /// `ChannelPollVoteFailed` restores the standing,
+    /// the egui `pending_channel_votes` rule.
+    pending_channel_votes: BTreeMap<(String, u64), ChannelPoll>,
     /// Parked composer drafts by chat JID, the egui
     /// `chat_drafts` map. Drafts are local app state with
     /// no wire command; they live in the adapter cache so
@@ -529,6 +542,7 @@ impl LiveBackend {
             pending_leave: BTreeMap::new(),
             pending_status_reactions: BTreeMap::new(),
             pending_channel_follows: BTreeMap::new(),
+            pending_channel_votes: BTreeMap::new(),
             drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
@@ -970,6 +984,7 @@ impl LiveBackend {
                 self.pending_channel_follows.remove(&jid);
                 if let Some(entry) = self.channels.get_mut(&jid) {
                     entry.channel.following = false;
+                    entry.channel.role = ChannelRole::Guest;
                     if let Some(snapshot) = self.channel_snapshot(&jid) {
                         self.pending.push(PortEvent::ChannelUpdated(snapshot));
                     }
@@ -980,6 +995,10 @@ impl LiveBackend {
                 if let Some(previous) = self.pending_channel_follows.remove(&jid) {
                     if let Some(entry) = self.channels.get_mut(&jid) {
                         entry.channel.following = previous;
+                        if !entry.channel.role.can_post() {
+                            entry.channel.role =
+                                if previous { ChannelRole::Follower } else { ChannelRole::Guest };
+                        }
                         if let Some(snapshot) = self.channel_snapshot(&jid) {
                             self.pending.push(PortEvent::ChannelUpdated(snapshot));
                         }
@@ -996,6 +1015,65 @@ impl LiveBackend {
                         self.pending.push(PortEvent::ChannelUpdated(snapshot));
                     }
                 }
+            }
+            WireEvent::ChannelAdminDemoted { jid, .. } => {
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelOwnershipTransferred { jid, .. } => {
+                // The previous owner stays on as an admin.
+                if let Some(entry) = self.channels.get_mut(&jid) {
+                    entry.channel.role = ChannelRole::Admin;
+                    entry.channel.following = true;
+                }
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelPictureChanged { jid } => {
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelUpdateRevoked { jid, message_id } => {
+                let key = (jid.clone(), message_id);
+                let removed = self.messages.remove(&key);
+                self.message_meta.remove(&key);
+                if let Some(message) = removed {
+                    self.pending.push(PortEvent::MessageDeleted {
+                        chat_id: message.chat_id,
+                        message_id: message.id,
+                    });
+                }
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelPollVoted { jid, server_id } => {
+                self.pending_channel_votes.remove(&(jid, server_id));
+            }
+            WireEvent::ChannelPollVoteFailed { jid, server_id, message } => {
+                if let Some(previous) = self.pending_channel_votes.remove(&(jid.clone(), server_id))
+                {
+                    for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
+                        if chat_jid == &jid && meta.server_id == Some(server_id) {
+                            meta.poll = Some(previous.clone());
+                        }
+                    }
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChannelAdminDemoteFailed { message, .. }
+            | WireEvent::ChannelOwnershipTransferFailed { message, .. }
+            | WireEvent::ChannelPictureFailed { message, .. }
+            | WireEvent::ChannelUpdateRevokeFailed { message, .. } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::ParticipatingCommunities { communities } => {
                 for community in communities {
@@ -1464,6 +1542,28 @@ impl LiveBackend {
                 // fetch it later by accident.
                 photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
                 photo_fetch: if live.view_once { PhotoFetch::Idle } else { previous_fetch },
+                server_id: live.server_id,
+                poll: match &live.kind {
+                    LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
+                        Some(ChannelPoll {
+                            question: question.clone(),
+                            options: options
+                                .iter()
+                                .enumerate()
+                                .map(|(index, (label, votes))| ChannelPollOption {
+                                    label: label.clone(),
+                                    votes: *votes,
+                                    selected: my_votes.contains(&index),
+                                })
+                                .collect(),
+                            multiple: *multiple,
+                        })
+                    }
+                    _ => None,
+                },
+                reactions: live.reactions.clone(),
+                my_reaction: live.my_reaction.clone(),
+                views: live.views_count,
             },
         );
         self.messages.insert(key, message.clone());
@@ -1548,13 +1648,24 @@ impl LiveBackend {
     fn upsert_channel(&mut self, live: LiveChannel) {
         let id = self.ids().channel(&live.jid);
         let previous = self.channels.get(&live.jid);
+        let chat_id = self.ids().chats.get(&live.jid).copied();
         let entry = ChannelEntry {
             channel: Channel {
                 id,
                 name: live.name,
+                description: live.description.clone(),
                 following: live.role != LiveChannelRole::Guest,
+                role: match live.role {
+                    LiveChannelRole::Guest => ChannelRole::Guest,
+                    LiveChannelRole::Follower => ChannelRole::Follower,
+                    LiveChannelRole::Admin => ChannelRole::Admin,
+                    LiveChannelRole::Owner => ChannelRole::Owner,
+                },
                 followers: live.followers,
                 verified: live.verified,
+                follower_muted: live.follower_muted,
+                invite_code: live.invite_code.clone(),
+                chat_id,
                 // Unread, last post, and activity are roster
                 // facts, merged in channel_snapshot; the values
                 // here are only the fallback before the roster
@@ -1565,7 +1676,6 @@ impl LiveBackend {
                     .map_or_else(String::new, |entry| entry.channel.last_post.clone()),
                 last_activity: previous.map_or(0, |entry| entry.channel.last_activity),
             },
-            description: live.description,
         };
         self.channels.insert(live.jid.clone(), entry);
         if let Some(snapshot) = self.channel_snapshot(&live.jid) {
@@ -1579,6 +1689,9 @@ impl LiveBackend {
     fn channel_snapshot(&self, jid: &str) -> Option<Channel> {
         let entry = self.channels.get(jid)?;
         let mut channel = entry.channel.clone();
+        if channel.chat_id.is_none() {
+            channel.chat_id = self.ids().chats.get(jid).copied();
+        }
         if let Some(roster) = self.chats.get(jid) {
             channel.unread_count = roster.chat.unread_count;
             channel.last_post = roster.preview.clone();
@@ -1818,6 +1931,37 @@ impl LiveBackend {
             .cloned()
             .filter(|jid| self.chats.contains_key(jid))
             .ok_or(BackendError::UnknownChat(id))
+    }
+
+    fn channel_jid(&self, id: ChannelId) -> BackendResult<String> {
+        self.ids()
+            .channel_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.channels.contains_key(jid))
+            .ok_or(BackendError::UnknownChannel(id))
+    }
+
+    /// Resolves a channel post id this adapter minted
+    /// (the interned message id in words) back to its
+    /// wire key, refusing a post that belongs to
+    /// another chat or no longer stands.
+    fn channel_post_key(&self, jid: &str, post_id: &str) -> BackendResult<(String, String)> {
+        let message_id = post_id
+            .parse::<u64>()
+            .map(MessageId)
+            .map_err(|_| BackendError::Invalid("That post is no longer available."))?;
+        let key = self
+            .ids()
+            .message_wire
+            .get(&message_id)
+            .cloned()
+            .filter(|(chat_jid, _)| chat_jid == jid)
+            .ok_or(BackendError::Invalid("That post is no longer available."))?;
+        if !self.messages.contains_key(&key) {
+            return Err(BackendError::Invalid("That post is no longer available."));
+        }
+        Ok(key)
     }
 
     fn chat_action(&mut self, id: ChatId, action: ChatAction) -> BackendResult<String> {
@@ -2115,6 +2259,11 @@ impl BackendPort for LiveBackend {
                 view_once: false,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                server_id: None,
+                poll: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                views: None,
             },
         );
         self.messages.insert(key, message);
@@ -2526,6 +2675,164 @@ impl BackendPort for LiveBackend {
         self.pending_channel_follows.entry(jid.clone()).or_insert(previous);
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.following = following;
+            if !entry.channel.role.can_post() {
+                entry.channel.role =
+                    if following { ChannelRole::Follower } else { ChannelRole::Guest };
+            }
+        }
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn channel_posts(&self, id: ChannelId) -> Vec<ChannelPost> {
+        let Some(jid) = self.ids().channel_wire.get(&id).cloned() else {
+            return Vec::new();
+        };
+        if !self.channels.contains_key(&jid) {
+            return Vec::new();
+        }
+        let mut posts: Vec<ChannelPost> = self
+            .messages
+            .iter()
+            .filter(|((chat_jid, _), _)| chat_jid == &jid)
+            .map(|(key, message)| {
+                let meta = self.message_meta.get(key);
+                let poll = meta.and_then(|meta| meta.poll.clone());
+                ChannelPost {
+                    id: message.id.0.to_string(),
+                    kind: if poll.is_some() {
+                        ChannelPostKind::Poll
+                    } else {
+                        match message.kind {
+                            MessageKind::Text => ChannelPostKind::Text,
+                            MessageKind::Image => ChannelPostKind::Image,
+                            MessageKind::Voice => ChannelPostKind::Voice,
+                            MessageKind::Document => ChannelPostKind::Document,
+                            MessageKind::Location => ChannelPostKind::Unsupported,
+                        }
+                    },
+                    body: message.body.clone(),
+                    sent_at: message.sent_at,
+                    media_bytes: message.media_bytes.clone(),
+                    reactions: meta.map_or_else(Vec::new, |meta| meta.reactions.clone()),
+                    my_reaction: meta.and_then(|meta| meta.my_reaction.clone()),
+                    poll,
+                    views: meta.and_then(|meta| meta.views),
+                }
+            })
+            .collect();
+        posts.sort_by_key(|post| post.sent_at);
+        posts
+    }
+
+    fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if self.channels[&jid].channel.role != ChannelRole::Owner {
+            return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
+        }
+        if !valid_user_jid(user_jid) {
+            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+        }
+        // Dispatch only: the admin roster is the
+        // server's, and `ChannelAdminDemoted` confirms.
+        self.send(WireCommand::DemoteChannelAdmin { jid, user_jid: user_jid.trim().to_owned() })
+    }
+
+    fn transfer_channel_ownership(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if self.channels[&jid].channel.role != ChannelRole::Owner {
+            return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
+        }
+        if !valid_user_jid(user_jid) {
+            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+        }
+        self.send(WireCommand::TransferChannelOwnership {
+            jid,
+            user_jid: user_jid.trim().to_owned(),
+        })
+    }
+
+    fn remove_channel_picture(&mut self, id: ChannelId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if !self.channels[&jid].channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
+        }
+        self.send(WireCommand::SetChannelPicture { jid, image: None })
+    }
+
+    fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        let (_, message_id) = self.channel_post_key(&jid, post_id)?;
+        // Dispatch only: the post stands until
+        // `ChannelUpdateRevoked` confirms the revoke,
+        // the egui rule for a durable local tombstone.
+        self.send(WireCommand::RevokeChannelUpdate { jid, message_id })
+    }
+
+    fn vote_channel_poll(
+        &mut self,
+        id: ChannelId,
+        post_id: &str,
+        option: usize,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        let key = self.channel_post_key(&jid, post_id)?;
+        let (server_id, poll) = {
+            let meta = self.message_meta.get(&key);
+            match meta.and_then(|meta| meta.server_id.zip(meta.poll.clone())) {
+                Some(pair) => pair,
+                None => {
+                    return Err(BackendError::Invalid(
+                        "This poll is still loading. Try again in a moment.",
+                    ))
+                }
+            }
+        };
+        if option >= poll.options.len() {
+            return Err(BackendError::Invalid("That poll option is no longer available."));
+        }
+        // The egui ballot: apply_vote toggles a standing
+        // pick off and replaces on single-choice polls;
+        // the wire carries the selected option names.
+        let options: Vec<(String, u32)> =
+            poll.options.iter().map(|option| (option.label.clone(), option.votes)).collect();
+        let mine: Vec<usize> = poll
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| option.selected)
+            .map(|(index, _)| index)
+            .collect();
+        let (new_options, new_mine) =
+            core::rich::apply_vote(&options, &mine, poll.multiple, option);
+        let names: Vec<String> = new_mine
+            .iter()
+            .filter_map(|index| new_options.get(*index))
+            .map(|(name, _)| name.clone())
+            .collect();
+        self.send(WireCommand::VoteChannelPoll { jid: jid.clone(), server_id, options: names })?;
+        self.pending_channel_votes.entry((jid.clone(), server_id)).or_insert_with(|| poll.clone());
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.poll = Some(ChannelPoll {
+                question: poll.question.clone(),
+                options: new_options
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (label, votes))| ChannelPollOption {
+                        label,
+                        votes,
+                        selected: new_mine.contains(&index),
+                    })
+                    .collect(),
+                multiple: poll.multiple,
+            });
         }
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -3795,6 +4102,153 @@ mod tests {
         live.apply_wire_event(WireEvent::ChannelUnfollowed { jid: CHANNEL.to_owned() });
         assert_eq!(live.channels().len(), 1, "the guest row stands");
         assert!(!live.channels()[0].following);
+    }
+
+    #[test]
+    fn channel_admin_and_post_writes_dispatch_and_settle() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: "Local news".to_owned(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: true,
+                invite_code: Some("0029VbExample".to_owned()),
+                created_at: 0,
+            }],
+        });
+        let channel = live.channels()[0].clone();
+        assert_eq!(channel.role, ChannelRole::Owner);
+        assert_eq!(channel.invite_code.as_deref(), Some("0029VbExample"));
+        assert!(channel.follower_muted);
+        assert!(channel.chat_id.is_some(), "the roster row links by JID");
+        let channel_id = channel.id;
+
+        // A poll post and a text post land as channel
+        // posts with their standing whole.
+        let mut poll = LiveMessage::text(
+            "poll1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "Weekend?",
+            1_700_000_200,
+            false,
+        );
+        poll.server_id = Some(104);
+        poll.kind = LiveMessageKind::Poll {
+            question: "Weekend?".to_owned(),
+            options: vec![("Saturday".to_owned(), 2), ("Sunday".to_owned(), 1)],
+            multiple: false,
+            my_votes: Vec::new(),
+            correct: None,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "post1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "Hello",
+            1_700_000_300,
+            true,
+        )));
+        let posts = live.channel_posts(channel_id);
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0].kind, ChannelPostKind::Poll);
+        let poll_post = posts[0].id.clone();
+        let text_post = posts[1].id.clone();
+
+        // Demote, transfer, and picture removal dispatch
+        // exactly and change nothing before confirmation.
+        live.demote_channel_admin(channel_id, "10000000001@s.whatsapp.net").unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::DemoteChannelAdmin { jid, user_jid }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(user_jid, "10000000001@s.whatsapp.net");
+            }
+            other => panic!("expected demote, got {other:?}"),
+        }
+        assert!(live.demote_channel_admin(channel_id, "not-an-address").is_err());
+        assert!(cmd_rx.try_recv().is_err());
+        live.transfer_channel_ownership(channel_id, "10000000002@s.whatsapp.net").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::TransferChannelOwnership { ref jid, ref user_jid })
+                if jid == CHANNEL && user_jid == "10000000002@s.whatsapp.net"
+        ));
+        assert_eq!(live.channels()[0].role, ChannelRole::Owner, "no apply before confirm");
+        live.apply_wire_event(WireEvent::ChannelOwnershipTransferred {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000002@s.whatsapp.net".to_owned(),
+        });
+        assert_eq!(live.channels()[0].role, ChannelRole::Admin, "owner stays on as admin");
+        // A plain admin cannot demote or transfer.
+        assert!(live.demote_channel_admin(channel_id, "10000000001@s.whatsapp.net").is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.remove_channel_picture(channel_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetChannelPicture { ref jid, image: None }) if jid == CHANNEL
+        ));
+        live.apply_wire_event(WireEvent::ChannelPictureFailed {
+            jid: CHANNEL.to_owned(),
+            message: "picture refused".to_owned(),
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("picture refused".to_owned())));
+
+        // The vote sends the selected option names keyed
+        // on the server id and applies optimistically;
+        // failure rolls the standing back.
+        live.vote_channel_poll(channel_id, &poll_post, 1).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::VoteChannelPoll { jid, server_id, options }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(server_id, 104);
+                assert_eq!(options, vec!["Sunday".to_owned()]);
+            }
+            other => panic!("expected channel poll vote, got {other:?}"),
+        }
+        let standing = live.channel_posts(channel_id)[0].poll.clone().unwrap();
+        assert!(standing.options[1].selected);
+        assert_eq!(standing.options[1].votes, 2);
+        live.apply_wire_event(WireEvent::ChannelPollVoteFailed {
+            jid: CHANNEL.to_owned(),
+            server_id: 104,
+            message: "vote refused".to_owned(),
+        });
+        let standing = live.channel_posts(channel_id)[0].poll.clone().unwrap();
+        assert!(!standing.options[1].selected, "the vote rolls back");
+        assert_eq!(standing.options[1].votes, 1);
+
+        // Delete dispatches the revoke and the post
+        // stands until the confirming event removes it.
+        live.delete_channel_post(channel_id, &text_post).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::RevokeChannelUpdate { jid, message_id }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(message_id, "post1");
+            }
+            other => panic!("expected revoke, got {other:?}"),
+        }
+        assert_eq!(live.channel_posts(channel_id).len(), 2, "no apply before confirm");
+        live.apply_wire_event(WireEvent::ChannelUpdateRevoked {
+            jid: CHANNEL.to_owned(),
+            message_id: "post1".to_owned(),
+        });
+        assert_eq!(live.channel_posts(channel_id).len(), 1);
+        assert!(live.delete_channel_post(channel_id, &text_post).is_err());
     }
 
     #[test]
