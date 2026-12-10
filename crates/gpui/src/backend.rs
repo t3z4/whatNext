@@ -5572,7 +5572,7 @@ mod tests {
     fn messages_are_oldest_first_and_unknown_chat_errors() {
         let backend = DemoBackend::demo();
         let messages = backend.messages(ChatId(1)).unwrap();
-        assert_eq!(messages.len(), 5);
+        assert_eq!(messages.len(), 6);
         assert!(messages.windows(2).all(|pair| pair[0].sent_at <= pair[1].sent_at));
         assert_eq!(backend.messages(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }
@@ -5683,7 +5683,7 @@ mod tests {
             BackendEvent::MessageDeleted { chat_id: ChatId(1), message_id: MessageId(5) }
         );
         assert!(matches!(events[1], BackendEvent::ChatUpserted(_)));
-        assert_eq!(backend.messages(ChatId(1)).unwrap().len(), 4);
+        assert_eq!(backend.messages(ChatId(1)).unwrap().len(), 5);
         assert_eq!(
             backend.delete_message(MessageId(5)),
             Err(BackendError::UnknownMessage(MessageId(5)))
@@ -6767,7 +6767,7 @@ mod tests {
         // and the secondary row kinds are all present.
         assert_eq!(snapshot.chats().len(), 8);
         assert_eq!(snapshot.archived_count(), 1);
-        assert_eq!(snapshot.messages_for(ChatId(1)).len(), 5);
+        assert_eq!(snapshot.messages_for(ChatId(1)).len(), 6);
         assert_eq!(snapshot.statuses().len(), 4);
         assert_eq!(snapshot.channels().len(), 2);
         assert_eq!(snapshot.communities().len(), 2);

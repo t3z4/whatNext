@@ -1269,14 +1269,14 @@ fn video_body<T: 'static>(
     if meta_overlays_media(message) {
         tile = tile.child(meta_overlay(theme, message, locale));
     }
-    let tile = a11y::button(i18n::t("message.video", locale).to_owned())
-        .apply(tile)
-        .on_click(move |_event, _window, app| {
+    let tile = a11y::button(i18n::t("message.video", locale).to_owned()).apply(tile).on_click(
+        move |_event, _window, app| {
             let _ = weak_open.update(app, |this, cx| {
                 cx.stop_propagation();
                 on_action(this, ConversationAction::OpenVideo(id), cx);
             });
-        });
+        },
+    );
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body
@@ -1938,8 +1938,8 @@ mod tests {
         let (_model, rows) = demo_rows();
         assert_eq!(rows[0], ConversationRow::DateChip("Today".to_owned()));
         assert_eq!(rows[1], ConversationRow::EncryptionNotice);
-        // Five demo messages follow the two system rows.
-        assert_eq!(rows.len(), 7);
+        // Six demo messages follow the two system rows.
+        assert_eq!(rows.len(), 8);
     }
 
     #[test]
@@ -1952,10 +1952,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Incoming, outgoing, incoming, incoming, incoming: only
-        // the last two share a run.
+        // Incoming, outgoing, then four incoming sharing
+        // one run after the first of them.
         let firsts: Vec<bool> = bubbles.iter().map(|row| row.first_in_run).collect();
-        assert_eq!(firsts, vec![true, true, true, false, false]);
+        assert_eq!(firsts, vec![true, true, true, false, false, false]);
         assert!(bubbles[1].message.starred);
         assert_eq!(bubbles[2].message.reaction, Some('\u{2764}'));
         let quote = bubbles[4].quote.as_ref().unwrap();
@@ -2055,10 +2055,11 @@ mod tests {
         let (_model, rows) = demo_rows();
         for row in &rows {
             if let ConversationRow::Message(row) = row {
-                if row.message.kind == MessageKind::Image {
-                    // The demo photo's labelled bytes ride
-                    // the row straight from the model, and
-                    // the shared sniffer claims them.
+                if matches!(row.message.kind, MessageKind::Image | MessageKind::Video) {
+                    // The demo photo's and video poster's
+                    // labelled bytes ride the row straight
+                    // from the model, and the shared
+                    // sniffer claims them.
                     let bytes = row.photo.as_deref().expect("image row carries model bytes");
                     assert_eq!(bytes, crate::model::DEMO_PHOTO_PNG);
                     assert!(crate::avatar::photo_source(bytes).is_some());
@@ -2090,6 +2091,10 @@ mod tests {
             if let ConversationRow::Message(row) = row {
                 if row.message.kind == MessageKind::Image {
                     assert_eq!(row.photo.as_deref(), Some(&full[..]));
+                } else if row.message.kind == MessageKind::Video {
+                    // The poster stands: the photo override
+                    // never replaces a video's frame.
+                    assert_eq!(row.photo.as_deref(), Some(crate::model::DEMO_PHOTO_PNG));
                 } else {
                     assert!(row.photo.is_none(), "only image rows take the override");
                 }

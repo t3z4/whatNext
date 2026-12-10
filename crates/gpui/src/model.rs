@@ -3097,6 +3097,11 @@ mod tests {
 
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
+            Some("Video: the walkthrough clip")
+        );
+        assert!(model.delete_message(MessageId(13)));
+        assert_eq!(
+            model.chat_preview(ChatId(1)).as_deref(),
             Some("Ship it behind the spike flag first.")
         );
         assert!(model.delete_message(MessageId(5)));
