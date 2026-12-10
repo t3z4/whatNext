@@ -4055,3 +4055,128 @@ Main and staging are never touched. PR #624 stays draft.
   paint on a real desktop window. The batch 25
   atlas, asset-cache and Indonesian shots lanes are
   not in this tree.
+- Batch 25 atlas lane (branch `feat/gpui-atlas25`, base
+  `c07740b`): RenderImage atlas eviction across a long
+  video, the batch 23 UNVERIFIED item. The audit
+  corrects that entry: gpui-ce 0.2.2 does expose an
+  eviction call, `App::drop_image` over
+  `Window::drop_image`, verified in the locked crate
+  source; the stage simply never called it. Each
+  presented frame mints a new image id and
+  `ImageSource::Render` bypasses the asset and image
+  caches, so every painted frame left its atlas tile
+  behind and a long video grew the atlas one tile per
+  frame. Now the stage's frame slot hands the frame
+  it replaces to `drop_image` on present, and closing
+  or stepping away retires the held frame for
+  eviction on the next render, window in hand,
+  because a viewer tap closes inside a window update
+  where `drop_image` without the current window
+  would miss that window's atlas. A unit test
+  measures the bound: 120 presented frames keep one
+  live image, every replaced frame is evicted, a
+  same-timestamp repaint evicts nothing, and retire
+  leaves none. The poster and avatar audit found no
+  per-frame growth there: encoded-byte sources key
+  the asset cache by content hash, so a source
+  rebuilt per render still decodes once, and gallery
+  `retain_all` caches evict every tile when their
+  element state unmounts. What remains unbounded is
+  the app-wide asset cache across distinct images
+  seen in a session (`remove_asset` exists but drops
+  no atlas tile, and nothing calls it), where the
+  egui shell caps its texture caches by LRU entry and
+  byte budgets; bounding that cache is its own lane,
+  not faked here. Gate on the lane box
+  (folk-upstash-atlas25, ample-mouse-81464, created
+  for this lane, cloned at `c07740b`, patch gzip
+  sha256
+  `cd7174e0cc541fe3177788c388ea0eb8d5d09bf4714c406fb77bbd9c6c47c2e9`
+  verified identical local and box, dev packages
+  installed with sudo): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app
+  with and without `headless-shots`, and 555 tests
+  passed in both configurations (554 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests). Still UNVERIFIED: the
+  real GPU atlas on a desktop window across a long
+  video (the bound is proven at the slot seam and by
+  the eviction call's source, never measured on a
+  GPU window), the app-wide asset cache bound above,
+  and live status video playback against a real
+  linked account.
+
+- Batch 25 asset-cache lane (branch
+  `feat/gpui-assetcache25`, base `0b5edce`): the
+  app-wide asset cache bound the atlas lane left open.
+  The audit of the locked gpui-ce 0.2.2 source found
+  the eviction pair neither half of which suffices
+  alone: `ImageSource::remove_asset` drops only the
+  cached decode task in `loading_assets` and leaves
+  the sprite atlas tile, while `App::drop_image`
+  removes the tile but needs the decoded
+  `Arc<RenderImage>`, reachable in public API for
+  both source shapes (`Arc<Image>::get_render_image`
+  for encoded bytes, `Window::get_asset` over
+  `ImgResourceLoader` for file paths). The new
+  `asset_cache` registry ports the egui entry caps
+  exactly (`crates/app/src/extras.rs`: 128 media,
+  256 avatar, 256 sticker) as least-recently-used
+  classes: sources register and stamp recency where
+  they are built (`photo_source` avatar,
+  `media_source` media, `resource_source` for the
+  sticker and GIF picker and staged previews) and
+  where stored sources paint under the class they
+  registered with (the media `sized_image` helper
+  takes the caller's class, so a painted sticker
+  keeps the 256 sticker cap instead of falling under
+  the 128 media cap, and contact and forward avatars
+  keep the avatar cap; the remaining `img(..)` sites
+  rebuild their source per render, so their build
+  stamp is already fresh), and evictions drain at
+  the top of the shell render, before the new tree
+  builds, skipping anything the frame that just
+  finished painted, so a painted image is never
+  evicted mid-frame. Each eviction reads the decoded
+  handle, removes the asset entry, then drops the
+  image from every window's atlas; an evicted image
+  that paints again re-decodes and re-registers, the
+  egui behaviour with asynchronous decode. The egui
+  decoded-byte budgets do not port, because GPUI
+  exposes no decoded size before a decode finishes;
+  the entry caps are the bound. Unit tests measure
+  it: 400 distinct avatars and 200 distinct media
+  settle at 256 and 128 live entries with 216
+  evicted, a re-touched oldest entry survives over
+  the second oldest, a frame painting past the cap
+  keeps its images through one frame of grace, the
+  same bytes under two classes keep the stricter
+  cap, an evicted image repainting registers again,
+  200 stickers painted through `sized_image` stay
+  sticker class and count as no media, and 300
+  registered and repainted stickers settle at 256. Gate on the lane box (folk-upstash-atlas25,
+  ample-mouse-81464, resumed from paused, patch gzip
+  sha256
+  `174a0ce7a42f6aeebfad3a370f1abd2b1db41a81f03cba6b524eede2d3fde5b4`
+  verified identical local and box before formatting,
+  which was synced back file for file): fmt clean,
+  clippy `--all-targets -D warnings` clean for
+  gpui-app with and without `headless-shots`, and 561
+  tests passed in both configurations (555 before, 6
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests), box paused after. The independent
+  critic then caught the paint touch flipping painted
+  stickers to the media class; the class-parameter
+  fix above re-gated on the same box (patch gzip
+  sha256
+  `b75459b5f1db05ceabc096c58c6af61cbce44a0af11671e201e065aca551bbbb`
+  verified identical local and box, fmt synced back):
+  fmt clean, clippy clean in both configurations, and
+  563 tests passed in both (561 before, 2 new),
+  box paused after. Still UNVERIFIED:
+  the real GPU atlas on a
+  desktop window across a long session scrolling
+  past the caps (the bound is proven at the registry
+  seam and by the eviction calls' source, never
+  measured on a GPU window), and live scrolling
+  against a real linked account.

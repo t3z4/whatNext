@@ -333,7 +333,7 @@ impl MediaItem {
             return;
         }
         match bytes {
-            Some(bytes) => match crate::avatar::photo_source(bytes) {
+            Some(bytes) => match crate::avatar::media_source(bytes) {
                 Some(source) => {
                     self.thumb = Some(source.clone());
                     self.full = Some(source);
@@ -2797,15 +2797,22 @@ fn stage_placeholder(theme: Theme, icon: Icon, label: &str, width: f32, height: 
 
 /// One image at an explicit size with loading and fallback
 /// placeholders, so layout never shifts when pixels land.
+/// `class` is the asset-cache class the caller registered
+/// the source under (media, sticker, or avatar).
 /// The caller wraps galleries in `image_cache(retain_all(..))`
 /// so these share one scoped cache.
 fn sized_image(
     theme: Theme,
     source: &ImageSource,
+    class: crate::asset_cache::ImageClass,
     width: f32,
     height: f32,
     fit: ObjectFit,
 ) -> AnyElement {
+    // The paint touch carries the caller's class: a
+    // sticker or avatar painted through here must not
+    // fall under the stricter media cap.
+    crate::asset_cache::touch(source, class);
     let loading = theme;
     let fallback = theme;
     img(source.clone())
@@ -3331,9 +3338,14 @@ fn media_cell<T: 'static>(
         tile_placeholder(theme, Icon::LooksOne, "View once", cell).into_any_element()
     } else {
         match (item.load, item.tile_source()) {
-            (LoadState::Ready, Some(source)) => {
-                sized_image(theme, source, cell, cell, ObjectFit::Cover)
-            }
+            (LoadState::Ready, Some(source)) => sized_image(
+                theme,
+                source,
+                crate::asset_cache::ImageClass::Media,
+                cell,
+                cell,
+                ObjectFit::Cover,
+            ),
             (LoadState::Loading, _) => {
                 tile_placeholder(theme, Icon::Image, "Loading", cell).into_any_element()
             }
@@ -3873,7 +3885,14 @@ fn viewer_stage<T: 'static>(
         match (item.load, item.viewer_source()) {
             (LoadState::Ready, Some(source)) => {
                 let zoom = if matches!(item.kind, MediaKind::Photo) { state.zoom } else { 1.0 };
-                sized_image(theme, source, stage_w * zoom, stage_h * zoom, ObjectFit::Contain)
+                sized_image(
+                    theme,
+                    source,
+                    crate::asset_cache::ImageClass::Media,
+                    stage_w * zoom,
+                    stage_h * zoom,
+                    ObjectFit::Contain,
+                )
             }
             (LoadState::Loading, _) => {
                 stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h)
@@ -4069,7 +4088,14 @@ fn viewer_strip<T: 'static>(
         .map(|(index, entry)| {
             let current = entry.id == props.state.current;
             let content: AnyElement = match entry.tile_source() {
-                Some(source) => sized_image(theme, source, thumb, thumb, ObjectFit::Cover),
+                Some(source) => sized_image(
+                    theme,
+                    source,
+                    crate::asset_cache::ImageClass::Media,
+                    thumb,
+                    thumb,
+                    ObjectFit::Cover,
+                ),
                 _ => stage_placeholder(theme, Icon::Image, "", thumb, thumb).into_any_element(),
             };
             let id = entry.id;
@@ -4193,7 +4219,14 @@ pub fn render_staged<T: 'static>(
         .enumerate()
         .map(|(index, item)| {
             let content: AnyElement = match &item.thumb {
-                Some(source) => sized_image(theme, source, tile, tile, ObjectFit::Cover),
+                Some(source) => sized_image(
+                    theme,
+                    source,
+                    crate::asset_cache::ImageClass::Media,
+                    tile,
+                    tile,
+                    ObjectFit::Cover,
+                ),
                 None => tile_placeholder(theme, Icon::Document, item.kind.label(), tile)
                     .into_any_element(),
             };
@@ -4604,9 +4637,14 @@ fn sticker_body<T: 'static>(
                     .map(|(col_index, sticker)| {
                         let index = row_index * STICKER_COLS + col_index;
                         let content: AnyElement = match &sticker.thumb {
-                            Some(source) => {
-                                sized_image(theme, source, cell, cell, ObjectFit::Contain)
-                            }
+                            Some(source) => sized_image(
+                                theme,
+                                source,
+                                crate::asset_cache::ImageClass::Sticker,
+                                cell,
+                                cell,
+                                ObjectFit::Contain,
+                            ),
                             None => tile_placeholder(theme, Icon::Sticker, &sticker.label, cell)
                                 .into_any_element(),
                         };
@@ -4781,9 +4819,14 @@ fn gif_body<T: 'static>(
                 .map(|(col_index, gif)| {
                     let index = row_index * GIF_COLS + col_index;
                     let content: AnyElement = match &gif.thumb {
-                        Some(source) => {
-                            sized_image(theme, source, cell_w, cell_h, ObjectFit::Cover)
-                        }
+                        Some(source) => sized_image(
+                            theme,
+                            source,
+                            crate::asset_cache::ImageClass::Media,
+                            cell_w,
+                            cell_h,
+                            ObjectFit::Cover,
+                        ),
                         None => div()
                             .w(px(cell_w))
                             .h(px(cell_h))
@@ -4899,7 +4942,14 @@ pub fn render_camera<T: 'static>(
             .child(error.to_owned())
             .into_any_element()
     } else if let Some(source) = props.preview {
-        sized_image(theme, source, preview_w, preview_h, ObjectFit::Cover)
+        sized_image(
+            theme,
+            source,
+            crate::asset_cache::ImageClass::Media,
+            preview_w,
+            preview_h,
+            ObjectFit::Cover,
+        )
     } else {
         div()
             .w(px(preview_w))
@@ -4977,9 +5027,14 @@ pub fn render_location<T: 'static>(
     let map_w = props.width - theme.spacing.s4 * 2.0;
     let map_h = map_w * 0.62;
     let map_content: AnyElement = match (state.tiles, props.map) {
-        (TileState::Ready, Some(source)) => {
-            sized_image(theme, source, map_w, map_h, ObjectFit::Cover)
-        }
+        (TileState::Ready, Some(source)) => sized_image(
+            theme,
+            source,
+            crate::asset_cache::ImageClass::Media,
+            map_w,
+            map_h,
+            ObjectFit::Cover,
+        ),
         (TileState::Loading, _) => div()
             .w(px(map_w))
             .h(px(map_h))
@@ -5311,6 +5366,7 @@ pub fn render_contacts<T: 'static>(
                     Some(source) => sized_image(
                         theme,
                         source,
+                        crate::asset_cache::ImageClass::Avatar,
                         theme.layout.avatar_list,
                         theme.layout.avatar_list,
                         ObjectFit::Cover,
@@ -5531,6 +5587,7 @@ pub fn render_forward<T: 'static>(
                     Some(source) => sized_image(
                         theme,
                         source,
+                        crate::asset_cache::ImageClass::Avatar,
                         theme.layout.avatar_list,
                         theme.layout.avatar_list,
                         ObjectFit::Cover,
@@ -5955,6 +6012,37 @@ pub fn render_event<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn painting_stickers_keeps_the_sticker_class() {
+        // The picker registers each sticker under Sticker
+        // at scan time and paints it through sized_image;
+        // the paint touch must carry that class, or the
+        // stricter 128 media cap swallows painted
+        // stickers. 200 painted stickers (past the media
+        // cap, under the 256 sticker cap) stay Sticker
+        // and count as no media at all.
+        let theme = Theme::dark();
+        for id in 0..200 {
+            let source = crate::asset_cache::resource_source(
+                std::path::PathBuf::from(format!("/stickers/{id}.webp")),
+                crate::asset_cache::ImageClass::Sticker,
+            );
+            let _painted = sized_image(
+                theme,
+                &source,
+                crate::asset_cache::ImageClass::Sticker,
+                64.0,
+                64.0,
+                ObjectFit::Contain,
+            );
+        }
+        assert_eq!(
+            crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Sticker),
+            200
+        );
+        assert_eq!(crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Media), 0);
+    }
 
     #[test]
     fn forward_picker_caps_at_five_and_filters_by_name() {

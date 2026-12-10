@@ -548,6 +548,7 @@ impl<'a> Conversation<'a> {
                     .flex()
                     .flex_col()
                     .when_some(self.wallpaper_photo.clone(), |pane, source| {
+                        crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
                         pane.child(
                             img(source)
                                 .absolute()
@@ -1054,7 +1055,7 @@ fn meta_overlays_media(message: &Message) -> bool {
 fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
             let fallback = theme;
@@ -1606,7 +1607,7 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     } else {
         message.body.clone()
     };
-    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
             let fallback = theme;
