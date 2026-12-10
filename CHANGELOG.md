@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The media gallery item menu wears the native context
+  menu rows, with icons and a danger Delete row
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
