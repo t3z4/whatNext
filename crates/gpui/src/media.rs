@@ -56,6 +56,7 @@ use gpui::{
     ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
+use crate::i18n::Locale;
 use crate::icons::{self, Icon};
 use crate::model::{ChatId, Message, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
@@ -720,7 +721,9 @@ pub struct ViewerState {
     pub zoom: f32,
     /// Header and footer chrome visible.
     pub chrome: bool,
-    /// Fullscreen requested; the shell owns the window change.
+    /// The window is fullscreen, as the shell reads it
+    /// from the platform; the shell owns the change and
+    /// keeps this in step with the real window.
     pub fullscreen: bool,
 }
 
@@ -2286,13 +2289,15 @@ pub struct GalleryProps<'a> {
     pub width: f32,
     /// The scope is a channel: menu gating follows.
     pub in_channel: bool,
+    /// Label language for the viewer's fullscreen toggle.
+    pub locale: Locale,
 }
 
 impl<'a> GalleryProps<'a> {
     /// A gallery at drawer content width, not a channel.
     #[must_use]
     pub fn new(theme: Theme, state: &'a GalleryState, items: &'a [MediaItem]) -> Self {
-        Self { theme, state, items, width: 376.0, in_channel: false }
+        Self { theme, state, items, width: 376.0, in_channel: false, locale: Locale::En }
     }
 }
 
@@ -2313,6 +2318,8 @@ pub struct ViewerProps<'a> {
     pub width: f32,
     /// The scope is a channel: menu gating follows.
     pub in_channel: bool,
+    /// Label language for the fullscreen toggle.
+    pub locale: Locale,
 }
 
 /// Attach menu frame: state plus the rows this chat disables.
@@ -2996,6 +3003,7 @@ pub fn render_gallery<T: 'static>(
                 strip: &strip,
                 width: props.width,
                 in_channel: props.in_channel,
+                locale: props.locale,
             };
             stack = stack.child(
                 div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(render_viewer(
@@ -3851,10 +3859,17 @@ fn viewer_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-fullscreen",
-            Icon::Fullscreen,
+            if props.state.fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
             false,
             ink,
-            "Fullscreen",
+            crate::status::s(
+                if props.state.fullscreen {
+                    "viewer.exit_fullscreen"
+                } else {
+                    "viewer.fullscreen"
+                },
+                props.locale,
+            ),
             MediaAction::ViewerToggleFullscreen,
             cx,
             on_action,

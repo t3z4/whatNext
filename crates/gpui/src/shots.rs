@@ -2188,6 +2188,7 @@ mod driver {
                         strip: &strip,
                         width: 1000.0,
                         in_channel: false,
+                        locale: crate::i18n::Locale::En,
                     };
                     media::render_viewer(&props, cx, ignore_media)
                 }

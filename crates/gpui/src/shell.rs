@@ -151,7 +151,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
     FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window,
-    WindowOptions,
+    WindowBounds, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -1387,6 +1387,19 @@ pub struct Shell {
     /// notification-click paths that raise it from outside
     /// a render pass.
     window_handle: gpui::AnyWindowHandle,
+    /// The window is fullscreen, read from the platform
+    /// (`Window::is_fullscreen`) by the bounds observer
+    /// and set optimistically by the toggle below, so the
+    /// transport and viewer glyphs paint the real mode.
+    window_fullscreen: bool,
+    /// The bounds the window stood at when fullscreen
+    /// was entered from a viewer: the size and position
+    /// the platform restores on the way out. Recorded
+    /// here because gpui-ce offers no window move or
+    /// set-bounds call to restore from this side, so the
+    /// native toggle is the restore mechanism and this
+    /// is its record, cleared once windowed again.
+    fullscreen_restore: Option<WindowBounds>,
     /// The running tray backend while the tray setting is
     /// on (live mode only; demo and tests never register
     /// a real tray icon).
@@ -1784,7 +1797,24 @@ impl Shell {
                 let size = window.viewport_size();
                 let before = this.platform.mode;
                 this.platform.on_resize(f32::from(size.width), f32::from(size.height));
-                if this.platform.mode != before {
+                // Fullscreen truth comes from the platform,
+                // whoever asked for it (a viewer toggle, the
+                // window manager): glyphs sync here. The
+                // platform restores the pre-fullscreen size
+                // and position itself on the way out; the
+                // recorded restore bounds only stand while
+                // fullscreen does, as the record of where
+                // the window returns to.
+                let fullscreen = window.is_fullscreen();
+                let fullscreen_changed = fullscreen != this.window_fullscreen;
+                this.window_fullscreen = fullscreen;
+                if let Some(viewer) = &mut this.gallery_state.viewer {
+                    viewer.fullscreen = fullscreen;
+                }
+                if !fullscreen {
+                    this.fullscreen_restore = None;
+                }
+                if this.platform.mode != before || fullscreen_changed {
                     cx.notify();
                 }
             }),
@@ -1804,6 +1834,8 @@ impl Shell {
             window_active: window.is_window_active(),
             platform: Platform::new(WindowSize::default()),
             window_handle: window.window_handle(),
+            window_fullscreen: window.is_fullscreen(),
+            fullscreen_restore: None,
             tray: None,
             notification_clicks: platform::register_notification_clicks(),
             deep_link_queue: Vec::new(),
@@ -3240,7 +3272,11 @@ impl Shell {
         // stand through navigation, but this shell never
         // starts one, so there is nothing to keep.
         if destination != Destination::Surface(Surface::Status) {
-            self.status_state.viewer = None;
+            if self.status_state.viewer.take().is_some() {
+                // Navigating away drops the viewer, and
+                // fullscreen with it.
+                self.exit_window_fullscreen(cx);
+            }
             self.status_state.composer = None;
             self.status_state.picker = None;
             self.status_state.delete_confirm = None;
@@ -3513,6 +3549,65 @@ impl Shell {
             window.activate_window();
         });
         cx.notify();
+    }
+
+    /// Toggle window fullscreen for a viewer, through
+    /// gpui-ce's `Window::toggle_fullscreen`: the native
+    /// fullscreen on every desktop platform (its own
+    /// space on macOS, the window manager's fullscreen
+    /// on Linux and Windows), never the macOS-only simple
+    /// variant. Entering records the bounds the platform
+    /// restores on the way out; the bounds observer then
+    /// syncs [`Self::window_fullscreen`] from the
+    /// platform's own answer, so a refused toggle does
+    /// not leave a glyph claiming fullscreen.
+    fn toggle_window_fullscreen(&mut self, cx: &mut Context<Self>) {
+        let mut entered = None;
+        let mut restore = None;
+        let _ = self.window_handle.update(cx, |_, window, _cx| {
+            if window.is_fullscreen() {
+                window.toggle_fullscreen();
+                entered = Some(false);
+            } else {
+                restore = Some(window.window_bounds());
+                window.toggle_fullscreen();
+                entered = Some(true);
+            }
+        });
+        if let Some(entered) = entered {
+            self.window_fullscreen = entered;
+            self.fullscreen_restore = if entered { restore } else { None };
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.fullscreen = entered;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Leave fullscreen when a viewer closes, the egui
+    /// rule: the window must not stay full-screen over
+    /// the surface the viewer closed onto. Reads the
+    /// platform truth, so fullscreen entered from the
+    /// window manager leaves too; a windowed close is a
+    /// no-op.
+    fn exit_window_fullscreen(&mut self, cx: &mut Context<Self>) {
+        let mut was_fullscreen = false;
+        let _ = self.window_handle.update(cx, |_, window, _cx| {
+            was_fullscreen = window.is_fullscreen();
+            if was_fullscreen {
+                window.toggle_fullscreen();
+            }
+        });
+        if was_fullscreen {
+            self.window_fullscreen = false;
+            // The platform restores these bounds itself;
+            // the record has done its work.
+            let _ = self.fullscreen_restore.take();
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.fullscreen = false;
+            }
+            cx.notify();
+        }
     }
 
     /// The per-step tray drive, run on the poll cadence
@@ -7428,6 +7523,7 @@ impl Shell {
                             position_secs: transport.position_secs,
                             duration_secs: transport.duration_secs,
                             muted: transport.muted,
+                            fullscreen: self.window_fullscreen,
                             failed: stage
                                 .failed()
                                 .map(|error| video_stage::video_error_text(error, self.locale)),
@@ -7961,6 +8057,7 @@ impl Shell {
         {
             self.status_staged = None;
         }
+        let status_viewer_was_open = self.status_state.viewer.is_some();
         let settled = self.status_state.apply(&action, self.locale);
         if matches!(
             action,
@@ -7974,6 +8071,11 @@ impl Shell {
         if settled {
             if self.status_state.viewer.is_none() {
                 self.status_video = None;
+                if status_viewer_was_open {
+                    // Leaving the viewer leaves fullscreen
+                    // too, the egui stage's rule.
+                    self.exit_window_fullscreen(cx);
+                }
             }
             self.sync_status_video_player();
             self.ensure_status_timer(cx);
@@ -8000,6 +8102,7 @@ impl Shell {
                 }
                 cx.notify();
             }
+            StatusAction::VideoToggleFullscreen => self.toggle_window_fullscreen(cx),
             StatusAction::CreateMedia => self.prompt_status_media(cx),
             StatusAction::ToggleMuteAuthor { author_id } => {
                 let muted = self
@@ -10553,6 +10656,7 @@ impl Shell {
             MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
             MediaAction::ViewerClose => {
                 self.gallery_state.close_viewer();
+                self.exit_window_fullscreen(cx);
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
@@ -10616,12 +10720,7 @@ impl Shell {
                 }
                 cx.notify();
             }
-            MediaAction::ViewerToggleFullscreen => {
-                if let Some(viewer) = &mut self.gallery_state.viewer {
-                    viewer.fullscreen = !viewer.fullscreen;
-                }
-                cx.notify();
-            }
+            MediaAction::ViewerToggleFullscreen => self.toggle_window_fullscreen(cx),
             MediaAction::ViewerJump(id) => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.current = id;
@@ -12677,13 +12776,29 @@ impl Shell {
     /// overlay, sheet, confirmation, drilled page, in that
     /// order, before Escape leaves the destination itself.
     /// Returns whether a layer consumed it.
+    /// One gallery Escape layer; closing the viewer this
+    /// way leaves fullscreen with it, like the close
+    /// button does.
+    fn gallery_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let viewer_was_open = self.gallery_state.viewer.is_some();
+        let peeled = self.gallery_state.escape();
+        if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
+            self.exit_window_fullscreen(cx);
+        }
+        peeled
+    }
+
     fn escape_deep(&mut self, cx: &mut Context<Self>) -> bool {
         let peeled = if self.status_state.overlay_open()
             || self.destination == Destination::Surface(Surface::Status)
         {
+            let viewer_was_open = self.status_state.viewer.is_some();
             let peeled = self.status_state.escape();
             if peeled && self.status_state.viewer.is_none() {
                 self.status_timer = None;
+                if viewer_was_open {
+                    self.exit_window_fullscreen(cx);
+                }
             }
             peeled
         } else if self.destination == Destination::Surface(Surface::Channels) {
@@ -12783,7 +12898,7 @@ impl Shell {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
         } else if self.destination == Destination::Surface(Surface::Media)
-            && self.gallery_state.escape()
+            && self.gallery_escape(cx)
         {
             // Menu, viewer, then selection unwind inside
             // the gallery before the destination itself.
@@ -14113,6 +14228,7 @@ impl Shell {
                 let items = self.media_items();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
                 props.width = width.unwrap_or(440.0);
+                props.locale = self.locale;
                 media::render_gallery(&props, cx, Self::on_media_action)
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
