@@ -61,7 +61,8 @@
 //! never re-translated here. Row order, grouping (same
 //! peer, kind, direction and outcome fold into one counted
 //! row), the missed subtitle (red Missed label, then the
-//! date, never a date at the title line), search matching
+//! day, relative inside the past week and the calendar
+//! date beyond it, never a date at the title line), search matching
 //! (name, leading `@`, phone digits), the favorites rule
 //! (favorite, unlocked, not a channel), the picker rule
 //! (row tap selects, trailing discs dial, Enter dials
@@ -598,8 +599,8 @@ pub fn civil_from_days(day: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// dd/mm/yyyy on the local day grid, the missed row's date
-/// and the detail page's older dates.
+/// dd/mm/yyyy on the local day grid, the detail page's
+/// older dates and the missed row's day beyond the week.
 #[must_use]
 pub fn date_label(unix: i64, tz_offset_minutes: i32) -> String {
     let (y, m, d) = civil_from_days(local_day(unix, tz_offset_minutes));
@@ -633,7 +634,7 @@ pub fn relative_day(unix: i64, now_unix: i64, tz_offset_minutes: i32, locale: Lo
 
 /// A connected row's second line: day and clock time
 /// ("Yesterday, 18:47"), talk time appended when recorded.
-/// Missed rows use the red Missed label and date instead.
+/// Missed rows use the red Missed label and day instead.
 #[must_use]
 pub fn day_time_line(
     entry: &HistoryEntry,
@@ -650,6 +651,29 @@ pub fn day_time_line(
         line.push_str(&format!(" \u{00b7} {}", format_duration_label(entry.duration_secs)));
     }
     line
+}
+
+/// A missed row's second line: the red Missed label, then
+/// the day on the same relative grid connected rows use
+/// (Today, Yesterday, the weekday inside the past week,
+/// the calendar date beyond it). The batch 8 capture
+/// printed the demo epoch (03/01/1970) because this line
+/// formatted an absolute date from demo-clock minutes
+/// mapped straight to unix seconds; the relative day
+/// reads the demo data as the Yesterday it stands for,
+/// and a real old missed call still earns its date.
+#[must_use]
+pub fn missed_subtitle(
+    entry: &HistoryEntry,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    locale: Locale,
+) -> String {
+    format!(
+        "{} \u{00b7} {}",
+        s("calls.missed", locale),
+        relative_day(entry.started_at, now_unix, tz_offset_minutes, locale)
+    )
 }
 
 /// One display row: the newest entry of a run for the same
@@ -3454,7 +3478,7 @@ fn call_disc_button<T: 'static>(
 /// One Recent row: avatar, name with the grouped count in
 /// the secondary color, direction glyph with day, time and
 /// duration under it (a missed call: the red Missed label,
-/// then the date), call-back disc at the trailing edge in
+/// then the day), call-back disc at the trailing edge in
 /// the entry's kind, and the info target that opens the
 /// history detail. The row body calls back, the egui
 /// click rule; the detail is its own target so the two
@@ -3475,11 +3499,7 @@ fn history_row<T: 'static>(
     let name =
         contact.map(|c| c.name.clone()).unwrap_or_else(|| entry.display_name(locale).to_owned());
     let subtitle = if entry.missed {
-        format!(
-            "{} \u{00b7} {}",
-            s("calls.missed", locale),
-            date_label(entry.started_at, props.tz_offset_minutes)
-        )
+        missed_subtitle(entry, props.now_unix, props.tz_offset_minutes, locale)
     } else {
         day_time_line(entry, props.now_unix, props.tz_offset_minutes, locale)
     };
@@ -3507,7 +3527,12 @@ fn history_row<T: 'static>(
                     .text_color(colors.text_secondary.gpui())
                     .child(format!(
                         "\u{00b7} {}",
-                        date_label(entry.started_at, props.tz_offset_minutes)
+                        relative_day(
+                            entry.started_at,
+                            props.now_unix,
+                            props.tz_offset_minutes,
+                            locale
+                        )
                     )),
             )
             .into_any_element()
@@ -5977,6 +6002,35 @@ mod tests {
         let weekday = relative_day(unix - 3 * 86_400, unix, 480, Locale::En);
         assert_eq!(weekday, i18n::weekday_name(Locale::En, 3));
         assert_eq!(relative_day(unix - 30 * 86_400, unix, 480, Locale::En), "24/09/2026");
+    }
+
+    #[test]
+    fn missed_subtitle_reads_the_relative_day_not_the_epoch() {
+        // The demo clock the capture feeds: now stands at
+        // day 3, 18:42 and the missed call at day 2, 22:41
+        // in demo minutes mapped to unix seconds. The line
+        // must read Yesterday, never 03/01/1970.
+        let now = (3 * 24 * 60 + 18 * 60 + 42) * 60;
+        let missed = entry(
+            "3",
+            "citra",
+            CallKind::Voice,
+            Direction::Incoming,
+            true,
+            (2 * 24 * 60 + 22 * 60 + 41) * 60,
+            0,
+        );
+        let line = missed_subtitle(&missed, now, 0, Locale::En);
+        assert_eq!(line, "Missed \u{00b7} Yesterday");
+        assert!(!line.contains("1970"));
+        // Beyond the week a real missed call keeps its
+        // calendar date, the native older-row form.
+        let unix = 1_792_838_820;
+        let old = entry("4", "citra", CallKind::Voice, Direction::Incoming, true, unix, 0);
+        assert_eq!(
+            missed_subtitle(&old, unix + 30 * 86_400, 480, Locale::En),
+            "Missed \u{00b7} 24/10/2026"
+        );
     }
 
     #[test]

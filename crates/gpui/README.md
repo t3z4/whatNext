@@ -65,7 +65,7 @@ CPU and captures every surface through `HeadlessAppContext`
 with the real Cosmic text system:
 
 ```sh
-RUSTFLAGS="-C overflow-checks=off" WHATNEXT_SHOTS_DIR=evidence/gpui \
+WHATNEXT_SHOTS_DIR=evidence/gpui \
   cargo test -p gpui-app \
   --features headless-shots capture_core_surface_shots \
   -- --ignored --nocapture
@@ -79,10 +79,11 @@ connect, info drawer, drawer-push composition, composer emoji
 picker and attach menu)
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
-shot in `shots-report.txt`. The overflow flag works around a
-recorded debug panic in the new chat section header id;
-see PARITY.md. Approximations and the measured
-run live in PARITY.md. GPU compositing proof still needs a
+shot in `shots-report.txt`. The capture runs as a plain debug
+build with no overflow workaround; the new chat section
+header id that panicked in batch 8 folds with wrapping
+arithmetic since batch 9 (see PARITY.md). Approximations
+and the measured run live in PARITY.md. GPU compositing proof still needs a
 real GPU window.
 
 The live adapter (`src/live.rs`) implements the backend port
