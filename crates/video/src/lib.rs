@@ -2420,7 +2420,9 @@ mod tests {
     fn demux_marks_mp3_audio_unsupported_with_its_name() {
         let demuxed = demux(MP3_FIXTURE).expect("the fixture demuxes");
         match &demuxed.audio {
-            Some(AudioTrack::Unsupported { codec }) => assert_eq!(codec, AudioCodecName::Named("MP3".to_owned())),
+            Some(AudioTrack::Unsupported { codec }) => {
+                assert_eq!(codec, &AudioCodecName::Named("MP3".to_owned()))
+            }
             other => panic!("MP3 audio is reported unsupported, got {other:?}"),
         }
     }
