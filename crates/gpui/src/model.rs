@@ -514,6 +514,19 @@ impl StatusAudience {
     }
 }
 
+/// One viewer of one of my own status updates, from the
+/// read receipt the broadcast carried: the viewer's
+/// address identity (the wire JID live, the demo roster
+/// name in demo) and when they viewed it, in the model's
+/// minute clock like [`StatusUpdate::posted_at`]. The
+/// surface resolves the display name; the raw address
+/// never paints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusViewer {
+    pub address: String,
+    pub viewed_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusUpdate {
     pub id: StatusId,
@@ -539,6 +552,10 @@ pub struct StatusUpdate {
     pub media_fetch: StatusMediaFetch,
     /// Reaction tallies on an own update, emoji and count.
     pub reactions: Vec<(String, u32)>,
+    /// Who viewed an own update, oldest view first, from
+    /// broadcast read receipts. Feed updates carry none:
+    /// only the author is told.
+    pub viewers: Vec<StatusViewer>,
     pub posted_at: i64,
     pub seen: bool,
     pub author_muted: bool,
@@ -1028,6 +1045,7 @@ impl DemoModel {
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
                 reactions: Vec::new(),
+                viewers: Vec::new(),
                 caption: "Studio light, no filter".to_owned(),
                 posted_at: at(3, 17, 50),
                 seen: false,
@@ -1044,6 +1062,7 @@ impl DemoModel {
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
                 reactions: Vec::new(),
+                viewers: Vec::new(),
                 caption: "Trail run done".to_owned(),
                 posted_at: at(3, 15, 20),
                 seen: false,
@@ -1060,6 +1079,7 @@ impl DemoModel {
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
                 reactions: Vec::new(),
+                viewers: Vec::new(),
                 caption: "New sketchbook".to_owned(),
                 posted_at: at(3, 8, 5),
                 seen: true,
@@ -1076,6 +1096,7 @@ impl DemoModel {
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
                 reactions: Vec::new(),
+                viewers: Vec::new(),
                 caption: "Promo of the week".to_owned(),
                 posted_at: at(2, 19, 0),
                 seen: false,
@@ -1097,7 +1118,15 @@ impl DemoModel {
             media_bytes: None,
             thumbnail: None,
             media_fetch: StatusMediaFetch::Ready,
-            reactions: Vec::new(),
+            // Labelled demo viewers and tally in the same
+            // fields broadcast read receipts and reaction
+            // updates fill live, so the viewers sheet
+            // paints demo and live through one path.
+            reactions: vec![("\u{2764}".to_owned(), 1)],
+            viewers: vec![
+                StatusViewer { address: "Alya Prameswari".to_owned(), viewed_at: at(3, 16, 20) },
+                StatusViewer { address: "Bimo Aditama".to_owned(), viewed_at: at(3, 16, 45) },
+            ],
             caption: "GPUI vocabulary, one rung at a time".to_owned(),
             posted_at: at(3, 16, 0),
             seen: true,
@@ -1985,6 +2014,39 @@ impl DemoModel {
         }
     }
 
+    /// Replies to one feed status: the outgoing text
+    /// lands in the author's direct chat, the local echo
+    /// the egui demo reply files. An author with no chat
+    /// yet gains the direct chat a reply starts, the way
+    /// the real client opens one. `None` for an unknown
+    /// or own status, or a blank reply.
+    pub fn reply_to_status(&mut self, id: StatusId, body: &str) -> Option<(ChatId, MessageId)> {
+        let body = body.trim();
+        if body.is_empty() {
+            return None;
+        }
+        let author = self
+            .statuses
+            .iter()
+            .find(|status| status.id == id)
+            .map(|status| status.author.clone())?;
+        let chat_id = match self
+            .chats
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct && chat.name == author)
+        {
+            Some(chat) => chat.id,
+            None => {
+                let chat_id = self.next_chat_id();
+                let at = self.tick();
+                self.chats.push(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
+                chat_id
+            }
+        };
+        let message_id = self.send_message_to(chat_id, body)?;
+        Some((chat_id, message_id))
+    }
+
     /// The standing status-privacy record.
     #[must_use]
     pub fn status_audience(&self) -> &StatusAudience {
@@ -2056,6 +2118,7 @@ impl DemoModel {
             thumbnail,
             media_fetch: StatusMediaFetch::Ready,
             reactions: Vec::new(),
+            viewers: Vec::new(),
             posted_at,
             seen: true,
             author_muted: false,

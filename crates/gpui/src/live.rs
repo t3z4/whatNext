@@ -190,8 +190,8 @@ use backend::{
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, LabelAction, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
-    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, ReceiptKind, VideoRef,
-    VoiceRef,
+    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, QuotedRef, ReceiptKind,
+    VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -211,7 +211,7 @@ use crate::model::{
     ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
     Label, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings,
     StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate,
-    MAX_PINNED_CHATS,
+    StatusViewer, MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -518,6 +518,11 @@ struct StatusEntry {
     /// ask by reference once the session cache is gone.
     photo_ref: Option<PhotoRef>,
     video_ref: Option<VideoRef>,
+    /// Other actors' standing reactions on this update,
+    /// actor to emoji: the tally on the update counts
+    /// from here, the egui per-actor accounting, so a
+    /// changed or cleared reaction never double-counts.
+    reaction_actors: BTreeMap<String, String>,
 }
 
 struct ChannelEntry {
@@ -1403,16 +1408,27 @@ impl LiveBackend {
                 self.last_error =
                     Some(format!("send failed ({:?} at {:?})", failure.kind, failure.stage));
             }
-            WireEvent::Receipt { chat_jid, message_ids, kind, .. } => {
-                self.apply_receipt(&chat_jid, &message_ids, kind);
+            WireEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
+                if chat_jid == STATUS_BROADCAST_JID {
+                    // A receipt addressed to the broadcast
+                    // is a status view signal, not a chat
+                    // receipt: neither names a chat message,
+                    // so the generic path must not see them.
+                    self.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
+                } else {
+                    self.apply_receipt(&chat_jid, &message_ids, kind);
+                }
             }
             WireEvent::ReactionUpdate { chat_jid, message_id, actor, emoji } => {
                 if chat_jid == STATUS_BROADCAST_JID {
                     // A reaction addressed to the broadcast
-                    // belongs to a status. Only my own
-                    // settles the heart; other actors feed a
-                    // summary the port does not carry yet.
-                    if actor == "Me" {
+                    // belongs to a status. My own settles
+                    // the heart; anyone else's feeds the
+                    // update's tally through the per-actor
+                    // map, the egui accounting.
+                    if actor != "Me" {
+                        self.apply_status_reaction_tally(&message_id, &actor, &emoji);
+                    } else {
                         self.pending_status_reactions.remove(&message_id);
                         let reaction = emoji.chars().next();
                         if let Some(entry) = self.statuses.get_mut(&message_id) {
@@ -1626,6 +1642,7 @@ impl LiveBackend {
                     thumbnail: None,
                     media_fetch: StatusMediaFetch::Ready,
                     reactions: Vec::new(),
+                    viewers: Vec::new(),
                     posted_at: minutes(now_unix_seconds()),
                     seen: true,
                     author_muted: false,
@@ -1639,6 +1656,7 @@ impl LiveBackend {
                         author_jid: self.own_jid.clone(),
                         photo_ref: None,
                         video_ref: None,
+                        reaction_actors: BTreeMap::new(),
                     },
                 );
                 self.pending.push(PortEvent::StatusPosted(status));
@@ -3458,6 +3476,102 @@ impl LiveBackend {
         }
     }
 
+    /// A receipt addressed to the status broadcast: the
+    /// egui `apply_status_receipt` rule whole. A read
+    /// receipt names one of my statuses and its actor is
+    /// the viewer (the library's status addressing puts
+    /// the viewer in the sender slot): the viewer joins
+    /// the update's viewed-by list, a repeat view
+    /// refreshing the time instead of double-counting,
+    /// and a replayed older time never moves it back. A
+    /// read-self receipt is my own view from another
+    /// device: the named feed statuses count as seen
+    /// here too, so opening one sends no second receipt.
+    /// Delivered and played carry no view signal.
+    fn apply_status_receipt(
+        &mut self,
+        message_ids: &[String],
+        kind: ReceiptKind,
+        actor: Option<&str>,
+        at: i64,
+    ) {
+        match kind {
+            ReceiptKind::ReadSelf => {
+                for wire_id in message_ids {
+                    if let Some(entry) = self.statuses.get_mut(wire_id) {
+                        if !entry.status.seen {
+                            entry.status.seen = true;
+                            let status_id = entry.status.id;
+                            self.pending.push(PortEvent::StatusSeen(status_id));
+                        }
+                    }
+                }
+            }
+            ReceiptKind::Read => {
+                let Some(actor) = actor else { return };
+                for wire_id in message_ids {
+                    let Some(entry) = self.own_statuses.get_mut(wire_id) else {
+                        continue;
+                    };
+                    let viewed_at = minutes(at);
+                    match entry.status.viewers.iter_mut().find(|v| v.address == actor) {
+                        Some(slot) => {
+                            if viewed_at <= slot.viewed_at {
+                                continue;
+                            }
+                            slot.viewed_at = viewed_at;
+                        }
+                        None => entry
+                            .status
+                            .viewers
+                            .push(StatusViewer { address: actor.to_owned(), viewed_at }),
+                    }
+                    let snapshot = entry.status.clone();
+                    self.pending.push(PortEvent::OwnStatusChanged(snapshot));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One other actor's reaction on a status: the
+    /// per-actor map settles (empty clears), the tally
+    /// recounts in actor order so it never shuffles
+    /// between paints, and an own
+    /// update repaints through `OwnStatusChanged`, a
+    /// feed update through `StatusChanged`.
+    fn apply_status_reaction_tally(&mut self, wire_id: &str, actor: &str, emoji: &str) {
+        let own = self.own_statuses.contains_key(wire_id);
+        let Some(entry) =
+            self.own_statuses.get_mut(wire_id).or_else(|| self.statuses.get_mut(wire_id))
+        else {
+            return;
+        };
+        if emoji.is_empty() {
+            entry.reaction_actors.remove(actor);
+        } else {
+            entry.reaction_actors.insert(actor.to_owned(), emoji.to_owned());
+        }
+        let mut counts: Vec<(String, u32)> = Vec::new();
+        for standing in entry.reaction_actors.values() {
+            if let Some((_, count)) = counts.iter_mut().find(|(e, _)| e == standing) {
+                *count += 1;
+            } else {
+                counts.push((standing.clone(), 1));
+            }
+        }
+        if entry.status.reactions == counts {
+            return;
+        }
+        entry.status.reactions = counts;
+        let snapshot = entry.status.clone();
+        self.pending.push(if own {
+            PortEvent::OwnStatusChanged(snapshot)
+        } else {
+            PortEvent::StatusChanged(snapshot)
+        });
+    }
+
     fn apply_receipt(&mut self, chat_jid: &str, message_ids: &[String], kind: ReceiptKind) {
         let status = match kind {
             ReceiptKind::Sent => MessageStatus::Sent,
@@ -3505,6 +3619,16 @@ impl LiveBackend {
         // viewer never loses pixels it already holds.
         let kept_bytes = previous.and_then(|entry| entry.status.media_bytes.clone());
         let kept_fetch = previous.map(|entry| entry.status.media_fetch);
+        // Viewers and the per-actor reaction map are
+        // session facts no redelivery carries: they stand
+        // across it, and a tally counted from standing
+        // actors outranks the redelivered summary.
+        let kept_viewers = previous.map_or_else(Vec::new, |entry| entry.status.viewers.clone());
+        let kept_actors =
+            previous.map_or_else(BTreeMap::new, |entry| entry.reaction_actors.clone());
+        let kept_tally = previous
+            .filter(|entry| !entry.reaction_actors.is_empty())
+            .map(|entry| entry.status.reactions.clone());
         let (kind, caption) = match &live.kind {
             LiveMessageKind::Media { media, caption, seconds, .. } => {
                 let kind = match media {
@@ -3560,7 +3684,8 @@ impl LiveBackend {
                 media_bytes: kept_bytes,
                 thumbnail,
                 media_fetch,
-                reactions: live.reactions.clone(),
+                reactions: kept_tally.unwrap_or_else(|| live.reactions.clone()),
+                viewers: kept_viewers,
                 posted_at: minutes(live.timestamp),
                 seen,
                 author_muted: !live.from_me && self.muted_status_authors.contains(&live.author_jid),
@@ -3575,6 +3700,7 @@ impl LiveBackend {
             author_jid: live.author_jid,
             photo_ref: live.photo_ref,
             video_ref: live.video_ref,
+            reaction_actors: kept_actors,
         };
         if live.from_me {
             let snapshot = entry.status.clone();
@@ -5652,6 +5778,82 @@ impl BackendPort for LiveBackend {
         }
         self.pending.push(PortEvent::StatusReactionChanged { status_id: id, reaction });
         Ok(())
+    }
+
+    fn reply_to_status(&mut self, id: StatusId, text: &str) -> BackendResult<MessageId> {
+        self.poll();
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        let wire_id = self
+            .ids()
+            .status_wire
+            .get(&id)
+            .cloned()
+            .filter(|wire_id| self.statuses.contains_key(wire_id))
+            .ok_or(BackendError::UnknownStatus(id))?;
+        let (author_jid, author_name, excerpt) = {
+            let entry = &self.statuses[&wire_id];
+            (
+                entry.author_jid.clone(),
+                entry.status.author.clone(),
+                entry.status.caption.chars().take(200).collect::<String>(),
+            )
+        };
+        // Dispatch first: a dead channel leaves no echo
+        // for a reply that never left, and the viewer
+        // keeps the draft behind its failure note.
+        let send_id = mint_message_id();
+        let ephemeral_secs = self.ephemeral_secs(&author_jid);
+        self.send(WireCommand::SendText {
+            chat_jid: author_jid.clone(),
+            send_id: Some(send_id.clone()),
+            body: text.to_owned(),
+            mentions: Vec::new(),
+            quoted: Some(QuotedRef {
+                message_id: wire_id,
+                sender_jid: Some(author_jid.clone()),
+                excerpt,
+                remote_jid: Some(STATUS_BROADCAST_JID.to_owned()),
+            }),
+            ephemeral_secs,
+        })?;
+        // An author with no roster chat yet gains the
+        // direct chat a reply starts, named from the
+        // status itself until the roster upsert lands.
+        if !self.chats.contains_key(&author_jid) {
+            self.upsert_chat(LiveChat {
+                jid: author_jid.clone(),
+                title: author_name,
+                kind: LiveChatKind::Dm,
+                preview: String::new(),
+                preview_sender: None,
+                timestamp: now_unix_seconds(),
+                unread: 0,
+                unread_reported: false,
+                archived: false,
+                locked: false,
+                pinned: false,
+                ephemeral_secs: 0,
+                muted: false,
+                mute_until: 0,
+                parent_jid: None,
+                is_parent: false,
+                from_history: false,
+            });
+        }
+        let chat_id = self.ids().chat(&author_jid);
+        Ok(self.file_send_echo(
+            chat_id,
+            &author_jid,
+            send_id,
+            MessageKind::Text,
+            text.to_owned(),
+            None,
+            false,
+            false,
+        ))
     }
 
     fn status_contacts(&self) -> Vec<StatusContactInfo> {
@@ -10946,6 +11148,114 @@ mod tests {
         live.apply_wire_event(WireEvent::StatusDeleted { message_id: "mine2".to_owned() });
         assert_eq!(live.own_statuses().len(), 1);
         assert_eq!(live.drain_events(), vec![PortEvent::OwnStatusDeleted(own[0].id)]);
+    }
+
+    #[test]
+    fn status_reply_viewers_and_tallies_wire_through_the_broadcast() {
+        const BIMO: &str = "10000000002@s.whatsapp.net";
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let status =
+            |id: &str, author: &str, name: Option<&str>, from_me: bool| WireEvent::StatusReceived {
+                status: Box::new(LiveStatus {
+                    id: id.to_owned(),
+                    author_jid: author.to_owned(),
+                    author_name: name.map(str::to_owned),
+                    body: "studio light".to_owned(),
+                    timestamp: 1_700_000_300,
+                    from_me,
+                    kind: LiveMessageKind::Text,
+                    background_argb: None,
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                    photo_ref: None,
+                    photo_thumbnail: None,
+                    video_ref: None,
+                    video_thumbnail: None,
+                    poster_ref: None,
+                    video_width: None,
+                    video_height: None,
+                }),
+            };
+        live.apply_wire_event(status("st1", DM, Some("Sarah Miller"), false));
+        live.apply_wire_event(status("mine1", "10000000000@s.whatsapp.net", None, true));
+        let feed_id = live.statuses()[0].id;
+        live.drain_events();
+
+        // The reply dispatches a cross-chat quoted send
+        // to the author and files the Sending echo there.
+        let echo_id = live.reply_to_status(feed_id, "  nice  ").unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { chat_jid, send_id, body, quoted, .. }) => {
+                assert_eq!(chat_jid, DM);
+                assert!(send_id.is_some());
+                assert_eq!(body, "nice");
+                let quoted = quoted.unwrap();
+                assert_eq!(quoted.message_id, "st1");
+                assert_eq!(quoted.sender_jid.as_deref(), Some(DM));
+                assert_eq!(quoted.excerpt, "studio light");
+                assert_eq!(quoted.remote_jid.as_deref(), Some(STATUS_BROADCAST_JID));
+            }
+            other => panic!("expected quoted status reply, got {other:?}"),
+        }
+        let landed = live.messages(chat_id).unwrap();
+        assert_eq!(landed.last().unwrap().id, echo_id);
+        assert_eq!(landed.last().unwrap().status, MessageStatus::Sending);
+        assert_eq!(live.reply_to_status(feed_id, " "), Err(BackendError::EmptyMessage));
+        assert!(cmd_rx.try_recv().is_err());
+
+        // A broadcast read receipt names a viewer of my
+        // status; a repeat refreshes, an older replay
+        // never moves the time back, and no chat receipt
+        // leaks from the broadcast.
+        let receipt =
+            |kind: ReceiptKind, actor: Option<&str>, at: i64, id: &str| WireEvent::Receipt {
+                chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                message_ids: vec![id.to_owned()],
+                kind,
+                at,
+                actor: actor.map(str::to_owned),
+            };
+        live.apply_wire_event(receipt(ReceiptKind::Read, Some(DM), 1_700_000_600, "mine1"));
+        live.apply_wire_event(receipt(ReceiptKind::Read, Some(BIMO), 1_700_000_660, "mine1"));
+        live.apply_wire_event(receipt(ReceiptKind::Read, Some(DM), 1_700_000_540, "mine1"));
+        live.apply_wire_event(receipt(ReceiptKind::Delivered, Some(DM), 1_700_000_720, "mine1"));
+        let own = live.own_statuses();
+        assert_eq!(own[0].viewers.len(), 2);
+        assert_eq!(own[0].viewers[0].address, DM);
+        assert_eq!(own[0].viewers[0].viewed_at, minutes(1_700_000_600));
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::OwnStatusChanged(_))));
+
+        // Other actors' reactions tally per actor: a
+        // change replaces, an empty emoji clears, and my
+        // own heart never enters the tally.
+        let react = |actor: &str, emoji: &str| WireEvent::ReactionUpdate {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "mine1".to_owned(),
+            actor: actor.to_owned(),
+            emoji: emoji.to_owned(),
+        };
+        live.apply_wire_event(react(DM, "\u{2764}"));
+        live.apply_wire_event(react(BIMO, "\u{2764}"));
+        live.apply_wire_event(react(BIMO, "\u{1f525}"));
+        assert_eq!(
+            live.own_statuses()[0].reactions,
+            vec![("\u{2764}".to_owned(), 1), ("\u{1f525}".to_owned(), 1)]
+        );
+        live.apply_wire_event(react(DM, ""));
+        assert_eq!(live.own_statuses()[0].reactions, vec![("\u{1f525}".to_owned(), 1)]);
+
+        // A read-self receipt is my view from another
+        // device: the feed status counts as seen and the
+        // once-guard sends no second receipt.
+        assert_eq!(live.unseen_status_count(), 1);
+        live.apply_wire_event(receipt(ReceiptKind::ReadSelf, None, 1_700_000_780, "st1"));
+        assert_eq!(live.unseen_status_count(), 0);
+        assert!(live.drain_events().contains(&PortEvent::StatusSeen(feed_id)));
+        live.mark_status_seen(feed_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
     }
 
     #[test]

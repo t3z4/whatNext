@@ -5041,7 +5041,33 @@ impl Shell {
             posted_at: snapshot_unix(update.posted_at),
             viewed: update.seen,
             muted: update.author_muted,
-            viewers: Vec::new(),
+            // Viewed-by, name-resolved: the roster chat
+            // the address names, else a direct chat under
+            // that name (the demo identity), else the
+            // masked identifier, never the raw address.
+            viewers: update
+                .viewers
+                .iter()
+                .map(|viewer| status::StatusViewer {
+                    name: contact_chats
+                        .get(&viewer.address)
+                        .and_then(|id| self.model().chat(*id))
+                        .map(|chat| chat.name.clone())
+                        .or_else(|| {
+                            self.direct_chat_id(&viewer.address)
+                                .and_then(|id| self.model().chat(id))
+                                .map(|chat| chat.name.clone())
+                        })
+                        .unwrap_or_else(|| {
+                            if viewer.address.contains('@') {
+                                member_fallback_label(&viewer.address)
+                            } else {
+                                viewer.address.clone()
+                            }
+                        }),
+                    viewed_at: snapshot_unix(viewer.viewed_at),
+                })
+                .collect(),
             reactions: update.reactions.clone(),
             my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
         }
@@ -5497,10 +5523,22 @@ impl Shell {
                     }
                 }
             }
-            StatusAction::SendReply { .. } => {
-                self.status_state.note_reply_failed(
-                    "Status replies are not available in this build yet".to_owned(),
-                );
+            StatusAction::SendReply { id, text, .. } => {
+                let result = id
+                    .parse::<u32>()
+                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .and_then(|raw| {
+                        self.backend
+                            .reply_to_status(StatusId(raw), &text)
+                            .map_err(|error| error.to_string())
+                    });
+                match result {
+                    Ok(_) => {
+                        self.status_state.note_reply_sent();
+                        self.drain_backend_events();
+                    }
+                    Err(message) => self.status_state.note_reply_failed(message),
+                }
                 cx.notify();
             }
             StatusAction::PostStatus(payload) => {
