@@ -5253,6 +5253,13 @@ impl BackendPort for LiveBackend {
         Ok(self.chats[&jid].chat.clone())
     }
 
+    fn chat_id_for_jid(&self, jid: &str) -> Option<ChatId> {
+        // The roster map, not the intern table: an interned
+        // JID from a stray message must not resolve a deep
+        // link to a chat this account does not have.
+        self.chats.get(jid).map(|entry| entry.chat.id)
+    }
+
     fn unread_badge_count(&self) -> u32 {
         // Channel roster rows are excluded: channels carry their
         // own badge (channel_unread_count), and counting both

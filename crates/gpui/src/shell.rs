@@ -1340,6 +1340,16 @@ pub struct Shell {
     /// Chat ids from clicked OS notification popups,
     /// drained on the poll cadence.
     notification_clicks: std::sync::mpsc::Receiver<u64>,
+    /// Raw deep links waiting for the link drain: the
+    /// cold-start argv token `main` queues here, plus
+    /// whatever the poll collects from the platform queue
+    /// and the link inbox. Validation happens in the
+    /// drain, never at queue time.
+    deep_link_queue: Vec<String>,
+    /// The window already raised for the links queued
+    /// behind the app gate, so the per-frame drain retry
+    /// raises once per arrival, never in a notify loop.
+    deep_link_gate_raised: bool,
     destination: Destination,
     /// Where a deep door opened from outside its panel
     /// (theme, about, location) returns on Back, instead
@@ -1729,6 +1739,8 @@ impl Shell {
             window_handle: window.window_handle(),
             tray: None,
             notification_clicks: platform::register_notification_clicks(),
+            deep_link_queue: Vec::new(),
+            deep_link_gate_raised: false,
             destination: match mode {
                 ShellMode::Demo => Destination::Chats,
                 ShellMode::Live => Destination::Connect,
@@ -1936,6 +1948,7 @@ impl Shell {
                     // click never opens a chat past the gate.
                     shell.tray_step(cx, true);
                     shell.drain_notification_clicks(cx);
+                    shell.drain_deep_links(cx, true);
                     if shell.app_locked() {
                         return true;
                     }
@@ -3479,6 +3492,154 @@ impl Shell {
             let id = ChatId(u32::try_from(chat_id).unwrap_or(u32::MAX));
             if self.model().chat(id).is_some() {
                 self.activate_chat(id, cx);
+            }
+        }
+    }
+
+    /// Queues one raw deep link for the drain: the
+    /// cold-start argv token from `main`. Raw capture
+    /// only; the drain validates, the egui split.
+    pub fn queue_deep_link(&mut self, raw: String) {
+        self.deep_link_queue.push(raw);
+    }
+
+    /// The deep-link drain. With `collect` standing (the
+    /// poll cadence, live mode only) it first gathers the
+    /// platform queue (macOS `on_open_urls`) and the link
+    /// inbox a second process forwarded into; the render
+    /// pass calls it without collecting, so the cold-start
+    /// token and a held link retry without file IO per
+    /// frame. Every raw string is validated here: an
+    /// invalid link ends in one notice, a demo link in the
+    /// demo notice, and a valid link is held until the
+    /// session links and the app gate lifts, raising the
+    /// window either way so a clicked link visibly lands.
+    /// Behind the app gate nothing applies, the
+    /// notification-click rule.
+    fn drain_deep_links(&mut self, cx: &mut Context<Self>, collect: bool) {
+        if !cfg!(test) {
+            // The platform queue is a mutex take, cheap
+            // enough for the render retry; the inbox file
+            // drain stays on the poll cadence (`collect`).
+            self.deep_link_queue.extend(desktop::take_open_urls());
+            if collect && self.mode == ShellMode::Live {
+                self.deep_link_queue
+                    .extend(desktop::drain_link_inbox(&desktop::gpui_slot_dir()));
+            }
+        }
+        if self.deep_link_queue.is_empty() && !self.platform.pending_link.is_held() {
+            return;
+        }
+        if self.app_locked() {
+            // Raise so a fresh click visibly lands on the
+            // gate; validation, notices and applying all
+            // wait for the unlock, the notification-click
+            // rule. A merely held link does not raise: the
+            // render pass retries this drain every frame,
+            // and raising notifies, which would loop.
+            if !self.deep_link_queue.is_empty() && !self.deep_link_gate_raised {
+                self.deep_link_gate_raised = true;
+                self.raise_window(cx);
+            }
+            return;
+        }
+        self.deep_link_gate_raised = false;
+        for raw in std::mem::take(&mut self.deep_link_queue) {
+            if platform::parse_link(&raw).is_none() {
+                let text = self
+                    .label(
+                        "shell.link_not_openable",
+                        "That link is not a whatNext link this build can open.",
+                    )
+                    .to_owned();
+                self.toast(ToastKind::Info, text, None, cx);
+            } else if self.mode == ShellMode::Demo {
+                // Demo mode has no session and no real JIDs;
+                // dropping the link silently would read as a
+                // broken handler.
+                let text = self
+                    .label(
+                        "shell.link_demo",
+                        "Links open in the live client; the demo cannot follow them.",
+                    )
+                    .to_owned();
+                self.toast(ToastKind::Info, text, None, cx);
+            } else {
+                self.platform.pending_link.hold(&raw);
+                self.raise_window(cx);
+            }
+        }
+        let linked = self.platform.connect.phase.is_linked();
+        let Some(action) = self.platform.pending_link.take_when_linked(linked) else {
+            return;
+        };
+        self.apply_link_action(action, cx);
+    }
+
+    /// Applies one validated link. A chat link opens the
+    /// conversation this account already has at that JID,
+    /// never past the locked folder's gate; a join link
+    /// pre-fills the join dialog, and nothing joins until
+    /// the user confirms there. Neither payload sends,
+    /// joins, or changes a setting by itself.
+    fn apply_link_action(&mut self, action: platform::LinkAction, cx: &mut Context<Self>) {
+        match action {
+            platform::LinkAction::OpenChat { jid } => {
+                let Some(id) = self.backend.chat_id_for_jid(&jid) else {
+                    if self.backend.chats(ChatFilter::All, "").is_empty() {
+                        // Linked, but the roster has not
+                        // landed yet: the egui shell parks
+                        // until its first sync, and this
+                        // shell has no synced flag, so an
+                        // empty roster is the honest
+                        // not-yet signal. The link waits
+                        // instead of reporting a chat
+                        // missing that may only be late.
+                        self.platform
+                            .pending_link
+                            .hold_action(platform::LinkAction::OpenChat { jid });
+                        return;
+                    }
+                    // The notice names no JID: a chat link
+                    // carries a phone number, and a notice
+                    // is screenshot-visible chrome, not a
+                    // place to echo it back.
+                    let text = self
+                        .label(
+                            "shell.link_chat_missing",
+                            "That link points at a chat this account does not have.",
+                        )
+                        .to_owned();
+                    self.toast(ToastKind::Info, text, None, cx);
+                    return;
+                };
+                let locked = self.model().chat(id).is_some_and(|chat| chat.locked);
+                if locked && !self.folder_unlocked {
+                    // A locked chat stays behind the locked
+                    // folder's gate; a link must not route
+                    // around it.
+                    let text = self
+                        .label(
+                            "shell.link_chat_locked",
+                            "That chat sits in the locked folder; unlock the folder first.",
+                        )
+                        .to_owned();
+                    self.toast(ToastKind::Info, text, None, cx);
+                    return;
+                }
+                self.raise_window(cx);
+                self.activate_chat(id, cx);
+            }
+            platform::LinkAction::JoinGroup { code } => {
+                self.raise_window(cx);
+                self.destination = Destination::Surface(Surface::Communities);
+                self.mobile_page = MobilePage::Panel;
+                self.communities_state.join_link = format!("https://chat.whatsapp.com/{code}");
+                self.communities_state.join_preview = None;
+                self.communities_state.join_preview_pending = None;
+                self.communities_state.join_error = None;
+                self.communities_state.sheet = communities::Sheet::JoinLink;
+                cx.notify();
             }
         }
     }
@@ -14568,6 +14729,10 @@ impl Render for Shell {
         if let Some(chat_id) = self.pending_open_chat.take() {
             self.activate_chat(chat_id, cx);
         }
+        // The cold-start link and a held link retry here;
+        // collecting from the inbox and the platform queue
+        // stays on the poll cadence, never per frame.
+        self.drain_deep_links(cx, false);
         if let Some(chat_id) = self.pending_dial_call.take() {
             // The dial sheet resolved: the chat opens and
             // the voice call starts through the shared
