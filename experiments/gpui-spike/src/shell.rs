@@ -29,8 +29,17 @@
 //!   or the drawer is open, like the native phone shell.
 //!
 //! The panel switches between the chat list and one secondary
-//! destination: a [`Surface`], the deep settings pages, the
-//! business tools, or the media gallery. The connect screen
+//! destination: the deep status, channels, communities,
+//! calls, search and new-chat modules, the deep settings
+//! pages, the business tools, or the media gallery; only
+//! the surfaces with no deep module yet (theme, lock,
+//! location, about) still paint the generic [`Surface`]
+//! slicing. The status viewer and composer, the channels
+//! sheet and a live call stand above the shell through
+//! their modules' overlay renders, the status share
+//! placeholder takes the right pane while Status stands in
+//! two-pane mode, and the portrait Updates page stacks the
+//! status cards over the channels panel. The connect screen
 //! takes the whole window, and the account switcher, bug
 //! center, attach picker and its sub-pickers stand as
 //! overlays. The rail and the bottom bar are the same
@@ -71,16 +80,33 @@
 //! (440 / 408 pt), so in a narrower single-pane window or a
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
-//! actions with no backing transition yet (calls, group
-//! creation, file and camera pickers, business saves, sends
-//! of location/contact/poll/event payloads, external help
-//! pages, block/clear/delete-chat) say so in a toast instead
-//! of pretending to work. The demo backend carries no
-//! business data, so the business pages paint their native
-//! empty and unavailable states, never invented products,
-//! orders or balances; the connect screen stands in demo
-//! mode with no QR payload, because no live session exists
-//! to issue one. UNVERIFIED
+//! actions with no backing transition yet (placing a call,
+//! posting a status, group and community creation, channel
+//! follows and saves, file and camera pickers, business
+//! saves, sends of location/contact/poll/event payloads,
+//! external help pages, clear/delete-chat) say so in a
+//! toast, or settle through the owning module's failure
+//! note where it has one, instead of pretending to work.
+//! The deep panels read the demo backend's real rows
+//! (statuses, channels, communities, calls, chats and
+//! messages) mapped into each module's props; what the
+//! backend does not carry (a channel directory, community
+//! groups and members, labels, broadcast lists, countries,
+//! my own statuses) stays an honest empty list, never
+//! invented rows. Demo minutes map onto unix seconds
+//! one-to-one (`minutes * 60`, zone offset zero) so the
+//! status and calls modules age their rows on the demo
+//! clock. Shell-local overrides the port cannot write yet
+//! (muted status authors, the status audience record,
+//! channel favorites, follower mutes, blocks, unfollows
+//! and post reactions, cleared call peers) live beside
+//! their module state and fold into the props mapping,
+//! exactly like the locked and blocked chat sets. The demo
+//! backend carries no business data, so the business pages
+//! paint their native empty and unavailable states, never
+//! invented products, orders or balances; the connect
+//! screen stands in demo mode with no QR payload, because
+//! no live session exists to issue one. UNVERIFIED
 //! against gpui-ce 0.2 specifically (read in the latest
 //! docs.rs/gpui-ce and in the sibling modules, not compiled;
 //! no build runs on this VM, the Upstash gate decides):
@@ -104,7 +130,10 @@ use gpui::{
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{BackendEvent, BackendPort, DemoBackend};
 use crate::business::{self, BusinessAction, BusinessState};
+use crate::calls::{self, CallsAction, CallsState};
+use crate::channels::{self, ChannelsAction, ChannelsState};
 use crate::chat_list::{self, ChatListAction, ChatListState};
+use crate::communities::{self, CommunitiesAction, CommunitiesState};
 use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
@@ -115,8 +144,10 @@ use crate::info_dock::{
 };
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
-    ChatFilter, ChatId, ChatKind, DemoModel, MessageId, MessageKind, Privacy, Sender,
+    ChannelId, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
+    Privacy, Sender, StatusId,
 };
+use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
     self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction, ShortcutDecision,
     ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
@@ -125,7 +156,9 @@ use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
 };
+use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice};
+use crate::status::{self, StatusAction, StatusState};
 use crate::surfaces::Surface;
 use crate::theme::{Scheme, Theme};
 
@@ -153,7 +186,15 @@ pub fn window_options() -> WindowOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Destination {
     Chats,
+    /// A secondary surface; Status, Channels, Communities,
+    /// Calls and Search paint their deep modules, the rest
+    /// the generic slicing until their module lands.
     Surface(Surface),
+    /// The new-chat family (picker, group, broadcast,
+    /// labels, starred, blocked), in the panel. It has no
+    /// rail stop: the chat list, its kebab and the
+    /// shortcuts are its doors.
+    NewChat,
     /// Business tools and their drilled pages, in the panel.
     Business,
     /// The connect screen, whole window. A demo session can
@@ -290,6 +331,20 @@ enum TextTarget {
     BugSearch,
     LocationSearch,
     ContactSearch,
+    /// A deep module's painted field, named by its own
+    /// `Field` vocabulary; the shell edits the state
+    /// string behind it.
+    Status(status::Field),
+    Channels(channels::Field),
+    Communities(communities::Field),
+    Calls(calls::Field),
+    /// The new-chat page's field; `Field::Search` is
+    /// whichever page query stands open.
+    NewChat(new_chat::Field),
+    /// The search family's open page query.
+    SearchPage,
+    /// The in-chat search bar's query.
+    InChatSearch,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -393,6 +448,33 @@ pub struct Shell {
     text_target: TextTarget,
     settings_state: SettingsDeepState,
     settings_search: String,
+    status_state: StatusState,
+    /// The standing status-privacy record; the port has no
+    /// audience write yet, so the shell holds it.
+    status_audience: status::AudienceRecord,
+    /// Authors muted from the status panel, by the author
+    /// identity the props mapping stamps; folded over the
+    /// model's own muted flag.
+    status_muted_authors: HashSet<String>,
+    /// The status viewer's progress cadence, while a run
+    /// stands open.
+    status_timer: Option<Task<()>>,
+    channels_state: ChannelsState,
+    /// Channel standings the port cannot write yet, by
+    /// channel id, folded into the props mapping.
+    channels_favorites: HashSet<String>,
+    channels_follower_muted: HashSet<String>,
+    channels_blocked: HashSet<String>,
+    channels_unfollowed: HashSet<String>,
+    /// My reaction per channel post id.
+    channel_reactions: HashMap<String, String>,
+    communities_state: CommunitiesState,
+    new_chat_state: NewChatState,
+    search_state: SearchState,
+    calls_state: CallsState,
+    /// Peers whose call history was cleared here; the port
+    /// has no history delete yet.
+    calls_cleared_peers: HashSet<String>,
     business_state: BusinessState,
     business_catalog: business::CatalogData,
     business_profile: business::ProfileLoad,
@@ -480,6 +562,21 @@ impl Shell {
             text_target: TextTarget::None,
             settings_state,
             settings_search: String::new(),
+            status_state: StatusState::new(),
+            status_audience: status::AudienceRecord::default(),
+            status_muted_authors: HashSet::new(),
+            status_timer: None,
+            channels_state: ChannelsState::default(),
+            channels_favorites: HashSet::new(),
+            channels_follower_muted: HashSet::new(),
+            channels_blocked: HashSet::new(),
+            channels_unfollowed: HashSet::new(),
+            channel_reactions: HashMap::new(),
+            communities_state: CommunitiesState::default(),
+            new_chat_state: NewChatState::new(),
+            search_state: SearchState::new(),
+            calls_state: CallsState::new(),
+            calls_cleared_peers: HashSet::new(),
             business_state: BusinessState::default(),
             // Landed and empty: the demo backend has no
             // catalog to fetch, so the page paints its empty
@@ -704,10 +801,79 @@ impl Shell {
         self.account_open = false;
         self.attach_state.close();
         self.media_overlay = None;
+        // A deep overlay belongs to its destination:
+        // leaving Status drops the viewer and composer,
+        // leaving Channels or Communities drops the sheet,
+        // leaving Calls drops its sheet. A live call would
+        // stand through navigation, but this shell never
+        // starts one, so there is nothing to keep.
+        if destination != Destination::Surface(Surface::Status) {
+            self.status_state.viewer = None;
+            self.status_state.composer = None;
+            self.status_state.picker = None;
+            self.status_state.delete_confirm = None;
+            self.status_state.create_menu_open = false;
+            self.status_state.kebab_open = false;
+            self.status_state.context_author = None;
+            self.status_timer = None;
+        }
+        if destination != Destination::Surface(Surface::Channels) {
+            self.channels_state.sheet = channels::Sheet::None;
+        }
+        if destination != Destination::Surface(Surface::Communities) {
+            self.communities_state.sheet = communities::Sheet::None;
+        }
+        if destination != Destination::Surface(Surface::Calls) {
+            self.calls_state.sheet = calls::Sheet::None;
+        }
         // Focus lands on the destination's own nav stop, so
         // Tab continues from where the user just navigated.
         self.focus_stop = nav_id(destination).map(str::to_owned);
         self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    /// Open the new-chat family on one page. Entering a
+    /// flow page through the module's own transition starts
+    /// its draft fresh, the native entry rule.
+    fn open_new_chat(&mut self, page: new_chat::NewChatPage, cx: &mut Context<Self>) {
+        let strings = new_chat::Strings::for_locale(self.locale);
+        self.new_chat_state.apply(&NewChatAction::OpenPage(page), &strings);
+        self.go(Destination::NewChat, cx);
+    }
+
+    /// Open the search family on one page (global, starred,
+    /// labels, blocked, archived).
+    fn open_search_page(&mut self, page: search::SearchPage, cx: &mut Context<Self>) {
+        self.search_state.apply(&SearchAction::OpenPage(page));
+        self.go(Destination::Surface(Surface::Search), cx);
+    }
+
+    /// Open the in-chat search bar over the open
+    /// conversation; with no chat open the global search
+    /// panel is the honest landing.
+    fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
+        match self.open_chat {
+            Some(id) => {
+                self.search_state.in_chat.open(id);
+                self.mobile_page = MobilePage::Conversation;
+                self.text_target = TextTarget::InChatSearch;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            None => self.open_search_page(search::SearchPage::Global, cx),
+        }
+    }
+
+    /// Jump to one message: open its chat, then reveal the
+    /// row the message stands on.
+    fn jump_to_message(&mut self, chat_id: ChatId, message_id: MessageId, cx: &mut Context<Self>) {
+        self.activate_chat(chat_id, cx);
+        if let Some(row) = self.rows.iter().position(|row| {
+            matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
+        }) {
+            self.list_state.scroll_to_reveal_item(row);
+        }
         cx.notify();
     }
 
@@ -721,6 +887,9 @@ impl Shell {
         self.mobile_page = MobilePage::Conversation;
         self.drawer_subpage = InfoSubpage::Root;
         self.text_target = TextTarget::None;
+        if self.search_state.in_chat.chat_id != Some(id) {
+            self.search_state.in_chat.close();
+        }
         self.refresh_rows(RowsRefresh::Reset);
         self.sync_composer(cx);
         self.pending_focus = PendingFocus::Composer;
@@ -733,6 +902,7 @@ impl Shell {
         self.platform.drawer_open = false;
         self.mobile_page = MobilePage::Panel;
         self.emoji_open = false;
+        self.search_state.in_chat.close();
         self.refresh_rows(RowsRefresh::Reset);
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -915,16 +1085,10 @@ impl Shell {
         }
         self.close_menu();
         match (kind, index) {
-            (MenuKind::ListKebab, 0) => self.unavailable("New group", cx),
-            (MenuKind::ListKebab, 1) => {
-                if self.open_chat.is_some() {
-                    self.platform.drawer_open = true;
-                    self.drawer_subpage = InfoSubpage::Starred;
-                    cx.notify();
-                } else {
-                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
-                }
+            (MenuKind::ListKebab, 0) => {
+                self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
             }
+            (MenuKind::ListKebab, 1) => self.open_search_page(search::SearchPage::Starred, cx),
             (MenuKind::ListKebab, 2) => self.go(Destination::Business, cx),
             (MenuKind::ListKebab, 3) => {
                 self.gallery_state = GalleryState::global();
@@ -936,7 +1100,7 @@ impl Shell {
             (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
             (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
-            (MenuKind::ConversationMore, 1) => self.go(Destination::Surface(Surface::Search), cx),
+            (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
             (MenuKind::ConversationMore, 4) => self.confirm_open_chat(ConfirmAction::ClearChat, cx),
             (MenuKind::ConversationMore, 5) => {
@@ -1121,16 +1285,9 @@ impl Shell {
                 cx.notify();
             }
             ChatListAction::OpenArchived => {
-                self.with_model_mut(|model| model.set_filter(ChatFilter::Archived));
-                cx.notify();
+                self.open_search_page(search::SearchPage::Archived, cx)
             }
-            ChatListAction::NewChat => {
-                self.destination = Destination::Chats;
-                self.mobile_page = MobilePage::Panel;
-                self.text_target = TextTarget::ChatSearch;
-                self.pending_focus = PendingFocus::Shell;
-                cx.notify();
-            }
+            ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
             ChatListAction::OpenMenu => self.open_menu(MenuKind::ListKebab, cx),
             ChatListAction::FocusSearch => {
                 self.search_text = self.model().search_query().to_owned();
@@ -1151,7 +1308,7 @@ impl Shell {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.unavailable("Video calls", cx),
             ConversationAction::VoiceCall => self.unavailable("Voice calls", cx),
-            ConversationAction::Search => self.go(Destination::Surface(Surface::Search), cx),
+            ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
             ConversationAction::ScrollToBottom => {
@@ -1177,7 +1334,10 @@ impl Shell {
             }
             InfoAction::AudioCall => self.unavailable("Voice calls", cx),
             InfoAction::VideoCall => self.unavailable("Video calls", cx),
-            InfoAction::SearchInChat => self.go(Destination::Surface(Surface::Search), cx),
+            InfoAction::SearchInChat => {
+                self.platform.drawer_open = false;
+                self.open_in_chat_search(cx);
+            }
             InfoAction::ToggleMute => self.toggle_mute_open(cx),
             InfoAction::ToggleChatLock => {
                 if let Some(id) = self.open_chat {
@@ -1304,6 +1464,10 @@ impl Shell {
                 self.open_bug_center(cx);
                 return;
             }
+            SettingsAction::BlockContact => {
+                self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx);
+                return;
+            }
             SettingsAction::LockNow => {
                 self.go(Destination::Surface(Surface::Lock), cx);
                 return;
@@ -1332,7 +1496,6 @@ impl Shell {
             SettingsAction::TwoStepVerification => "Two-step verification",
             SettingsAction::RequestAccountInfo => "Account info report",
             SettingsAction::DeleteAccount => "Delete account",
-            SettingsAction::BlockContact => "Block contact picker",
             SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
             SettingsAction::BackUpNow => "Chat backup",
             SettingsAction::ExportChat => "Export chat",
@@ -1472,6 +1635,1416 @@ impl Shell {
             _ => "Business action",
         };
         self.unavailable(what, cx);
+    }
+
+    // -- deep modules: shared mapping --------------------------------------
+    // Status, channels, communities, new chat, search and
+    // calls paint their deep modules in the panel (business
+    // above already does). Each handler follows the same
+    // contract: the module's `apply` settles its local half,
+    // the shell runs the caller half against the backend or
+    // its shell-local overrides, and what has no backing
+    // yet settles through the module's failure note or an
+    // honest toast, never silence.
+
+    fn demo_now_unix(&self) -> i64 {
+        demo_unix(self.model().now_minutes())
+    }
+
+    /// The direct chat carrying this display name, when the
+    /// roster has one; status authors and call peers resolve
+    /// their identity through it.
+    fn direct_chat_id(&self, name: &str) -> Option<ChatId> {
+        self.model()
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct && chat.name == name)
+            .map(|chat| chat.id)
+    }
+
+    /// Row time in the caller's words: the clock today, the
+    /// day label before that.
+    fn time_label(&self, minutes: i64) -> String {
+        let now = self.model().now_minutes();
+        if minutes.div_euclid(24 * 60) == now.div_euclid(24 * 60) {
+            crate::model::format_clock(minutes)
+        } else {
+            crate::model::format_day_label(minutes, now)
+        }
+    }
+
+    /// Starred messages across every chat, newest first:
+    /// the search and new-chat starred pages share the rows.
+    fn starred_items(&self) -> Vec<search::StarredItem> {
+        let mut items = Vec::new();
+        for chat in self.model().chats() {
+            for message in self.model().messages_for(chat.id) {
+                if !message.starred {
+                    continue;
+                }
+                items.push((
+                    message.sent_at,
+                    search::StarredItem {
+                        chat_id: chat.id,
+                        message_id: message.id,
+                        chat_name: chat.name.clone(),
+                        sender_label: self.sender_label(chat, message),
+                        body: message.preview(),
+                        date_label: crate::model::format_day_label(
+                            message.sent_at,
+                            self.model().now_minutes(),
+                        ),
+                        kind: hit_kind(message),
+                        outgoing: message.is_outgoing(),
+                    },
+                ));
+            }
+        }
+        items.sort_by_key(|(sent_at, _)| std::cmp::Reverse(*sent_at));
+        items.into_iter().map(|(_, item)| item).collect()
+    }
+
+    fn sender_label(
+        &self,
+        chat: &crate::model::Chat,
+        message: &crate::model::Message,
+    ) -> Option<String> {
+        match &message.sender {
+            Sender::Me => Some(self.label("chat.you", "You").to_owned()),
+            Sender::Other(name) if chat.is_group() => Some(name.clone()),
+            Sender::Other(_) => None,
+        }
+    }
+
+    /// Blocked contacts for the search and new-chat blocked
+    /// pages, keyed by the chat id the unblock echoes back.
+    fn blocked_items(&self) -> Vec<search::BlockedItem> {
+        self.blocked_ids()
+            .iter()
+            .filter_map(|id| self.model().chat(*id))
+            .map(|chat| search::BlockedItem {
+                id: chat.id.0.to_string(),
+                name: chat.name.clone(),
+                detail: (!chat.subtitle.is_empty()).then(|| chat.subtitle.clone()),
+            })
+            .collect()
+    }
+
+    fn unblock_chat_id(&mut self, id: &str) {
+        if let Some(chat_id) = parse_chat_id(id) {
+            self.blocked_chats.remove(&chat_id);
+        }
+    }
+
+    fn unstar_message(&mut self, message_id: MessageId) {
+        let starred = self.model().chats().iter().any(|chat| {
+            self.model()
+                .messages_for(chat.id)
+                .iter()
+                .any(|message| message.id == message_id && message.starred)
+        });
+        if starred {
+            self.with_model_mut(|model| model.toggle_starred(message_id));
+            self.refresh_rows(RowsRefresh::Remeasure);
+        }
+    }
+
+    // -- status -------------------------------------------------------------
+
+    fn status_data(
+        &self,
+    ) -> (Vec<status::StatusItem>, Vec<status::StatusContact>, Vec<status::EmojiEntry>) {
+        let feed = self
+            .backend
+            .statuses()
+            .iter()
+            .map(|update| {
+                let author_id = self
+                    .direct_chat_id(&update.author)
+                    .map(|id| id.0.to_string())
+                    .unwrap_or_else(|| update.author.clone());
+                status::StatusItem {
+                    id: update.id.0.to_string(),
+                    muted: update.author_muted || self.status_muted_authors.contains(&author_id),
+                    author_id,
+                    author_name: update.author.clone(),
+                    author_photo: None,
+                    kind: status::StatusKind::Text {
+                        body: update.caption.clone(),
+                        background_argb: None,
+                        font: 0,
+                    },
+                    posted_at: demo_unix(update.posted_at),
+                    viewed: update.seen,
+                    viewers: Vec::new(),
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                }
+            })
+            .collect();
+        let contacts = self
+            .model()
+            .chats()
+            .iter()
+            .filter(|chat| chat.kind == ChatKind::Direct)
+            .map(|chat| status::StatusContact {
+                id: chat.id.0.to_string(),
+                name: chat.name.clone(),
+                photo: None,
+            })
+            .collect();
+        let emoji = emoji_entries()
+            .into_iter()
+            .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
+            .collect();
+        (feed, contacts, emoji)
+    }
+
+    fn status_props<'a>(
+        &'a self,
+        theme: Theme,
+        feed: &'a [status::StatusItem],
+        contacts: &'a [status::StatusContact],
+        emoji: &'a [status::EmojiEntry],
+        load: &'a status::FeedLoad,
+    ) -> status::StatusProps<'a> {
+        status::StatusProps {
+            theme,
+            locale: self.locale,
+            state: &self.status_state,
+            // The demo backend carries no statuses of mine.
+            mine: &[],
+            feed,
+            contacts,
+            audience: &self.status_audience,
+            my_name: &self.model().settings.profile_name,
+            my_photo: None,
+            load,
+            emoji,
+            emoji_tabs: &[],
+            now_unix: self.demo_now_unix(),
+            tz_offset_minutes: 0,
+            width: self.platform.window.width,
+            height: self.platform.window.height,
+        }
+    }
+
+    fn status_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let (feed, contacts, emoji) = self.status_data();
+        let load = status::FeedLoad::Ready;
+        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        if self.platform.mode == LayoutMode::Portrait && self.status_state.page == status::Page::Feed
+        {
+            // Portrait Updates: the status cards over the
+            // channels panel, the phone anatomy. The privacy
+            // page and picker keep the panel form.
+            let section = status::render_portrait(&props, "", cx, Self::on_status_action);
+            let channels = self.channels_element(theme, None, cx);
+            return div()
+                .w_full()
+                .h_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(section)
+                .child(div().flex_1().overflow_hidden().child(channels))
+                .into_any_element();
+        }
+        status::render(&props, cx, Self::on_status_action).into_any_element()
+    }
+
+    /// The Share status placeholder for the right pane
+    /// while Status stands in two-pane mode.
+    fn status_placeholder_element(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let (feed, contacts, emoji) = self.status_data();
+        let load = status::FeedLoad::Ready;
+        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
+    }
+
+    fn status_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !self.status_state.overlay_open() {
+            return None;
+        }
+        let (feed, contacts, emoji) = self.status_data();
+        let load = status::FeedLoad::Ready;
+        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(status::render_overlay(&props, cx, Self::on_status_action)),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// Mark the viewer's shown item viewed exactly once per
+    /// item, the caller half of opening and stepping a run.
+    fn sync_status_shown(&mut self) {
+        let Some(viewer) = &self.status_state.viewer else {
+            return;
+        };
+        if viewer.mine {
+            return;
+        }
+        let (author_id, index, shown_id) =
+            (viewer.author_id.clone(), viewer.index, viewer.shown_id.clone());
+        let (feed, _, _) = self.status_data();
+        let run = status::status_run(&feed, author_id.as_deref(), self.demo_now_unix());
+        let Some(item) = run.get(index.min(run.len().saturating_sub(1))) else {
+            return;
+        };
+        if shown_id.as_deref() == Some(item.id.as_str()) {
+            return;
+        }
+        let id = item.id.clone();
+        if let Ok(raw) = id.parse::<u32>() {
+            let _ = self.backend.mark_status_seen(StatusId(raw));
+        }
+        self.status_state.note_shown(&id);
+    }
+
+    /// Drive the viewer clock on the progress cadence while
+    /// a run stands; the task ends with the viewer.
+    fn ensure_status_timer(&mut self, cx: &mut Context<Self>) {
+        if self.status_state.viewer.is_none() {
+            self.status_timer = None;
+            return;
+        }
+        if self.status_timer.is_some() {
+            return;
+        }
+        self.status_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.status_state.viewer.is_none() {
+                        shell.status_timer = None;
+                        return false;
+                    }
+                    let (feed, _, _) = shell.status_data();
+                    let author_id =
+                        shell.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
+                    let run =
+                        status::status_run(&feed, author_id.as_deref(), shell.demo_now_unix());
+                    let seconds = shell
+                        .status_state
+                        .viewer
+                        .as_ref()
+                        .and_then(|viewer| {
+                            run.get(viewer.index.min(run.len().saturating_sub(1)))
+                        })
+                        .map(|item| item.view_seconds())
+                        .unwrap_or(status::VIEW_SECONDS);
+                    let tick = shell.status_state.tick_viewer(0.1, run.len(), seconds);
+                    if matches!(tick, status::ViewerTick::Advanced(_)) {
+                        shell.sync_status_shown();
+                    }
+                    if shell.status_state.viewer.is_none() {
+                        shell.status_timer = None;
+                        cx.notify();
+                        return false;
+                    }
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    fn on_status_action(&mut self, action: StatusAction, cx: &mut Context<Self>) {
+        if let StatusAction::FocusField(field) = action {
+            self.text_target = TextTarget::Status(field);
+            self.status_state.set_reply_focused(field == status::Field::Reply);
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
+        let settled = self.status_state.apply(&action, self.locale);
+        if matches!(
+            action,
+            StatusAction::OpenAuthor { .. }
+                | StatusAction::MyStatusRow { .. }
+                | StatusAction::ViewerStep { .. }
+                | StatusAction::ViewerStageTap { .. }
+        ) {
+            self.sync_status_shown();
+        }
+        if settled {
+            self.ensure_status_timer(cx);
+            cx.notify();
+            return;
+        }
+        match action {
+            StatusAction::CreateMedia => self.unavailable("Photo and video picker", cx),
+            StatusAction::ToggleMuteAuthor { author_id } => {
+                if !self.status_muted_authors.remove(&author_id) {
+                    self.status_muted_authors.insert(author_id);
+                }
+                cx.notify();
+            }
+            StatusAction::SelectAudience { mode } => {
+                self.status_audience.mode = mode;
+                cx.notify();
+            }
+            StatusAction::ToggleCrossPost { facebook, on } => {
+                if facebook {
+                    self.status_audience.share_facebook = on;
+                } else {
+                    self.status_audience.share_instagram = on;
+                }
+                cx.notify();
+            }
+            StatusAction::PickerConfirm { mode, list } => {
+                self.status_audience.mode = mode;
+                self.status_audience.list = list;
+                cx.notify();
+            }
+            StatusAction::ConfirmDelete { .. } => {
+                self.status_state
+                    .note_delete_settled(0, Some("Delete status is not available in this build yet".to_owned()));
+                cx.notify();
+            }
+            StatusAction::SendReply { .. } => {
+                self.status_state
+                    .note_reply_failed("Status replies are not available in this build yet".to_owned());
+                cx.notify();
+            }
+            StatusAction::PostStatus(_) => {
+                self.status_state
+                    .note_post_failed("Posting a status is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            StatusAction::RetryMedia { .. } => {
+                self.sync_status_shown();
+                cx.notify();
+            }
+            StatusAction::RetryFeed => self.unavailable("Status refresh", cx),
+            StatusAction::ReactHeart { .. } => self.unavailable("Status reactions", cx),
+            _ => self.unavailable("Status action", cx),
+        }
+        self.ensure_status_timer(cx);
+    }
+
+    // -- channels -----------------------------------------------------------
+
+    fn channel_entries(&self) -> Vec<channels::ChannelEntry> {
+        self.backend
+            .channels()
+            .iter()
+            .map(|channel| {
+                let id = channel.id.0.to_string();
+                channels::ChannelEntry {
+                    role: if self.channels_unfollowed.contains(&id) {
+                        channels::Role::Guest
+                    } else {
+                        channels::Role::Follower
+                    },
+                    muted: channel.muted,
+                    follower_muted: self.channels_follower_muted.contains(&id),
+                    favorite: self.channels_favorites.contains(&id),
+                    blocked: self.channels_blocked.contains(&id),
+                    id,
+                    name: channel.name.clone(),
+                    description: String::new(),
+                    followers: channel.followers,
+                    verified: channel.verified,
+                    invite_code: None,
+                    created_label: None,
+                    unread: channel.unread_count,
+                    last_post: channel.last_post.clone(),
+                    last_time_label: self.time_label(channel.last_activity),
+                    photo: None,
+                    category: None,
+                }
+            })
+            .collect()
+    }
+
+    /// The open channel's stream: the backend carries the
+    /// last post only, so the stream is that one post, never
+    /// an invented history behind it.
+    fn channel_posts(&self, entry: &channels::ChannelEntry) -> Vec<channels::Post> {
+        if entry.last_post.is_empty() {
+            return Vec::new();
+        }
+        let id = format!("{}-post", entry.id);
+        let my_reaction = self.channel_reactions.get(&id).cloned();
+        vec![channels::Post {
+            reactions: my_reaction
+                .as_ref()
+                .map(|emoji| vec![(emoji.clone(), 1)])
+                .unwrap_or_default(),
+            my_reaction,
+            id,
+            kind: channels::PostKind::Text,
+            body: entry.last_post.clone(),
+            time_label: entry.last_time_label.clone(),
+            day_label: None,
+            media: None,
+            media_label: None,
+            duration_label: None,
+            poll: None,
+            edited: false,
+            views: None,
+        }]
+    }
+
+    fn channels_props<'a>(
+        &'a self,
+        theme: Theme,
+        width: f32,
+        entries: &'a [channels::ChannelEntry],
+        posts: &'a [channels::Post],
+        load: &'a channels::LoadState,
+    ) -> channels::ChannelsProps<'a> {
+        channels::ChannelsProps {
+            theme,
+            locale: self.locale,
+            state: &self.channels_state,
+            followed: entries,
+            followed_load: load,
+            // No directory fetch exists in this backend.
+            directory: &[],
+            directory_load: load,
+            directory_categories: &[],
+            directory_has_more: false,
+            open_channel: self
+                .channels_state
+                .open_id
+                .as_deref()
+                .and_then(|id| entries.iter().find(|entry| entry.id == id)),
+            posts,
+            posts_load: load,
+            posts_has_older: false,
+            admins: &[],
+            admin_count: None,
+            followers: &[],
+            followers_is_sample: false,
+            info_load: load,
+            media_count: 0,
+            live_mode: false,
+            report_available: false,
+            width,
+        }
+    }
+
+    fn channels_element(
+        &mut self,
+        theme: Theme,
+        width: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let entries = self.channel_entries();
+        let posts = self
+            .channels_state
+            .open_id
+            .as_deref()
+            .and_then(|id| entries.iter().find(|entry| entry.id == id))
+            .map(|entry| self.channel_posts(entry))
+            .unwrap_or_default();
+        let load = channels::LoadState::Ready;
+        let props =
+            self.channels_props(theme, width.unwrap_or(channels::WIDTH), &entries, &posts, &load);
+        channels::render(&props, cx, Self::on_channels_action).into_any_element()
+    }
+
+    fn channels_sheet_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if self.channels_state.sheet == channels::Sheet::None {
+            return None;
+        }
+        let entries = self.channel_entries();
+        let posts = self
+            .channels_state
+            .open_id
+            .as_deref()
+            .and_then(|id| entries.iter().find(|entry| entry.id == id))
+            .map(|entry| self.channel_posts(entry))
+            .unwrap_or_default();
+        let load = channels::LoadState::Ready;
+        let props = self.channels_props(theme, channels::WIDTH, &entries, &posts, &load);
+        channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(sheet),
+            )
+            .with_priority(3)
+            .into_any_element()
+        })
+    }
+
+    fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
+        if let ChannelsAction::FocusField(field) = action {
+            self.channels_state.apply(ChannelsAction::FocusField(field));
+            self.text_target = TextTarget::Channels(field);
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
+        let opened = match &action {
+            ChannelsAction::OpenChannel(id) | ChannelsAction::OpenInfo(id) => Some(id.clone()),
+            _ => None,
+        };
+        let settled = self.channels_state.apply(action.clone());
+        if let Some(id) = opened {
+            if let Ok(raw) = id.parse::<u32>() {
+                let _ = self.backend.mark_channel_read(ChannelId(raw));
+            }
+        }
+        if self.channels_state.page == channels::ChannelsPage::AdminSettings {
+            let entries = self.channel_entries();
+            if let Some(entry) = self
+                .channels_state
+                .open_id
+                .as_deref()
+                .and_then(|id| entries.iter().find(|entry| entry.id == id))
+                .cloned()
+            {
+                self.channels_state.seed_edit(&entry);
+            }
+        }
+        if settled {
+            cx.notify();
+            return;
+        }
+        match action {
+            ChannelsAction::Back => self.go(Destination::Chats, cx),
+            ChannelsAction::Follow(id) => {
+                self.channels_state.note_follow_failed(&id);
+                self.unavailable("Follow channel", cx);
+            }
+            ChannelsAction::SetMuted { id, muted, .. } => {
+                if let Ok(raw) = id.parse::<u32>() {
+                    let _ = self.backend.set_channel_muted(ChannelId(raw), muted);
+                }
+                cx.notify();
+            }
+            ChannelsAction::SetFollowerMuted(muted) => {
+                if let Some(id) = self.channels_state.open_id.clone() {
+                    if muted {
+                        self.channels_follower_muted.insert(id);
+                    } else {
+                        self.channels_follower_muted.remove(&id);
+                    }
+                }
+                cx.notify();
+            }
+            ChannelsAction::ToggleFavorite => {
+                if let Some(id) = self.channels_state.open_id.clone() {
+                    if !self.channels_favorites.remove(&id) {
+                        self.channels_favorites.insert(id);
+                    }
+                }
+                cx.notify();
+            }
+            ChannelsAction::ConfirmAccept(confirm) => {
+                match confirm {
+                    channels::Confirm::Unfollow { id, .. } => {
+                        self.channels_unfollowed.insert(id);
+                        cx.notify();
+                    }
+                    channels::Confirm::Block { id, .. } => {
+                        self.channels_blocked.insert(id);
+                        cx.notify();
+                    }
+                    channels::Confirm::Unblock { id, .. } => {
+                        self.channels_blocked.remove(&id);
+                        cx.notify();
+                    }
+                    channels::Confirm::RemovePicture { .. } => {
+                        self.unavailable("Remove channel photo", cx)
+                    }
+                    channels::Confirm::Demote { .. } => self.unavailable("Demote admin", cx),
+                    channels::Confirm::Transfer { .. } => {
+                        self.unavailable("Transfer ownership", cx)
+                    }
+                    channels::Confirm::DeletePost { .. } => {
+                        self.unavailable("Delete post", cx)
+                    }
+                }
+            }
+            ChannelsAction::CreateSubmit => {
+                self.channels_state
+                    .note_create_failed("Creating a channel is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            ChannelsAction::EditSave => {
+                self.channels_state.edit.saving = false;
+                self.channels_state.edit.error =
+                    Some("Saving channel changes is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            ChannelsAction::ReportSubmit => {
+                self.channels_state
+                    .note_report_failed("Reporting a channel is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            ChannelsAction::React { post_id, emoji } => {
+                if self.channel_reactions.get(&post_id) == Some(&emoji) {
+                    self.channel_reactions.remove(&post_id);
+                } else {
+                    self.channel_reactions.insert(post_id, emoji);
+                }
+                cx.notify();
+            }
+            ChannelsAction::CopyInvite(url) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                self.toast(ToastKind::Info, "Invite link copied", None, cx);
+            }
+            ChannelsAction::CopyPostText(post_id) => {
+                let entries = self.channel_entries();
+                let body = entries.iter().find_map(|entry| {
+                    self.channel_posts(entry)
+                        .into_iter()
+                        .find(|post| post.id == post_id)
+                        .map(|post| post.body)
+                });
+                match body {
+                    Some(body) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(body));
+                        self.toast(ToastKind::Info, "Post copied", None, cx);
+                    }
+                    None => cx.notify(),
+                }
+            }
+            ChannelsAction::OpenMedia => {
+                self.gallery_state = GalleryState::global();
+                self.go(Destination::Surface(Surface::Media), cx);
+            }
+            ChannelsAction::RetryFollowed
+            | ChannelsAction::RetryDirectory
+            | ChannelsAction::LoadMoreDirectory
+            | ChannelsAction::RetryPosts
+            | ChannelsAction::LoadOlderPosts
+            | ChannelsAction::RetryInfo
+            | ChannelsAction::RetryFollowers => self.unavailable("Channel refresh", cx),
+            ChannelsAction::ShareChannel(_) => self.unavailable("Share channel", cx),
+            ChannelsAction::PickCreatePhoto | ChannelsAction::ChangePicture => {
+                self.unavailable("Photo picker", cx)
+            }
+            ChannelsAction::PickCreateEmoji => self.unavailable("Emoji picker", cx),
+            ChannelsAction::VotePoll { .. } => self.unavailable("Poll voting", cx),
+            ChannelsAction::OpenPostMedia(_) => self.unavailable("Open post media", cx),
+            _ => self.unavailable("Channel action", cx),
+        }
+    }
+
+    // -- communities --------------------------------------------------------
+
+    fn community_rows(&self) -> Vec<communities::Community> {
+        // Link candidates are the real group chats; which
+        // community each already belongs to is not data the
+        // backend carries, so no group is filed under one.
+        let candidates: Vec<communities::GroupRow> = self
+            .model()
+            .chats()
+            .iter()
+            .filter(|chat| chat.is_group())
+            .map(|chat| communities::GroupRow {
+                id: chat.id.0.to_string(),
+                title: chat.name.clone(),
+                preview: self.model().chat_preview(chat.id),
+                time: self.time_label(chat.last_activity),
+                unread: chat.unread_count,
+                mentions: 0,
+                muted: chat.muted,
+                pinned: chat.pinned,
+                archived: chat.archived,
+                member_count: None,
+                photo: None,
+            })
+            .collect();
+        self.backend
+            .communities()
+            .iter()
+            .map(|community| communities::Community {
+                id: community.id.0.to_string(),
+                name: community.name.clone(),
+                description: None,
+                photo: None,
+                announcement: (!community.announcement.is_empty()).then(|| {
+                    communities::GroupRow {
+                        id: format!("community-{}-announcement", community.id.0),
+                        title: community.name.clone(),
+                        preview: Some(community.announcement.clone()),
+                        time: self.time_label(community.last_activity),
+                        unread: community.unread_count,
+                        mentions: 0,
+                        muted: false,
+                        pinned: false,
+                        archived: false,
+                        member_count: Some(u64::from(community.member_count)),
+                        photo: None,
+                    }
+                }),
+                groups: Vec::new(),
+                other_groups: Vec::new(),
+                members: Vec::new(),
+                own_admin: false,
+                invite_link: None,
+                link_candidates: candidates.clone(),
+            })
+            .collect()
+    }
+
+    fn communities_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let rows = self.community_rows();
+        let load = communities::LoadState::Ready;
+        let props = communities::CommunitiesProps {
+            theme,
+            locale: self.locale,
+            state: &self.communities_state,
+            communities: &rows,
+            load: &load,
+            own_addresses: &[],
+            live_mode: false,
+            create_photo: None,
+        };
+        communities::render(&props, cx, Self::on_communities_action).into_any_element()
+    }
+
+    fn on_communities_action(&mut self, action: CommunitiesAction, cx: &mut Context<Self>) {
+        if let CommunitiesAction::FocusField(field) = action {
+            self.communities_state.apply(CommunitiesAction::FocusField(field));
+            self.text_target = TextTarget::Communities(field);
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
+        if action == CommunitiesAction::Back
+            && self.communities_state.page == communities::Page::Overview
+        {
+            self.go(Destination::Chats, cx);
+            return;
+        }
+        if let CommunitiesAction::OpenHome(id) = &action {
+            if let Ok(raw) = id.parse::<u32>() {
+                let _ = self.backend.mark_community_read(CommunityId(raw));
+            }
+        }
+        let settled = self.communities_state.apply(action.clone());
+        if settled {
+            cx.notify();
+            return;
+        }
+        match action {
+            CommunitiesAction::OpenChat(id) => match parse_chat_id(&id) {
+                Some(chat_id) if self.model().chat(chat_id).is_some() => {
+                    self.activate_chat(chat_id, cx)
+                }
+                // The announcement row has no chat behind it
+                // in this backend; say so instead of opening
+                // a conversation that does not exist.
+                _ => self.unavailable("Announcement chat", cx),
+            },
+            CommunitiesAction::SubmitCreate => {
+                self.communities_state
+                    .note_create_failed("Creating a community is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            CommunitiesAction::SubmitJoinLink => {
+                if let Some(link) = self.communities_state.join_preview_pending.clone() {
+                    self.communities_state.note_join_preview_failed(
+                        &link,
+                        "Joining by link is not available in this build yet".to_owned(),
+                    );
+                } else {
+                    self.communities_state
+                        .note_join_failed("Joining by link is not available in this build yet".to_owned());
+                }
+                cx.notify();
+            }
+            CommunitiesAction::SubmitSubgroup => {
+                self.communities_state.note_subgroup_settled(false);
+                self.unavailable("Create subgroup", cx);
+            }
+            CommunitiesAction::JoinGroup(group_id) => {
+                self.communities_state.note_group_join_settled(&group_id);
+                self.unavailable("Join group", cx);
+            }
+            CommunitiesAction::CopyInvite(link) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                self.toast(ToastKind::Info, "Invite link copied", None, cx);
+            }
+            CommunitiesAction::RetryLoad => self.unavailable("Communities refresh", cx),
+            CommunitiesAction::OpenExamples => self.unavailable("Community examples", cx),
+            CommunitiesAction::PickCreatePhoto => self.unavailable("Photo picker", cx),
+            CommunitiesAction::LinkGroup(_) => self.unavailable("Link group", cx),
+            CommunitiesAction::UnlinkGroup(_) => self.unavailable("Unlink group", cx),
+            CommunitiesAction::RemoveMember(_) => self.unavailable("Remove member", cx),
+            CommunitiesAction::MemberOp { .. } => self.unavailable("Member admin change", cx),
+            CommunitiesAction::FetchInvite => self.unavailable("Invite link", cx),
+            CommunitiesAction::ResetInvite => self.unavailable("Reset invite link", cx),
+            CommunitiesAction::Deactivate => self.unavailable("Deactivate community", cx),
+            CommunitiesAction::ExitCommunity => self.unavailable("Leave community", cx),
+            _ => self.unavailable("Community action", cx),
+        }
+    }
+
+    // -- new chat -----------------------------------------------------------
+
+    fn new_chat_props(&self) -> new_chat::NewChatProps {
+        new_chat::NewChatProps {
+            contacts: self
+                .model()
+                .chats()
+                .iter()
+                .filter(|chat| chat.kind == ChatKind::Direct)
+                .map(|chat| new_chat::Contact {
+                    id: chat.id.0.to_string(),
+                    name: chat.name.clone(),
+                    phone: String::new(),
+                    username: String::new(),
+                    about: String::new(),
+                    chat_id: Some(chat.id),
+                    saved: false,
+                    blocked: self.blocked_chats.contains(&chat.id),
+                })
+                .collect(),
+            // No own number is known, so no Message
+            // yourself row is invented.
+            self_contact: None,
+            is_business: false,
+            countries: Vec::new(),
+            broadcast_lists: Vec::new(),
+            labels: Vec::new(),
+            label_chats: Vec::new(),
+            starred: self.starred_items(),
+            blocked: self.blocked_items(),
+            load: search::LoadState::Ready,
+        }
+    }
+
+    fn new_chat_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let props = self.new_chat_props();
+        new_chat::render(theme, self.locale, &self.new_chat_state, &props, cx, Self::on_new_chat_action)
+            .into_any_element()
+    }
+
+    fn on_new_chat_action(&mut self, action: NewChatAction, cx: &mut Context<Self>) {
+        if let NewChatAction::FocusField(field) = action {
+            self.text_target = TextTarget::NewChat(field);
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
+        // The standing confirmation is read before `apply`
+        // closes it; confirming is the caller's step.
+        let confirm = if action == NewChatAction::Confirm {
+            self.new_chat_state.confirm.clone()
+        } else {
+            None
+        };
+        let strings = new_chat::Strings::for_locale(self.locale);
+        let settled = self.new_chat_state.apply(&action, &strings);
+        if settled {
+            cx.notify();
+            return;
+        }
+        match action {
+            NewChatAction::Back => self.go(Destination::Chats, cx),
+            NewChatAction::OpenChat(id) => self.activate_chat(id, cx),
+            NewChatAction::OpenMessage { chat_id, message_id } => {
+                self.jump_to_message(chat_id, message_id, cx)
+            }
+            NewChatAction::Unstar { message_id, .. } => {
+                self.unstar_message(message_id);
+                cx.notify();
+            }
+            NewChatAction::Confirm => match confirm {
+                Some(new_chat::Confirm::Block { id, .. }) => {
+                    if let Some(chat_id) = parse_chat_id(&id) {
+                        self.blocked_chats.insert(chat_id);
+                    }
+                    cx.notify();
+                }
+                Some(new_chat::Confirm::Unblock { id, .. }) => {
+                    self.unblock_chat_id(&id);
+                    cx.notify();
+                }
+                Some(new_chat::Confirm::DeleteLabel { .. }) => {
+                    self.unavailable("Delete label", cx)
+                }
+                Some(new_chat::Confirm::DeleteBroadcast { .. }) => {
+                    self.unavailable("Delete broadcast list", cx)
+                }
+                _ => cx.notify(),
+            },
+            NewChatAction::SaveContact => {
+                self.new_chat_state.begin_save_contact();
+                self.new_chat_state
+                    .settle_save_failed("Saving a contact is not available in this build yet");
+                cx.notify();
+            }
+            NewChatAction::CreateGroup => {
+                self.new_chat_state.begin_create_group();
+                self.new_chat_state
+                    .settle_group_failed("Creating a group is not available in this build yet");
+                cx.notify();
+            }
+            NewChatAction::SaveBroadcast => {
+                self.new_chat_state.begin_save_broadcast();
+                self.new_chat_state
+                    .settle_broadcast_failed("Broadcast lists are not available in this build yet");
+                cx.notify();
+            }
+            NewChatAction::RunLookup(query) => {
+                self.new_chat_state.begin_lookup(&query);
+                self.new_chat_state
+                    .settle_lookup_failed("Number lookup is not available in this build yet");
+                cx.notify();
+            }
+            NewChatAction::ResolveContact(_) => self.unavailable("Contact lookup", cx),
+            NewChatAction::OpenSelfChat => self.unavailable("Message yourself", cx),
+            NewChatAction::PickGroupPicture => self.unavailable("Photo picker", cx),
+            NewChatAction::OpenBroadcast(_) => self.unavailable("Broadcast chat", cx),
+            NewChatAction::EditBroadcast(_) => self.unavailable("Edit broadcast list", cx),
+            NewChatAction::EditLabel(_) => self.unavailable("Edit label", cx),
+            NewChatAction::RemoveFromLabel { .. } => self.unavailable("Remove from label", cx),
+            // No failure settle exists for labels; the
+            // editor and its draft stay standing.
+            NewChatAction::SaveLabel => self.unavailable("Save label", cx),
+            NewChatAction::Retry => self.unavailable("Contacts refresh", cx),
+            _ => self.unavailable("New chat action", cx),
+        }
+    }
+
+    // -- search -------------------------------------------------------------
+
+    fn chat_hit(&self, chat: &crate::model::Chat) -> search::ChatHit {
+        search::ChatHit {
+            chat_id: chat.id,
+            name: chat.name.clone(),
+            preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+            time_label: self.time_label(chat.last_activity),
+            unread_count: chat.unread_count,
+            pinned: chat.pinned,
+            muted: chat.muted,
+            archived: chat.archived,
+            favorite: chat.favorite,
+            group: chat.is_group(),
+        }
+    }
+
+    fn search_props(&self) -> search::SearchProps {
+        let query = self.search_state.global_query.trim().to_lowercase();
+        let chat_hits = if query.is_empty() {
+            Vec::new()
+        } else {
+            self.model()
+                .chats()
+                .iter()
+                .filter(|chat| {
+                    chat.name.to_lowercase().contains(&query)
+                        || self
+                            .model()
+                            .chat_preview(chat.id)
+                            .is_some_and(|preview| preview.to_lowercase().contains(&query))
+                })
+                .map(|chat| self.chat_hit(chat))
+                .collect()
+        };
+        let message_hits = self
+            .backend
+            .search_messages(&self.search_state.global_query)
+            .iter()
+            .filter_map(|hit| {
+                let chat = self.model().chat(hit.chat_id)?;
+                Some(search::MessageHit {
+                    chat_id: hit.chat_id,
+                    message_id: hit.message.id,
+                    chat_name: hit.chat_name.clone(),
+                    sender_label: self.sender_label(chat, &hit.message),
+                    snippet: hit.message.preview(),
+                    date_label: crate::model::format_day_label(
+                        hit.message.sent_at,
+                        self.model().now_minutes(),
+                    ),
+                    kind: hit_kind(&hit.message),
+                    starred: hit.message.starred,
+                    chat_archived: chat.archived,
+                    chat_unread_count: chat.unread_count,
+                    chat_favorite: chat.favorite,
+                    chat_group: chat.is_group(),
+                })
+            })
+            .collect();
+        let mut recent: Vec<&crate::model::Chat> =
+            self.model().chats().iter().filter(|chat| !chat.archived).collect();
+        recent.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+        search::SearchProps {
+            chat_hits,
+            message_hits,
+            recent_chats: recent.into_iter().take(10).map(|chat| self.chat_hit(chat)).collect(),
+            starred: self.starred_items(),
+            labels: Vec::new(),
+            label_chats: Vec::new(),
+            blocked: self.blocked_items(),
+            archived: self
+                .model()
+                .chats()
+                .iter()
+                .filter(|chat| chat.archived)
+                .map(|chat| search::ArchivedItem {
+                    chat_id: chat.id,
+                    name: chat.name.clone(),
+                    preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+                    time_label: self.time_label(chat.last_activity),
+                    unread_count: chat.unread_count,
+                    muted: chat.muted,
+                    pinned: chat.pinned,
+                    group: chat.is_group(),
+                })
+                .collect(),
+            load: search::LoadState::Ready,
+        }
+    }
+
+    fn search_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let props = self.search_props();
+        search::render(theme, self.locale, &self.search_state, &props, cx, Self::on_search_action)
+            .into_any_element()
+    }
+
+    /// Recompute the in-chat matches for the standing query
+    /// and reveal the standing match.
+    fn refresh_in_chat_matches(&mut self) {
+        let query = self.search_state.in_chat.query.trim().to_lowercase();
+        let matches: Vec<MessageId> = match self.search_state.in_chat.chat_id {
+            Some(chat_id) if !query.is_empty() => self
+                .model()
+                .messages_for(chat_id)
+                .iter()
+                .filter(|message| message.body.to_lowercase().contains(&query))
+                .map(|message| message.id)
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.search_state.in_chat.set_matches(matches);
+        self.reveal_in_chat_match();
+    }
+
+    fn reveal_in_chat_match(&mut self) {
+        if let Some(message_id) = self.search_state.in_chat.current_match() {
+            if let Some(row) = self.rows.iter().position(|row| {
+                matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
+            }) {
+                self.list_state.scroll_to_reveal_item(row);
+            }
+        }
+    }
+
+    fn on_search_action(&mut self, action: SearchAction, cx: &mut Context<Self>) {
+        match action {
+            SearchAction::FocusSearch => {
+                self.text_target = TextTarget::SearchPage;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+                return;
+            }
+            SearchAction::FocusInChatSearch => {
+                self.text_target = TextTarget::InChatSearch;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+                return;
+            }
+            _ => {}
+        }
+        // The standing confirmation is read before `apply`
+        // closes it; confirming is the caller's step, except
+        // clearing recents, which the module owns.
+        let confirm = if action == SearchAction::Confirm {
+            self.search_state.confirm.clone()
+        } else {
+            None
+        };
+        let settled = self.search_state.apply(&action);
+        if settled {
+            if matches!(action, SearchAction::ClearInChatSearch | SearchAction::CloseInChatSearch)
+            {
+                self.text_target = TextTarget::None;
+            }
+            cx.notify();
+            return;
+        }
+        match action {
+            SearchAction::Back => self.go(Destination::Chats, cx),
+            SearchAction::OpenChat(id) => self.activate_chat(id, cx),
+            SearchAction::OpenMessage { chat_id, message_id } => {
+                self.jump_to_message(chat_id, message_id, cx)
+            }
+            SearchAction::Unstar { message_id, .. } => {
+                self.unstar_message(message_id);
+                cx.notify();
+            }
+            SearchAction::NewLabel => {
+                self.open_new_chat(new_chat::NewChatPage::LabelEditor(None), cx)
+            }
+            SearchAction::EditLabel(_) => self.unavailable("Edit label", cx),
+            SearchAction::RemoveFromLabel { .. } => self.unavailable("Remove from label", cx),
+            SearchAction::BlockContact => {
+                self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx)
+            }
+            SearchAction::Unarchive(id) => {
+                let _ = self.backend.set_archived(id, false);
+                cx.notify();
+            }
+            SearchAction::Confirm => match confirm {
+                Some(search::Confirm::Unblock { id, .. }) => {
+                    self.unblock_chat_id(&id);
+                    cx.notify();
+                }
+                Some(search::Confirm::DeleteLabel { .. }) => {
+                    self.unavailable("Delete label", cx)
+                }
+                Some(search::Confirm::UnarchiveSelected { .. }) => {
+                    let selected = std::mem::take(&mut self.search_state.archived_selected);
+                    for id in selected {
+                        let _ = self.backend.set_archived(id, false);
+                    }
+                    self.search_state.end_archived_selection();
+                    cx.notify();
+                }
+                _ => cx.notify(),
+            },
+            SearchAction::InChatNext | SearchAction::InChatPrevious => {
+                self.reveal_in_chat_match();
+                cx.notify();
+            }
+            SearchAction::OpenDateFilter => self.unavailable("Date filter", cx),
+            SearchAction::Retry => self.unavailable("Search refresh", cx),
+            _ => self.unavailable("Search action", cx),
+        }
+    }
+
+    // -- calls --------------------------------------------------------------
+
+    fn calls_data(&self) -> (Vec<calls::Contact>, Vec<calls::HistoryEntry>) {
+        let contacts = self
+            .model()
+            .chats()
+            .iter()
+            .map(|chat| calls::Contact {
+                id: chat.id.0.to_string(),
+                name: chat.name.clone(),
+                address: None,
+                subtitle: (!chat.subtitle.is_empty()).then(|| chat.subtitle.clone()),
+                favorite: chat.favorite,
+                locked: self.locked_chats.contains(&chat.id),
+                group: chat.is_group(),
+                channel: false,
+                avatar: None,
+            })
+            .collect();
+        let history = self
+            .backend
+            .calls()
+            .iter()
+            .filter_map(|call| {
+                let peer_id = self
+                    .direct_chat_id(&call.peer)
+                    .map(|id| id.0.to_string())
+                    .unwrap_or_else(|| call.peer.clone());
+                if self.calls_cleared_peers.contains(&peer_id) {
+                    return None;
+                }
+                Some(calls::HistoryEntry {
+                    id: call.id.0.to_string(),
+                    group: self
+                        .direct_chat_id(&call.peer)
+                        .and_then(|id| self.model().chat(id))
+                        .is_some_and(|chat| chat.is_group()),
+                    peer_id,
+                    peer_name: Some(call.peer.clone()),
+                    address: None,
+                    kind: match call.kind {
+                        crate::model::CallKind::Audio => calls::CallKind::Voice,
+                        crate::model::CallKind::Video => calls::CallKind::Video,
+                    },
+                    direction: match call.direction {
+                        crate::model::CallDirection::Outgoing => calls::Direction::Outgoing,
+                        crate::model::CallDirection::Incoming
+                        | crate::model::CallDirection::Missed => calls::Direction::Incoming,
+                    },
+                    missed: call.direction == crate::model::CallDirection::Missed,
+                    started_at: demo_unix(call.started_at),
+                    duration_secs: call.duration_seconds.unwrap_or(0),
+                })
+            })
+            .collect();
+        (contacts, history)
+    }
+
+    fn calls_props<'a>(
+        &'a self,
+        theme: Theme,
+        width: f32,
+        contacts: &'a [calls::Contact],
+        history: &'a [calls::HistoryEntry],
+        load: &'a calls::LoadState,
+    ) -> calls::CallsProps<'a> {
+        calls::CallsProps {
+            theme,
+            locale: self.locale,
+            state: &self.calls_state,
+            contacts,
+            history,
+            history_load: load,
+            portrait: self.platform.mode == LayoutMode::Portrait,
+            live_mode: false,
+            camera_available: false,
+            now_unix: self.demo_now_unix(),
+            tz_offset_minutes: 0,
+            e2ee_footer: true,
+            width,
+        }
+    }
+
+    fn calls_element(
+        &mut self,
+        theme: Theme,
+        width: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let (contacts, history) = self.calls_data();
+        let load = calls::LoadState::Ready;
+        let props =
+            self.calls_props(theme, width.unwrap_or(calls::WIDTH), &contacts, &history, &load);
+        calls::render(&props, cx, Self::on_calls_action).into_any_element()
+    }
+
+    fn calls_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if self.calls_state.active.is_none() {
+            return None;
+        }
+        let (contacts, history) = self.calls_data();
+        let load = calls::LoadState::Ready;
+        let props = self.calls_props(theme, self.platform.window.width, &contacts, &history, &load);
+        calls::render_overlay(&props, cx, Self::on_calls_action).map(|stage| {
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(stage),
+            )
+            .with_priority(3)
+            .into_any_element()
+        })
+    }
+
+    /// Offline rule from the calls module: a call tap opens
+    /// the chat instead, never a fake call.
+    fn open_call_peer(&mut self, peer_id: &str, cx: &mut Context<Self>) {
+        match parse_chat_id(peer_id) {
+            Some(chat_id) if self.model().chat(chat_id).is_some() => {
+                self.activate_chat(chat_id, cx);
+                self.toast(
+                    ToastKind::Info,
+                    "Calls are not available in this build yet",
+                    None,
+                    cx,
+                );
+            }
+            _ => self.unavailable("Calls", cx),
+        }
+    }
+
+    fn on_calls_action(&mut self, action: CallsAction, cx: &mut Context<Self>) {
+        if let CallsAction::FocusField(field) = action {
+            self.calls_state.apply(CallsAction::FocusField(field));
+            self.text_target = TextTarget::Calls(field);
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
+        let settled = self.calls_state.apply(action.clone());
+        if settled {
+            cx.notify();
+            return;
+        }
+        match action {
+            CallsAction::Back => self.go(Destination::Chats, cx),
+            CallsAction::OpenChat(peer_id) => match parse_chat_id(&peer_id) {
+                Some(chat_id) if self.model().chat(chat_id).is_some() => {
+                    self.activate_chat(chat_id, cx)
+                }
+                _ => self.unavailable("Open chat", cx),
+            },
+            CallsAction::StartCall { peer_id, .. } => self.open_call_peer(&peer_id, cx),
+            CallsAction::PickerEnter => match self.calls_state.picker_selected.clone() {
+                Some(peer_id) => self.open_call_peer(&peer_id, cx),
+                None => cx.notify(),
+            },
+            CallsAction::DialSubmit => {
+                self.calls_state
+                    .note_dial_failed("Calling a number is not available in this build yet".to_owned());
+                cx.notify();
+            }
+            CallsAction::CreateLink => {
+                self.calls_state
+                    .note_link_failed("Call links are not available in this build yet".to_owned());
+                cx.notify();
+            }
+            CallsAction::PreviewLink => {
+                self.calls_state
+                    .note_link_failed("Call links are not available in this build yet".to_owned());
+                cx.notify();
+            }
+            CallsAction::CopyLink(url) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                self.toast(ToastKind::Info, "Call link copied", None, cx);
+            }
+            CallsAction::SendLinkTo(peer_id) => {
+                let url = self.calls_state.link_send_url.clone();
+                match parse_chat_id(&peer_id) {
+                    Some(chat_id) if self.backend.send_message(chat_id, &url).is_ok() => {
+                        self.activate_chat(chat_id, cx)
+                    }
+                    _ => self.unavailable("Send call link", cx),
+                }
+            }
+            CallsAction::ClearPeerHistory(peer_id) => {
+                self.calls_cleared_peers.insert(peer_id);
+                cx.notify();
+            }
+            CallsAction::RetryHistory => self.unavailable("Call history refresh", cx),
+            CallsAction::ShareLink(_) => self.unavailable("Share call link", cx),
+            CallsAction::JoinLink => self.unavailable("Join call link", cx),
+            // No live call ever stands in this shell, so the
+            // in-call caller halves have nothing to settle.
+            CallsAction::AcceptCall
+            | CallsAction::DeclineCall
+            | CallsAction::EndCall
+            | CallsAction::ToggleControl(_)
+            | CallsAction::SendReaction(_)
+            | CallsAction::InviteParticipant(_)
+            | CallsAction::AdmitWaiting(_)
+            | CallsAction::DenyWaiting(_)
+            | CallsAction::ToggleApproval(_) => self.unavailable("Calls", cx),
+            _ => self.unavailable("Call action", cx),
+        }
     }
 
     // -- media --------------------------------------------------------------
@@ -2460,7 +4033,7 @@ impl Shell {
             Destination::Surface(Surface::Status) => self.model().unseen_status_count() as u32,
             Destination::Surface(Surface::Channels) => self.backend.channel_unread_count(),
             Destination::Surface(Surface::Calls) => self.backend.missed_call_count() as u32,
-            Destination::Surface(_) | Destination::Business | Destination::Connect => 0,
+            Destination::Surface(_) | Destination::NewChat | Destination::Business | Destination::Connect => 0,
         }
     }
 
@@ -2753,6 +4326,14 @@ impl Shell {
                 props.width = width.unwrap_or(440.0);
                 media::render_gallery(&props, cx, Self::on_media_action)
             }
+            Destination::Surface(Surface::Status) => self.status_element(theme, cx),
+            Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
+            Destination::Surface(Surface::Communities) => self.communities_element(theme, cx),
+            Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
+            Destination::Surface(Surface::Search) => self.search_element(theme, cx),
+            Destination::NewChat => self.new_chat_element(theme, cx),
+            // Theme, lock, location and about have no deep
+            // module yet; the generic slicing stands for them.
             Destination::Surface(surface) => {
                 crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
             }
@@ -2795,13 +4376,22 @@ impl Shell {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
         let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone());
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
-        let column = div()
+        let mut column = div()
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .bg(theme.colors.bg_chat.gpui())
-            .child(pane.render(cx, Self::on_conversation_action));
+            .bg(theme.colors.bg_chat.gpui());
+        if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
+            column = column.child(search::render_in_chat_bar(
+                theme,
+                self.locale,
+                &self.search_state.in_chat,
+                cx,
+                Self::on_search_action,
+            ));
+        }
+        let column = column.child(pane.render(cx, Self::on_conversation_action));
         if chat.is_some() {
             column.child(
                 div()
@@ -2882,6 +4472,17 @@ impl Shell {
     /// push column at desktop widths (the conversation wraps
     /// narrower), overlay only under the conversation minimum.
     fn conversation_zone(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        // Status stands as panel plus Share placeholder in
+        // two-pane mode; the conversation and its drawer
+        // wait behind the destination.
+        if self.destination == Destination::Surface(Surface::Status) {
+            return div()
+                .relative()
+                .flex_1()
+                .h_full()
+                .flex()
+                .child(self.status_placeholder_element(theme, cx));
+        }
         let zone_width =
             platform::conversation_zone_width(self.platform.window.width, self.platform.mode);
         let placement = platform::drawer_layout(
@@ -3640,6 +5241,31 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
             Privacy::Nobody => settings_deep::Audience::Nobody,
         },
         ..SettingsDeepState::default()
+    }
+}
+
+/// Demo minutes onto unix seconds, one-to-one, so the
+/// status and calls modules age rows on the demo clock at
+/// zone offset zero.
+fn demo_unix(minutes: i64) -> i64 {
+    minutes * 60
+}
+
+/// The chat id a deep module echoes back as a string, when
+/// it is one this shell stamped.
+fn parse_chat_id(id: &str) -> Option<ChatId> {
+    id.parse::<u32>().ok().map(ChatId)
+}
+
+/// The search family's kind for one backend message.
+fn hit_kind(message: &crate::model::Message) -> search::HitKind {
+    match message.kind {
+        MessageKind::Image => search::HitKind::Photo,
+        MessageKind::Voice => search::HitKind::Voice,
+        MessageKind::Document => search::HitKind::Document,
+        MessageKind::Location => search::HitKind::Location,
+        MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
+        MessageKind::Text => search::HitKind::Text,
     }
 }
 
