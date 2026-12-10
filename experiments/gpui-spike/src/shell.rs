@@ -2957,9 +2957,7 @@ impl Shell {
     }
 
     fn calls_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        if self.calls_state.active.is_none() {
-            return None;
-        }
+        self.calls_state.active.as_ref()?;
         let (contacts, history) = self.calls_data();
         let load = calls::LoadState::Ready;
         let props = self.calls_props(theme, self.platform.window.width, &contacts, &history, &load);
