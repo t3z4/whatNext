@@ -12351,11 +12351,8 @@ impl Shell {
                         // holds its last frame. Replaced
                         // frames evict inside the pump, the
                         // FrameSlot rule.
-                        let changed = if loop_gif {
-                            stage.pump_loop(autoplay, cx)
-                        } else {
-                            stage.pump(cx)
-                        };
+                        let changed =
+                            if loop_gif { stage.pump_loop(autoplay, cx) } else { stage.pump(cx) };
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -12400,12 +12397,9 @@ impl Shell {
     fn gif_tile_surface_visible_now(&self) -> bool {
         let conversation_painted = self.open_chat.is_some()
             && match self.platform.mode {
-                LayoutMode::TwoPane => {
-                    self.destination != Destination::Surface(Surface::Status)
-                }
+                LayoutMode::TwoPane => self.destination != Destination::Surface(Surface::Status),
                 LayoutMode::SinglePane | LayoutMode::Portrait => {
-                    self.mobile_page == MobilePage::Conversation
-                        && !self.platform.drawer_open
+                    self.mobile_page == MobilePage::Conversation && !self.platform.drawer_open
                 }
             };
         let overlay_covering = self.gallery_state.viewer.is_some()
