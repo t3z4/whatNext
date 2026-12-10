@@ -362,7 +362,7 @@ fn link_row(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, link_text: &
     let link_w = text_w(ui, link_text, 15.0);
     let mut clicked = false;
     let control = |ui: &mut egui::Ui| {
-        if ui.link(link_text).clicked() {
+        if super::link_action(ui, t, link_text) {
             clicked = true;
         }
     };
@@ -393,7 +393,7 @@ impl App {
             if let Some(tex) = mark {
                 ui.image((tex, egui::Vec2::splat(crate::icons::SIZE_ROW)));
             }
-            if ui.link(link_text.clone()).clicked() {
+            if super::link_action(ui, t, &link_text) {
                 clicked = true;
             }
         };
@@ -416,7 +416,7 @@ impl App {
         let link_w = text_w(ui, &link_text, 15.0);
         let mut clicked = false;
         let control = |ui: &mut egui::Ui| {
-            if ui.link(link_text.clone()).clicked() {
+            if super::link_action(ui, t, &link_text) {
                 clicked = true;
             }
         };

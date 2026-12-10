@@ -183,7 +183,7 @@ impl App {
                     let link_w = text_w(ui, &crate::i18n::t("about_page.release_page"), 15.0);
                     let mut open_release_page = false;
                     let control = |ui: &mut egui::Ui| {
-                        if ui.link(crate::i18n::t("about_page.release_page")).clicked() {
+                        if super::link_action(ui, t, &crate::i18n::t("about_page.release_page")) {
                             open_release_page = true;
                         }
                     };
@@ -320,7 +320,7 @@ impl App {
             let title_w = text_w(ui, &crate::i18n::t("about_page.repository"), 15.0);
             let link_w = text_w(ui, &link_text, 15.0);
             let control = |ui: &mut egui::Ui| {
-                if ui.link(link_text.clone()).clicked() {
+                if super::link_action(ui, t, &link_text) {
                     open_repo = true;
                 }
             };
