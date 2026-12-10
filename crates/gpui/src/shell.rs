@@ -15,8 +15,10 @@
 //! [`Platform`] through `Context::observe_window_bounds`, so the
 //! breakpoint decision and the painted tree can never disagree:
 //!
-//! * two-pane: 64 pt rail, list panel (440 pt floor, growing at
-//!   the platform share), conversation zone; the info drawer is
+//! * two-pane: 64 pt rail, list panel fixed at the native
+//!   440 pt (yielding only when the window cannot hold it
+//!   beside the conversation floor), conversation zone; the
+//!   info drawer is
 //!   a push column that wraps the conversation narrower, and
 //!   only overlays it when the zone is under the conversation
 //!   minimum (`platform::drawer_layout` decides, this module
@@ -4749,8 +4751,7 @@ impl Shell {
                 .flex()
                 .child(self.status_placeholder_element(theme, cx));
         }
-        let zone_width =
-            platform::conversation_zone_width(self.platform.window.width, self.platform.mode);
+        let zone_width = conversation_zone_width(self.platform.window.width, self.platform.mode);
         let placement = platform::drawer_layout(
             zone_width,
             self.platform.mode,
@@ -5340,7 +5341,7 @@ impl Render for Shell {
         } else {
             match mode {
                 LayoutMode::TwoPane => {
-                    let panel_width = platform::list_panel_width(self.platform.window.width);
+                    let panel_width = two_pane_panel_width(self.platform.window.width);
                     div()
                         .size_full()
                         .flex()
@@ -5557,6 +5558,36 @@ fn scheme_of(theme: crate::model::Theme) -> Scheme {
 
 /// The nav stop id for a destination, when the rail paints
 /// one. Connect stands whole-window and has no rail stop.
+/// The two-pane list panel width the shell paints: the native
+/// fixed 440 pt, never the platform share growth past it (a
+/// 1920 pt window keeps a 440 pt list, like the native client;
+/// the panel is not draggable and does not stretch). Below the
+/// width that holds 440 beside the conversation floor the
+/// platform yielding rule still applies, so a narrow two-pane
+/// window keeps a usable conversation instead of clipping it.
+fn two_pane_panel_width(window_width: f32) -> f32 {
+    platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
+}
+
+/// The conversation zone beside the painted panel. Computed
+/// from the painted widths, not the platform share rule, so
+/// drawer placement measures the zone that is actually on
+/// screen at wide windows.
+fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
+    let width = match mode {
+        LayoutMode::TwoPane => {
+            window_width - platform::RAIL_WIDTH - two_pane_panel_width(window_width)
+        }
+        LayoutMode::SinglePane => window_width - platform::RAIL_WIDTH,
+        LayoutMode::Portrait => window_width,
+    };
+    if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 fn nav_id(destination: Destination) -> Option<&'static str> {
     match destination {
         Destination::Surface(Surface::Settings) => Some("nav-settings"),
@@ -5837,6 +5868,23 @@ mod tests {
         assert_eq!(parse_chat_id("7"), Some(ChatId(7)));
         assert_eq!(parse_chat_id("community-1-announcement"), None);
         assert_eq!(parse_chat_id(""), None);
+    }
+
+    #[test]
+    fn two_pane_panel_stays_at_the_fixed_native_width() {
+        // Desktop and wide windows: 440 exactly, no share growth.
+        assert_eq!(two_pane_panel_width(1440.0), 440.0);
+        assert_eq!(two_pane_panel_width(1920.0), 440.0);
+        assert_eq!(two_pane_panel_width(2560.0), 440.0);
+        // Narrow two-pane still yields so the conversation
+        // keeps its 440 floor beside the 64 rail.
+        assert_eq!(two_pane_panel_width(900.0), 396.0);
+        assert_eq!(conversation_zone_width(900.0, LayoutMode::TwoPane), 440.0);
+        // The zone the drawer measures is the painted remainder.
+        assert_eq!(conversation_zone_width(1920.0, LayoutMode::TwoPane), 1416.0);
+        assert_eq!(conversation_zone_width(480.0, LayoutMode::SinglePane), 416.0);
+        assert_eq!(conversation_zone_width(405.0, LayoutMode::Portrait), 405.0);
+        assert_eq!(conversation_zone_width(f32::NAN, LayoutMode::TwoPane), 0.0);
     }
 
     #[test]
