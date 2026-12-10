@@ -2367,3 +2367,25 @@ Main and staging are never touched. PR #624 stays draft.
   nested play-disc clicks in a real GPU window, and
   every new live wire path against a real linked
   account (no QR scan in this lane).
+
+- Batch 18 integration (merge-in of the search,
+  media, shell and voice lanes onto the batch 17
+  integration head): union resolutions where the
+  lanes met, the composer submit taking an edit
+  before a broadcast-aware send, the privacy
+  audience arms standing beside the update and help
+  arms, and the GIF send completed with the voice
+  waveform field. Gate on the integration box
+  (folk-upstash-138, alive-monkfish-57554, patch
+  sha256 verified identical before applying, alsa,
+  opus and cmake dev packages installed for the
+  voice recorder): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 509 tests passed in both
+  configurations (1 ignored capture with the
+  feature), every changed file sha256 identical
+  local and box after formatting. Still UNVERIFIED:
+  every batch 18 live wire path against a real
+  linked account (no QR scan in this batch), the
+  microphone, speaker and camera devices, and
+  GPU-window compositing.
