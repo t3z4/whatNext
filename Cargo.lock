@@ -3921,10 +3921,13 @@ dependencies = [
 name = "gpui-app"
 version = "0.2.0"
 dependencies = [
+ "backend",
+ "core",
  "gpui-ce",
  "gpui_ce_platform",
  "gpui_ce_wgpu",
  "image",
+ "store",
 ]
 
 [[package]]
