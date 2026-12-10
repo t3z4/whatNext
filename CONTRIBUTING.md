@@ -433,7 +433,7 @@ type(scope): subject
 ```
 
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
-  `build`, `ci`, `chore`.
+  `build`, `ci`, `chore`, `refine`, `improve`.
 - Scope: the crate or area (`core`, `app`, `backend`, `store`,
   `features`, `ci`, `docs`). Optional for small changes.
 - Subject: natural English, imperative mood, lowercase, no trailing
