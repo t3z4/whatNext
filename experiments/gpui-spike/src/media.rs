@@ -1,0 +1,5190 @@
+//! Media surfaces for the GPUI rewrite: the media gallery
+//! (global and per chat), the photo and video viewer overlay,
+//! the attach picker with its staged tray, the emoji, sticker
+//! and GIF picker, and the location, contact, poll and event
+//! pickers the attach menu opens.
+//!
+//! Discipline, following `primitives` and `info_dock`: pure
+//! state structs the caller entity owns ([`GalleryState`],
+//! [`ViewerState`], [`PickerState`], the drafts), and stateless
+//! render helpers that build a fresh element tree from that
+//! state plus caller-resolved items each frame. One
+//! [`MediaAction`] per tap goes back through a plain function
+//! pointer wired with `Context::listener`, so ownership stays
+//! in one place. Text entry itself belongs to the composer
+//! text field: form rows here paint the caller's value and ask
+//! for focus with [`MediaAction::FocusField`], they never edit.
+//!
+//! Images follow the GPUI-CE docs: `img(source)` starts loading
+//! at first layout and draws nothing until the pixels land, so
+//! every tile sets an explicit size plus a `with_loading` and
+//! `with_fallback` placeholder, `ObjectFit::Cover` for grid
+//! tiles and `ObjectFit::Contain` in the viewer. Galleries
+//! scope their decoded thumbnails with
+//! `image_cache(retain_all(id))`, one cache id per gallery, so
+//! closing the gallery drops its cache instead of growing the
+//! app-wide one. A string source is read as a URL when it
+//! parses as one and as an asset path otherwise; callers with
+//! local files pass a `PathBuf` source so a drive path is never
+//! mistaken for a scheme.
+//!
+//! Anatomy and wording port the settled egui surfaces, not new
+//! inventions: the gallery grid is three square columns at
+//! drawer width with a 4 pt gap, tabs carry the accent
+//! underline, the item menu offers Forward, Star, Download,
+//! Show in chat and Delete gated exactly like the egui gallery
+//! (view-once is never forwarded or downloaded and its content
+//! is never painted, channels carry no forward or star), the
+//! attach rows are Photo & video, Document, Camera, Audio,
+//! Location, Contact, Create poll and Create event, and the
+//! empty states keep the native wording. The GIF tab lists
+//! only GIFs already on this device: there is no GIPHY or any
+//! other remote GIF provider, by owner ruling.
+//!
+//! No fake final data: every list is caller-supplied and an
+//! empty list renders its empty state, never invented media,
+//! contacts, places or stickers. Glyphs stand in for the WDS
+//! SVG icons until the asset pipeline lands, the same stand-in
+//! the other surfaces use. Light and dark paint through the
+//! same code from [`Theme`] tokens; no raw colors live here.
+
+use std::collections::BTreeSet;
+
+use gpui::{
+    div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
+    ImageSource, ObjectFit, Role, StyledImage,
+};
+
+use crate::model::ChatId;
+use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
+use crate::theme::Theme;
+
+// ----------------------------------------------------------------
+// Geometry
+// ----------------------------------------------------------------
+
+/// Gallery grid gap, the egui gallery's 4 pt.
+pub const GRID_GAP: f32 = 4.0;
+/// Narrowest a gallery cell may shrink before a column drops.
+pub const GRID_MIN_CELL: f32 = 120.0;
+/// Gallery tab strip height (egui gallery tabs).
+pub const TAB_H: f32 = 34.0;
+/// Item menu width (egui gallery context menu).
+pub const ITEM_MENU_W: f32 = 220.0;
+/// Picker panel width: emoji, sticker and GIF grids size off it.
+pub const PICKER_W: f32 = 380.0;
+/// Emoji grid columns at picker width.
+pub const EMOJI_COLS: usize = 8;
+/// Sticker grid columns at picker width.
+pub const STICKER_COLS: usize = 4;
+/// GIF grid columns at picker width.
+pub const GIF_COLS: usize = 2;
+/// Most options a poll may carry, the native cap.
+pub const POLL_MAX_OPTIONS: usize = 12;
+/// Map zoom bounds for the location picker.
+pub const MAP_ZOOM_MIN: u8 = 3;
+/// Map zoom bounds for the location picker.
+pub const MAP_ZOOM_MAX: u8 = 19;
+
+/// Columns for a gallery content width: three at drawer width,
+/// more as a global gallery widens, never fewer than three so
+/// the per-chat anatomy stays the native one.
+#[must_use]
+pub fn grid_columns(content_width: f32) -> usize {
+    if !content_width.is_finite() {
+        return 3;
+    }
+    let cols = ((content_width + GRID_GAP) / (GRID_MIN_CELL + GRID_GAP)).floor();
+    (cols as usize).clamp(3, 6)
+}
+
+/// Square cell edge for a content width and column count.
+#[must_use]
+pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
+    let columns = columns.max(1) as f32;
+    ((content_width - GRID_GAP * (columns - 1.0)) / columns).max(48.0)
+}
+
+// ----------------------------------------------------------------
+// Media items
+// ----------------------------------------------------------------
+
+/// One media message, gallery-side. The caller maps backend
+/// messages onto this; ids stay stable across frames so
+/// selection, menus and the viewer can key on them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MediaId(pub u64);
+
+/// What one gallery item is. Document and link payloads ride
+/// the variant because only their rows read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaKind {
+    /// A photo.
+    Photo,
+    /// A video with its duration in whole seconds.
+    Video {
+        /// Duration in seconds, for the cell label and seek bar.
+        duration_secs: u32,
+    },
+    /// A GIF already on this device. Never fetched from a
+    /// remote provider.
+    Gif {
+        /// Duration in seconds; zero for a still loop label.
+        duration_secs: u32,
+    },
+    /// A sticker.
+    Sticker,
+    /// A document row.
+    Document {
+        /// File name as shared.
+        name: String,
+        /// Size in bytes, formatted at render.
+        size_bytes: u64,
+        /// Page count when the document carries one.
+        page_count: Option<u32>,
+    },
+    /// A shared link row.
+    Link {
+        /// The URL as shared; opened through the system opener.
+        url: String,
+        /// Preview title, empty when no preview resolved.
+        title: String,
+    },
+}
+
+impl MediaKind {
+    /// Short kind label for accessibility and tile captions.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Photo => "Photo",
+            Self::Video { .. } => "Video",
+            Self::Gif { .. } => "GIF",
+            Self::Sticker => "Sticker",
+            Self::Document { .. } => "Document",
+            Self::Link { .. } => "Link",
+        }
+    }
+
+    /// Whether the viewer overlay can open this kind. Documents
+    /// download and links open externally, like the egui
+    /// gallery; they never enter the viewer.
+    #[must_use]
+    pub const fn viewable(&self) -> bool {
+        matches!(self, Self::Photo | Self::Video { .. } | Self::Gif { .. } | Self::Sticker)
+    }
+
+    /// Duration for the seek bar, when the kind has one.
+    #[must_use]
+    pub const fn duration_secs(&self) -> Option<u32> {
+        match self {
+            Self::Video { duration_secs } | Self::Gif { duration_secs } => Some(*duration_secs),
+            _ => None,
+        }
+    }
+}
+
+/// Where one item's pixels stand. The caller resolves this
+/// from the download and decode pipeline; the tile paints the
+/// honest state instead of pretending content exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoadState {
+    /// Pixels resolved; paint the thumbnail or full image.
+    #[default]
+    Ready,
+    /// Fetch or decode in flight.
+    Loading,
+    /// The load failed; the tile says so and offers a retry
+    /// through the item menu's Download row.
+    Failed,
+    /// Not downloaded yet; the tile offers the download.
+    NotDownloaded,
+}
+
+/// One gallery item, caller-resolved. `thumb` and `full` are
+/// GPUI image sources (a `PathBuf` for local files, an
+/// `Arc<Image>` for encoded bytes, a URL string only for
+/// genuinely remote media). View-once items must arrive with
+/// both sources `None`: their content is never painted here.
+#[derive(Debug, Clone)]
+pub struct MediaItem {
+    /// Stable id, the backend message id.
+    pub id: MediaId,
+    /// Owning chat, for the global gallery's scope filter and
+    /// Show in chat. `None` only for items with no chat, which
+    /// the global gallery still lists.
+    pub chat: Option<ChatId>,
+    /// Chat name line, shown in the global gallery only.
+    pub chat_name: String,
+    /// Sender line ("You" for own media, caller-resolved).
+    pub sender: String,
+    /// Date label beside the sender, caller-formatted.
+    pub date_label: String,
+    /// Caption text; empty hides the caption line.
+    pub caption: String,
+    /// What the item is.
+    pub kind: MediaKind,
+    /// Thumbnail source for grid tiles and the viewer strip.
+    pub thumb: Option<ImageSource>,
+    /// Full-size source for the viewer; falls back to `thumb`.
+    pub full: Option<ImageSource>,
+    /// Pixel state for the tile and viewer placeholders.
+    pub load: LoadState,
+    /// Download progress in `0.0..=1.0` while downloading.
+    pub progress: Option<f32>,
+    /// Starred in its chat.
+    pub starred: bool,
+    /// View-once: placeholder tile, no forward, no download.
+    pub view_once: bool,
+    /// Sent by me; drives the Delete row outside channels.
+    pub mine: bool,
+}
+
+impl MediaItem {
+    /// A ready photo with no caption; set the rest as needed.
+    #[must_use]
+    pub fn photo(id: u64, sender: impl Into<String>, date_label: impl Into<String>) -> Self {
+        Self {
+            id: MediaId(id),
+            chat: None,
+            chat_name: String::new(),
+            sender: sender.into(),
+            date_label: date_label.into(),
+            caption: String::new(),
+            kind: MediaKind::Photo,
+            thumb: None,
+            full: None,
+            load: LoadState::Ready,
+            progress: None,
+            starred: false,
+            view_once: false,
+            mine: false,
+        }
+    }
+
+    /// The source the viewer paints, full size when resolved.
+    #[must_use]
+    pub fn viewer_source(&self) -> Option<&ImageSource> {
+        if self.view_once {
+            return None;
+        }
+        self.full.as_ref().or(self.thumb.as_ref())
+    }
+
+    /// Whether this item answers a gallery search query. The
+    /// caller lowercases nothing; matching is case-insensitive
+    /// over caption, sender, chat, file name and link text.
+    #[must_use]
+    pub fn matches_query(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return true;
+        }
+        let mut haystacks = vec![&self.caption, &self.sender, &self.chat_name];
+        match &self.kind {
+            MediaKind::Document { name, .. } => haystacks.push(name),
+            MediaKind::Link { url, title } => {
+                haystacks.push(url);
+                haystacks.push(title);
+            }
+            _ => {}
+        }
+        haystacks.iter().any(|text| text.to_lowercase().contains(&query))
+    }
+}
+
+/// Format a duration the way video cells and the seek bar
+/// print it: `m:ss`, or `h:mm:ss` past an hour.
+#[must_use]
+pub fn format_duration(secs: u32) -> String {
+    let (h, m, s) = (secs / 3600, (secs % 3600) / 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// Format a byte count for document rows, one decimal past
+/// kilobytes, the egui document row's treatment.
+#[must_use]
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// The host part of a URL for link rows without a preview
+/// title, scheme and path stripped.
+#[must_use]
+pub fn link_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+// ----------------------------------------------------------------
+// Gallery state
+// ----------------------------------------------------------------
+
+/// Which gallery stands open: every chat's media, or one
+/// chat's. The per-chat gallery is the info dock's media page
+/// grown to full width; the global one adds the chat line to
+/// each item and keeps Show in chat meaningful.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum GalleryScope {
+    /// Media from all chats.
+    #[default]
+    Global,
+    /// Media from one chat.
+    Chat {
+        /// The chat whose media stands open.
+        chat: ChatId,
+        /// Chat name for the header.
+        title: String,
+    },
+}
+
+impl GalleryScope {
+    /// Header title for the scope.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Global => "Media",
+            Self::Chat { title, .. } => title,
+        }
+    }
+
+    /// Whether an item belongs to this scope.
+    #[must_use]
+    pub fn contains(&self, item: &MediaItem) -> bool {
+        match self {
+            Self::Global => true,
+            Self::Chat { chat, .. } => item.chat == Some(*chat),
+        }
+    }
+
+    /// Cache id for this scope's thumbnail cache. One cache
+    /// per scope, so closing a gallery drops its thumbnails.
+    #[must_use]
+    pub const fn cache_id(&self) -> &'static str {
+        match self {
+            Self::Global => "media-gallery-global",
+            Self::Chat { .. } => "media-gallery-chat",
+        }
+    }
+}
+
+/// One gallery tab. Photos and videos split, unlike the dock's
+/// combined Media tab, because the full gallery is where a
+/// long video list would otherwise bury the photos; documents
+/// and links keep their native list rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GalleryTab {
+    /// Photos, stickers and GIFs grid.
+    #[default]
+    Photos,
+    /// Videos grid.
+    Videos,
+    /// Documents list.
+    Documents,
+    /// Links list.
+    Links,
+}
+
+impl GalleryTab {
+    /// All tabs in display order.
+    pub const ALL: [Self; 4] = [Self::Photos, Self::Videos, Self::Documents, Self::Links];
+
+    /// Tab label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Photos => "Photos",
+            Self::Videos => "Videos",
+            Self::Documents => "Documents",
+            Self::Links => "Links",
+        }
+    }
+
+    /// Whether a kind belongs on this tab.
+    #[must_use]
+    pub const fn matches(self, kind: &MediaKind) -> bool {
+        match self {
+            Self::Photos => matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. }),
+            Self::Videos => matches!(kind, MediaKind::Video { .. }),
+            Self::Documents => matches!(kind, MediaKind::Document { .. }),
+            Self::Links => matches!(kind, MediaKind::Link { .. }),
+        }
+    }
+
+    /// Whether this tab paints the square grid or list rows.
+    #[must_use]
+    pub const fn is_grid(self) -> bool {
+        matches!(self, Self::Photos | Self::Videos)
+    }
+
+    /// Empty-state pair (title, caption) for a tab with no
+    /// items, scope-aware so the global gallery never claims
+    /// "this chat".
+    #[must_use]
+    pub const fn empty(self, global: bool) -> (&'static str, &'static str) {
+        match (self, global) {
+            (Self::Photos, true) => ("No photos", "Photos shared in your chats will appear here."),
+            (Self::Photos, false) => ("No photos", "Photos shared in this chat will appear here."),
+            (Self::Videos, true) => ("No videos", "Videos shared in your chats will appear here."),
+            (Self::Videos, false) => ("No videos", "Videos shared in this chat will appear here."),
+            (Self::Documents, true) => {
+                ("No documents", "Documents shared in your chats will appear here.")
+            }
+            (Self::Documents, false) => {
+                ("No documents", "Documents shared in this chat will appear here.")
+            }
+            (Self::Links, true) => ("No links", "Links shared in your chats will appear here."),
+            (Self::Links, false) => ("No links", "Links shared in this chat will appear here."),
+        }
+    }
+}
+
+/// Per-tab counts for the tab strip, computed from the loaded
+/// items in scope, before the search query narrows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TabCounts {
+    /// Photos, stickers and GIFs.
+    pub photos: usize,
+    /// Videos.
+    pub videos: usize,
+    /// Documents.
+    pub documents: usize,
+    /// Links.
+    pub links: usize,
+}
+
+impl TabCounts {
+    /// The count behind one tab.
+    #[must_use]
+    pub const fn of(self, tab: GalleryTab) -> usize {
+        match tab {
+            GalleryTab::Photos => self.photos,
+            GalleryTab::Videos => self.videos,
+            GalleryTab::Documents => self.documents,
+            GalleryTab::Links => self.links,
+        }
+    }
+
+    /// Every item in scope.
+    #[must_use]
+    pub const fn total(self) -> usize {
+        self.photos + self.videos + self.documents + self.links
+    }
+}
+
+/// One row of an item's context menu, in native order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemAction {
+    /// Open in the viewer, or through the kind's own path.
+    Open,
+    /// Forward to another chat.
+    Forward,
+    /// Star or unstar; the label follows the item.
+    ToggleStar,
+    /// Download the media or document.
+    Download,
+    /// Copy the link URL, link rows only.
+    CopyLink,
+    /// Locate the message in its conversation.
+    ShowInChat,
+    /// Delete, destructive tail.
+    Delete,
+}
+
+impl ItemAction {
+    /// Row label; the star row flips with the item.
+    #[must_use]
+    pub const fn label(self, starred: bool) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Forward => "Forward",
+            Self::ToggleStar => {
+                if starred {
+                    "Unstar"
+                } else {
+                    "Star"
+                }
+            }
+            Self::Download => "Download",
+            Self::CopyLink => "Copy link",
+            Self::ShowInChat => "Show in chat",
+            Self::Delete => "Delete",
+        }
+    }
+
+    /// Whether the row wears the danger ink.
+    #[must_use]
+    pub const fn danger(self) -> bool {
+        matches!(self, Self::Delete)
+    }
+}
+
+/// Which menu rows one item offers, the egui gallery's gating:
+/// view-once is never forwarded or downloaded, channels carry
+/// no forward, star or delete-for-me, and Delete shows only
+/// when a delete form applies (mine anywhere, anyone's
+/// outside channels).
+#[must_use]
+pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
+    let mut rows = vec![ItemAction::Open];
+    if !item.view_once && !in_channel {
+        rows.push(ItemAction::Forward);
+    }
+    if !in_channel {
+        rows.push(ItemAction::ToggleStar);
+    }
+    if !item.view_once {
+        rows.push(ItemAction::Download);
+    }
+    if matches!(item.kind, MediaKind::Link { .. }) {
+        rows.push(ItemAction::CopyLink);
+    }
+    rows.push(ItemAction::ShowInChat);
+    if item.mine || !in_channel {
+        rows.push(ItemAction::Delete);
+    }
+    rows
+}
+
+/// Viewer overlay state: which item stands open and how it is
+/// being watched. Navigation walks the viewable items the
+/// caller passes, in gallery order, and stops at both ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewerState {
+    /// The item on stage.
+    pub current: MediaId,
+    /// Video or GIF playback running.
+    pub playing: bool,
+    /// Playback position in seconds.
+    pub position_secs: f32,
+    /// Photo zoom factor, `0.25..=4.0`, 1 is fit.
+    pub zoom: f32,
+    /// Header and footer chrome visible.
+    pub chrome: bool,
+    /// Fullscreen requested; the shell owns the window change.
+    pub fullscreen: bool,
+}
+
+impl ViewerState {
+    /// Open the viewer on one item, paused at the start.
+    #[must_use]
+    pub const fn open(current: MediaId) -> Self {
+        Self { current, playing: false, position_secs: 0.0, zoom: 1.0, chrome: true, fullscreen: false }
+    }
+
+    /// Position of the current item in a viewable id list.
+    #[must_use]
+    pub fn position_in(&self, viewable: &[MediaId]) -> Option<usize> {
+        viewable.iter().position(|id| *id == self.current)
+    }
+
+    /// Step to the previous viewable item; `false` at the start.
+    pub fn previous(&mut self, viewable: &[MediaId]) -> bool {
+        self.step(viewable, -1)
+    }
+
+    /// Step to the next viewable item; `false` at the end.
+    pub fn next(&mut self, viewable: &[MediaId]) -> bool {
+        self.step(viewable, 1)
+    }
+
+    fn step(&mut self, viewable: &[MediaId], delta: isize) -> bool {
+        let Some(index) = self.position_in(viewable) else { return false };
+        let target = index as isize + delta;
+        if target < 0 || target as usize >= viewable.len() {
+            return false;
+        }
+        self.current = viewable[target as usize];
+        self.playing = false;
+        self.position_secs = 0.0;
+        self.zoom = 1.0;
+        true
+    }
+
+    /// Whether a previous item exists in the list.
+    #[must_use]
+    pub fn has_previous(&self, viewable: &[MediaId]) -> bool {
+        self.position_in(viewable).is_some_and(|index| index > 0)
+    }
+
+    /// Whether a next item exists in the list.
+    #[must_use]
+    pub fn has_next(&self, viewable: &[MediaId]) -> bool {
+        self.position_in(viewable).is_some_and(|index| index + 1 < viewable.len())
+    }
+
+    /// Seek by whole seconds, clamped to the duration. A
+    /// non-finite position rests at the start.
+    pub fn seek_by(&mut self, delta_secs: i32, duration_secs: u32) {
+        let base = if self.position_secs.is_finite() { self.position_secs } else { 0.0 };
+        self.position_secs = (base + delta_secs as f32).clamp(0.0, duration_secs as f32);
+    }
+
+    /// Playback fraction for the seek bar fill.
+    #[must_use]
+    pub fn progress(&self, duration_secs: u32) -> f32 {
+        if duration_secs == 0 || !self.position_secs.is_finite() {
+            return 0.0;
+        }
+        (self.position_secs / duration_secs as f32).clamp(0.0, 1.0)
+    }
+
+    /// Zoom one step in, clamped.
+    pub fn zoom_in(&mut self) {
+        self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
+    }
+
+    /// Zoom one step out, clamped.
+    pub fn zoom_out(&mut self) {
+        self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
+    }
+
+    /// Keyboard for the overlay: arrows walk, Activate toggles
+    /// playback, Escape asks to close. Returns whether the key
+    /// was consumed; Escape returns `false` so the caller
+    /// closes through its own action path.
+    pub fn handle_key(&mut self, key: NavKey, viewable: &[MediaId]) -> bool {
+        match key {
+            NavKey::Left => self.previous(viewable),
+            NavKey::Right => self.next(viewable),
+            NavKey::Activate => {
+                self.playing = !self.playing;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Gallery state the caller entity owns: scope, tab, search,
+/// selection, the open item menu and the viewer. Items stay
+/// with the caller and are passed to each call, so the list
+/// can be rebuilt per frame without stale copies.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GalleryState {
+    /// Global or one chat.
+    pub scope: GalleryScope,
+    /// Open tab.
+    pub tab: GalleryTab,
+    /// Search query, edited through the caller's text field.
+    pub query: String,
+    /// Selection mode: cells toggle instead of opening.
+    pub selecting: bool,
+    /// Selected item ids in selection mode.
+    pub selection: BTreeSet<MediaId>,
+    /// Item whose context menu stands open.
+    pub menu_for: Option<MediaId>,
+    /// Viewer overlay, when open.
+    pub viewer: Option<ViewerState>,
+}
+
+impl GalleryState {
+    /// A global gallery on the photos tab.
+    #[must_use]
+    pub fn global() -> Self {
+        Self::default()
+    }
+
+    /// One chat's gallery on the photos tab.
+    #[must_use]
+    pub fn for_chat(chat: ChatId, title: impl Into<String>) -> Self {
+        Self { scope: GalleryScope::Chat { chat, title: title.into() }, ..Self::default() }
+    }
+
+    /// Items in scope on the open tab answering the query, in
+    /// caller order (newest first, the gallery's order).
+    #[must_use]
+    pub fn visible<'a>(&self, items: &'a [MediaItem]) -> Vec<&'a MediaItem> {
+        items
+            .iter()
+            .filter(|item| self.scope.contains(item))
+            .filter(|item| self.tab.matches(&item.kind))
+            .filter(|item| item.matches_query(&self.query))
+            .collect()
+    }
+
+    /// Per-tab counts in scope, before the query.
+    #[must_use]
+    pub fn counts(&self, items: &[MediaItem]) -> TabCounts {
+        let mut counts = TabCounts::default();
+        for item in items.iter().filter(|item| self.scope.contains(item)) {
+            match item.kind {
+                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos += 1,
+                MediaKind::Video { .. } => counts.videos += 1,
+                MediaKind::Document { .. } => counts.documents += 1,
+                MediaKind::Link { .. } => counts.links += 1,
+            }
+        }
+        counts
+    }
+
+    /// Viewable item ids in scope, gallery order, for viewer
+    /// navigation. The tab and query do not narrow the walk:
+    /// the viewer walks everything viewable in scope, like the
+    /// native viewer opened from one cell.
+    #[must_use]
+    pub fn viewable_ids(&self, items: &[MediaItem]) -> Vec<MediaId> {
+        items
+            .iter()
+            .filter(|item| self.scope.contains(item))
+            .filter(|item| item.kind.viewable() && !item.view_once)
+            .map(|item| item.id)
+            .collect()
+    }
+
+    /// Switch tab; selection and menu close with the switch so
+    /// a stale selection never acts on a hidden tab.
+    pub fn set_tab(&mut self, tab: GalleryTab) {
+        self.tab = tab;
+        self.menu_for = None;
+        self.clear_selection();
+    }
+
+    /// Enter or leave selection mode. Leaving clears.
+    pub fn set_selecting(&mut self, selecting: bool) {
+        self.selecting = selecting;
+        if !selecting {
+            self.selection.clear();
+        }
+    }
+
+    /// Toggle one item in the selection, entering selection
+    /// mode when the first item is picked.
+    pub fn toggle_select(&mut self, id: MediaId) {
+        self.selecting = true;
+        if !self.selection.remove(&id) {
+            self.selection.insert(id);
+        }
+    }
+
+    /// Select every currently visible item.
+    pub fn select_all_visible(&mut self, items: &[MediaItem]) {
+        self.selecting = true;
+        self.selection = self.visible(items).iter().map(|item| item.id).collect();
+    }
+
+    /// Drop the selection and leave selection mode.
+    pub fn clear_selection(&mut self) {
+        self.selecting = false;
+        self.selection.clear();
+    }
+
+    /// Open the viewer on an item when its kind is viewable
+    /// and not view-once; `false` when the caller should run
+    /// the kind's own path instead (download, system opener,
+    /// locate in chat for view-once).
+    pub fn open_viewer(&mut self, item: &MediaItem) -> bool {
+        if !item.kind.viewable() || item.view_once {
+            return false;
+        }
+        self.menu_for = None;
+        self.viewer = Some(ViewerState::open(item.id));
+        true
+    }
+
+    /// Close the viewer overlay.
+    pub fn close_viewer(&mut self) {
+        self.viewer = None;
+    }
+
+    /// Escape unwinds one layer at a time: menu, then viewer,
+    /// then selection. Returns whether a layer closed.
+    pub fn escape(&mut self) -> bool {
+        if self.menu_for.take().is_some() {
+            return true;
+        }
+        if self.viewer.take().is_some() {
+            return true;
+        }
+        if self.selecting {
+            self.clear_selection();
+            return true;
+        }
+        false
+    }
+}
+
+// ----------------------------------------------------------------
+// Attach picker state
+// ----------------------------------------------------------------
+
+/// One attach menu row, in the egui menu's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttachKind {
+    /// Photo & video file picker.
+    PhotoVideo,
+    /// Document file picker.
+    Document,
+    /// Camera capture.
+    Camera,
+    /// Audio file picker.
+    Audio,
+    /// Location picker.
+    Location,
+    /// Contact picker.
+    Contact,
+    /// Poll creation.
+    Poll,
+    /// Event creation.
+    Event,
+}
+
+impl AttachKind {
+    /// All rows in menu order.
+    pub const ALL: [Self; 8] = [
+        Self::PhotoVideo,
+        Self::Document,
+        Self::Camera,
+        Self::Audio,
+        Self::Location,
+        Self::Contact,
+        Self::Poll,
+        Self::Event,
+    ];
+
+    /// Row label, the egui attach strings.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PhotoVideo => "Photo & video",
+            Self::Document => "Document",
+            Self::Camera => "Camera",
+            Self::Audio => "Audio",
+            Self::Location => "Location",
+            Self::Contact => "Contact",
+            Self::Poll => "Create poll",
+            Self::Event => "Create event",
+        }
+    }
+
+    /// Glyph stand-in for the WDS icon, until assets land.
+    #[must_use]
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Self::PhotoVideo => "\u{25a3}",
+            Self::Document => "\u{25a4}",
+            Self::Camera => "\u{25ce}",
+            Self::Audio => "\u{266a}",
+            Self::Location => "\u{2316}",
+            Self::Contact => "\u{25cd}",
+            Self::Poll => "\u{2630}",
+            Self::Event => "\u{25f7}",
+        }
+    }
+
+    /// Whether picking this row opens a picker in this module
+    /// rather than a platform file or camera dialog.
+    #[must_use]
+    pub const fn opens_picker(self) -> bool {
+        matches!(self, Self::Location | Self::Contact | Self::Poll | Self::Event)
+    }
+}
+
+/// Attach menu state: open plus the keyboard highlight.
+/// Disabled rows (no camera, a channel without polls) are
+/// caller-supplied per render and skipped by navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AttachState {
+    /// Whether the menu stands open.
+    pub open: bool,
+    /// Highlighted row index into [`AttachKind::ALL`].
+    pub highlighted: Option<usize>,
+}
+
+impl AttachState {
+    /// Open with the first enabled row highlighted.
+    pub fn open_first(&mut self, disabled: &[AttachKind]) {
+        self.open = true;
+        self.highlighted = AttachKind::ALL.iter().position(|kind| !disabled.contains(kind));
+    }
+
+    /// Close and drop the highlight.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.highlighted = None;
+    }
+
+    /// Keyboard for the menu. Activate returns the picked
+    /// kind and closes; Escape closes with no pick.
+    pub fn handle_key(&mut self, key: NavKey, disabled: &[AttachKind]) -> Option<AttachKind> {
+        if !self.open {
+            return None;
+        }
+        match key {
+            NavKey::Down => self.step(disabled, 1),
+            NavKey::Up => self.step(disabled, -1),
+            NavKey::Activate => {
+                let picked = self
+                    .highlighted
+                    .and_then(|index| AttachKind::ALL.get(index).copied())
+                    .filter(|kind| !disabled.contains(kind));
+                if picked.is_some() {
+                    self.close();
+                }
+                return picked;
+            }
+            NavKey::Escape => self.close(),
+            _ => {}
+        }
+        None
+    }
+
+    fn step(&mut self, disabled: &[AttachKind], delta: isize) {
+        let len = AttachKind::ALL.len() as isize;
+        let mut index = self.highlighted.map_or(if delta > 0 { -1 } else { len }, |i| i as isize);
+        for _ in 0..AttachKind::ALL.len() {
+            index = (index + delta).rem_euclid(len);
+            if !disabled.contains(&AttachKind::ALL[index as usize]) {
+                self.highlighted = Some(index as usize);
+                return;
+            }
+        }
+        self.highlighted = None;
+    }
+}
+
+/// What one staged attachment is, for its tray tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StagedKind {
+    /// A photo.
+    Photo,
+    /// A video.
+    Video,
+    /// A GIF; never offered the photo editor, it would flatten.
+    Gif,
+    /// A document.
+    Document,
+    /// An audio file.
+    Audio,
+}
+
+impl StagedKind {
+    /// Tile label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Photo => "Photo",
+            Self::Video => "Video",
+            Self::Gif => "GIF",
+            Self::Document => "Document",
+            Self::Audio => "Audio",
+        }
+    }
+}
+
+/// One file staged for sending, caller-resolved from the file
+/// picker, paste or drop. Bytes stay with the caller.
+#[derive(Debug, Clone)]
+pub struct StagedItem {
+    /// Stable staging id.
+    pub id: u64,
+    /// File name.
+    pub name: String,
+    /// What it is.
+    pub kind: StagedKind,
+    /// Thumbnail for photo, video and GIF tiles.
+    pub thumb: Option<ImageSource>,
+    /// Size label, caller-formatted.
+    pub size_label: String,
+    /// View-once armed for this item.
+    pub view_once: bool,
+}
+
+/// Whether the view-once toggle may show: a single staged
+/// photo or video, never a document and never an album, the
+/// egui staging rule.
+#[must_use]
+pub fn view_once_offered(items: &[StagedItem]) -> bool {
+    items.len() == 1 && matches!(items[0].kind, StagedKind::Photo | StagedKind::Video)
+}
+
+// ----------------------------------------------------------------
+// Emoji, sticker and GIF picker state
+// ----------------------------------------------------------------
+
+/// One picker tab. The GIF tab is local only: GIFs already on
+/// this device, no GIPHY and no remote search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PickerTab {
+    /// Emoji grid.
+    #[default]
+    Emoji,
+    /// Sticker packs, favorites and recents.
+    Stickers,
+    /// Local GIFs.
+    Gifs,
+}
+
+impl PickerTab {
+    /// All tabs in display order.
+    pub const ALL: [Self; 3] = [Self::Emoji, Self::Stickers, Self::Gifs];
+
+    /// Tab label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Emoji => "Emoji",
+            Self::Stickers => "Stickers",
+            Self::Gifs => "GIFs",
+        }
+    }
+
+    /// Search placeholder per tab.
+    #[must_use]
+    pub const fn search_hint(self) -> &'static str {
+        match self {
+            Self::Emoji => "Search emoji",
+            Self::Stickers => "Search stickers",
+            Self::Gifs => "Search GIFs on this device",
+        }
+    }
+}
+
+/// Emoji categories, the egui picker's set, recents first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum EmojiCategory {
+    /// Recently used.
+    #[default]
+    Recent,
+    /// Smileys & People.
+    SmileysPeople,
+    /// Animals & Nature.
+    AnimalsNature,
+    /// Food & Drink.
+    FoodDrink,
+    /// Activity.
+    Activity,
+    /// Travel & Places.
+    TravelPlaces,
+    /// Objects.
+    Objects,
+    /// Symbols.
+    Symbols,
+    /// Flags.
+    Flags,
+}
+
+impl EmojiCategory {
+    /// All categories in display order.
+    pub const ALL: [Self; 9] = [
+        Self::Recent,
+        Self::SmileysPeople,
+        Self::AnimalsNature,
+        Self::FoodDrink,
+        Self::Activity,
+        Self::TravelPlaces,
+        Self::Objects,
+        Self::Symbols,
+        Self::Flags,
+    ];
+
+    /// Category label, the egui picker strings.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Recent => "Recent",
+            Self::SmileysPeople => "Smileys & People",
+            Self::AnimalsNature => "Animals & Nature",
+            Self::FoodDrink => "Food & Drink",
+            Self::Activity => "Activity",
+            Self::TravelPlaces => "Travel & Places",
+            Self::Objects => "Objects",
+            Self::Symbols => "Symbols",
+            Self::Flags => "Flags",
+        }
+    }
+
+    /// Category glyph for the selector row.
+    #[must_use]
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Self::Recent => "\u{25f7}",
+            Self::SmileysPeople => "\u{263a}",
+            Self::AnimalsNature => "\u{273f}",
+            Self::FoodDrink => "\u{2615}",
+            Self::Activity => "\u{26bd}",
+            Self::TravelPlaces => "\u{2708}",
+            Self::Objects => "\u{25a3}",
+            Self::Symbols => "\u{2764}",
+            Self::Flags => "\u{2691}",
+        }
+    }
+}
+
+/// Skin tone modifier applied to emoji that take one. The
+/// caller appends [`SkinTone::modifier`] when inserting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SkinTone {
+    /// No modifier, the default yellow.
+    #[default]
+    Default,
+    /// Light.
+    Light,
+    /// Medium-light.
+    MediumLight,
+    /// Medium.
+    Medium,
+    /// Medium-dark.
+    MediumDark,
+    /// Dark.
+    Dark,
+}
+
+impl SkinTone {
+    /// All tones in selector order.
+    pub const ALL: [Self; 6] =
+        [Self::Default, Self::Light, Self::MediumLight, Self::Medium, Self::MediumDark, Self::Dark];
+
+    /// The Unicode modifier, empty for the default.
+    #[must_use]
+    pub const fn modifier(self) -> &'static str {
+        match self {
+            Self::Default => "",
+            Self::Light => "\u{1f3fb}",
+            Self::MediumLight => "\u{1f3fc}",
+            Self::Medium => "\u{1f3fd}",
+            Self::MediumDark => "\u{1f3fe}",
+            Self::Dark => "\u{1f3ff}",
+        }
+    }
+
+    /// Selector label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default skin tone",
+            Self::Light => "Light skin tone",
+            Self::MediumLight => "Medium-light skin tone",
+            Self::Medium => "Medium skin tone",
+            Self::MediumDark => "Medium-dark skin tone",
+            Self::Dark => "Dark skin tone",
+        }
+    }
+}
+
+/// One emoji the caller offers. The table itself is the
+/// caller's (the platform emoji set), never invented here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiEntry {
+    /// The glyph sequence to insert.
+    pub glyph: String,
+    /// Searchable name.
+    pub name: String,
+    /// Category the entry files under.
+    pub category: EmojiCategory,
+    /// Recently used; also shown under Recent.
+    pub recent: bool,
+}
+
+impl EmojiEntry {
+    /// Whether the entry shows for a category and query. A
+    /// query searches every category, like the native picker.
+    #[must_use]
+    pub fn matches(&self, category: EmojiCategory, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        if !query.is_empty() {
+            return self.name.to_lowercase().contains(&query);
+        }
+        match category {
+            EmojiCategory::Recent => self.recent,
+            other => self.category == other,
+        }
+    }
+}
+
+/// One sticker in a pack, favorites or recents.
+#[derive(Debug, Clone)]
+pub struct StickerItem {
+    /// Stable sticker id.
+    pub id: u64,
+    /// Accessibility label and search text.
+    pub label: String,
+    /// Sticker pixels; `None` paints the labelled tile.
+    pub thumb: Option<ImageSource>,
+    /// In favorites.
+    pub favorite: bool,
+    /// Recently sent.
+    pub recent: bool,
+}
+
+/// One sticker pack on this device.
+#[derive(Debug, Clone)]
+pub struct StickerPack {
+    /// Stable pack id.
+    pub id: u64,
+    /// Pack name.
+    pub name: String,
+    /// Stickers in pack order.
+    pub stickers: Vec<StickerItem>,
+}
+
+/// One GIF already on this device: sent, received or saved.
+/// There is no remote GIF catalogue behind this tab.
+#[derive(Debug, Clone)]
+pub struct GifItem {
+    /// Stable GIF id.
+    pub id: u64,
+    /// Accessibility label and search text.
+    pub label: String,
+    /// Poster frame; `None` paints the labelled tile.
+    pub thumb: Option<ImageSource>,
+    /// Duration in seconds for the tile label.
+    pub duration_secs: u32,
+    /// Recently sent.
+    pub recent: bool,
+}
+
+/// Picker state the caller owns: tab, category, query, skin
+/// tone and the open sticker pack (`None` is favorites and
+/// recents, the native first stop).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PickerState {
+    /// Open tab.
+    pub tab: PickerTab,
+    /// Open emoji category.
+    pub category: EmojiCategory,
+    /// Search query for the open tab.
+    pub query: String,
+    /// Chosen skin tone.
+    pub skin_tone: SkinTone,
+    /// Open sticker pack index; `None` for favorites/recents.
+    pub pack: Option<usize>,
+}
+
+impl PickerState {
+    /// Emoji entries visible for the current category/query.
+    #[must_use]
+    pub fn visible_emoji<'a>(&self, entries: &'a [EmojiEntry]) -> Vec<&'a EmojiEntry> {
+        entries.iter().filter(|entry| entry.matches(self.category, &self.query)).collect()
+    }
+
+    /// Stickers visible for the open pack or favorites, under
+    /// the query. Favorites first, then recents, deduplicated
+    /// by id so a favorite recent shows once.
+    #[must_use]
+    pub fn visible_stickers<'a>(&self, packs: &'a [StickerPack]) -> Vec<&'a StickerItem> {
+        let query = self.query.trim().to_lowercase();
+        let matches = |sticker: &StickerItem| {
+            query.is_empty() || sticker.label.to_lowercase().contains(&query)
+        };
+        match self.pack.and_then(|index| packs.get(index)) {
+            Some(pack) => pack.stickers.iter().filter(|s| matches(s)).collect(),
+            None => {
+                let mut seen = BTreeSet::new();
+                let mut out = Vec::new();
+                for pass in 0..2 {
+                    for sticker in packs.iter().flat_map(|pack| &pack.stickers) {
+                        let wanted = if pass == 0 { sticker.favorite } else { sticker.recent };
+                        if wanted && matches(sticker) && seen.insert(sticker.id) {
+                            out.push(sticker);
+                        }
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    /// Local GIFs answering the query, recents first.
+    #[must_use]
+    pub fn visible_gifs<'a>(&self, gifs: &'a [GifItem]) -> Vec<&'a GifItem> {
+        let query = self.query.trim().to_lowercase();
+        let mut out: Vec<&GifItem> = gifs
+            .iter()
+            .filter(|gif| query.is_empty() || gif.label.to_lowercase().contains(&query))
+            .collect();
+        out.sort_by_key(|gif| !gif.recent);
+        out
+    }
+}
+
+// ----------------------------------------------------------------
+// Location and contact picker state
+// ----------------------------------------------------------------
+
+/// Map tile state for the location picker. Tiles are the
+/// caller's fetch; a failure keeps the pin working, the egui
+/// picker's rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TileState {
+    /// Tiles resolved; paint the map image.
+    #[default]
+    Ready,
+    /// Tiles in flight.
+    Loading,
+    /// Tiles failed; the pin and coordinates still work.
+    Failed,
+}
+
+/// One place search result, caller-resolved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaceResult {
+    /// Place name.
+    pub name: String,
+    /// Address line under the name.
+    pub address: String,
+    /// Latitude in decimal degrees.
+    pub latitude: f64,
+    /// Longitude in decimal degrees.
+    pub longitude: f64,
+    /// Distance label; empty hides it.
+    pub distance_label: String,
+}
+
+/// Location picker state: the pin, the place name, search
+/// status and map zoom. Coordinates are numbers, never text
+/// the renderer parses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocationState {
+    /// Place search query.
+    pub query: String,
+    /// Place name sent with the pin.
+    pub name: String,
+    /// Pin latitude, once dropped or picked.
+    pub latitude: Option<f64>,
+    /// Pin longitude, once dropped or picked.
+    pub longitude: Option<f64>,
+    /// A place search is in flight.
+    pub searching: bool,
+    /// Search failure line, caller-worded.
+    pub error: Option<String>,
+    /// Map tile state.
+    pub tiles: TileState,
+    /// Map zoom level.
+    pub zoom: u8,
+    /// Picked place index into the caller's results.
+    pub selected: Option<usize>,
+}
+
+impl Default for LocationState {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            name: String::new(),
+            latitude: None,
+            longitude: None,
+            searching: false,
+            error: None,
+            tiles: TileState::default(),
+            zoom: 15,
+            selected: None,
+        }
+    }
+}
+
+impl LocationState {
+    /// A picker with no pin yet, at street zoom.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Drop the pin. Out-of-range or non-finite coordinates
+    /// are rejected and the old pin stands.
+    pub fn set_pin(&mut self, latitude: f64, longitude: f64) -> bool {
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            return false;
+        }
+        self.latitude = Some(latitude);
+        self.longitude = Some(longitude);
+        true
+    }
+
+    /// Adopt a picked place as pin and name.
+    pub fn pick_place(&mut self, index: usize, place: &PlaceResult) -> bool {
+        if !self.set_pin(place.latitude, place.longitude) {
+            return false;
+        }
+        self.selected = Some(index);
+        if self.name.trim().is_empty() {
+            self.name = place.name.clone();
+        }
+        true
+    }
+
+    /// Zoom one step, clamped to the tile range.
+    pub fn zoom_by(&mut self, delta: i16) {
+        let zoom = i16::from(self.zoom) + delta;
+        self.zoom = zoom.clamp(i16::from(MAP_ZOOM_MIN), i16::from(MAP_ZOOM_MAX)) as u8;
+    }
+
+    /// Why sending is blocked, in the egui picker's wording,
+    /// or `None` when the pin may send.
+    #[must_use]
+    pub fn validation_error(&self) -> Option<&'static str> {
+        match (self.latitude, self.longitude) {
+            (Some(lat), Some(lon))
+                if lat.is_finite()
+                    && lon.is_finite()
+                    && (-90.0..=90.0).contains(&lat)
+                    && (-180.0..=180.0).contains(&lon) =>
+            {
+                None
+            }
+            _ => Some("Latitude and longitude must be decimal numbers within range."),
+        }
+    }
+
+    /// Whether Send location may fire.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        self.validation_error().is_none()
+    }
+}
+
+/// One contact the contact picker offers. Only contacts with
+/// a phone number belong here; the caller filters.
+#[derive(Debug, Clone)]
+pub struct ContactEntry {
+    /// Stable contact id.
+    pub id: u64,
+    /// Display name.
+    pub name: String,
+    /// Phone or about line under the name.
+    pub subtitle: String,
+    /// Avatar source; `None` paints the initial disc.
+    pub avatar: Option<ImageSource>,
+}
+
+/// Contact picker state: query plus the picked set. Single
+/// pick sends on tap in the native flow; multi pick stages
+/// behind the footer button.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ContactState {
+    /// Search query.
+    pub query: String,
+    /// Picked contact ids.
+    pub selected: BTreeSet<u64>,
+    /// Stage several contacts behind Send, or send on tap.
+    pub multi: bool,
+}
+
+impl ContactState {
+    /// Contacts answering the query, caller order.
+    #[must_use]
+    pub fn visible<'a>(&self, contacts: &'a [ContactEntry]) -> Vec<&'a ContactEntry> {
+        let query = self.query.trim().to_lowercase();
+        contacts
+            .iter()
+            .filter(|contact| {
+                query.is_empty()
+                    || contact.name.to_lowercase().contains(&query)
+                    || contact.subtitle.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    /// Toggle one contact. In single mode the pick replaces.
+    pub fn toggle(&mut self, id: u64) {
+        if self.multi {
+            if !self.selected.remove(&id) {
+                self.selected.insert(id);
+            }
+        } else {
+            self.selected = BTreeSet::from([id]);
+        }
+    }
+
+    /// Whether the footer Send may fire.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        !self.selected.is_empty()
+    }
+}
+
+// ----------------------------------------------------------------
+// Poll and event creation drafts
+// ----------------------------------------------------------------
+
+/// Poll creation draft. Validation is pure so the Send button
+/// and the error line can never disagree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollDraft {
+    /// The question.
+    pub question: String,
+    /// Option rows, at least two, at most [`POLL_MAX_OPTIONS`].
+    pub options: Vec<String>,
+    /// Allow multiple answers.
+    pub allow_multiple: bool,
+}
+
+impl Default for PollDraft {
+    fn default() -> Self {
+        Self { question: String::new(), options: vec![String::new(), String::new()], allow_multiple: false }
+    }
+}
+
+impl PollDraft {
+    /// Add an option row; `false` at the native cap.
+    pub fn add_option(&mut self) -> bool {
+        if self.options.len() >= POLL_MAX_OPTIONS {
+            return false;
+        }
+        self.options.push(String::new());
+        true
+    }
+
+    /// Remove an option row; the last two rows always stand.
+    pub fn remove_option(&mut self, index: usize) -> bool {
+        if self.options.len() <= 2 || index >= self.options.len() {
+            return false;
+        }
+        self.options.remove(index);
+        true
+    }
+
+    /// Non-empty options, trimmed, in row order.
+    #[must_use]
+    pub fn filled_options(&self) -> Vec<&str> {
+        self.options.iter().map(|option| option.trim()).filter(|option| !option.is_empty()).collect()
+    }
+
+    /// Why sending is blocked, in the egui wording, or `None`.
+    #[must_use]
+    pub fn validation_error(&self) -> Option<&'static str> {
+        if self.question.trim().is_empty() || self.filled_options().len() < 2 {
+            Some("A poll needs a question and at least two options.")
+        } else {
+            None
+        }
+    }
+
+    /// Whether Send poll may fire.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        self.validation_error().is_none()
+    }
+}
+
+/// Event creation draft. Dates and times stay text in the
+/// native `YYYY-MM-DD` and `HH:MM` shapes the egui form
+/// collects; validation parses them here, once.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EventDraft {
+    /// Event name, required.
+    pub name: String,
+    /// Description; empty hides it.
+    pub description: String,
+    /// Start date, `YYYY-MM-DD`.
+    pub start_date: String,
+    /// Start time, `HH:MM`.
+    pub start_time: String,
+    /// End date, `YYYY-MM-DD`; empty means same day as start.
+    pub end_date: String,
+    /// End time, `HH:MM`; empty means no end.
+    pub end_time: String,
+    /// Location line; empty hides it.
+    pub location: String,
+    /// Call or meeting link; empty hides it.
+    pub link: String,
+    /// Allow extra guests.
+    pub allow_extra_guests: bool,
+}
+
+/// Minutes since a fixed civil epoch for a `YYYY-MM-DD` date
+/// plus `HH:MM` time, or `None` when either shape is wrong.
+/// Days use the proleptic Gregorian calendar.
+#[must_use]
+pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
+    let mut date_parts = date.trim().split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: i64 = date_parts.next()?.parse().ok()?;
+    let day: i64 = date_parts.next()?.parse().ok()?;
+    if date_parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let mut time_parts = time.trim().split(':');
+    let hour: i64 = time_parts.next()?.parse().ok()?;
+    let minute: i64 = time_parts.next()?.parse().ok()?;
+    if time_parts.next().is_some() || !(0..=23).contains(&hour) || !(0..=59).contains(&minute) {
+        return None;
+    }
+    // Days from civil (Howard Hinnant's algorithm), so end
+    // after start compares across month and year edges.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe;
+    Some(days * 1440 + hour * 60 + minute)
+}
+
+impl EventDraft {
+    /// Why creating is blocked, in the egui wording, or `None`.
+    #[must_use]
+    pub fn validation_error(&self) -> Option<&'static str> {
+        if self.name.trim().is_empty() {
+            return Some("An event needs a name.");
+        }
+        let Some(start) = event_minutes(&self.start_date, &self.start_time) else {
+            return Some("Enter the start as a date (YYYY-MM-DD) and a time (HH:MM).");
+        };
+        if self.end_time.trim().is_empty() && !self.end_date.trim().is_empty() {
+            return Some("The end time must be after the start time.");
+        }
+        if !self.end_time.trim().is_empty() {
+            let end_date = if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
+            match event_minutes(end_date, &self.end_time) {
+                Some(end) if end > start => {}
+                _ => return Some("The end time must be after the start time."),
+            }
+        }
+        None
+    }
+
+    /// Whether Create event may fire.
+    #[must_use]
+    pub fn can_create(&self) -> bool {
+        self.validation_error().is_none()
+    }
+}
+
+// ----------------------------------------------------------------
+// Actions
+// ----------------------------------------------------------------
+
+/// Which search field a clear tap belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SearchTarget {
+    /// Gallery search.
+    Gallery,
+    /// Emoji, sticker and GIF picker search.
+    Picker,
+    /// Location place search.
+    Location,
+    /// Contact search.
+    Contact,
+}
+
+/// Which text field asks for focus. Editing belongs to the
+/// caller's text field; these rows only paint and ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FieldId {
+    /// Gallery search.
+    GallerySearch,
+    /// Picker search.
+    PickerSearch,
+    /// Staged caption.
+    Caption,
+    /// Location place search.
+    LocationSearch,
+    /// Location place name.
+    LocationName,
+    /// Contact search.
+    ContactSearch,
+    /// Poll question.
+    PollQuestion,
+    /// One poll option row.
+    PollOption(usize),
+    /// Event name.
+    EventName,
+    /// Event description.
+    EventDescription,
+    /// Event start date.
+    EventStartDate,
+    /// Event start time.
+    EventStartTime,
+    /// Event end date.
+    EventEndDate,
+    /// Event end time.
+    EventEndTime,
+    /// Event location.
+    EventLocation,
+    /// Event link.
+    EventLink,
+}
+
+/// Everything these surfaces can ask the caller to do. State
+/// mutations the caller applies to its own state structs
+/// (tab, selection, draft edits) are reported, never applied
+/// here, so render stays stateless.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaAction {
+    /// Close the gallery.
+    CloseGallery,
+    /// Switch gallery tab.
+    SelectTab(GalleryTab),
+    /// A gallery item was tapped outside selection mode.
+    OpenItem(MediaId),
+    /// A gallery item was tapped in selection mode, or long
+    /// pressed into it.
+    ToggleSelect(MediaId),
+    /// Enter selection mode with nothing picked yet.
+    EnterSelection,
+    /// Select every visible item.
+    SelectAllVisible,
+    /// Leave selection mode.
+    ClearSelection,
+    /// Forward the selection.
+    ForwardSelection,
+    /// Delete the selection; confirmation is the caller's.
+    DeleteSelection,
+    /// Open an item's context menu.
+    OpenItemMenu(MediaId),
+    /// Close the item context menu.
+    CloseItemMenu,
+    /// An item menu row was picked.
+    Item {
+        /// The item the menu stood on.
+        id: MediaId,
+        /// The picked row.
+        action: ItemAction,
+    },
+    /// Close the viewer overlay.
+    ViewerClose,
+    /// Previous viewable item.
+    ViewerPrevious,
+    /// Next viewable item.
+    ViewerNext,
+    /// Toggle video or GIF playback.
+    ViewerTogglePlay,
+    /// Seek by whole seconds.
+    ViewerSeekBy(i32),
+    /// Zoom the photo one step in.
+    ViewerZoomIn,
+    /// Zoom the photo one step out.
+    ViewerZoomOut,
+    /// Reset photo zoom to fit.
+    ViewerZoomReset,
+    /// Show or hide viewer chrome.
+    ViewerToggleChrome,
+    /// Toggle fullscreen; the shell owns the window.
+    ViewerToggleFullscreen,
+    /// Jump the viewer to a strip item.
+    ViewerJump(MediaId),
+    /// An attach row was picked.
+    Attach(AttachKind),
+    /// Close the attach menu.
+    CloseAttach,
+    /// Remove one staged attachment.
+    RemoveStaged(u64),
+    /// Flip view-once on the single staged photo or video.
+    ToggleStagedViewOnce,
+    /// Send the staged attachments with the caption.
+    SendStaged,
+    /// Switch picker tab.
+    SelectPickerTab(PickerTab),
+    /// Switch emoji category.
+    SelectEmojiCategory(EmojiCategory),
+    /// Pick a skin tone.
+    SetSkinTone(SkinTone),
+    /// Open a sticker pack; `None` is favorites and recents.
+    SelectStickerPack(Option<usize>),
+    /// Insert an emoji glyph (skin tone already applied by
+    /// the caller when the glyph takes one).
+    PickEmoji(String),
+    /// Send a sticker.
+    PickSticker(u64),
+    /// Favorite or unfavorite a sticker.
+    ToggleStickerFavorite(u64),
+    /// Send a local GIF.
+    PickGif(u64),
+    /// Run the place search.
+    LocationSearch,
+    /// Pick a place result by index.
+    PickPlace(usize),
+    /// Zoom the map by steps.
+    LocationZoomBy(i16),
+    /// Send the pinned location.
+    SendLocation,
+    /// Close the location picker.
+    CloseLocation,
+    /// Toggle one contact.
+    ToggleContact(u64),
+    /// Send the picked contacts.
+    SendContacts,
+    /// Close the contact picker.
+    CloseContacts,
+    /// Add a poll option row.
+    PollAddOption,
+    /// Remove a poll option row.
+    PollRemoveOption(usize),
+    /// Flip allow multiple answers.
+    PollToggleMultiple,
+    /// Send the poll.
+    SendPoll,
+    /// Close poll creation.
+    ClosePoll,
+    /// Flip allow extra guests.
+    EventToggleExtraGuests,
+    /// Create the event.
+    CreateEvent,
+    /// Close event creation.
+    CloseEvent,
+    /// A text field asks for focus and editing.
+    FocusField(FieldId),
+    /// Clear a search field.
+    ClearSearch(SearchTarget),
+}
+
+/// Callback into the caller entity, one action per tap. A
+/// plain function pointer, like `primitives::PickHandler`.
+pub type MediaHandler<T> = fn(&mut T, MediaAction, &mut Context<T>);
+
+// ----------------------------------------------------------------
+// Props
+// ----------------------------------------------------------------
+
+/// Everything one frame of the gallery paints.
+#[derive(Debug, Clone, Copy)]
+pub struct GalleryProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned gallery state.
+    pub state: &'a GalleryState,
+    /// Caller-resolved items, newest first.
+    pub items: &'a [MediaItem],
+    /// Content width the grid sizes off, padding excluded.
+    pub width: f32,
+    /// The scope is a channel: menu gating follows.
+    pub in_channel: bool,
+}
+
+impl<'a> GalleryProps<'a> {
+    /// A gallery at drawer content width, not a channel.
+    #[must_use]
+    pub fn new(theme: Theme, state: &'a GalleryState, items: &'a [MediaItem]) -> Self {
+        Self { theme, state, items, width: 376.0, in_channel: false }
+    }
+}
+
+/// Everything one frame of the viewer paints. The strip is
+/// the viewable items in gallery order; `position` is the
+/// current item's index and the strip length.
+#[derive(Debug, Clone, Copy)]
+pub struct ViewerProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned viewer state.
+    pub state: &'a ViewerState,
+    /// The item on stage.
+    pub item: &'a MediaItem,
+    /// Viewable items for the thumbnail strip.
+    pub strip: &'a [&'a MediaItem],
+    /// Stage width the seek bar and photo size off.
+    pub width: f32,
+    /// The scope is a channel: menu gating follows.
+    pub in_channel: bool,
+}
+
+/// Attach menu frame: state plus the rows this chat disables.
+#[derive(Debug, Clone, Copy)]
+pub struct AttachProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned menu state.
+    pub state: &'a AttachState,
+    /// Rows visible but not pickable.
+    pub disabled: &'a [AttachKind],
+}
+
+/// Staged tray frame.
+#[derive(Debug, Clone, Copy)]
+pub struct StagedProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Staged attachments in send order.
+    pub items: &'a [StagedItem],
+    /// Caption text, edited by the caller.
+    pub caption: &'a str,
+    /// A send is in flight; Send rests disabled.
+    pub sending: bool,
+    /// The caption field holds focus.
+    pub caption_focused: bool,
+}
+
+/// Emoji, sticker and GIF picker frame. Every list is the
+/// caller's; empty lists render their empty states.
+#[derive(Debug, Clone, Copy)]
+pub struct PickerProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned picker state.
+    pub state: &'a PickerState,
+    /// Emoji entries on offer.
+    pub emojis: &'a [EmojiEntry],
+    /// Sticker packs on this device.
+    pub packs: &'a [StickerPack],
+    /// GIFs on this device. No remote catalogue exists.
+    pub gifs: &'a [GifItem],
+    /// Panel width; grids size off it.
+    pub width: f32,
+}
+
+impl<'a> PickerProps<'a> {
+    /// A picker at the standard panel width.
+    #[must_use]
+    pub fn new(
+        theme: Theme,
+        state: &'a PickerState,
+        emojis: &'a [EmojiEntry],
+        packs: &'a [StickerPack],
+        gifs: &'a [GifItem],
+    ) -> Self {
+        Self { theme, state, emojis, packs, gifs, width: PICKER_W }
+    }
+}
+
+/// Location picker frame.
+#[derive(Debug, Clone, Copy)]
+pub struct LocationProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned picker state.
+    pub state: &'a LocationState,
+    /// Place results for the current query.
+    pub places: &'a [PlaceResult],
+    /// Map tile image centred on the pin, when resolved.
+    pub map: Option<&'a ImageSource>,
+    /// Panel width the map sizes off.
+    pub width: f32,
+}
+
+/// Contact picker frame.
+#[derive(Debug, Clone, Copy)]
+pub struct ContactProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned picker state.
+    pub state: &'a ContactState,
+    /// Contacts with a phone number, caller order.
+    pub contacts: &'a [ContactEntry],
+    /// Panel width.
+    pub width: f32,
+}
+
+/// Poll creation frame.
+#[derive(Debug, Clone, Copy)]
+pub struct PollProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned draft.
+    pub draft: &'a PollDraft,
+    /// Field holding focus, when one does.
+    pub focused: Option<FieldId>,
+    /// Panel width.
+    pub width: f32,
+}
+
+/// Event creation frame.
+#[derive(Debug, Clone, Copy)]
+pub struct EventProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned draft.
+    pub draft: &'a EventDraft,
+    /// Field holding focus, when one does.
+    pub focused: Option<FieldId>,
+    /// Panel width.
+    pub width: f32,
+}
+
+// ----------------------------------------------------------------
+// Render helpers
+// ----------------------------------------------------------------
+
+/// A round icon control: hit target, hover wash, one action.
+fn icon_button<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    glyph: String,
+    label: String,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .size(px(theme.layout.hit_target_min))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.colors.text_primary.gpui())
+        .text_size(px(theme.type_scale.heading))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(glyph)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
+/// A pill action button; disabled rests in the search rung
+/// and answers no click, so a blocked send looks blocked.
+fn pill_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    label: String,
+    enabled: bool,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let button = div()
+        .id(id)
+        .px(px(theme.spacing.s5))
+        .py(px(theme.spacing.s2_5))
+        .rounded(px(theme.radius.button_medium))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .child(label);
+    if enabled {
+        button
+            .bg(colors.accent.gpui())
+            .text_color(colors.on_accent.gpui())
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            }))
+    } else {
+        button.bg(colors.bg_search.gpui()).text_color(colors.text_faint.gpui())
+    }
+}
+
+/// A quiet text button for secondary actions.
+fn text_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    label: &'static str,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    div()
+        .id(id)
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
+        .rounded(px(theme.radius.button_medium))
+        .text_color(theme.colors.accent.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(label)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
+/// A search pill: glyph, query or placeholder, clear control
+/// while a query stands. Editing is the caller's text field.
+fn search_field<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    query: &str,
+    placeholder: &'static str,
+    field: FieldId,
+    target: SearchTarget,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let empty = query.is_empty();
+    let mut row = div()
+        .id(id)
+        .h(px(theme.layout.search_pill))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_search.gpui())
+        .cursor_pointer()
+        .child(div().text_color(colors.text_secondary.gpui()).child("\u{2315}"))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
+                .child(if empty { placeholder.to_string() } else { query.to_string() }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, MediaAction::FocusField(field), cx);
+        }));
+    if !empty {
+        row = row.child(
+            div()
+                .id((id, 1usize))
+                .size(px(24.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors.text_secondary.gpui())
+                .cursor_pointer()
+                .child("\u{2715}")
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::ClearSearch(target), cx);
+                })),
+        );
+    }
+    row
+}
+
+/// One labelled form field. The value paints as the caller
+/// holds it; a tap asks for focus and the caller's text field
+/// edits. Focused fields wear the accent edge.
+#[allow(clippy::too_many_arguments)]
+fn form_field<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    value: &str,
+    placeholder: &'static str,
+    field: FieldId,
+    focused: Option<FieldId>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let empty = value.is_empty();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1_5))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(label),
+        )
+        .child(
+            div()
+                .id(id)
+                .min_h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .bg(colors.bg_search.gpui())
+                .border_1()
+                .border_color(if focused == Some(field) { colors.accent } else { colors.border }.gpui())
+                .cursor_pointer()
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(
+                            if empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                        )
+                        .child(if empty { placeholder.to_string() } else { value.to_string() }),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::FocusField(field), cx);
+                })),
+        )
+}
+
+/// A toggle row: label left, switch right, whole row tappable.
+fn toggle_row<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    div()
+        .id(id)
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_primary.gpui())
+                .child(label),
+        )
+        .child(
+            div()
+                .w(px(40.0))
+                .h(px(24.0))
+                .flex_none()
+                .relative()
+                .rounded_full()
+                .bg(if on { colors.accent } else { colors.bg_search }.gpui())
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(2.0))
+                        .left(px(if on { 18.0 } else { 2.0 }))
+                        .size(px(20.0))
+                        .rounded_full()
+                        .bg(colors.popup.gpui())
+                        .border_1()
+                        .border_color(colors.hairline.gpui()),
+                ),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
+/// The native empty state: centred title over its caption,
+/// nothing else, centred in the space it is given.
+fn empty_state(theme: Theme, glyph: &'static str, title: String, body: String) -> Div {
+    let colors = theme.colors;
+    div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s2))
+        .px(px(theme.spacing.s6))
+        .py(px(theme.spacing.s6))
+        .child(
+            div()
+                .size(px(64.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.headline1))
+                .child(glyph),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .text_color(colors.text_primary.gpui())
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(body),
+        )
+}
+
+/// An honest tile for pixels that are not there: loading,
+/// failed, not downloaded, or view-once. Never a fake image.
+fn tile_placeholder(theme: Theme, glyph: &'static str, label: &str, size: f32) -> Div {
+    let colors = theme.colors;
+    div()
+        .size(px(size))
+        .rounded(px(theme.radius.micro))
+        .bg(colors.bg_tile.gpui())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.heading))
+                .child(glyph),
+        )
+        .when(!label.is_empty(), |tile| {
+            tile.child(
+                div()
+                    .px(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(label.to_string()),
+            )
+        })
+}
+
+/// One image at an explicit size with loading and fallback
+/// placeholders, so layout never shifts when pixels land.
+/// The caller wraps galleries in `image_cache(retain_all(..))`
+/// so these share one scoped cache.
+fn sized_image(theme: Theme, source: &ImageSource, width: f32, height: f32, fit: ObjectFit) -> AnyElement {
+    let loading = theme;
+    let fallback = theme;
+    img(source.clone())
+        .w(px(width))
+        .h(px(height))
+        .object_fit(fit)
+        .with_loading(move || {
+            div()
+                .w(px(width))
+                .h(px(height))
+                .bg(loading.colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(loading.colors.text_secondary.gpui())
+                .child("\u{25a3}")
+                .into_any_element()
+        })
+        .with_fallback(move || {
+            div()
+                .w(px(width))
+                .h(px(height))
+                .bg(fallback.colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(fallback.colors.text_secondary.gpui())
+                .child("\u{2298}")
+                .into_any_element()
+        })
+        .into_any_element()
+}
+
+/// Panel header for the pickers: close control, title, and an
+/// optional trailing action the caller builds.
+fn panel_header<T: 'static>(
+    theme: Theme,
+    title: &'static str,
+    close: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    div()
+        .h(px(theme.layout.header))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(icon_button(theme, "media-panel-close", "\u{2715}", "Close", close, cx, on_action))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.heading))
+                .text_color(theme.colors.text_primary.gpui())
+                .child(title),
+        )
+}
+
+/// Error line under a form, danger ink, only while blocked
+/// for a reason worth saying before the tap.
+fn error_line(theme: Theme, error: Option<&'static str>) -> Div {
+    match error {
+        Some(error) => div()
+            .text_size(px(theme.type_scale.body2))
+            .text_color(theme.colors.danger.gpui())
+            .child(error),
+        None => div(),
+    }
+}
+
+// ----------------------------------------------------------------
+// Gallery render
+// ----------------------------------------------------------------
+
+/// Render the gallery: header, search, tabs with counts, then
+/// the grid or list for the open tab, with the item menu and
+/// viewer overlays on top when open. The caller places it as
+/// a panel column (per chat) or the main column (global); it
+/// never positions itself. Thumbnails decode through one
+/// scoped `image_cache(retain_all(scope.cache_id()))`.
+pub fn render_gallery<T: 'static>(
+    props: &GalleryProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let state = props.state;
+    let visible = state.visible(props.items);
+    let counts = state.counts(props.items);
+    let mut root = div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(theme.colors.bg_panel.gpui())
+        .text_color(theme.colors.text_primary.gpui())
+        .child(gallery_header(props, cx, on_action))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s3))
+                .child(search_field(
+                    theme,
+                    "media-gallery-search",
+                    &state.query,
+                    "Search media",
+                    FieldId::GallerySearch,
+                    SearchTarget::Gallery,
+                    cx,
+                    on_action,
+                )),
+        )
+        .child(gallery_tabs(props, counts, cx, on_action));
+    if state.selecting {
+        root = root.child(selection_bar(props, cx, on_action));
+    }
+    let body: AnyElement = if visible.is_empty() {
+        gallery_empty(props).into_any_element()
+    } else if state.tab.is_grid() {
+        gallery_grid(props, &visible, cx, on_action).into_any_element()
+    } else {
+        gallery_rows(props, &visible, cx, on_action).into_any_element()
+    };
+    root = root.child(
+        div()
+            .id("media-gallery-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(body),
+    );
+    let mut stack = div().size_full().relative().child(root);
+    if let Some(menu_id) = state.menu_for {
+        if let Some(item) = props.items.iter().find(|item| item.id == menu_id) {
+            stack = stack.child(item_menu(props, item, cx, on_action));
+        }
+    }
+    if let Some(viewer) = &state.viewer {
+        if let Some(item) = props.items.iter().find(|item| item.id == viewer.current) {
+            let strip: Vec<&MediaItem> = props
+                .items
+                .iter()
+                .filter(|item| state.scope.contains(item))
+                .filter(|item| item.kind.viewable() && !item.view_once)
+                .collect();
+            let viewer_props = ViewerProps {
+                theme,
+                state: viewer,
+                item,
+                strip: &strip,
+                width: props.width,
+                in_channel: props.in_channel,
+            };
+            stack = stack.child(
+                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(render_viewer(
+                    &viewer_props,
+                    cx,
+                    on_action,
+                )),
+            );
+        }
+    }
+    image_cache(retain_all(state.scope.cache_id())).child(stack).into_any_element()
+}
+
+fn gallery_header<T: 'static>(
+    props: &GalleryProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let subtitle = match &state.scope {
+        GalleryScope::Global => "Media, documents and links from all chats".to_string(),
+        GalleryScope::Chat { .. } => "Media, links and docs".to_string(),
+    };
+    div()
+        .h(px(theme.layout.header))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(icon_button(
+            theme,
+            "media-gallery-close",
+            "\u{2190}",
+            "Back",
+            MediaAction::CloseGallery,
+            cx,
+            on_action,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .child(state.scope.title().to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(subtitle),
+                ),
+        )
+        .when(!state.selecting, |header| {
+            header.child(text_button(
+                theme,
+                "media-gallery-select",
+                "Select",
+                MediaAction::EnterSelection,
+                cx,
+                on_action,
+            ))
+        })
+}
+
+fn gallery_tabs<T: 'static>(
+    props: &GalleryProps<'_>,
+    counts: TabCounts,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let tabs: Vec<AnyElement> = GalleryTab::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, tab)| {
+            let tab = *tab;
+            let active = props.state.tab == tab;
+            div()
+                .id(("media-gallery-tab", index))
+                .flex_1()
+                .h(px(TAB_H))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(theme.spacing.half))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                        .text_color(if active { colors.text_primary } else { colors.text_secondary }.gpui())
+                        .child(format!("{} ({})", tab.label(), counts.of(tab))),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(2.0))
+                        .bg(if active { colors.accent } else { colors.border }.gpui()),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SelectTab(tab), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div().px(px(theme.spacing.s4)).flex().children(tabs)
+}
+
+fn selection_bar<T: 'static>(
+    props: &GalleryProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let count = props.state.selection.len();
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .bg(theme.colors.chip_active.gpui())
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.body2))
+                .child(format!("{count} selected")),
+        )
+        .child(text_button(
+            theme,
+            "media-selection-all",
+            "Select all",
+            MediaAction::SelectAllVisible,
+            cx,
+            on_action,
+        ))
+        .child(text_button(
+            theme,
+            "media-selection-forward",
+            "Forward",
+            MediaAction::ForwardSelection,
+            cx,
+            on_action,
+        ))
+        .child(text_button(
+            theme,
+            "media-selection-delete",
+            "Delete",
+            MediaAction::DeleteSelection,
+            cx,
+            on_action,
+        ))
+        .child(text_button(
+            theme,
+            "media-selection-clear",
+            "Cancel",
+            MediaAction::ClearSelection,
+            cx,
+            on_action,
+        ))
+}
+
+fn gallery_empty(props: &GalleryProps<'_>) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    if !state.query.trim().is_empty() {
+        return empty_state(
+            theme,
+            "\u{2315}",
+            format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
+            "Try a different search.".to_string(),
+        );
+    }
+    let global = matches!(state.scope, GalleryScope::Global);
+    let (title, body) = state.tab.empty(global);
+    let glyph = match state.tab {
+        GalleryTab::Photos => "\u{25a3}",
+        GalleryTab::Videos => "\u{25b6}",
+        GalleryTab::Documents => "\u{25a4}",
+        GalleryTab::Links => "\u{221e}",
+    };
+    empty_state(theme, glyph, title.to_string(), body.to_string())
+}
+
+fn gallery_grid<T: 'static>(
+    props: &GalleryProps<'_>,
+    visible: &[&MediaItem],
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let columns = grid_columns(props.width);
+    let cell = grid_cell(props.width, columns);
+    let rows: Vec<AnyElement> = visible
+        .chunks(columns)
+        .enumerate()
+        .map(|(row_index, chunk)| {
+            let cells: Vec<AnyElement> = chunk
+                .iter()
+                .enumerate()
+                .map(|(col_index, item)| {
+                    media_cell(props, item, cell, row_index * columns + col_index, cx, on_action)
+                        .into_any_element()
+                })
+                .collect();
+            div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+        })
+        .collect();
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .flex_col()
+        .gap(px(GRID_GAP))
+        .children(rows)
+}
+
+/// One grid cell: cover thumbnail, video play disc and
+/// duration, view-once lock with no content, selection ring,
+/// and the item menu control. A tap opens or toggles
+/// selection; the menu control is its own tap target so no
+/// action is right-click only.
+fn media_cell<T: 'static>(
+    props: &GalleryProps<'_>,
+    item: &MediaItem,
+    cell: f32,
+    index: usize,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let selected = state.selection.contains(&item.id);
+    let content: AnyElement = if item.view_once {
+        tile_placeholder(theme, "\u{26bf}", "View once", cell).into_any_element()
+    } else {
+        match (item.load, &item.thumb) {
+            (LoadState::Ready, Some(source)) => {
+                sized_image(theme, source, cell, cell, ObjectFit::Cover)
+            }
+            (LoadState::Loading, _) => {
+                tile_placeholder(theme, "\u{25a3}", "Loading", cell).into_any_element()
+            }
+            (LoadState::Failed, _) => {
+                tile_placeholder(theme, "\u{2298}", "Could not load", cell).into_any_element()
+            }
+            (LoadState::NotDownloaded, _) => {
+                tile_placeholder(theme, "\u{2193}", "Download", cell).into_any_element()
+            }
+            (LoadState::Ready, None) => {
+                tile_placeholder(theme, "\u{25a3}", item.kind.label(), cell).into_any_element()
+            }
+        }
+    };
+    let mut tile = div()
+        .id(("media-cell", index))
+        .size(px(cell))
+        .flex_none()
+        .relative()
+        .rounded(px(theme.radius.micro))
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .cursor_pointer()
+        .when(selected, |tile| tile.border_2().border_color(colors.accent.gpui()))
+        .child(content);
+    if let MediaKind::Video { duration_secs } = item.kind {
+        if !item.view_once {
+            tile = tile
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(cell / 2.0 - 20.0))
+                        .left(px(cell / 2.0 - 20.0))
+                        .size(px(40.0))
+                        .rounded_full()
+                        .bg(colors.modal_backdrop.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.popup.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .child("\u{25b6}"),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(theme.spacing.s1_5))
+                        .bottom(px(theme.spacing.s1))
+                        .px(px(theme.spacing.s1_5))
+                        .py(px(theme.spacing.half))
+                        .rounded(px(theme.radius.tiny))
+                        .bg(colors.modal_backdrop.gpui())
+                        .text_color(colors.popup.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(format_duration(duration_secs)),
+                );
+        }
+    }
+    if item.starred {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s1_5))
+                .bottom(px(theme.spacing.s1))
+                .text_color(colors.warning.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child("\u{2605}"),
+        );
+    }
+    if let Some(progress) = item.progress {
+        let fraction = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(0.0))
+                .bottom(px(0.0))
+                .w(px(cell * fraction))
+                .h(px(3.0))
+                .bg(colors.accent.gpui()),
+        );
+    }
+    if state.selecting {
+        tile = tile.child(
+            div()
+                .absolute()
+                .top(px(theme.spacing.s2))
+                .left(px(theme.spacing.s2))
+                .size(px(22.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(if selected { colors.accent } else { colors.popup }.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .text_color(colors.on_accent.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .when(selected, |disc| disc.child("\u{2713}")),
+        );
+    }
+    let id = item.id;
+    let selecting = state.selecting;
+    tile.child(
+        div()
+            .id(("media-cell-menu", index))
+            .absolute()
+            .top(px(theme.spacing.s1))
+            .right(px(theme.spacing.s1))
+            .size(px(28.0))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colors.modal_backdrop.gpui())
+            .text_color(colors.popup.gpui())
+            .cursor_pointer()
+            .child("\u{22ee}")
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::OpenItemMenu(id), cx);
+            })),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        if selecting {
+            on_action(this, MediaAction::ToggleSelect(id), cx);
+        } else {
+            on_action(this, MediaAction::OpenItem(id), cx);
+        }
+    }))
+}
+
+/// Document and link rows: icon disc, title over subtitle,
+/// menu control at the trailing edge.
+fn gallery_rows<T: 'static>(
+    props: &GalleryProps<'_>,
+    visible: &[&MediaItem],
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let global = matches!(props.state.scope, GalleryScope::Global);
+    let rows: Vec<AnyElement> = visible
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let (glyph, title, subtitle) = match &item.kind {
+                MediaKind::Document { name, size_bytes, page_count } => {
+                    let pages = page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
+                    ("\u{25a4}", name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
+                }
+                MediaKind::Link { url, title } => {
+                    let shown = if title.is_empty() { link_host(url).to_string() } else { title.clone() };
+                    ("\u{221e}", shown, url.clone())
+                }
+                kind => ("\u{25a3}", kind.label().to_string(), item.caption.clone()),
+            };
+            let meta = if global && !item.chat_name.is_empty() {
+                format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
+            } else {
+                format!("{} \u{b7} {}", item.sender, item.date_label)
+            };
+            let id = item.id;
+            let selecting = props.state.selecting;
+            let selected = props.state.selection.contains(&item.id);
+            div()
+                .id(("media-row", index))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .when(selected, |row| row.bg(colors.chip_active.gpui()))
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .size(px(theme.layout.avatar_header))
+                        .flex_none()
+                        .rounded(px(theme.radius.small))
+                        .bg(colors.bg_tile.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .child(glyph),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme.spacing.half))
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body2))
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(subtitle),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_faint.gpui())
+                                .child(meta),
+                        ),
+                )
+                .when(item.starred, |row| {
+                    row.child(div().text_color(colors.warning.gpui()).child("\u{2605}"))
+                })
+                .child(
+                    div()
+                        .id(("media-row-menu", index))
+                        .size(px(theme.layout.hit_target_min))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_secondary.gpui())
+                        .cursor_pointer()
+                        .hover(|style| style.bg(colors.bg_tile.gpui()))
+                        .child("\u{22ee}")
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, MediaAction::OpenItemMenu(id), cx);
+                        })),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if selecting {
+                        on_action(this, MediaAction::ToggleSelect(id), cx);
+                    } else {
+                        on_action(this, MediaAction::OpenItem(id), cx);
+                    }
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div().py(px(theme.spacing.s2)).flex().flex_col().children(rows)
+}
+
+/// The item context menu, anchored top-right of the gallery
+/// until the shell's anchored popover lands. Rows and gating
+/// are [`item_menu_rows`]; metrics are the context menu's.
+fn item_menu<T: 'static>(
+    props: &GalleryProps<'_>,
+    item: &MediaItem,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let rows: Vec<AnyElement> = item_menu_rows(item, props.in_channel)
+        .iter()
+        .enumerate()
+        .map(|(index, action)| {
+            let action = *action;
+            let id = item.id;
+            div()
+                .id(("media-item-menu-row", index))
+                .h(px(CONTEXT_ROW_H))
+                .px(px(theme.spacing.s4))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.micro))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(if action.danger() { colors.context_menu_danger } else { colors.text_primary }.gpui())
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.context_menu_hover().gpui()))
+                .child(action.label(item.starred))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::Item { id, action }, cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div()
+        .absolute()
+        .top(px(theme.layout.header))
+        .right(px(theme.spacing.s4))
+        .w(px(ITEM_MENU_W))
+        .py(px(CONTEXT_PAD_Y))
+        .flex()
+        .flex_col()
+        .bg(colors.context_menu.gpui())
+        .border_1()
+        .border_color(colors.hairline.gpui())
+        .rounded(px(theme.radius.panel))
+        .shadow_lg()
+        .children(rows)
+}
+
+// ----------------------------------------------------------------
+// Viewer render
+// ----------------------------------------------------------------
+
+/// Render the viewer overlay: scrim, sender header with the
+/// item actions, the stage (photo contain with zoom, video
+/// poster with play and seek), caption, and the thumbnail
+/// strip. Fills its parent; the caller renders it as the top
+/// layer and feeds Escape and arrows through [`ViewerState`]
+/// and [`GalleryState::escape`]. Its images scope their own
+/// `image_cache(retain_all("media-viewer"))`, nested inside
+/// the gallery cache when embedded, so closing the viewer
+/// drops the full-size decode.
+pub fn render_viewer<T: 'static>(
+    props: &ViewerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let item = props.item;
+    let viewable: Vec<MediaId> = props.strip.iter().map(|entry| entry.id).collect();
+    let position = state.position_in(&viewable).map_or(0, |index| index + 1);
+    let mut root = div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(colors.modal_backdrop.gpui())
+        .text_color(colors.popup.gpui());
+    if state.chrome {
+        root = root.child(viewer_header(props, position, cx, on_action));
+    }
+    root = root.child(viewer_stage(props, &viewable, cx, on_action));
+    if state.chrome {
+        if !item.caption.is_empty() && !item.view_once {
+            root = root.child(
+                div()
+                    .px(px(theme.spacing.s6))
+                    .py(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .child(item.caption.clone()),
+            );
+        }
+        root = root.child(viewer_strip(props, cx, on_action));
+    }
+    image_cache(retain_all("media-viewer")).child(root).into_any_element()
+}
+
+fn viewer_header<T: 'static>(
+    props: &ViewerProps<'_>,
+    position: usize,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let item = props.item;
+    let id = item.id;
+    let star = if item.starred { "\u{2605}" } else { "\u{2606}" };
+    div()
+        .h(px(theme.layout.header))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(icon_button(
+            theme,
+            "media-viewer-close",
+            "\u{2715}",
+            "Close",
+            MediaAction::ViewerClose,
+            cx,
+            on_action,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(item.sender.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .child(format!("{} \u{b7} {} of {}", item.date_label, position, props.strip.len())),
+                ),
+        )
+        .child(icon_button(
+            theme,
+            "media-viewer-star",
+            star,
+            "Star",
+            MediaAction::Item { id, action: ItemAction::ToggleStar },
+            cx,
+            on_action,
+        ))
+        .when(!item.view_once, |header| {
+            header.child(icon_button(
+                theme,
+                "media-viewer-download",
+                "\u{2193}",
+                "Download",
+                MediaAction::Item { id, action: ItemAction::Download },
+                cx,
+                on_action,
+            ))
+        })
+        .when(!item.view_once && !props.in_channel, |header| {
+            header.child(icon_button(
+                theme,
+                "media-viewer-forward",
+                "\u{21aa}",
+                "Forward",
+                MediaAction::Item { id, action: ItemAction::Forward },
+                cx,
+                on_action,
+            ))
+        })
+        .child(icon_button(
+            theme,
+            "media-viewer-fullscreen",
+            "\u{26f6}",
+            "Fullscreen",
+            MediaAction::ViewerToggleFullscreen,
+            cx,
+            on_action,
+        ))
+}
+
+fn viewer_stage<T: 'static>(
+    props: &ViewerProps<'_>,
+    viewable: &[MediaId],
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let item = props.item;
+    let stage_w = (props.width * 0.86).max(240.0);
+    let stage_h = (stage_w * 0.72).max(200.0);
+    let media: AnyElement = if item.view_once {
+        tile_placeholder(theme, "\u{26bf}", "View once media opens in the chat.", stage_h)
+            .into_any_element()
+    } else {
+        match (item.load, item.viewer_source()) {
+            (LoadState::Ready, Some(source)) => {
+                let zoom = if matches!(item.kind, MediaKind::Photo) { state.zoom } else { 1.0 };
+                sized_image(theme, source, stage_w * zoom, stage_h * zoom, ObjectFit::Contain)
+            }
+            (LoadState::Loading, _) => {
+                tile_placeholder(theme, "\u{25a3}", "Loading", stage_h).into_any_element()
+            }
+            (LoadState::Failed, _) => {
+                let label = match item.kind {
+                    MediaKind::Video { .. } => "This video could not be loaded.",
+                    _ => "This photo could not be loaded.",
+                };
+                tile_placeholder(theme, "\u{2298}", label, stage_h).into_any_element()
+            }
+            (LoadState::NotDownloaded, _) => {
+                tile_placeholder(theme, "\u{2193}", "Download to view", stage_h).into_any_element()
+            }
+            (LoadState::Ready, None) => {
+                tile_placeholder(theme, "\u{25a3}", item.kind.label(), stage_h).into_any_element()
+            }
+        }
+    };
+    let mut stage = div()
+        .id("media-viewer-stage")
+        .flex_1()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .cursor_pointer()
+        .child(media)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, MediaAction::ViewerToggleChrome, cx);
+        }));
+    if state.has_previous(viewable) {
+        stage = stage.child(viewer_arrow(theme, true, cx, on_action));
+    }
+    if state.has_next(viewable) {
+        stage = stage.child(viewer_arrow(theme, false, cx, on_action));
+    }
+    if let Some(duration) = item.kind.duration_secs() {
+        if duration > 0 && !item.view_once {
+            stage = stage.child(viewer_transport(props, duration, cx, on_action));
+        }
+    }
+    if matches!(item.kind, MediaKind::Photo) && state.chrome {
+        stage = stage.child(
+            div()
+                .absolute()
+                .right(px(theme.spacing.s4))
+                .bottom(px(theme.spacing.s4))
+                .flex()
+                .gap(px(theme.spacing.s1))
+                .child(icon_button(
+                    theme,
+                    "media-viewer-zoom-out",
+                    "\u{2212}",
+                    "Zoom out",
+                    MediaAction::ViewerZoomOut,
+                    cx,
+                    on_action,
+                ))
+                .child(icon_button(
+                    theme,
+                    "media-viewer-zoom-reset",
+                    "\u{25ce}",
+                    "Reset zoom",
+                    MediaAction::ViewerZoomReset,
+                    cx,
+                    on_action,
+                ))
+                .child(icon_button(
+                    theme,
+                    "media-viewer-zoom-in",
+                    "\u{ff0b}",
+                    "Zoom in",
+                    MediaAction::ViewerZoomIn,
+                    cx,
+                    on_action,
+                )),
+        );
+    }
+    stage
+}
+
+fn viewer_arrow<T: 'static>(
+    theme: Theme,
+    previous: bool,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let arrow = div()
+        .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
+        .absolute()
+        .top(px(180.0))
+        .size(px(44.0))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme.colors.modal_backdrop.gpui())
+        .text_color(theme.colors.popup.gpui())
+        .text_size(px(theme.type_scale.headline1))
+        .cursor_pointer()
+        .child(if previous { "\u{2039}" } else { "\u{203a}" })
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(
+                this,
+                if previous { MediaAction::ViewerPrevious } else { MediaAction::ViewerNext },
+                cx,
+            );
+        }));
+    if previous {
+        arrow.left(px(theme.spacing.s4))
+    } else {
+        arrow.right(px(theme.spacing.s4))
+    }
+}
+
+/// Play, seek bar and time labels for video and GIF items.
+/// The bar paints the caller's position; taps on the step
+/// controls seek, since track bounds belong to the shell.
+fn viewer_transport<T: 'static>(
+    props: &ViewerProps<'_>,
+    duration: u32,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let track_w = (props.width * 0.7).max(200.0);
+    let filled = track_w * state.progress(duration);
+    div()
+        .absolute()
+        .left(px(theme.spacing.s6))
+        .right(px(theme.spacing.s6))
+        .bottom(px(theme.spacing.s4))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.panel))
+        .bg(colors.modal_backdrop.gpui())
+        .child(icon_button(
+            theme,
+            "media-viewer-play",
+            if state.playing { "\u{23f8}" } else { "\u{25b6}" },
+            if state.playing { "Pause" } else { "Play" },
+            MediaAction::ViewerTogglePlay,
+            cx,
+            on_action,
+        ))
+        .child(icon_button(
+            theme,
+            "media-viewer-seek-back",
+            "\u{21ba}",
+            "Back 10 seconds",
+            MediaAction::ViewerSeekBy(-10),
+            cx,
+            on_action,
+        ))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .child(format_duration(state.position_secs.max(0.0) as u32)),
+        )
+        .child(
+            div()
+                .w(px(track_w))
+                .h(px(4.0))
+                .relative()
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.bg_search.gpui())
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .w(px(filled))
+                        .h(px(4.0))
+                        .rounded(px(theme.radius.hairline))
+                        .bg(colors.accent.gpui()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px((filled - 7.0).max(0.0)))
+                        .top(px(-5.0))
+                        .size(px(14.0))
+                        .rounded_full()
+                        .bg(colors.accent.gpui()),
+                ),
+        )
+        .child(div().text_size(px(theme.type_scale.caption)).child(format_duration(duration)))
+        .child(icon_button(
+            theme,
+            "media-viewer-seek-forward",
+            "\u{21bb}",
+            "Forward 10 seconds",
+            MediaAction::ViewerSeekBy(10),
+            cx,
+            on_action,
+        ))
+}
+
+fn viewer_strip<T: 'static>(
+    props: &ViewerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let thumb = 56.0;
+    let cells: Vec<AnyElement> = props
+        .strip
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let current = entry.id == props.state.current;
+            let content: AnyElement = match &entry.thumb {
+                Some(source) if !entry.view_once => {
+                    sized_image(theme, source, thumb, thumb, ObjectFit::Cover)
+                }
+                _ => tile_placeholder(theme, "\u{25a3}", "", thumb).into_any_element(),
+            };
+            let id = entry.id;
+            div()
+                .id(("media-viewer-strip", index))
+                .size(px(thumb))
+                .flex_none()
+                .rounded(px(theme.radius.micro))
+                .overflow_hidden()
+                .cursor_pointer()
+                .when(current, |cell| cell.border_2().border_color(colors.accent.gpui()))
+                .child(content)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::ViewerJump(id), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .gap(px(GRID_GAP))
+        .overflow_hidden()
+        .children(cells)
+}
+
+// ----------------------------------------------------------------
+// Attach and staged render
+// ----------------------------------------------------------------
+
+/// Render the attach menu as a floating surface. The caller
+/// anchors it above the composer attach button and owns
+/// dismissal; rows the chat disables paint faint and answer
+/// no click. Returns an empty element while closed.
+pub fn render_attach<T: 'static>(
+    props: &AttachProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    if !props.state.open {
+        return div();
+    }
+    let rows: Vec<AnyElement> = AttachKind::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| {
+            let kind = *kind;
+            let disabled = props.disabled.contains(&kind);
+            let highlighted = props.state.highlighted == Some(index);
+            let row = div()
+                .id(("media-attach-row", index))
+                .role(Role::Button)
+                .aria_label(kind.label())
+                .h(px(CONTEXT_ROW_H))
+                .px(px(theme.spacing.s4))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .rounded(px(theme.radius.micro))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(if disabled { colors.text_faint } else { colors.text_primary }.gpui())
+                .when(highlighted && !disabled, |row| row.bg(colors.menu_hover().gpui()))
+                .child(
+                    div()
+                        .size(px(theme.layout.hit_target_min))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colors.bg_tile.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.accent.gpui())
+                        .child(kind.glyph()),
+                )
+                .child(div().flex_1().child(kind.label()));
+            if disabled {
+                row.into_any_element()
+            } else {
+                row.cursor_pointer()
+                    .hover(|style| style.bg(colors.menu_hover().gpui()))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, MediaAction::Attach(kind), cx);
+                    }))
+                    .into_any_element()
+            }
+        })
+        .collect();
+    surface(theme)
+        .w(px(260.0))
+        .py(px(theme.layout.menu_pad_y))
+        .flex()
+        .flex_col()
+        .children(rows)
+}
+
+/// Render the staged tray above the composer: thumbnails
+/// with remove controls, the caption field, the view-once
+/// toggle when it applies, and Send. An empty tray renders
+/// nothing; staging itself is the caller's file flow.
+pub fn render_staged<T: 'static>(
+    props: &StagedProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    if props.items.is_empty() {
+        return div().into_any_element();
+    }
+    let tile = 72.0;
+    let tiles: Vec<AnyElement> = props
+        .items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let content: AnyElement = match &item.thumb {
+                Some(source) => sized_image(theme, source, tile, tile, ObjectFit::Cover),
+                None => tile_placeholder(theme, "\u{25a4}", item.kind.label(), tile).into_any_element(),
+            };
+            let id = item.id;
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s1))
+                .child(
+                    div()
+                        .relative()
+                        .size(px(tile))
+                        .rounded(px(theme.radius.small))
+                        .overflow_hidden()
+                        .bg(colors.bg_tile.gpui())
+                        .child(content)
+                        .child(
+                            div()
+                                .id(("media-staged-remove", index))
+                                .role(Role::Button)
+                                .aria_label("Remove attachment")
+                                .absolute()
+                                .top(px(theme.spacing.s1))
+                                .right(px(theme.spacing.s1))
+                                .size(px(22.0))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(colors.modal_backdrop.gpui())
+                                .text_color(colors.popup.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .cursor_pointer()
+                                .child("\u{2715}")
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, MediaAction::RemoveStaged(id), cx);
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(tile))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(item.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(item.size_label.clone()),
+                )
+                .into_any_element()
+        })
+        .collect();
+    let mut tray = surface(theme)
+        .p(px(theme.layout.popover_padding))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s3))
+        .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
+        .child(form_field(
+            theme,
+            "media-staged-caption",
+            "Caption",
+            props.caption,
+            "Add a caption\u{2026}",
+            FieldId::Caption,
+            if props.caption_focused { Some(FieldId::Caption) } else { None },
+            cx,
+            on_action,
+        ));
+    if view_once_offered(props.items) {
+        tray = tray.child(toggle_row(
+            theme,
+            "media-staged-view-once",
+            "View once",
+            props.items[0].view_once,
+            MediaAction::ToggleStagedViewOnce,
+            cx,
+            on_action,
+        ));
+    }
+    let send_label = if props.sending {
+        "Sending\u{2026}".to_string()
+    } else if props.items.len() == 1 {
+        "Send".to_string()
+    } else {
+        format!("Send {}", props.items.len())
+    };
+    tray.child(
+        div()
+            .flex()
+            .justify_end()
+            .child(pill_button(
+                theme,
+                "media-staged-send",
+                send_label,
+                !props.sending,
+                MediaAction::SendStaged,
+                cx,
+                on_action,
+            )),
+    )
+    .into_any_element()
+}
+
+// ----------------------------------------------------------------
+// Emoji, sticker and GIF picker render
+// ----------------------------------------------------------------
+
+/// Render the picker panel: tabs, search, then the open tab's
+/// grid. The caller anchors it above the composer. Sticker
+/// and GIF thumbnails scope one `image_cache(retain_all(..))`;
+/// the GIF tab is local only and says so in its empty state.
+pub fn render_picker<T: 'static>(
+    props: &PickerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let tabs: Vec<AnyElement> = PickerTab::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, tab)| {
+            let tab = *tab;
+            let active = state.tab == tab;
+            div()
+                .id(("media-picker-tab", index))
+                .role(Role::Button)
+                .aria_label(tab.label())
+                .aria_selected(active)
+                .flex_1()
+                .h(px(TAB_H))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(theme.spacing.half))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                        .text_color(if active { colors.text_primary } else { colors.text_secondary }.gpui())
+                        .child(tab.label()),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(2.0))
+                        .bg(if active { colors.accent } else { colors.border }.gpui()),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SelectPickerTab(tab), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let body: AnyElement = match state.tab {
+        PickerTab::Emoji => emoji_body(props, cx, on_action).into_any_element(),
+        PickerTab::Stickers => sticker_body(props, cx, on_action).into_any_element(),
+        PickerTab::Gifs => gif_body(props, cx, on_action).into_any_element(),
+    };
+    let panel = surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).flex().children(tabs))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .child(search_field(
+                    theme,
+                    "media-picker-search",
+                    &state.query,
+                    state.tab.search_hint(),
+                    FieldId::PickerSearch,
+                    SearchTarget::Picker,
+                    cx,
+                    on_action,
+                )),
+        )
+        .child(
+            div()
+                .id("media-picker-scroll")
+                .h(px(320.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .child(body),
+        );
+    image_cache(retain_all("media-picker")).child(panel).into_any_element()
+}
+
+fn emoji_body<T: 'static>(
+    props: &PickerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let categories: Vec<AnyElement> = EmojiCategory::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, category)| {
+            let category = *category;
+            let active = state.category == category && state.query.trim().is_empty();
+            div()
+                .id(("media-emoji-category", index))
+                .role(Role::Button)
+                .aria_label(category.label())
+                .aria_selected(active)
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(if active { colors.accent } else { colors.text_secondary }.gpui())
+                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(category.glyph())
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SelectEmojiCategory(category), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let tones: Vec<AnyElement> = SkinTone::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, tone)| {
+            let tone = *tone;
+            let active = state.skin_tone == tone;
+            div()
+                .id(("media-skin-tone", index))
+                .role(Role::Button)
+                .aria_label(tone.label())
+                .aria_selected(active)
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(theme.type_scale.body))
+                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(format!("\u{270b}{}", tone.modifier()))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SetSkinTone(tone), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let visible = state.visible_emoji(props.emojis);
+    let content: AnyElement = if visible.is_empty() {
+        let (title, body) = if !state.query.trim().is_empty() {
+            (
+                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
+                "Try a different search.".to_string(),
+            )
+        } else if state.category == EmojiCategory::Recent {
+            ("No recent emoji".to_string(), "Emoji you use will appear here.".to_string())
+        } else {
+            ("No emoji".to_string(), "No emoji in this category yet.".to_string())
+        };
+        empty_state(theme, "\u{263a}", title, body).into_any_element()
+    } else {
+        let cell = (props.width - theme.spacing.s4 * 2.0) / EMOJI_COLS as f32;
+        let rows: Vec<AnyElement> = visible
+            .chunks(EMOJI_COLS)
+            .enumerate()
+            .map(|(row_index, chunk)| {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, entry)| {
+                        let glyph = entry.glyph.clone();
+                        div()
+                            .id(("media-emoji-cell", row_index * EMOJI_COLS + col_index))
+                            .role(Role::Button)
+                            .aria_label(entry.name.clone())
+                            .size(px(cell))
+                            .flex_none()
+                            .rounded(px(theme.radius.small))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(theme.type_scale.headline1))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colors.bg_search.gpui()))
+                            .child(entry.glyph.clone())
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, MediaAction::PickEmoji(glyph.clone()), cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                div().flex().children(cells).into_any_element()
+            })
+            .collect();
+        div().px(px(theme.spacing.s4)).flex().flex_col().children(rows).into_any_element()
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1))
+                .overflow_hidden()
+                .children(categories),
+        )
+        .child(content)
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child("Skin tone"),
+                )
+                .children(tones),
+        )
+}
+
+fn sticker_body<T: 'static>(
+    props: &PickerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    if props.packs.is_empty() {
+        return empty_state(
+            theme,
+            "\u{25a3}",
+            "No stickers".to_string(),
+            "No sticker packs on this device.".to_string(),
+        );
+    }
+    let mut pack_row: Vec<AnyElement> = vec![pack_chip(
+        theme,
+        0,
+        "\u{2605}".to_string(),
+        "Favorites and recents".to_string(),
+        state.pack.is_none(),
+        None,
+        cx,
+        on_action,
+    )];
+    for (index, pack) in props.packs.iter().enumerate() {
+        let initial = pack
+            .name
+            .chars()
+            .next()
+            .map(|ch| ch.to_uppercase().to_string())
+            .unwrap_or_default();
+        pack_row.push(pack_chip(
+            theme,
+            index + 1,
+            initial,
+            pack.name.clone(),
+            state.pack == Some(index),
+            Some(index),
+            cx,
+            on_action,
+        ));
+    }
+    let visible = state.visible_stickers(props.packs);
+    let content: AnyElement = if visible.is_empty() {
+        let (title, body) = if !state.query.trim().is_empty() {
+            (
+                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
+                "Try a different search.".to_string(),
+            )
+        } else if state.pack.is_none() {
+            (
+                "No favorite stickers".to_string(),
+                "Stickers you favorite or send will appear here.".to_string(),
+            )
+        } else {
+            ("No stickers".to_string(), "This pack has no stickers yet.".to_string())
+        };
+        empty_state(theme, "\u{25a3}", title, body).into_any_element()
+    } else {
+        let cell = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
+            / STICKER_COLS as f32;
+        let rows: Vec<AnyElement> = visible
+            .chunks(STICKER_COLS)
+            .enumerate()
+            .map(|(row_index, chunk)| {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, sticker)| {
+                        let index = row_index * STICKER_COLS + col_index;
+                        let content: AnyElement = match &sticker.thumb {
+                            Some(source) => sized_image(theme, source, cell, cell, ObjectFit::Contain),
+                            None => tile_placeholder(theme, "\u{25a3}", &sticker.label, cell)
+                                .into_any_element(),
+                        };
+                        let id = sticker.id;
+                        div()
+                            .relative()
+                            .size(px(cell))
+                            .flex_none()
+                            .child(
+                                div()
+                                    .id(("media-sticker-cell", index))
+                                    .role(Role::Button)
+                                    .aria_label(sticker.label.clone())
+                                    .size(px(cell))
+                                    .rounded(px(theme.radius.small))
+                                    .overflow_hidden()
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                                    .child(content)
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        on_action(this, MediaAction::PickSticker(id), cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id(("media-sticker-favorite", index))
+                                    .role(Role::Button)
+                                    .aria_label(if sticker.favorite {
+                                        "Remove from favorites"
+                                    } else {
+                                        "Add to favorites"
+                                    })
+                                    .absolute()
+                                    .top(px(theme.spacing.s1))
+                                    .right(px(theme.spacing.s1))
+                                    .size(px(24.0))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(
+                                        if sticker.favorite { colors.warning } else { colors.text_faint }
+                                            .gpui(),
+                                    )
+                                    .text_size(px(theme.type_scale.caption))
+                                    .cursor_pointer()
+                                    .child(if sticker.favorite { "\u{2605}" } else { "\u{2606}" })
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        on_action(this, MediaAction::ToggleStickerFavorite(id), cx);
+                                    })),
+                            )
+                            .into_any_element()
+                    })
+                    .collect();
+                div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+            })
+            .collect();
+        div()
+            .px(px(theme.spacing.s4))
+            .flex()
+            .flex_col()
+            .gap(px(GRID_GAP))
+            .children(rows)
+            .into_any_element()
+    };
+    let pack_name = state
+        .pack
+        .and_then(|index| props.packs.get(index))
+        .map_or("Favorites and recents".to_string(), |pack| {
+            format!("{} \u{b7} {} stickers", pack.name, pack.stickers.len())
+        });
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .flex()
+                .gap(px(theme.spacing.s2))
+                .overflow_hidden()
+                .children(pack_row),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(pack_name),
+        )
+        .child(content)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pack_chip<T: 'static>(
+    theme: Theme,
+    index: usize,
+    glyph: String,
+    label: String,
+    active: bool,
+    pack: Option<usize>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let colors = theme.colors;
+    div()
+        .id(("media-sticker-pack", index))
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_selected(active)
+        .size(px(40.0))
+        .flex_none()
+        .rounded(px(theme.radius.small))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(if active { colors.accent } else { colors.text_secondary }.gpui())
+        .when(active, |chip| chip.bg(colors.chip_active.gpui()))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(glyph)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, MediaAction::SelectStickerPack(pack), cx);
+        }))
+        .into_any_element()
+}
+
+fn gif_body<T: 'static>(
+    props: &PickerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let visible = props.state.visible_gifs(props.gifs);
+    if visible.is_empty() {
+        let (title, body) = if !props.state.query.trim().is_empty() {
+            (
+                format!("No results for \u{201c}{}\u{201d}", props.state.query.trim()),
+                "Search covers GIFs on this device only.".to_string(),
+            )
+        } else {
+            (
+                "No GIFs yet".to_string(),
+                "GIFs you send or save will appear here.".to_string(),
+            )
+        };
+        return empty_state(theme, "\u{25b6}", title, body);
+    }
+    let cell_w = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32;
+    let cell_h = cell_w * 0.66;
+    let rows: Vec<AnyElement> = visible
+        .chunks(GIF_COLS)
+        .enumerate()
+        .map(|(row_index, chunk)| {
+            let cells: Vec<AnyElement> = chunk
+                .iter()
+                .enumerate()
+                .map(|(col_index, gif)| {
+                    let index = row_index * GIF_COLS + col_index;
+                    let content: AnyElement = match &gif.thumb {
+                        Some(source) => sized_image(theme, source, cell_w, cell_h, ObjectFit::Cover),
+                        None => div()
+                            .w(px(cell_w))
+                            .h(px(cell_h))
+                            .bg(colors.bg_tile.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(colors.text_secondary.gpui())
+                            .child("GIF")
+                            .into_any_element(),
+                    };
+                    let id = gif.id;
+                    div()
+                        .id(("media-gif-cell", index))
+                        .role(Role::Button)
+                        .aria_label(gif.label.clone())
+                        .relative()
+                        .w(px(cell_w))
+                        .h(px(cell_h))
+                        .flex_none()
+                        .rounded(px(theme.radius.small))
+                        .overflow_hidden()
+                        .bg(colors.bg_tile.gpui())
+                        .cursor_pointer()
+                        .child(content)
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(theme.spacing.s2))
+                                .bottom(px(theme.spacing.s1))
+                                .px(px(theme.spacing.s1_5))
+                                .py(px(theme.spacing.half))
+                                .rounded(px(theme.radius.tiny))
+                                .bg(colors.modal_backdrop.gpui())
+                                .text_color(colors.popup.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .child(format!("GIF \u{b7} {}", format_duration(gif.duration_secs))),
+                        )
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, MediaAction::PickGif(id), cx);
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+            div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+        })
+        .collect();
+    div()
+        .px(px(theme.spacing.s4))
+        .flex()
+        .flex_col()
+        .gap(px(GRID_GAP))
+        .children(rows)
+}
+
+// ----------------------------------------------------------------
+// Location and contact render
+// ----------------------------------------------------------------
+
+/// Render the location picker: place search, the map with its
+/// pin and zoom controls, place name, coordinates, results,
+/// and Send location. Tile failure keeps the pin working and
+/// says so, the egui picker's rule. The caller converts map
+/// taps to coordinates and applies [`LocationState::set_pin`].
+pub fn render_location<T: 'static>(
+    props: &LocationProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let map_w = props.width - theme.spacing.s4 * 2.0;
+    let map_h = map_w * 0.62;
+    let map_content: AnyElement = match (state.tiles, props.map) {
+        (TileState::Ready, Some(source)) => sized_image(theme, source, map_w, map_h, ObjectFit::Cover),
+        (TileState::Loading, _) => div()
+            .w(px(map_w))
+            .h(px(map_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(colors.text_secondary.gpui())
+            .child("Loading map\u{2026}")
+            .into_any_element(),
+        (TileState::Failed, _) => div()
+            .w(px(map_w))
+            .h(px(map_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(theme.spacing.s6))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child("Map tiles could not load. Check your connection; the pin still works.")
+            .into_any_element(),
+        (TileState::Ready, None) => div()
+            .w(px(map_w))
+            .h(px(map_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(colors.text_secondary.gpui())
+            .child("Tap the map to drop the pin, drag to move it.")
+            .into_any_element(),
+    };
+    let coordinates = match (state.latitude, state.longitude) {
+        (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
+        _ => "No pin yet".to_string(),
+    };
+    let results: AnyElement = if state.searching {
+        div()
+            .py(px(theme.spacing.s4))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child("Searching\u{2026}")
+            .into_any_element()
+    } else if let Some(error) = &state.error {
+        div()
+            .py(px(theme.spacing.s4))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.danger.gpui())
+            .child(error.clone())
+            .into_any_element()
+    } else if props.places.is_empty() {
+        if state.query.trim().is_empty() {
+            div().into_any_element()
+        } else {
+            div()
+                .py(px(theme.spacing.s4))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child("No places found.")
+                .into_any_element()
+        }
+    } else {
+        let rows: Vec<AnyElement> = props
+            .places
+            .iter()
+            .enumerate()
+            .map(|(index, place)| {
+                let selected = state.selected == Some(index);
+                div()
+                    .id(("media-place-row", index))
+                    .role(Role::Button)
+                    .aria_label(place.name.clone())
+                    .aria_selected(selected)
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s3))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.small))
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(colors.chip_active.gpui()))
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .size(px(theme.layout.avatar_header))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(colors.bg_tile.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(colors.accent.gpui())
+                            .child("\u{2316}"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme.spacing.half))
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.body2))
+                                    .child(place.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(place.address.clone()),
+                            ),
+                    )
+                    .when(!place.distance_label.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_faint.gpui())
+                                .child(place.distance_label.clone()),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, MediaAction::PickPlace(index), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        div().flex().flex_col().children(rows).into_any_element()
+    };
+    let panel = surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Location", MediaAction::CloseLocation, cx, on_action))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div().flex_1().child(search_field(
+                        theme,
+                        "media-location-search",
+                        &state.query,
+                        "Search places",
+                        FieldId::LocationSearch,
+                        SearchTarget::Location,
+                        cx,
+                        on_action,
+                    )),
+                )
+                .child(pill_button(
+                    theme,
+                    "media-location-search-run",
+                    "Search".to_string(),
+                    !state.searching,
+                    MediaAction::LocationSearch,
+                    cx,
+                    on_action,
+                )),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .relative()
+                        .w(px(map_w))
+                        .h(px(map_h))
+                        .rounded(px(theme.radius.panel))
+                        .overflow_hidden()
+                        .bg(colors.bg_tile.gpui())
+                        .child(map_content)
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(map_h / 2.0 - 18.0))
+                                .left(px(map_w / 2.0 - 18.0))
+                                .size(px(36.0))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(colors.accent.gpui())
+                                .text_color(colors.on_accent.gpui())
+                                .text_size(px(theme.type_scale.heading))
+                                .child("\u{2316}"),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .right(px(theme.spacing.s3))
+                                .bottom(px(theme.spacing.s3))
+                                .flex()
+                                .flex_col()
+                                .gap(px(theme.spacing.s1))
+                                .child(icon_button(
+                                    theme,
+                                    "media-location-zoom-in",
+                                    "\u{ff0b}",
+                                    "Zoom in",
+                                    MediaAction::LocationZoomBy(1),
+                                    cx,
+                                    on_action,
+                                ))
+                                .child(icon_button(
+                                    theme,
+                                    "media-location-zoom-out",
+                                    "\u{2212}",
+                                    "Zoom out",
+                                    MediaAction::LocationZoomBy(-1),
+                                    cx,
+                                    on_action,
+                                )),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(coordinates),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(format!("Zoom {}", state.zoom)),
+                ),
+        )
+        .child(
+            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
+                theme,
+                "media-location-name",
+                "Place name",
+                &state.name,
+                "Home, office, campus\u{2026}",
+                FieldId::LocationName,
+                None,
+                cx,
+                on_action,
+            )),
+        )
+        .child(div().px(px(theme.spacing.s4)).child(results))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s2))
+                .child(error_line(theme, if state.can_send() { None } else { state.validation_error() }))
+                .child(
+                    div().flex().justify_end().child(pill_button(
+                        theme,
+                        "media-location-send",
+                        "Send location".to_string(),
+                        state.can_send(),
+                        MediaAction::SendLocation,
+                        cx,
+                        on_action,
+                    )),
+                ),
+        );
+    image_cache(retain_all("media-location")).child(panel).into_any_element()
+}
+
+/// Render the contact picker: search, contact rows with
+/// selection discs, and the footer Send in multi mode. The
+/// empty state is the egui wording; contacts without a phone
+/// number never reach this list.
+pub fn render_contacts<T: 'static>(
+    props: &ContactProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let visible = state.visible(props.contacts);
+    let body: AnyElement = if visible.is_empty() {
+        if !state.query.trim().is_empty() {
+            empty_state(
+                theme,
+                "\u{2315}",
+                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
+                "Try a different search.".to_string(),
+            )
+            .into_any_element()
+        } else {
+            empty_state(
+                theme,
+                "\u{25cd}",
+                "No contacts".to_string(),
+                "No contacts with a phone number yet.".to_string(),
+            )
+            .into_any_element()
+        }
+    } else {
+        let rows: Vec<AnyElement> = visible
+            .iter()
+            .enumerate()
+            .map(|(index, contact)| {
+                let selected = state.selected.contains(&contact.id);
+                let initial = contact
+                    .name
+                    .chars()
+                    .next()
+                    .map(|ch| ch.to_uppercase().to_string())
+                    .unwrap_or_default();
+                let avatar: AnyElement = match &contact.avatar {
+                    Some(source) => sized_image(
+                        theme,
+                        source,
+                        theme.layout.avatar_list,
+                        theme.layout.avatar_list,
+                        ObjectFit::Cover,
+                    ),
+                    None => div()
+                        .size(px(theme.layout.avatar_list))
+                        .rounded_full()
+                        .bg(colors.bg_search.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .child(initial)
+                        .into_any_element(),
+                };
+                let id = contact.id;
+                div()
+                    .id(("media-contact-row", index))
+                    .role(Role::Button)
+                    .aria_label(contact.name.clone())
+                    .aria_selected(selected)
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2_5))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(colors.chip_active.gpui()))
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .size(px(theme.layout.avatar_list))
+                            .flex_none()
+                            .rounded_full()
+                            .overflow_hidden()
+                            .child(avatar),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme.spacing.half))
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.body))
+                                    .child(contact.name.clone()),
+                            )
+                            .when(!contact.subtitle.is_empty(), |block| {
+                                block.child(
+                                    div()
+                                        .overflow_hidden()
+                                        .truncate()
+                                        .text_size(px(theme.type_scale.body2))
+                                        .text_color(colors.text_secondary.gpui())
+                                        .child(contact.subtitle.clone()),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .size(px(24.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(if selected { colors.accent } else { colors.popup }.gpui())
+                            .border_1()
+                            .border_color(if selected { colors.accent } else { colors.hairline }.gpui())
+                            .text_color(colors.on_accent.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .when(selected, |disc| disc.child("\u{2713}")),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, MediaAction::ToggleContact(id), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        div().py(px(theme.spacing.s2)).flex().flex_col().children(rows).into_any_element()
+    };
+    let mut panel = surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Contact", MediaAction::CloseContacts, cx, on_action))
+        .child(
+            div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+                theme,
+                "media-contact-search",
+                &state.query,
+                "Search contacts",
+                FieldId::ContactSearch,
+                SearchTarget::Contact,
+                cx,
+                on_action,
+            )),
+        )
+        .child(
+            div()
+                .id("media-contact-scroll")
+                .h(px(360.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .child(body),
+        );
+    if state.multi {
+        let label = if state.selected.is_empty() {
+            "Send".to_string()
+        } else {
+            format!("Send {}", state.selected.len())
+        };
+        panel = panel.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s4))
+                .flex()
+                .justify_end()
+                .child(pill_button(
+                    theme,
+                    "media-contact-send",
+                    label,
+                    state.can_send(),
+                    MediaAction::SendContacts,
+                    cx,
+                    on_action,
+                )),
+        );
+    }
+    image_cache(retain_all("media-contacts")).child(panel).into_any_element()
+}
+
+// ----------------------------------------------------------------
+// Poll and event render
+// ----------------------------------------------------------------
+
+/// Render poll creation: question, option rows with remove
+/// controls, add option, allow multiple answers, the
+/// validation line and Send poll. The button rests disabled
+/// until the draft validates.
+pub fn render_poll<T: 'static>(
+    props: &PollProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let draft = props.draft;
+    let options: Vec<AnyElement> = draft
+        .options
+        .iter()
+        .enumerate()
+        .map(|(index, option)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div().flex_1().child(form_field(
+                        theme,
+                        ("media-poll-option", index),
+                        "Option",
+                        option,
+                        "Option",
+                        FieldId::PollOption(index),
+                        props.focused,
+                        cx,
+                        on_action,
+                    )),
+                )
+                .when(draft.options.len() > 2, |row| {
+                    row.child(icon_button(
+                        theme,
+                        ("media-poll-remove", index),
+                        "\u{2715}",
+                        "Remove option",
+                        MediaAction::PollRemoveOption(index),
+                        cx,
+                        on_action,
+                    ))
+                })
+                .into_any_element()
+        })
+        .collect();
+    let mut panel = surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Create poll", MediaAction::ClosePoll, cx, on_action))
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s3))
+                .child(form_field(
+                    theme,
+                    "media-poll-question",
+                    "Question",
+                    &draft.question,
+                    "Ask a question",
+                    FieldId::PollQuestion,
+                    props.focused,
+                    cx,
+                    on_action,
+                ))
+                .children(options),
+        );
+    if draft.options.len() < POLL_MAX_OPTIONS {
+        panel = panel.child(
+            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s2)).child(text_button(
+                theme,
+                "media-poll-add-option",
+                "Add option",
+                MediaAction::PollAddOption,
+                cx,
+                on_action,
+            )),
+        );
+    }
+    panel
+        .child(
+            div().px(px(theme.spacing.s4)).child(toggle_row(
+                theme,
+                "media-poll-multiple",
+                "Allow multiple answers",
+                draft.allow_multiple,
+                MediaAction::PollToggleMultiple,
+                cx,
+                on_action,
+            )),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s2))
+                .child(error_line(
+                    theme,
+                    if draft.can_send() { None } else { draft.validation_error() },
+                ))
+                .child(
+                    div().flex().justify_end().child(pill_button(
+                        theme,
+                        "media-poll-send",
+                        "Send poll".to_string(),
+                        draft.can_send(),
+                        MediaAction::SendPoll,
+                        cx,
+                        on_action,
+                    )),
+                ),
+        )
+        .text_color(colors.text_primary.gpui())
+}
+
+/// Render event creation: name, description, start and end
+/// date and time, location, link, allow extra guests, the
+/// validation line and Create event.
+pub fn render_event<T: 'static>(
+    props: &EventProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let draft = props.draft;
+    surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Create event", MediaAction::CloseEvent, cx, on_action))
+        .child(
+            div()
+                .id("media-event-scroll")
+                .max_h(px(520.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme.spacing.s3))
+                        .child(form_field(
+                            theme,
+                            "media-event-name",
+                            "Name",
+                            &draft.name,
+                            "Event name",
+                            FieldId::EventName,
+                            props.focused,
+                            cx,
+                            on_action,
+                        ))
+                        .child(form_field(
+                            theme,
+                            "media-event-description",
+                            "Description",
+                            &draft.description,
+                            "Add a description",
+                            FieldId::EventDescription,
+                            props.focused,
+                            cx,
+                            on_action,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(theme.spacing.s3))
+                                .child(div().flex_1().child(form_field(
+                                    theme,
+                                    "media-event-start-date",
+                                    "Start date",
+                                    &draft.start_date,
+                                    "YYYY-MM-DD",
+                                    FieldId::EventStartDate,
+                                    props.focused,
+                                    cx,
+                                    on_action,
+                                )))
+                                .child(div().flex_1().child(form_field(
+                                    theme,
+                                    "media-event-start-time",
+                                    "Start time",
+                                    &draft.start_time,
+                                    "Start HH:MM",
+                                    FieldId::EventStartTime,
+                                    props.focused,
+                                    cx,
+                                    on_action,
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(theme.spacing.s3))
+                                .child(div().flex_1().child(form_field(
+                                    theme,
+                                    "media-event-end-date",
+                                    "End date",
+                                    &draft.end_date,
+                                    "YYYY-MM-DD",
+                                    FieldId::EventEndDate,
+                                    props.focused,
+                                    cx,
+                                    on_action,
+                                )))
+                                .child(div().flex_1().child(form_field(
+                                    theme,
+                                    "media-event-end-time",
+                                    "End time",
+                                    &draft.end_time,
+                                    "End HH:MM (optional)",
+                                    FieldId::EventEndTime,
+                                    props.focused,
+                                    cx,
+                                    on_action,
+                                ))),
+                        )
+                        .child(form_field(
+                            theme,
+                            "media-event-location",
+                            "Location",
+                            &draft.location,
+                            "Add a location",
+                            FieldId::EventLocation,
+                            props.focused,
+                            cx,
+                            on_action,
+                        ))
+                        .child(form_field(
+                            theme,
+                            "media-event-link",
+                            "Link",
+                            &draft.link,
+                            "Add a link",
+                            FieldId::EventLink,
+                            props.focused,
+                            cx,
+                            on_action,
+                        ))
+                        .child(toggle_row(
+                            theme,
+                            "media-event-extra-guests",
+                            "Allow extra guests",
+                            draft.allow_extra_guests,
+                            MediaAction::EventToggleExtraGuests,
+                            cx,
+                            on_action,
+                        )),
+                ),
+        )
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s2))
+                .child(error_line(
+                    theme,
+                    if draft.can_create() { None } else { draft.validation_error() },
+                ))
+                .child(
+                    div().flex().justify_end().child(pill_button(
+                        theme,
+                        "media-event-create",
+                        "Create event".to_string(),
+                        draft.can_create(),
+                        MediaAction::CreateEvent,
+                        cx,
+                        on_action,
+                    )),
+                ),
+        )
+}
+
+// ----------------------------------------------------------------
+// Tests
+// ----------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: u64, kind: MediaKind) -> MediaItem {
+        let mut item = MediaItem::photo(id, "Alya", "Today");
+        item.kind = kind;
+        item
+    }
+
+    fn sample() -> Vec<MediaItem> {
+        let mut photo = item(1, MediaKind::Photo);
+        photo.chat = Some(ChatId(1));
+        photo.chat_name = "Alya".to_string();
+        photo.caption = "hero slice".to_string();
+        let mut video = item(2, MediaKind::Video { duration_secs: 65 });
+        video.chat = Some(ChatId(1));
+        let mut doc = item(
+            3,
+            MediaKind::Document { name: "report.pdf".to_string(), size_bytes: 2048, page_count: Some(4) },
+        );
+        doc.chat = Some(ChatId(2));
+        let mut link = item(
+            4,
+            MediaKind::Link { url: "https://example.com/a".to_string(), title: String::new() },
+        );
+        link.chat = Some(ChatId(2));
+        vec![photo, video, doc, link]
+    }
+
+    #[test]
+    fn gallery_filters_by_scope_tab_and_query() {
+        let items = sample();
+        let mut gallery = GalleryState::for_chat(ChatId(1), "Alya");
+        assert_eq!(gallery.visible(&items).len(), 1, "photos tab, one chat");
+        assert_eq!(gallery.counts(&items).total(), 2);
+        gallery.set_tab(GalleryTab::Videos);
+        assert_eq!(gallery.visible(&items)[0].id, MediaId(2));
+        let mut global = GalleryState::global();
+        assert_eq!(global.counts(&items).total(), 4);
+        global.set_tab(GalleryTab::Documents);
+        global.query = "REPORT".to_string();
+        assert_eq!(global.visible(&items).len(), 1, "query is case-insensitive");
+        global.query = "missing".to_string();
+        assert!(global.visible(&items).is_empty());
+    }
+
+    #[test]
+    fn selection_and_escape_unwind_one_layer_at_a_time() {
+        let items = sample();
+        let mut gallery = GalleryState::global();
+        gallery.toggle_select(MediaId(1));
+        assert!(gallery.selecting);
+        gallery.select_all_visible(&items);
+        assert_eq!(gallery.selection.len(), 1, "photos tab only");
+        gallery.menu_for = Some(MediaId(1));
+        assert!(gallery.escape(), "menu closes first");
+        assert!(gallery.selecting, "selection survives the menu");
+        assert!(gallery.escape(), "selection closes next");
+        assert!(!gallery.escape(), "nothing left to close");
+    }
+
+    #[test]
+    fn item_menu_gating_matches_the_egui_gallery() {
+        let mut photo = item(1, MediaKind::Photo);
+        let rows = item_menu_rows(&photo, false);
+        assert!(rows.contains(&ItemAction::Forward));
+        assert!(rows.contains(&ItemAction::Delete), "anyone's outside channels");
+        photo.view_once = true;
+        let rows = item_menu_rows(&photo, false);
+        assert!(!rows.contains(&ItemAction::Forward), "view-once never forwards");
+        assert!(!rows.contains(&ItemAction::Download), "view-once never downloads");
+        let rows = item_menu_rows(&item(2, MediaKind::Photo), true);
+        assert!(!rows.contains(&ItemAction::Forward), "channels carry no forward");
+        assert!(!rows.contains(&ItemAction::ToggleStar), "channels carry no star");
+        assert!(!rows.contains(&ItemAction::Delete), "not mine in a channel");
+    }
+
+    #[test]
+    fn viewer_walks_viewable_items_and_clamps() {
+        let items = sample();
+        let mut gallery = GalleryState::global();
+        assert_eq!(gallery.viewable_ids(&items), vec![MediaId(1), MediaId(2)]);
+        assert!(!gallery.open_viewer(&items[2]), "documents never enter the viewer");
+        assert!(gallery.open_viewer(&items[0]));
+        let viewable = gallery.viewable_ids(&items);
+        let viewer = gallery.viewer.as_mut().unwrap();
+        assert!(!viewer.previous(&viewable), "stops at the start");
+        assert!(viewer.next(&viewable));
+        assert!(!viewer.next(&viewable), "stops at the end");
+        viewer.seek_by(600, 65);
+        assert_eq!(viewer.position_secs, 65.0, "seek clamps to duration");
+        assert_eq!(viewer.progress(65), 1.0);
+        viewer.zoom_in();
+        assert!(viewer.zoom > 1.0);
+        for _ in 0..20 {
+            viewer.zoom_in();
+        }
+        assert_eq!(viewer.zoom, 4.0, "zoom clamps");
+    }
+
+    #[test]
+    fn attach_keyboard_skips_disabled_rows() {
+        let disabled = [AttachKind::Camera, AttachKind::Poll];
+        let mut attach = AttachState::default();
+        attach.open_first(&disabled);
+        assert_eq!(attach.highlighted, Some(0));
+        attach.handle_key(NavKey::Down, &disabled);
+        attach.handle_key(NavKey::Down, &disabled);
+        assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Audio);
+        assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Audio));
+        assert!(!attach.open, "picking closes");
+    }
+
+    #[test]
+    fn picker_filters_emoji_stickers_and_local_gifs() {
+        let emojis = vec![
+            EmojiEntry {
+                glyph: "\u{1f600}".to_string(),
+                name: "grinning face".to_string(),
+                category: EmojiCategory::SmileysPeople,
+                recent: true,
+            },
+            EmojiEntry {
+                glyph: "\u{2615}".to_string(),
+                name: "coffee".to_string(),
+                category: EmojiCategory::FoodDrink,
+                recent: false,
+            },
+        ];
+        let mut picker = PickerState::default();
+        assert_eq!(picker.visible_emoji(&emojis).len(), 1, "recents first");
+        picker.query = "coffee".to_string();
+        assert_eq!(picker.visible_emoji(&emojis).len(), 1, "query crosses categories");
+        picker.query.clear();
+        let packs = vec![StickerPack {
+            id: 1,
+            name: "Pack".to_string(),
+            stickers: vec![
+                StickerItem { id: 1, label: "wave".to_string(), thumb: None, favorite: true, recent: true },
+                StickerItem { id: 2, label: "nod".to_string(), thumb: None, favorite: false, recent: true },
+            ],
+        }];
+        assert_eq!(picker.visible_stickers(&packs).len(), 2, "favorite recent shows once");
+        let gifs = vec![
+            GifItem { id: 1, label: "old".to_string(), thumb: None, duration_secs: 2, recent: false },
+            GifItem { id: 2, label: "new".to_string(), thumb: None, duration_secs: 3, recent: true },
+        ];
+        assert_eq!(picker.visible_gifs(&gifs)[0].id, 2, "local recents first");
+    }
+
+    #[test]
+    fn location_pin_and_validation() {
+        let mut location = LocationState::new();
+        assert!(!location.can_send(), "no pin, no send");
+        assert!(!location.set_pin(91.0, 0.0), "latitude range");
+        assert!(!location.set_pin(f64::NAN, 0.0), "non-finite rejected");
+        assert!(location.set_pin(-1.2, 116.8));
+        assert!(location.can_send());
+        location.zoom_by(100);
+        assert_eq!(location.zoom, MAP_ZOOM_MAX);
+    }
+
+    #[test]
+    fn contact_selection_single_and_multi() {
+        let mut contacts = ContactState::default();
+        contacts.toggle(1);
+        contacts.toggle(2);
+        assert_eq!(contacts.selected, BTreeSet::from([2]), "single replaces");
+        contacts.multi = true;
+        contacts.toggle(1);
+        assert_eq!(contacts.selected.len(), 2);
+        contacts.toggle(1);
+        assert_eq!(contacts.selected.len(), 1, "multi toggles off");
+    }
+
+    #[test]
+    fn poll_draft_validation_and_option_cap() {
+        let mut poll = PollDraft::default();
+        assert!(!poll.can_send());
+        poll.question = "Ship it?".to_string();
+        poll.options = vec!["Yes".to_string(), "  ".to_string()];
+        assert!(!poll.can_send(), "one filled option is not a poll");
+        poll.options[1] = "No".to_string();
+        assert!(poll.can_send());
+        while poll.add_option() {}
+        assert_eq!(poll.options.len(), POLL_MAX_OPTIONS);
+        assert!(!poll.remove_option(POLL_MAX_OPTIONS), "out of range");
+    }
+
+    #[test]
+    fn event_draft_validation_and_date_math() {
+        let mut event = EventDraft::default();
+        assert_eq!(event.validation_error(), Some("An event needs a name."));
+        event.name = "Demo".to_string();
+        assert!(event.validation_error().is_some(), "start required");
+        event.start_date = "2026-12-31".to_string();
+        event.start_time = "23:30".to_string();
+        event.end_date = "2027-01-01".to_string();
+        event.end_time = "00:30".to_string();
+        assert!(event.can_create(), "end after start across the year edge");
+        event.end_date.clear();
+        assert!(!event.can_create(), "same-day end before start");
+        assert_eq!(
+            event_minutes("2026-12-10", "09:05"),
+            event_minutes("2026-12-10", "08:05").map(|minutes| minutes + 60)
+        );
+        assert_eq!(event_minutes("2026-13-01", "09:00"), None);
+        assert_eq!(event_minutes("2026-12-10", "24:00"), None);
+    }
+
+    #[test]
+    fn format_helpers_and_grid_geometry() {
+        assert_eq!(format_duration(65), "1:05");
+        assert_eq!(format_duration(3661), "1:01:01");
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(2048), "2.0 KB");
+        assert_eq!(link_host("https://example.com/a?b=1"), "example.com");
+        assert_eq!(grid_columns(376.0), 3, "drawer width is three columns");
+        assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
+        assert_eq!(grid_columns(f32::NAN), 3);
+        assert!(grid_cell(376.0, 3) > 120.0);
+    }
+
+    #[test]
+    fn view_once_offered_only_for_single_photo_or_video() {
+        let staged = |kind| StagedItem {
+            id: 1,
+            name: "file".to_string(),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+        };
+        assert!(view_once_offered(&[staged(StagedKind::Photo)]));
+        assert!(!view_once_offered(&[staged(StagedKind::Document)]));
+        assert!(!view_once_offered(&[staged(StagedKind::Photo), staged(StagedKind::Photo)]));
+        assert!(!view_once_offered(&[]));
+    }
+}
