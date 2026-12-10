@@ -4455,3 +4455,66 @@ Main and staging are never touched. PR #624 stays draft.
   before it reaches the adapter, which drops receipts
   for messages it does not hold yet, the same rule
   its delivery ticks already stand on.
+
+- Batch 27 call video lane (branch
+  `feat/gpui-callvideo27`, base `d69cd59`): remote call
+  video no longer drops at the adapter. The shared
+  `crates/video` gains `RawAuDecoder`, the raw Annex-B
+  twin of the demux-shaped `DecodeSession`: a fresh
+  session decodes only from a keyframe (the wire flag or
+  an IDR unit in the bytes), a damaged unit (no NAL
+  units, or the decoder rejects it) drops whole and the
+  session waits for the next keyframe to resync, and a
+  keyframe with a new SPS changes the frame measure,
+  each frame stating its own size. The egui stage ports
+  onto the same session and its private decoder copy
+  leaves with its `openh264` dependency. The port gains
+  `CallRemoteAu`; the live adapter forwards units whole
+  (a keyframe supersedes the units still queued, inter
+  units keep their reference chain, the queue caps at
+  90). The shell owns one decoder session per sender (a
+  sender change restarts it, the egui rule), decodes
+  into the stage frame or the named participant's tile
+  (one slot owns a frame, never two), and retires every
+  replaced, orphaned (roster departure), cleared
+  (remote camera off, preview off) and torn-down (call
+  ended, ended elsewhere, account reset) frame through
+  the same retired queue the video stages drain on the
+  next render, deduplicated so no atlas tile evicts
+  twice; a long call holds one stage tile. A decoded
+  frame is the honest proof of a participant's camera
+  standing (`video_on`, stage holder, remote-on), and
+  clearing frames clears the standing. Still honestly
+  unavailable, audited this lane and unchanged:
+  participant mute standings (the roster snapshot
+  carries neither mute nor camera; the mute mark never
+  paints from the wire), call history deletion (no
+  backend command; the clear stands locally for the
+  session), and frame orientation rotation (carried
+  whole on the port, not applied when painting, the
+  egui stage's standing limit). No call screen anatomy
+  changed and no new wording stands, so both locales
+  paint the same stage. Gate once on the lane box
+  (folk-upstash-callvideo27, vital-shad-98739, cloned
+  at the pushed lane head): clippy `--all-targets
+  -D warnings` clean for `video`, `gpui-app` with and
+  without `headless-shots`, and `app` (the egui port);
+  24 `video` tests passed (20 before, 4 new: Annex-B
+  parse, keyframe-first decode, damaged-unit resync,
+  resolution change over a synthetic fixture stream);
+  593 `gpui-app` tests passed in both configurations
+  (3 new: frame landing and retirement in calls, the
+  retire queue's dedupe in shell, access-unit
+  forwarding in live; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). `cargo fmt
+  --all --check` still flags two pre-existing
+  `shell.rs` hunks the lane does not touch (the GIF
+  pump and tile-visibility helpers) under the floating
+  stable rustfmt; every lane file is fmt-clean. Still
+  UNVERIFIED: a live call's remote
+  video against a real linked account (no QR scan or
+  call in this lane), the stage and tile frames in a
+  real GPU window (no call overlay shot stands yet,
+  the batch 27 surface map's A20), atlas eviction
+  across a long real call, and orientation on a phone
+  peer's stream.

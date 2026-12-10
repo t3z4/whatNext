@@ -1,8 +1,8 @@
 //! Received-video playback: a minimal MP4 (ISO-BMFF) demuxer for
 //! the H.264-in-MP4 shape WhatsApp sends, an OpenH264 decode
 //! session that turns access units into RGBA frames in
-//! presentation order, and the worker-thread player the viewer
-//! drives.
+//! presentation order, a raw Annex-B session for live call
+//! video, and the worker-thread player the viewer drives.
 //!
 //! The demuxer is deliberately small: it walks the box tree,
 //! reads the first `avc1` video track's sample tables, and hands
@@ -1143,6 +1143,124 @@ fn label_frame(pts: f64, yuv: &openh264::decoder::DecodedYUV) -> DecodedFrame {
     let mut rgba = vec![0u8; width * height * 4];
     yuv.write_rgba8(&mut rgba);
     DecodedFrame { pts, width: width as u32, height: height as u32, rgba }
+}
+
+/// One decoded raw access unit: RGBA pixels at the unit's
+/// own measure. A live stream carries no presentation
+/// timestamp the stage could use; the newest frame is the
+/// picture, so no `pts` stands here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The NAL unit types one Annex-B access unit carries, in
+/// stream order: start codes (`000001` or `00000001`) split
+/// the units, and each unit's first byte names its type in
+/// the low five bits. Bytes before the first start code and
+/// a trailing start code with no unit behind it name
+/// nothing. An empty result means the bytes are not an
+/// access unit at all.
+#[must_use]
+pub fn annex_b_nal_types(au: &[u8]) -> Vec<u8> {
+    let mut types = Vec::new();
+    let mut at = 0;
+    while at + 3 <= au.len() {
+        let start_code = if au[at..].starts_with(&[0, 0, 0, 1]) {
+            4
+        } else if au[at..].starts_with(&[0, 0, 1]) {
+            3
+        } else {
+            at += 1;
+            continue;
+        };
+        if let Some(header) = au.get(at + start_code) {
+            types.push(header & 0x1F);
+        }
+        at += start_code;
+    }
+    types
+}
+
+/// A raw Annex-B H.264 decode session for a live stream
+/// (the call stage): access units arrive already framed,
+/// with no demuxer and no timestamps, so this session is
+/// the demux-shaped [`DecodeSession`]'s live twin over the
+/// same decoder.
+///
+/// Lifecycle, the stage's rules stated once here: a fresh
+/// session decodes only from a keyframe (the wire flag or
+/// an IDR unit in the bytes), earlier units are dropped;
+/// a damaged unit (no NAL units, or the decoder rejects
+/// it) is dropped and the session waits for the next
+/// keyframe to resync, so a torn picture never presents
+/// and the caller keeps its last good frame; a keyframe
+/// carrying a new sequence parameter set changes the
+/// frame measure, and each [`RawFrame`] states its own.
+/// One session belongs to one sender: a sender change is
+/// a new session, because the new stream starts from its
+/// own configuration.
+pub struct RawAuDecoder {
+    decoder: Decoder,
+    /// No frame may present until a keyframe lands: true
+    /// at birth and after a damaged unit.
+    awaiting_keyframe: bool,
+}
+
+impl RawAuDecoder {
+    /// Opens a session.
+    ///
+    /// # Errors
+    /// [`VideoError::DecoderStartFailed`] when the decoder cannot start.
+    pub fn new() -> Result<Self, VideoError> {
+        let decoder = Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new())
+            .map_err(|_| VideoError::DecoderStartFailed)?;
+        Ok(Self { decoder, awaiting_keyframe: true })
+    }
+
+    /// Whether the session still waits for a keyframe
+    /// before any frame can present.
+    #[must_use]
+    pub fn awaiting_keyframe(&self) -> bool {
+        self.awaiting_keyframe
+    }
+
+    /// Feeds one access unit; returns the frame it
+    /// produced, when it produced one. `keyframe` is the
+    /// stream's own flag for the unit; an IDR unit in the
+    /// bytes counts the same. A unit that produces nothing
+    /// (dropped before the first keyframe, damaged, or
+    /// buffered by the decoder) returns `None` and is
+    /// never an error the caller must surface mid-call.
+    pub fn decode_au(&mut self, au: &[u8], keyframe: bool) -> Option<RawFrame> {
+        let nal_types = annex_b_nal_types(au);
+        if nal_types.is_empty() {
+            // Not an access unit: damaged in transit. The
+            // stream resyncs at its next keyframe.
+            self.awaiting_keyframe = true;
+            return None;
+        }
+        // NAL type 5 is the IDR slice a decoder can start
+        // or resync from.
+        let keyframe = keyframe || nal_types.contains(&5);
+        if self.awaiting_keyframe && !keyframe {
+            return None;
+        }
+        match self.decoder.decode(au) {
+            Ok(Some(yuv)) => {
+                self.awaiting_keyframe = false;
+                let frame = label_frame(0.0, &yuv);
+                Some(RawFrame { width: frame.width, height: frame.height, rgba: frame.rgba })
+            }
+            Ok(None) => None,
+            Err(_) => {
+                self.awaiting_keyframe = true;
+                None
+            }
+        }
+    }
 }
 
 // Audio decode
@@ -2602,5 +2720,97 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(player.current.is_none(), "no frame is presented for junk bytes");
+    }
+
+    /// The call-stage fixture: records of [u32 LE
+    /// length][u8 keyframe][Annex-B access unit], a real
+    /// H.264 encode of a test pattern (64x48 keyframe and
+    /// two inter units, then a 48x64 keyframe), so the
+    /// raw session decodes the same shape the wire
+    /// carries. Synthetic test data only; no surface
+    /// paints it.
+    const CALL_AU_FIXTURE: &[u8] = include_bytes!("testdata/call-au-fixture.h264");
+
+    fn call_au_fixture() -> Vec<(Vec<u8>, bool)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at + 5 <= CALL_AU_FIXTURE.len() {
+            let len = u32::from_le_bytes([
+                CALL_AU_FIXTURE[at],
+                CALL_AU_FIXTURE[at + 1],
+                CALL_AU_FIXTURE[at + 2],
+                CALL_AU_FIXTURE[at + 3],
+            ]) as usize;
+            let keyframe = CALL_AU_FIXTURE[at + 4] != 0;
+            let start = at + 5;
+            let Some(au) = CALL_AU_FIXTURE.get(start..start + len) else { break };
+            out.push((au.to_vec(), keyframe));
+            at = start + len;
+        }
+        out
+    }
+
+    #[test]
+    fn annex_b_parse_names_the_units_and_refuses_junk() {
+        let aus = call_au_fixture();
+        assert_eq!(aus.len(), 4, "the fixture carries four units");
+        // AUD, SPS, PPS, IDR on the keyframe; AUD and a
+        // coded slice on an inter unit.
+        assert_eq!(annex_b_nal_types(&aus[0].0), [9, 7, 8, 5]);
+        assert_eq!(annex_b_nal_types(&aus[1].0), [9, 1]);
+        assert!(annex_b_nal_types(b"not an access unit").is_empty());
+        assert!(annex_b_nal_types(&[]).is_empty());
+        assert!(annex_b_nal_types(&[0, 0, 0, 1]).is_empty(), "a bare start code names no unit");
+    }
+
+    #[test]
+    fn raw_session_starts_at_a_keyframe_and_decodes_inter_units() {
+        let aus = call_au_fixture();
+        let mut session = RawAuDecoder::new().expect("the decoder starts");
+        assert!(session.awaiting_keyframe());
+        // An inter unit first is undecodable and dropped,
+        // never a torn first picture.
+        assert_eq!(session.decode_au(&aus[1].0, aus[1].1), None);
+        let frame = session.decode_au(&aus[0].0, aus[0].1).expect("the keyframe decodes");
+        assert_eq!((frame.width, frame.height), (64, 48));
+        assert_eq!(frame.rgba.len(), 64 * 48 * 4);
+        assert!(!session.awaiting_keyframe());
+        let frame = session.decode_au(&aus[1].0, aus[1].1).expect("an inter unit decodes");
+        assert_eq!((frame.width, frame.height), (64, 48));
+    }
+
+    #[test]
+    fn raw_session_drops_a_damaged_unit_and_resyncs_at_the_next_keyframe() {
+        let aus = call_au_fixture();
+        let mut session = RawAuDecoder::new().expect("the decoder starts");
+        assert!(session.decode_au(&aus[0].0, true).is_some());
+        // Damaged in transit: no NAL units at all, then a
+        // truncated slice the decoder rejects. Neither
+        // crashes nor presents; the caller keeps its last
+        // good frame.
+        assert_eq!(session.decode_au(b"\xde\xad\xbe\xef", false), None);
+        assert!(session.awaiting_keyframe());
+        // Inter units after the damage wait for resync,
+        // even well-formed ones: their references are gone.
+        assert_eq!(session.decode_au(&aus[2].0, aus[2].1), None);
+        // The next keyframe resyncs, flag or IDR alike.
+        let frame = session.decode_au(&aus[0].0, false).expect("the IDR resyncs the session");
+        assert_eq!((frame.width, frame.height), (64, 48));
+        assert!(session.decode_au(&aus[1].0, aus[1].1).is_some(), "inter units flow again");
+    }
+
+    #[test]
+    fn raw_session_follows_a_resolution_change() {
+        let aus = call_au_fixture();
+        let mut session = RawAuDecoder::new().expect("the decoder starts");
+        let frame = session.decode_au(&aus[0].0, true).expect("the 64x48 keyframe decodes");
+        assert_eq!((frame.width, frame.height), (64, 48));
+        // A keyframe with a new SPS at another measure:
+        // the frame states its own size, so the stage
+        // repaints at the new aspect instead of stretching
+        // the old one.
+        let frame = session.decode_au(&aus[3].0, true).expect("the 48x64 keyframe decodes");
+        assert_eq!((frame.width, frame.height), (48, 64));
+        assert_eq!(frame.rgba.len(), 48 * 64 * 4);
     }
 }

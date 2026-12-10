@@ -86,10 +86,9 @@
 //!   files none, and a start the backend refuses on the
 //!   generic error answers `ActionFailed` instead of
 //!   leaving a pending adoption behind. Remote video
-//!   access units are the one dropped payload: no
-//!   H.264 decoder stands in this crate yet, so the
-//!   stage keeps the avatar tile; the local preview
-//!   frames ride through whole.
+//!   access units and the local preview frames ride
+//!   through whole to the stage; a keyframe supersedes
+//!   the units still queued behind it.
 //! * Voice notes carry their length, waveform and played
 //!   record on the port message; the archived `VoiceRef`
 //!   stays beside it for `FetchVoice`, view-once notes keep
@@ -3050,12 +3049,35 @@ impl LiveBackend {
                 self.pending.retain(|event| !matches!(event, PortEvent::CallPreviewFrame { .. }));
                 self.pending.push(PortEvent::CallPreviewFrame { rgba, width, height });
             }
-            WireEvent::CallVideoAu { .. } => {
-                // Encoded remote video: no H.264 decoder
-                // stands in this crate yet, so the frame
-                // is dropped and the participant keeps
-                // the avatar tile, never a fake face.
-                // Recorded in PARITY.md.
+            WireEvent::CallVideoAu { sender, data, keyframe, orientation } => {
+                // Remote video rides through whole to the
+                // stage's raw decoder session. A keyframe
+                // supersedes every unit still queued (the
+                // decoder resyncs from it, so the stale
+                // chain is worthless); inter units keep
+                // their chain, because each references the
+                // last. The queue is capped all the same:
+                // a shell that stopped draining must not
+                // grow it without bound, and units past the
+                // cap drop the way the wire drops under
+                // pressure, resyncing at the next keyframe.
+                const MAX_QUEUED_AUS: usize = 90;
+                if keyframe {
+                    self.pending.retain(|event| !matches!(event, PortEvent::CallRemoteAu { .. }));
+                }
+                let queued = self
+                    .pending
+                    .iter()
+                    .filter(|event| matches!(event, PortEvent::CallRemoteAu { .. }))
+                    .count();
+                if queued < MAX_QUEUED_AUS {
+                    self.pending.push(PortEvent::CallRemoteAu {
+                        sender,
+                        data,
+                        keyframe,
+                        orientation,
+                    });
+                }
             }
             WireEvent::CallLinkCreated { url, video } => {
                 self.pending.push(PortEvent::CallLinkCreated { url, video });
@@ -14290,5 +14312,38 @@ mod tests {
         // Dropping the adapter closes the command channel and
         // the supervised worker ends cleanly.
         drop(live);
+    }
+
+    #[test]
+    fn remote_access_units_ride_through_and_a_keyframe_supersedes_the_queue() {
+        let (mut live, _cmd_rx) = manual();
+        let au = |keyframe: bool, byte: u8| WireEvent::CallVideoAu {
+            sender: Some(DM.to_owned()),
+            data: vec![0, 0, 0, 1, byte],
+            keyframe,
+            orientation: 0,
+        };
+        // Inter units keep their chain: each references
+        // the last, so none may drop while queued.
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(false, 1));
+        let events = live.drain_events();
+        assert_eq!(events.len(), 3);
+        assert!(matches!(
+            &events[0],
+            PortEvent::CallRemoteAu { sender: Some(sender), keyframe: true, .. } if sender == DM
+        ));
+        // A keyframe supersedes every unit still queued:
+        // the decoder resyncs from it and the stale chain
+        // is worthless.
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 1));
+        let events = live.drain_events();
+        assert_eq!(events.len(), 2, "only the keyframe and its chain stand");
+        assert!(matches!(&events[0], PortEvent::CallRemoteAu { keyframe: true, .. }));
+        assert!(matches!(&events[1], PortEvent::CallRemoteAu { keyframe: false, .. }));
     }
 }
