@@ -2,7 +2,7 @@
 // warnings return once every surface is wired.
 #![allow(dead_code)]
 
-use gpui::{App, QuitMode};
+use gpui::{prelude::*, App, QuitMode};
 use std::time::Instant;
 
 mod a11y;

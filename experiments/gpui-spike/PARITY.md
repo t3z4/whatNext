@@ -36,3 +36,18 @@ Main and staging are never touched. PR #624 stays draft.
 - Keyboard focus order, accessibility role label state
 - Frame time, memory, startup, idle CPU, scroll benchmark
 - Unit tests for state transitions, no fake data as final
+
+## Progress log
+
+- Batch 1 (13 commits): theme, primitives, composer state, virtual
+  list, demo model, secondary surfaces. Gate: 78 tests, clippy clean,
+  release build 35 MB, virtual window query 57.8 ns.
+- Batch 2 (9 commits): chat list, conversation, composer view,
+  info drawer, platform state machines. Gate: 121 tests, clippy clean.
+- Batch 3 (8 commits): shell entity, deep settings, media and
+  pickers, connect and recovery, icon facade. Gate: 160 tests.
+- Batch 4: backend port, i18n EN/ID, accessibility, parity harness,
+  business surfaces, shell runs from main.
+- Still open: screenshot parity pairs, frame time on a real GPU
+  window, backend wiring to core/store, removing dead-code allowance,
+  moving the crate out of experiments into the workspace.
