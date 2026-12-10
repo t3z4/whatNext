@@ -1193,6 +1193,9 @@ impl Shell {
             }
             None => Vec::new(),
         };
+        // Full photo bytes for the rows about to paint, so
+        // image bubbles resolve past their thumbnails.
+        let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
         let new_len = rows.len();
         self.rows = Rc::new(rows);
         match refresh {
@@ -3516,8 +3519,9 @@ impl Shell {
     // -- media --------------------------------------------------------------
 
     /// Gallery items resolved from the backend messages:
-    /// photos, documents and links, newest first. Port
-    /// messages carry no pixels yet, so tiles paint their
+    /// photos, documents and links, newest first. Each
+    /// item takes its message's media payload, so tiles
+    /// with pixels paint them and the rest keep their
     /// placeholder; nothing is invented to fill them.
     fn media_items(&self) -> Vec<media::MediaItem> {
         let mut items = Vec::new();
@@ -3560,6 +3564,7 @@ impl Shell {
                 item.kind = kind;
                 item.starred = message.starred;
                 item.mine = matches!(message.sender, Sender::Me);
+                item.apply_message_media(&message);
                 items.push((message.sent_at, item));
             }
         }
@@ -5322,19 +5327,15 @@ impl Shell {
             InfoSubpage::Media(tab) => tab,
             _ => MediaTab::Media,
         };
-        let gallery_owned: Vec<(String, String)> = messages
+        let slice = info_dock::gallery_messages(&messages, tab);
+        let gallery_owned: Vec<(String, String)> = slice
             .iter()
-            .filter(|message| match tab {
-                MediaTab::Media => message.kind == MessageKind::Image,
-                MediaTab::Links => {
-                    message.kind == MessageKind::Text && message.body.contains("http")
-                }
-                MediaTab::Docs => message.kind == MessageKind::Document,
-            })
             .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))
             .collect();
         let gallery: Vec<GalleryItem<'_>> =
             gallery_owned.iter().map(|(title, subtitle)| GalleryItem { title, subtitle }).collect();
+        // Tile photos index-aligned with the gallery items.
+        let gallery_photos = info_dock::gallery_photos(&slice);
         let starred_owned: Vec<(String, String, String)> = messages
             .iter()
             .filter(|message| message.starred)
@@ -5363,6 +5364,7 @@ impl Shell {
         props.subpage = self.drawer_subpage;
         props.counts = counts;
         props.gallery_items = &gallery;
+        props.gallery_photos = &gallery_photos;
         props.starred = &starred;
         props.members = &members;
         props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();
