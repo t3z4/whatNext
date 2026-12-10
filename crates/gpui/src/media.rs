@@ -3863,11 +3863,7 @@ fn viewer_header<T: 'static>(
             false,
             ink,
             crate::status::s(
-                if props.state.fullscreen {
-                    "viewer.exit_fullscreen"
-                } else {
-                    "viewer.fullscreen"
-                },
+                if props.state.fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" },
                 props.locale,
             ),
             MediaAction::ViewerToggleFullscreen,
