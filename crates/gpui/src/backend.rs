@@ -2511,6 +2511,13 @@ struct DemoBusiness {
     own_profile: BusinessProfileState,
     categories: BusinessCategories,
     catalog: BusinessCatalog,
+    /// The one demo chat that is a business, stamped by
+    /// `from_model` against the roster's first direct chat;
+    /// its profile and catalog below are the customer-side
+    /// fixtures the info dock and catalog browsing paint.
+    chat_id: Option<ChatId>,
+    chat_profile: BusinessProfileState,
+    chat_catalog: BusinessCatalog,
     quick_replies: Vec<QuickReply>,
     orders: Vec<BusinessOrderSummary>,
     order_loads: BTreeMap<String, BusinessOrderLoad>,
@@ -2539,6 +2546,9 @@ impl DemoBusiness {
                 image: None,
             };
         let beans = product("demo-beans", "Demo Arabica Beans 200g", Some(85_000_000), "IN_STOCK");
+        let mug = product("demo-mug", "Demo Enamel Mug", Some(45_000_000), "IN_STOCK");
+        let mut hidden = product("demo-hidden", "Demo Hidden Item", Some(10_000_000), "IN_STOCK");
+        hidden.hidden = true;
         let cold_brew =
             product("demo-cold-brew", "Demo Cold Brew Bottle 250ml", Some(35_000_000), "IN_STOCK");
         Self {
@@ -2581,6 +2591,37 @@ impl DemoBusiness {
                     products: vec![beans.clone()],
                 }]),
                 products: vec![beans, cold_brew],
+                landed: true,
+                ..BusinessCatalog::default()
+            },
+            chat_id: None,
+            chat_profile: BusinessProfileState::Loaded(BusinessProfile {
+                description: "Demo shop profile. Browsing only in demo mode.".to_owned(),
+                email: Some("hello@demo-shop.example".to_owned()),
+                websites: vec!["https://demo-shop.example".to_owned()],
+                categories: vec![BusinessCategory {
+                    id: "demo-cat-bakery".to_owned(),
+                    name: "Bakery".to_owned(),
+                }],
+                address: Some("Jl. Demo No. 12, Balikpapan".to_owned()),
+                hours_timezone: Some("Asia/Makassar".to_owned()),
+                hours: vec![
+                    day("mon", "specific_hours", Some(540), Some(1260)),
+                    day("tue", "specific_hours", Some(540), Some(1260)),
+                    day("wed", "specific_hours", Some(540), Some(1260)),
+                    day("thu", "specific_hours", Some(540), Some(1260)),
+                    day("fri", "specific_hours", Some(540), Some(1260)),
+                    day("sat", "specific_hours", Some(540), Some(1260)),
+                    day("sun", "closed", None, None),
+                ],
+            }),
+            chat_catalog: BusinessCatalog {
+                collections: Some(vec![BusinessCollection {
+                    id: Some("demo-shop-picks".to_owned()),
+                    name: Some("Demo shop picks".to_owned()),
+                    products: vec![mug.clone()],
+                }]),
+                products: vec![mug, hidden],
                 landed: true,
                 ..BusinessCatalog::default()
             },
@@ -2678,6 +2719,7 @@ impl DemoBackend {
         if let Some(chat) =
             model.chats().iter().find(|chat| chat.kind == crate::model::ChatKind::Direct)
         {
+            business.chat_id = Some(chat.id);
             business.orders.push(BusinessOrderSummary {
                 chat_id: chat.id,
                 order_id: "demo-order-1".to_owned(),
@@ -4032,9 +4074,12 @@ impl BackendPort for DemoBackend {
     }
 
     fn business_profile(&self, chat_id: ChatId) -> BusinessProfileState {
-        // The demo roster holds no other business; say so
-        // as the fetched answer it is.
-        if self.model.chat(chat_id).is_some() {
+        // One labelled demo shop stands behind the first
+        // direct chat; every other chat answers the fetched
+        // non-business it is.
+        if self.business.chat_id == Some(chat_id) {
+            self.business.chat_profile.clone()
+        } else if self.model.chat(chat_id).is_some() {
             BusinessProfileState::NotBusiness
         } else {
             BusinessProfileState::Failed("That chat is no longer available.".to_owned())
@@ -4061,19 +4106,33 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
-    fn business_catalog(&self, _chat_id: Option<ChatId>) -> BusinessCatalog {
-        self.business.catalog.clone()
+    fn business_catalog(&self, chat_id: Option<ChatId>) -> BusinessCatalog {
+        match chat_id {
+            None => self.business.catalog.clone(),
+            Some(id) if self.business.chat_id == Some(id) => {
+                self.business.chat_catalog.clone()
+            }
+            // A chat with no demo shop has an empty catalog,
+            // landed: browsing it paints the empty state.
+            Some(_) => BusinessCatalog { landed: true, ..BusinessCatalog::default() },
+        }
     }
 
     fn request_business_catalog(
         &mut self,
-        _chat_id: Option<ChatId>,
+        chat_id: Option<ChatId>,
         _next: bool,
     ) -> BackendResult<()> {
+        if let Some(id) = chat_id {
+            self.require_chat(id)?;
+        }
         Ok(())
     }
 
-    fn request_business_collections(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+    fn request_business_collections(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
+        if let Some(id) = chat_id {
+            self.require_chat(id)?;
+        }
         Ok(())
     }
 
@@ -5387,7 +5446,29 @@ mod tests {
         assert!(catalog.landed);
         assert_eq!(catalog.products.len(), 2);
         assert_eq!(catalog.collections.as_ref().map(Vec::len), Some(1));
-        assert_eq!(backend.business_profile(ChatId(1)), BusinessProfileState::NotBusiness);
+        // The first direct chat is the labelled demo shop:
+        // its profile and catalog answer the customer-side
+        // reads, hidden item included for the browsing
+        // filter to drop; other chats are not businesses.
+        let orders_chat = backend.business_orders()[0].chat_id;
+        let BusinessProfileState::Loaded(shop) = backend.business_profile(orders_chat) else {
+            panic!("demo shop profile loads");
+        };
+        assert!(shop.description.contains("Demo shop"));
+        let shop_catalog = backend.business_catalog(Some(orders_chat));
+        assert!(shop_catalog.landed);
+        assert_eq!(shop_catalog.products.len(), 2);
+        assert!(shop_catalog.products.iter().any(|product| product.hidden));
+        assert_eq!(backend.business_catalog(Some(ChatId(999))).products.len(), 0);
+        assert!(backend.request_business_catalog(Some(ChatId(999)), false).is_err());
+        let other = backend
+            .model()
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == crate::model::ChatKind::Direct && chat.id != orders_chat)
+            .map(|chat| chat.id)
+            .expect("a second direct chat");
+        assert_eq!(backend.business_profile(other), BusinessProfileState::NotBusiness);
         assert_eq!(backend.verified_name(None), None);
         // A profile delta merges and settles at once.
         backend
