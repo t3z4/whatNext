@@ -17,8 +17,7 @@ impl App {
     /// The Keyboard shortcuts modal: the shared tinted
     /// backdrop over the app, a centered panel on the one
     /// centered-dialog shell (dialog radius, modal shadow,
-    /// popup fill) with the title, the two-column
-    /// scrollable row list (the Calls rows under their own
+    /// popup fill) with the title, the scrollable row list (the Calls rows under their own
     /// heading), and the green OK pill at the bottom right.
     /// It rises and fades on the modal spring like the rest
     /// of the dialog family. Clicking the backdrop or
@@ -97,17 +96,22 @@ impl App {
     }
 }
 
-/// How many columns the row block lays out at a body
-/// width: two at the reference dialog's width, one when
-/// the window is narrow enough that a half column would
-/// squeeze the label into its key caps (the minimum
-/// window leaves each column about 110 px, narrower than
-/// most labels plus their chord).
-fn shortcut_column_count(body_w: f32) -> usize {
-    if body_w < 560.0 {
-        1
-    } else {
+/// The narrowest dialog body that still carries two
+/// columns: below it a column is too narrow for the
+/// longest label beside its key caps (the Indonesian
+/// mark-as-unread label and its four caps need about
+/// 340 points), so the rows stack in one column in table
+/// order instead of painting over each other. The window
+/// minimum is 320 points wide, where two columns gave
+/// each row about 110 points.
+const TWO_COLUMN_MIN_W: f32 = 720.0;
+
+/// How many columns the row block lays out at `width`.
+fn shortcut_column_count(width: f32) -> usize {
+    if width >= TWO_COLUMN_MIN_W {
         2
+    } else {
+        1
     }
 }
 
@@ -116,56 +120,75 @@ fn shortcut_column_count(body_w: f32) -> usize {
 /// deal out across the columns one row at a time: even
 /// rows down the left column, odd rows down the right,
 /// and each visual row pairs a left entry with the right
-/// entry native puts next to it. At one column the rows
-/// keep table order top to bottom.
+/// entry native puts next to it. One column keeps the
+/// table order top to bottom.
 fn shortcut_columns(ui: &mut egui::Ui, t: core::theme::Tokens, rows: &[&Shortcut]) {
-    let count = shortcut_column_count(ui.available_width());
-    ui.columns(count, |cols| {
+    let columns = shortcut_column_count(ui.available_width());
+    ui.columns(columns, |cols| {
         for (i, shortcut) in rows.iter().enumerate() {
-            shortcut_row(&mut cols[i % count], t, shortcut);
+            shortcut_row(&mut cols[i % columns], t, shortcut);
         }
     });
 }
 
+/// One key cap's width for `part`, the chip formula the
+/// row paints with.
+fn chip_width(part: &str) -> f32 {
+    14.0 + part.chars().count() as f32 * 7.0
+}
+
+/// The full width of a chord's key caps, gaps included.
+fn chips_width(chord: &str) -> f32 {
+    let parts: Vec<&str> = chord.split('+').collect();
+    parts.iter().map(|part| chip_width(part)).sum::<f32>()
+        + 4.0 * parts.len().saturating_sub(1) as f32
+}
+
+/// Whether a row stacks its key caps under the label: the
+/// label and the caps together exceed the row, so side by
+/// side the caps would paint over the label's tail.
+fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
+    label_w + 12.0 + chips_width(chord) > row_w
+}
+
 /// One dialog row: the action label on the left, its key-cap
-/// chips right-aligned.
+/// chips right-aligned, or under the label when the row is
+/// too narrow for both. The row paints its text, so
+/// assistive tech gets the same label and chord from the
+/// widget info.
 fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) {
+    let label = crate::i18n::t(shortcut.label_key);
+    let label_w = ui.fonts_mut(|f| {
+        f.layout_no_wrap(label.clone(), FontId::proportional(13.5), egui::Color32::WHITE).size().x
+    });
     // The 12 px right inset keeps the key caps clear of the
     // dialog's scroll bar, which floats over the content's
     // right edge.
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
-        Sense::hover(),
-    );
-    // The key caps: one chip per chord part, laid out from
-    // the row's right edge backwards so the sequence reads
-    // left to right in chord order. Their total width is
-    // measured first so the label ellipsizes clear of them
-    // instead of painting underneath at narrow widths.
-    let parts: Vec<&str> = shortcut.chord.split('+').collect();
-    let chips_w: f32 =
-        parts.iter().map(|part| 14.0 + part.chars().count() as f32 * 7.0 + 4.0).sum();
-    let label = crate::widgets::ellipsize(
-        ui,
-        &crate::i18n::t(shortcut.label_key),
-        FontId::proportional(13.5),
-        (rect.width() - chips_w - 8.0).max(0.0),
-    );
+    let row_w = (ui.available_width() - 12.0).max(0.0);
+    let stacks = shortcut_row_stacks(row_w, label_w, shortcut.chord);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(row_w, if stacks { 68.0 } else { 45.0 }), Sense::hover());
+    let info = format!("{label}, {}", shortcut.chord);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, info.clone()));
+    let label_y = if stacks { rect.top() + 14.0 } else { rect.center().y };
+    let label = crate::widgets::ellipsize(ui, &label, FontId::proportional(13.5), row_w);
     ui.painter().text(
-        Pos2::new(rect.left(), rect.center().y),
+        Pos2::new(rect.left(), label_y),
         egui::Align2::LEFT_CENTER,
         label,
         FontId::proportional(13.5),
         rgb(t.text_primary),
     );
+    // The key caps: one chip per chord part, laid out from
+    // the row's right edge backwards so the sequence reads
+    // left to right in chord order.
+    let parts: Vec<&str> = shortcut.chord.split('+').collect();
+    let chips_y = if stacks { rect.bottom() - 18.0 } else { rect.center().y };
     let mut x = rect.right();
     for part in parts.iter().rev() {
-        let chip_w = 14.0 + part.chars().count() as f32 * 7.0;
+        let chip_w = chip_width(part);
         x -= chip_w;
-        let chip = egui::Rect::from_min_size(
-            Pos2::new(x, rect.center().y - 11.0),
-            Vec2::new(chip_w, 22.0),
-        );
+        let chip = egui::Rect::from_min_size(Pos2::new(x, chips_y - 11.0), Vec2::new(chip_w, 22.0));
         ui.painter().rect(
             chip,
             CornerRadius::same(5),
@@ -186,16 +209,26 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
 
 #[cfg(test)]
 mod tests {
-    use super::shortcut_column_count;
+    use super::{chips_width, shortcut_column_count, shortcut_row_stacks};
 
     #[test]
-    fn shortcut_columns_collapse_at_narrow_widths() {
-        // The minimum window leaves a body near 232 px:
-        // one column, so labels keep room beside their
-        // key caps. The reference width keeps two.
+    fn narrow_dialog_bodies_stack_in_one_column() {
+        // The 320 point window minimum leaves a 232 point
+        // dialog body; two columns there gave each row
+        // about 110 points, under the longest label alone.
         assert_eq!(shortcut_column_count(232.0), 1);
-        assert_eq!(shortcut_column_count(559.0), 1);
-        assert_eq!(shortcut_column_count(560.0), 2);
+        assert_eq!(shortcut_column_count(719.0), 1);
+        assert_eq!(shortcut_column_count(720.0), 2);
         assert_eq!(shortcut_column_count(824.0), 2);
+    }
+
+    #[test]
+    fn long_labels_stack_their_key_caps_underneath() {
+        // Four caps for the mark-as-unread chord, gaps
+        // included, beside a long label in a narrow row.
+        assert_eq!(chips_width("Ctrl+Alt+Shift+U"), 42.0 + 35.0 + 49.0 + 21.0 + 12.0);
+        assert!(shortcut_row_stacks(220.0, 180.0, "Ctrl+Alt+Shift+U"));
+        assert!(!shortcut_row_stacks(404.0, 180.0, "Ctrl+Alt+Shift+U"));
+        assert!(!shortcut_row_stacks(220.0, 60.0, "Escape"));
     }
 }

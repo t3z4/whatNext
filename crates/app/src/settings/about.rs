@@ -43,7 +43,7 @@ impl App {
     /// package installs get a link to the release page instead of a
     /// swap button, because the app cannot (and must not) overwrite
     /// files owned by the system package manager.
-    fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    pub(super) fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         use crate::update::UpdatePhase;
         let ctx = ui.ctx().clone();
         let (_, install_kind) = crate::update::install_location();
@@ -181,13 +181,11 @@ impl App {
                     // label column's cap, the widest a wrapped
                     // line can be.
                     let link_w = text_w(ui, &crate::i18n::t("about_page.release_page"), 15.0);
+                    let mut open_release_page = false;
                     let control = |ui: &mut egui::Ui| {
-                        super::link_action(
-                            ui,
-                            t,
-                            &crate::i18n::t("about_page.release_page"),
-                            &crate::update::release_page_url(),
-                        );
+                        if super::link_action(ui, t, &crate::i18n::t("about_page.release_page")) {
+                            open_release_page = true;
+                        }
                     };
                     if super::single_control_row_stacks(ui.available_width(), 120.0, link_w) {
                         row_with_stacked(
@@ -205,6 +203,10 @@ impl App {
                             &crate::i18n::t("about_page.system_package_body"),
                             control,
                         );
+                    }
+                    if open_release_page {
+                        let url = crate::update::release_page_url();
+                        crate::crash_ui::open_or_copy(self, ui, &url);
                     }
                 } else {
                     row_with(ui, t, &crate::i18n::t("about_page.update"), "", |ui| {
@@ -270,6 +272,7 @@ impl App {
         let repo = core::crash::GITHUB_REPO;
         let repo_url = format!("https://github.com/{repo}");
         let mut report_bug = false;
+        let mut open_repo = false;
         group_label(ui, t, &crate::i18n::t("about_page.app"));
         settings_card(ui, t, |ui| {
             // The mode label paints at natural width from
@@ -317,7 +320,9 @@ impl App {
             let title_w = text_w(ui, &crate::i18n::t("about_page.repository"), 15.0);
             let link_w = text_w(ui, &link_text, 15.0);
             let control = |ui: &mut egui::Ui| {
-                super::link_action(ui, t, &link_text, &repo_url);
+                if super::link_action(ui, t, &link_text) {
+                    open_repo = true;
+                }
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
                 super::row_stacked(ui, t, &crate::i18n::t("about_page.repository"), "", control);
@@ -388,6 +393,9 @@ impl App {
             });
         });
         built_with_and_legal(ui, t);
+        if open_repo {
+            crate::crash_ui::open_or_copy(self, ui, &repo_url);
+        }
         if report_bug {
             let url = core::crash::bug_issue_url();
             crate::crash_ui::open_or_copy(self, ui, &url);

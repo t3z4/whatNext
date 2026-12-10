@@ -666,10 +666,8 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
 /// system browser. The stock egui hyperlink wore the
 /// toolkit underline and a smaller default size beside
 /// the 15 pt row titles.
-pub(super) fn link_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, url: &str) {
-    if crate::widgets::text_action(ui, t, label, t.accent, crate::tokens::settings::ROW_SIZE) {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-    }
+pub(super) fn link_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) -> bool {
+    crate::widgets::text_action(ui, t, label, t.accent, crate::tokens::settings::ROW_SIZE)
 }
 
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
