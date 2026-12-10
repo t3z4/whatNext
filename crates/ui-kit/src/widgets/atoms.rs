@@ -27,8 +27,7 @@ pub fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
     // All-caps labels (the status panel's RECENT and
     // VIEWED, like native) carry overline tracking; a
     // mixed-case label keeps the body setting.
-    let caps = text.chars().any(char::is_alphabetic)
-        && !text.chars().any(char::is_lowercase);
+    let caps = text.chars().any(char::is_alphabetic) && !text.chars().any(char::is_lowercase);
     let tracking = if caps { crate::tokens::widgets::TRACKING_OVERLINE } else { 0.0 };
     ui.label(
         egui::RichText::new(text)

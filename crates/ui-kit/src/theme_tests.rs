@@ -309,7 +309,7 @@ fn roboto_digits_are_tabular() {
         })
     };
     let digit = width("0");
-    for d in "123456789" {
+    for d in "123456789".chars() {
         assert!(
             (width(&d.to_string()) - digit).abs() < 0.01,
             "digit {d} width {} vs 0 width {digit}",
