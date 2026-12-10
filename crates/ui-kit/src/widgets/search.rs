@@ -106,8 +106,13 @@ pub fn search_pill_sized(
                 let resp = ui.add_sized([search_width, 24.0], search);
                 let mut cleared = false;
                 if has_query {
-                    let (x_rect, x_resp) =
+                    let (x_rect, x_slot) =
                         ui.allocate_exact_size(Vec2::new(24.0, 24.0), Sense::click());
+                    // The slot stays 24 pt so the pill geometry
+                    // never moves; the hit rect expands to the
+                    // shared floor inside the 40 pt field.
+                    let grow = (widgets::HIT_TARGET_MIN - 24.0) / 2.0;
+                    let x_resp = ui.interact(x_rect.expand(grow), x_slot.id, Sense::click());
                     let hov =
                         crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
                     let press = crate::anim::press_scale_factor(
@@ -278,5 +283,79 @@ mod tests {
                 "query {query:?}: exact height, clear disc included"
             );
         }
+    }
+
+    /// The clear disc's slot is 24 pt of layout, but its
+    /// hit rect reaches the shared 32 pt floor: a click
+    /// 3 pt left of the slot (in the gap before it, inside
+    /// the expanded rect) still clears the query.
+    #[test]
+    fn clear_disc_answers_on_the_expanded_hit_rect() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        crate::theme::apply_visuals(&ctx, core::theme::Tokens::dark());
+        let t = core::theme::Tokens::dark();
+        let mut value = "hello".to_owned();
+        // Pill 408 wide at the origin: the clear slot ends
+        // at 392 (16 pt frame margin) and starts at 368.
+        let pos = egui::pos2(365.0, 20.0);
+        let frame = |ctx: &egui::Context, value: &mut String, events: Vec<egui::Event>| {
+            let mut out = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(800.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    let rect =
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(408.0, 100.0));
+                    let mut ui = egui::Ui::new(
+                        ctx.clone(),
+                        egui::Id::unique("hit-search-field"),
+                        egui::UiBuilder::new()
+                            .max_rect(rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    search_pill_sized(
+                        &mut ui,
+                        t,
+                        egui::Id::unique("hit-search-editor"),
+                        "Search",
+                        "Clear",
+                        value,
+                        408.0,
+                    );
+                },
+            );
+            out.textures_delta.clear();
+        };
+        frame(&ctx, &mut value, vec![]);
+        frame(
+            &ctx,
+            &mut value,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        frame(
+            &ctx,
+            &mut value,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+        );
+        assert!(value.is_empty(), "the expanded hit rect cleared the query");
     }
 }

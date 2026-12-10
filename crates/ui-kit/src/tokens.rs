@@ -86,6 +86,16 @@ pub mod widgets {
     pub const KEY_SUB_SIZE: f32 = 11.0;
     /// Search pill radius (20 pt; the pill is 40 pt tall).
     pub const SEARCH_PILL_RADIUS: u8 = 20;
+    /// Smallest pointer target a compact icon control
+    /// answers on (32 pt): the painted glyph and its slot
+    /// stay at the native 24 pt, the hit rect expands to
+    /// this floor without moving any layout.
+    pub const HIT_TARGET_MIN: f32 = 32.0;
+    /// Letter spacing for all-caps section labels (0.5 pt
+    /// at the 12 pt label step): caps set solid read
+    /// cramped, so the overline step carries its own
+    /// tracking instead of borrowing the body setting.
+    pub const TRACKING_OVERLINE: f32 = 0.5;
     /// Dialpad number field radius (10 pt, shipped).
     pub const DIALPAD_FIELD_RADIUS: u8 = 10;
     /// Switch thumb shadow, outer disc (black at 26).
@@ -107,6 +117,8 @@ mod tests {
         assert_eq!(widgets::DIALPAD_SUBTITLE_SIZE, 13.0);
         assert_eq!(widgets::KEY_SUB_SIZE, 11.0);
         assert_eq!(widgets::SEARCH_PILL_RADIUS, 20);
+        assert_eq!(widgets::HIT_TARGET_MIN, 32.0);
+        assert_eq!(widgets::TRACKING_OVERLINE, 0.5);
         assert_eq!(widgets::DIALPAD_FIELD_RADIUS, 10);
         assert_eq!(widgets::SWITCH_SHADOW_OUTER.a(), 26);
         assert_eq!(widgets::SWITCH_SHADOW_INNER.a(), 36);

@@ -24,9 +24,15 @@ pub const HAIRLINE_SOFT_ALPHA: u8 = 100;
 /// (the status panel uppercases, like native) and the air
 /// around the label.
 pub fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
+    // All-caps labels (the status panel's RECENT and
+    // VIEWED, like native) carry overline tracking; a
+    // mixed-case label keeps the body setting.
+    let caps = text.chars().any(char::is_alphabetic) && !text.chars().any(char::is_lowercase);
+    let tracking = if caps { crate::tokens::widgets::TRACKING_OVERLINE } else { 0.0 };
     ui.label(
         egui::RichText::new(text)
             .font(crate::theme::semibold(TEXT_LABEL))
+            .extra_letter_spacing(tracking)
             .color(rgb(t.text_secondary)),
     );
 }
@@ -182,6 +188,44 @@ mod tests {
         assert_eq!(line.0[1].x, 300.0, "the line runs to the section edge");
         assert_eq!(line.1.width, 1.0);
         assert_eq!(line.1.color.a(), HAIRLINE_SOFT_ALPHA);
+    }
+
+    /// All-caps section labels paint wider than the same
+    /// glyphs set solid: the overline tracking is real
+    /// letter spacing in the galley, not a comment.
+    #[test]
+    fn caps_section_label_carries_overline_tracking() {
+        let t = Tokens::dark();
+        let width = |text: &str| {
+            let (_, shapes) = run(300.0, |ui| section_label(ui, t, text));
+            shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    egui::Shape::Text(text_shape) => Some(text_shape.galley.size().x),
+                    _ => None,
+                })
+                .expect("the label paints one text shape")
+        };
+        let caps = width("RECENT");
+        let solid = {
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            let mut warm = ctx.run_pass(egui::RawInput::default(), |_| {});
+            warm.textures_delta.clear();
+            ctx.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    "RECENT".to_owned(),
+                    crate::theme::semibold(TEXT_LABEL),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+            })
+        };
+        assert!(
+            caps > solid + 2.0,
+            "caps label {caps} must exceed the solid setting {solid} by the tracking"
+        );
     }
 
     #[test]
