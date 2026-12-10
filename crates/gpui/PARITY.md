@@ -3641,3 +3641,59 @@ Main and staging are never touched. PR #624 stays draft.
   unmeasured), conversation and view-once video
   playback, the transport fullscreen control, and
   GPU-window compositing.
+
+- Batch 23 windows lane (branch
+  `ci/gpui-windows23-check`, base `5174e18`): the
+  Windows halves of the tray checkbox, ported from the
+  egui shell whole. Start at login now writes the
+  per-user Run key (`Software\Microsoft\Windows\
+  CurrentVersion\Run`, value name `whatNext`, the quoted
+  running executable), compare-first on enable and
+  delete-with-absence-is-success on disable, through the
+  same `sync_autostart` contract the Linux XDG entry and
+  macOS LaunchAgent already answer; the unsupported
+  error now stands only off Linux, macOS and Windows.
+  The tray renders on Windows through tray-icon 0.27
+  over Shell_NotifyIcon with its re-exported muda menu:
+  Open, separator, Quit in the standing labels, relabeled
+  in place on a language switch, the bundled plate mark
+  as the icon, the unread count in the tooltip through
+  the one platform title formatter, left click and
+  double click as Open with the menu on the context
+  click, and `hosted()` reading the icon's creation, the
+  egui backend's one liveness fact. The global event
+  handlers only forward picks into the action channel,
+  with no repaint wake: the egui shell wakes its frame
+  step because a hidden window may not run it, but this
+  window is never hidden (gpui-ce 0.2.2 still has no hide
+  API) and the shell's 200 ms Live poll timer drains the
+  channel regardless of input, so a pick lands within
+  one tick. The first `x86_64-pc-windows-gnu` check this
+  crate has had also fixed the two warnings it surfaced
+  at base: the unused `TrayState` import off Linux and
+  the notification click-waiter counter standing on
+  platforms where the clickable popup form does not
+  compile. Gate on the lane box (folk-upstash-win23,
+  well-shrew-21724, created for this lane, cloned at
+  `5174e18`, patch gzip sha256 verified identical local
+  and box before applying; the box needed the mingw-w64
+  cross toolchain and windres for gpui-ce's manifest
+  resource, plus cmake and the usual dev packages): fmt
+  clean, clippy `--all-targets -D warnings` clean with
+  and without `headless-shots`, 548 tests passed in both
+  configurations (no new tests: the ported code compiles
+  only behind `cfg(windows)`, which the Linux test run
+  cannot exercise; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and `cargo check -p
+  gpui-app --target x86_64-pc-windows-gnu` clean with no
+  unused or dead-code warnings, at base and with the
+  port. Still UNVERIFIED: every Windows runtime path.
+  No Windows machine ran this build, so the tray icon
+  appearing in the notification area, Open and Quit
+  from it, the tooltip and label updates, the Run value
+  landing and launching the app at sign-in, and the
+  protocol keys from batch 22 are compile-proven only,
+  not behavior-proven. The tray checkbox stays open:
+  macOS tray rendering remains an honest stub and
+  close-to-tray residence still waits on a gpui-ce
+  window hide API.

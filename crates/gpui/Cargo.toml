@@ -134,8 +134,9 @@ gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
 # D-Bus implementation, the same crate and major line the
 # egui app carries, so no native appindicator library is
 # needed. Linux only: the tray hosts this speaks to are
-# the Linux desktops'. The Windows and macOS tray-icon
-# backends are not ported yet (see src/desktop.rs).
+# the Linux desktops'. Windows carries tray-icon below;
+# the macOS tray-icon backend is not ported yet (see
+# src/desktop.rs).
 ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher host check.
@@ -147,10 +148,17 @@ zbus = "4"
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 directories = "6"
 
-# The Windows protocol registration (the whatNext://
-# scheme keys under Software\Classes), the same crate and
-# major line the egui app carries. gpui-ce's own
-# register_url_scheme is unimplemented on Windows in the
-# pinned 0.2.2, so the registry write is ours, as in egui.
+# System tray residence (notification area): the tauri-apps
+# tray crate over Shell_NotifyIcon, with its re-exported
+# muda menus, the same crate and major line the egui app
+# carries. Windows only here: Linux keeps ksni over D-Bus,
+# and the macOS tray-icon backend is not ported yet.
+# The registry writes: autostart (the per-user Run key)
+# and protocol self-registration (the Classes keys for
+# the link scheme), the same crate and major line the
+# egui app carries. gpui-ce's own register_url_scheme is
+# unimplemented on Windows in the pinned 0.2.2, so the
+# registry write is ours, as in egui.
 [target.'cfg(windows)'.dependencies]
+tray-icon = "0.27"
 winreg = "0.55"
