@@ -4150,3 +4150,17 @@ Main and staging are never touched. PR #624 stays draft.
   on a real GPU, atlas eviction timing on nav and
   close in a real window, and the autoplay toggle
   surviving a real relaunch of the linked app.
+  Gate on the lane box (novel-wolf-75013, resumed;
+  warm clone at `d05654a` plus the tile lane patch,
+  this lane patch gzip sha256
+  `c83eeb3960ab7d4ad2b6beb49f9358c6cfb18ea889b48c3664c4b9642fb3142a`
+  verified identical local and box, PARITY excluded
+  on the box since its tree predates the tile gate
+  record, key file hashes identical after the one
+  formatting fix): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app
+  with and without `headless-shots`, gpui-app 574
+  tests passed in both configurations (572 before,
+  2 new seam tests, the persistence round trip
+  extended in place; 1 ignored capture with the
+  feature, 2 ignored doc tests). Box paused after.
