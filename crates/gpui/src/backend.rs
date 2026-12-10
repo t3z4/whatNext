@@ -33,6 +33,9 @@
 //! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
+//! | status post / delete | wire `PostTextStatus` / `PostMediaStatus` / `DeleteStatus`, settled by their answer events; the audience is computed from the saved contacts and the privacy record |
+//! | status privacy / mute | wire `FetchStatusPrivacy` / `SetStatusPrivacy` / `SetStatusMute`, dispatch first and mirror only once the command left |
+//! | status media fetch | wire `FetchPhoto` / `FetchVideo` addressed to the broadcast, failed only re-asked by the retry gesture |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
@@ -75,9 +78,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::{
-    Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, Community,
-    CommunityId, DemoModel, Label, Message, MessageId, Settings, StatusId, StatusUpdate,
-    MAX_PINNED_CHATS,
+    Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, ChatKind,
+    Community, CommunityId, DemoModel, Label, Message, MessageId, Settings, StatusAudience,
+    StatusAudienceMode, StatusId, StatusKind, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 // ---------------------------------------------------------------------------
@@ -176,6 +179,33 @@ pub enum BackendEvent {
     OwnStatusChanged(StatusUpdate),
     /// An own status update was deleted or revoked.
     OwnStatusDeleted(StatusId),
+    /// A status post this shell made landed (the wire
+    /// `StatusPosted` / `StatusMediaPosted`): the update
+    /// stands in My status and the composer settles. An
+    /// own update arriving from another device is
+    /// [`BackendEvent::OwnStatusChanged`] instead, so it
+    /// never closes a composer it did not post from.
+    StatusPosted(StatusUpdate),
+    /// A status post this shell made was refused (the
+    /// wire `StatusPostFailed`), in user words; the
+    /// composer keeps its draft for a retry.
+    StatusPostFailed(String),
+    /// A delete of one of my statuses was refused (the
+    /// wire `StatusDeleteFailed`); the update stands and
+    /// the viewer speaks the failure.
+    StatusDeleteFailed { status_id: StatusId, message: String },
+    /// The status-privacy record or the saved-contact
+    /// set behind it changed: privacy readers repaint
+    /// from [`BackendPort::status_audience`] and
+    /// [`BackendPort::status_contacts`].
+    StatusAudienceChanged,
+    /// One author's status mute changed, by this shell's
+    /// write or confirmed from another device (the wire
+    /// `StatusMuteChanged`).
+    StatusAuthorMuteChanged { author_address: String, muted: bool },
+    /// One status update's media bytes landed or its
+    /// fetch failed; the viewer repaints from the feed.
+    StatusChanged(StatusUpdate),
     /// A channel's unread or mute state changed.
     ChannelUpdated(Channel),
     /// A community's unread state changed.
@@ -340,6 +370,40 @@ pub struct ContactCard {
     pub chat_id: ChatId,
     pub name: String,
     pub phone: String,
+}
+
+/// One contact the status audience picker offers: a
+/// direct-chat partner or a saved contact, the egui
+/// picker's set. `id` is the address the audience list
+/// stores (the canonical JID live, the roster name in
+/// demo); `chat_id` names the roster row when one
+/// stands, for the photo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusContactInfo {
+    pub id: String,
+    pub name: String,
+    pub chat_id: Option<ChatId>,
+}
+
+/// One media status post as the composer stages it: the
+/// bytes travel with the call, the way the wire
+/// `PostMediaStatus` carries them, with the JPEG
+/// thumbnail the receiving clients present (empty posts
+/// without a preview, never a fabricated one). An empty
+/// payload refuses before any dispatch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingStatusMedia {
+    /// A video when true, a photo when false; no other
+    /// kind posts as a status.
+    pub video: bool,
+    pub data: Vec<u8>,
+    pub mime: String,
+    /// Caption, may be empty.
+    pub caption: String,
+    /// JPEG thumbnail bytes, may be empty.
+    pub thumbnail: Vec<u8>,
+    /// Duration in seconds for a video; 0 unknown.
+    pub seconds: u32,
 }
 
 /// The event form's standing fields, as the attach draft
@@ -620,6 +684,121 @@ pub trait BackendPort {
     /// broadcast `ReactionFailed`. The default refuses.
     fn set_status_reaction(&mut self, _id: StatusId, _reaction: Option<char>) -> BackendResult<()> {
         Err(BackendError::Unsupported("status reaction"))
+    }
+
+    /// The contacts the status audience picker offers,
+    /// direct-chat partners first and saved contacts
+    /// after, the egui picker's set. The default is
+    /// empty: a port with no contact vocabulary paints
+    /// the honest empty picker.
+    fn status_contacts(&self) -> Vec<StatusContactInfo> {
+        Vec::new()
+    }
+
+    /// The standing status-privacy record, or `None`
+    /// while no audience has been observed yet, which is
+    /// not an all-contacts answer: the surface paints
+    /// the contacts default and the fetch below asks.
+    /// The demo record stands from the start.
+    fn status_audience(&self) -> Option<StatusAudience> {
+        None
+    }
+
+    /// Asks the account for its status privacy, once per
+    /// session until an answer stands (the egui
+    /// fetch-once rule; a state landing without the
+    /// audience keys asks the same way). The answer
+    /// lands as [`BackendEvent::StatusAudienceChanged`].
+    /// The default is a no-op: the record already stands.
+    fn fetch_status_privacy(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Writes the status-privacy record. The live
+    /// adapter sends the wire `SetStatusPrivacy` first
+    /// and mirrors mode, list and any named cross-post
+    /// flag only once the command has left, the egui
+    /// dispatch-first rule; the backend's answer
+    /// re-asserts the record it holds, so a rejected
+    /// change reconciles the mirror. A `None` flag
+    /// preserves the standing value. The default refuses.
+    fn set_status_privacy(
+        &mut self,
+        _mode: StatusAudienceMode,
+        _list: &[String],
+        _share_facebook: Option<bool>,
+        _share_instagram: Option<bool>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("status privacy"))
+    }
+
+    /// Posts a text status. The live adapter computes
+    /// the audience from the saved contacts and the
+    /// privacy record and sends the wire
+    /// `PostTextStatus`; the composer settles on
+    /// [`BackendEvent::StatusPosted`] or
+    /// [`BackendEvent::StatusPostFailed`], never on the
+    /// dispatch. An empty text or an empty audience
+    /// refuses before any dispatch, in the composer's
+    /// own wording. The demo backend files the post at
+    /// once and answers the same event. The default
+    /// refuses.
+    fn post_text_status(
+        &mut self,
+        _text: &str,
+        _background_argb: u32,
+        _font: u8,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("post status"))
+    }
+
+    /// Posts a photo or video status, the media half of
+    /// [`BackendPort::post_text_status`]: wire
+    /// `PostMediaStatus` live, settled by the same two
+    /// events, the posted update carrying the local bytes
+    /// until the post is redelivered with references.
+    /// The default refuses.
+    fn post_media_status(&mut self, _media: &OutgoingStatusMedia) -> BackendResult<()> {
+        Err(BackendError::Unsupported("post status"))
+    }
+
+    /// Deletes one of my own status updates. The live
+    /// adapter sends the wire `DeleteStatus` fanned out
+    /// to the audience the post itself used (the current
+    /// audience for a post from another device) and
+    /// removes nothing until `StatusDeleted` confirms
+    /// it; a refusal answers
+    /// [`BackendEvent::StatusDeleteFailed`] with the
+    /// update standing. The demo backend removes at
+    /// once. The default refuses.
+    fn delete_status(&mut self, _id: StatusId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete status"))
+    }
+
+    /// Mutes or unmutes one author's status updates by
+    /// address. The live adapter sends the wire
+    /// `SetStatusMute` first and flips the session
+    /// mirror only once the command has left, the egui
+    /// rule; the setting is account-level, so it follows
+    /// the user across devices. The default refuses.
+    fn set_status_author_muted(
+        &mut self,
+        _author_address: &str,
+        _muted: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("status mute"))
+    }
+
+    /// Starts (or, with `retry`, re-asks) the media byte
+    /// fetch for one status update: wire `FetchPhoto` /
+    /// `FetchVideo` addressed to the broadcast, once per
+    /// update, a failed fetch re-armed only by the retry
+    /// gesture. The answer lands on the update itself
+    /// with a [`BackendEvent::StatusChanged`]. The demo
+    /// data carries its bytes already, so the default
+    /// no-op is its whole answer.
+    fn fetch_status_media(&mut self, _id: StatusId, _retry: bool) -> BackendResult<()> {
+        Ok(())
     }
 
     fn channels(&self) -> Vec<Channel>;
@@ -1164,6 +1343,20 @@ impl DemoBackend {
             self.events.push(BackendEvent::ChatUpserted(chat.clone()));
         }
     }
+
+    /// The demo post gate: the audience the record
+    /// computes from the demo contacts must name
+    /// somebody, the composer's no-recipients refusal.
+    fn require_status_audience(&self) -> BackendResult<()> {
+        let contacts: Vec<String> =
+            self.status_contacts().into_iter().map(|contact| contact.id).collect();
+        if self.model.status_audience().recipients(&contacts).is_empty() {
+            return Err(BackendError::Invalid(
+                "Nobody to post to yet. Your status goes to your saved contacts.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl BackendPort for DemoBackend {
@@ -1564,6 +1757,101 @@ impl BackendPort for DemoBackend {
         }
         let _ = self.model.set_status_reaction(id, reaction);
         self.events.push(BackendEvent::StatusReactionChanged { status_id: id, reaction });
+        Ok(())
+    }
+
+    fn status_contacts(&self) -> Vec<StatusContactInfo> {
+        // The demo picker set: direct-chat partners under
+        // their roster names, the identity demo statuses
+        // and the audience list key on.
+        self.model
+            .chats()
+            .iter()
+            .filter(|chat| chat.kind == ChatKind::Direct)
+            .map(|chat| StatusContactInfo {
+                id: chat.name.clone(),
+                name: chat.name.clone(),
+                chat_id: Some(chat.id),
+            })
+            .collect()
+    }
+
+    fn status_audience(&self) -> Option<StatusAudience> {
+        Some(self.model.status_audience().clone())
+    }
+
+    fn set_status_privacy(
+        &mut self,
+        mode: StatusAudienceMode,
+        list: &[String],
+        share_facebook: Option<bool>,
+        share_instagram: Option<bool>,
+    ) -> BackendResult<()> {
+        self.model.set_status_audience(mode, list.to_vec(), share_facebook, share_instagram);
+        self.events.push(BackendEvent::StatusAudienceChanged);
+        Ok(())
+    }
+
+    fn post_text_status(
+        &mut self,
+        text: &str,
+        background_argb: u32,
+        font: u8,
+    ) -> BackendResult<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(BackendError::Invalid("Type a status first."));
+        }
+        self.require_status_audience()?;
+        let status = self.model.post_own_status(
+            StatusKind::Text { background_argb: Some(background_argb), font },
+            text.to_owned(),
+            None,
+            None,
+        );
+        self.events.push(BackendEvent::StatusPosted(status));
+        Ok(())
+    }
+
+    fn post_media_status(&mut self, media: &OutgoingStatusMedia) -> BackendResult<()> {
+        if media.data.is_empty() {
+            return Err(BackendError::Invalid("That file could not be read."));
+        }
+        self.require_status_audience()?;
+        let kind = if media.video {
+            StatusKind::Video { seconds: media.seconds }
+        } else {
+            StatusKind::Photo
+        };
+        let bytes: crate::model::PhotoBytes = std::sync::Arc::from(media.data.as_slice());
+        let thumbnail =
+            (!media.thumbnail.is_empty()).then(|| std::sync::Arc::from(media.thumbnail.as_slice()));
+        let status = self.model.post_own_status(
+            kind,
+            media.caption.trim().to_owned(),
+            Some(bytes),
+            thumbnail,
+        );
+        self.events.push(BackendEvent::StatusPosted(status));
+        Ok(())
+    }
+
+    fn delete_status(&mut self, id: StatusId) -> BackendResult<()> {
+        if !self.model.delete_own_status(id) {
+            return Err(BackendError::UnknownStatus(id));
+        }
+        self.events.push(BackendEvent::OwnStatusDeleted(id));
+        Ok(())
+    }
+
+    fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> BackendResult<()> {
+        if !self.model.set_status_author_muted(author_address, muted) {
+            return Err(BackendError::Invalid("That author has no status updates here."));
+        }
+        self.events.push(BackendEvent::StatusAuthorMuteChanged {
+            author_address: author_address.to_owned(),
+            muted,
+        });
         Ok(())
     }
 
@@ -2604,6 +2892,92 @@ mod tests {
         assert_eq!(snapshot.statuses().len(), 4);
         assert_eq!(snapshot.own_statuses().len(), 1);
         assert_eq!(snapshot.own_statuses()[0].id, own[0].id);
+    }
+
+    #[test]
+    fn demo_status_post_privacy_mute_and_delete() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // The picker set is the direct-chat partners; the
+        // record stands at the contacts default.
+        let contacts = backend.status_contacts();
+        assert!(contacts.iter().any(|contact| contact.name == "Alya Prameswari"));
+        assert_eq!(backend.status_audience().unwrap().mode, StatusAudienceMode::Contacts);
+        // A text post files in My status at once and
+        // answers the posted event; the feed is untouched.
+        backend.post_text_status("  Halo status  ", 0xff21_c063, 2).unwrap();
+        let events = backend.drain_events();
+        assert!(matches!(
+            &events[..],
+            [BackendEvent::StatusPosted(status)]
+                if status.caption == "Halo status"
+                    && status.kind
+                        == StatusKind::Text { background_argb: Some(0xff21_c063), font: 2 }
+        ));
+        assert_eq!(backend.own_statuses().len(), 2);
+        assert_eq!(backend.statuses().len(), 4);
+        // Empty text and an empty audience refuse.
+        assert!(matches!(
+            backend.post_text_status("   ", 0, 0),
+            Err(BackendError::Invalid("Type a status first."))
+        ));
+        backend.set_status_privacy(StatusAudienceMode::ShareWith, &[], None, Some(true)).unwrap();
+        assert!(backend.drain_events().contains(&BackendEvent::StatusAudienceChanged));
+        assert!(matches!(
+            backend.post_text_status("Halo", 0, 0),
+            Err(BackendError::Invalid(
+                "Nobody to post to yet. Your status goes to your saved contacts."
+            ))
+        ));
+        // Naming one contact reopens the post; the
+        // cross-post flag named earlier survives.
+        backend
+            .set_status_privacy(
+                StatusAudienceMode::ShareWith,
+                &["Alya Prameswari".to_owned()],
+                None,
+                None,
+            )
+            .unwrap();
+        let record = backend.status_audience().unwrap();
+        assert_eq!(record.list, vec!["Alya Prameswari".to_owned()]);
+        assert!(record.share_instagram);
+        backend.drain_events();
+        // A media post carries its bytes as the local copy.
+        backend
+            .post_media_status(&OutgoingStatusMedia {
+                video: false,
+                data: vec![0xff, 0xd8, 0xff, 1],
+                mime: "image/jpeg".to_owned(),
+                caption: "Foto".to_owned(),
+                thumbnail: vec![0xff, 0xd8, 0xff, 2],
+                seconds: 0,
+            })
+            .unwrap();
+        let own = backend.own_statuses();
+        assert_eq!(own.len(), 3);
+        assert_eq!(own[0].kind, StatusKind::Photo);
+        assert_eq!(own[0].media_bytes.as_deref(), Some(&[0xff, 0xd8, 0xff, 1][..]));
+        backend.drain_events();
+        // Mute flips the author's feed rows; an unknown
+        // author refuses.
+        backend.set_status_author_muted("Alya Prameswari", true).unwrap();
+        assert!(backend
+            .statuses()
+            .iter()
+            .filter(|status| status.author_address == "Alya Prameswari")
+            .all(|status| status.author_muted));
+        assert!(backend.set_status_author_muted("Nobody", true).is_err());
+        backend.drain_events();
+        // Delete removes an own update only.
+        let posted = own[0].id;
+        backend.delete_status(posted).unwrap();
+        assert_eq!(backend.drain_events(), vec![BackendEvent::OwnStatusDeleted(posted)]);
+        assert_eq!(backend.own_statuses().len(), 2);
+        assert_eq!(
+            backend.delete_status(StatusId(1)),
+            Err(BackendError::UnknownStatus(StatusId(1)))
+        );
     }
 
     #[test]

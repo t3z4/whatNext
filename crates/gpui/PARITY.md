@@ -1805,3 +1805,71 @@ Main and staging are never touched. PR #624 stays draft.
   account (no QR scan in this lane), the file picker,
   drop and place search in a real GPU window, and
   GPU-window compositing.
+- Batch 17 status wire lane (10 Dec 2026, branch
+  `feat/gpui-status17-wire`, base `3dbd3a9`): the Status
+  unavailable toasts became real actions over new port
+  vocabulary (`status_contacts`, `status_audience`,
+  `fetch_status_privacy`, `set_status_privacy`,
+  `post_text_status`, `post_media_status`,
+  `delete_status`, `set_status_author_muted`,
+  `fetch_status_media`, with `StatusPosted`,
+  `StatusPostFailed`, `StatusDeleteFailed`,
+  `StatusAudienceChanged`, `StatusAuthorMuteChanged`
+  and `StatusChanged` settlements), each following the
+  egui settlement rule. The port status update now
+  carries its kind whole (text background and font,
+  photo, video and voice lengths, typed labels), the
+  author address, media bytes, thumbnail, fetch state
+  and reaction tallies, and My status paints from
+  `own_statuses` instead of an empty list. Photos &
+  videos opens the platform file picker as a single
+  pick (the egui status picker's shape, a GIF posting
+  as a photo), stages the file in the composer with
+  its JPEG thumbnail made at preview fidelity, and
+  refuses a wrong kind or unreadable file inside the
+  composer in the catalog wording. Text and media
+  posts dispatch `PostTextStatus` / `PostMediaStatus`
+  with the audience the privacy record computes from
+  the saved contacts (contacts, except, share-with and
+  close friends, the list resolved across address
+  forms; an empty audience refuses in the composer's
+  no-recipients wording) and settle only on their
+  answer events, a failure keeping draft and staged
+  file for a retry; the posted media update carries
+  its local bytes. Status privacy fetches once per
+  session (`FetchStatusPrivacy`, also asked when a
+  privacy state lands without the audience keys) and
+  writes dispatch first (`SetStatusPrivacy`, cross-post
+  flags preserved unless named), the mirror following
+  only once the command left. Muting an author sends
+  `SetStatusMute` before the session mirror flips, and
+  a mute from another device lands through
+  `StatusMuteChanged`. Deleting an own status sends
+  `DeleteStatus` fanned out to the audience its post
+  used and removes nothing until `StatusDeleted`
+  confirms it. A shown media status starts its byte
+  fetch (`FetchPhoto` / `FetchVideo` addressed to the
+  broadcast), a failed fetch re-asks only on the retry
+  gesture, and the feed retry also re-asks the privacy
+  record beside the list refresh. Demo implements the
+  same actions locally with the same events. Still
+  honestly unavailable: a status reply's quoted send
+  (the port carries no quoted-send vocabulary yet, so
+  the viewer keeps its failure note), a staged video's
+  poster and probed duration (no demuxer stands behind
+  this shell yet, so the post states neither), status
+  viewers (no receipt vocabulary feeds the sheet yet),
+  and video playback on the viewer stage (the poster
+  paints). Gate on the lane box (folk-upstash-144,
+  discrete-escargot-08112, cloned at `44d771a`, patch
+  gzip sha256 verified on transfer, changed-file
+  sha256 verified identical local versus box after
+  formatting; folk-upstash-141 would not resume): fmt
+  clean, clippy `--all-targets -D warnings` clean with
+  and without `headless-shots`, 480 tests passed in
+  both configurations (1 ignored capture with the
+  feature), two of them new demo and live wire tests
+  for the status writes. Still UNVERIFIED: every new
+  live wire path against a real linked account (no QR
+  scan in this lane), the file picker and composer in
+  a real GPU window, and GPU-window compositing.
