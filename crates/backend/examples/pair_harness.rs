@@ -39,12 +39,12 @@ fn summarize(event: &BackendEvent) -> String {
         BackendEvent::MessageSent { .. } => "MessageSent".to_owned(),
         BackendEvent::Receipt { kind, .. } => format!("Receipt {kind:?}"),
         BackendEvent::ReactionUpdate { .. } => "ReactionUpdate".to_owned(),
-        BackendEvent::ReactionFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::ReactionFailed { .. } => "Failed".to_owned(),
         BackendEvent::StarFailed { .. } => "Failed".to_owned(),
         BackendEvent::PinFailed { .. } => "Failed".to_owned(),
         BackendEvent::StatusPosted { .. } => "StatusPosted".to_owned(),
         BackendEvent::CommunityCreated { .. } => "CommunityCreated".to_owned(),
-        BackendEvent::StatusPostFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::StatusPostFailed { .. } => "Failed".to_owned(),
         BackendEvent::PollVote { selected, .. } => {
             format!("PollVote {} option(s)", selected.len())
         }
@@ -78,12 +78,12 @@ fn summarize(event: &BackendEvent) -> String {
         }
         BackendEvent::MediaSaved { .. } => "MediaSaved".to_owned(),
         BackendEvent::PhotoBytes { bytes, .. } => format!("PhotoBytes {} bytes", bytes.len()),
-        BackendEvent::PhotoFetchFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::PhotoFetchFailed { .. } => "Failed".to_owned(),
         BackendEvent::VoiceBytes { bytes, .. } => format!("VoiceBytes {} bytes", bytes.len()),
-        BackendEvent::VoiceFetchFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::VoiceFetchFailed { .. } => "Failed".to_owned(),
         BackendEvent::VideoBytes { bytes, .. } => format!("VideoBytes {} bytes", bytes.len()),
         BackendEvent::VideoReady { .. } => "VideoReady".to_owned(),
-        BackendEvent::VideoFetchFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::VideoFetchFailed { .. } => "Failed".to_owned(),
         BackendEvent::TypingReceived { .. } => "TypingReceived".to_owned(),
         BackendEvent::PresenceReceived { .. } => "PresenceReceived".to_owned(),
         BackendEvent::GroupMembers { .. } => "GroupMembers".to_owned(),
