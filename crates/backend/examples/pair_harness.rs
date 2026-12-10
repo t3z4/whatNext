@@ -372,8 +372,7 @@ fn run_live(options: &Options, started: Instant) {
                     BackendEvent::Connected { .. } => {
                         if connected_at.is_none() {
                             connected_at = Some(Instant::now());
-                            send_requested =
-                                on_connected(&channels, options, &mut cases, saw_code);
+                            send_requested = on_connected(&channels, options, &mut cases, saw_code);
                         }
                     }
                     BackendEvent::MessageSent { .. } if send_requested => {
