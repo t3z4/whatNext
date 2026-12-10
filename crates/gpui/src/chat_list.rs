@@ -628,12 +628,18 @@ fn chat_row<T: 'static>(
     }))
 }
 
-/// The 49 pt initial disc. The fill is a deterministic pick from
-/// a muted palette by chat id, standing in for the profile photo
-/// (or the native default avatar) until photos land.
+/// The 49 pt initial disc, standing in for the profile photo
+/// (or the native default avatar) until photos land. The fill
+/// is the theme search rung with primary ink, the same neutral
+/// fallback the conversation header paints: WhatsApp assigns
+/// no per-contact color, so neither does this list, and no raw
+/// color lives outside the theme table.
+fn avatar_colors(theme: Theme) -> (Color, Color) {
+    (theme.colors.bg_search, theme.colors.text_primary)
+}
+
 fn avatar(theme: Theme, row: &RowData) -> Div {
-    const PALETTE: [u32; 6] = [0x00a884, 0x6b7c85, 0x7f66ff, 0xe91e63, 0xff8a00, 0x0097a7];
-    let fill = Color::opaque(PALETTE[row.id.0 as usize % PALETTE.len()]);
+    let (fill, ink) = avatar_colors(theme);
     let initial = row
         .name
         .chars()
@@ -649,7 +655,7 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
             .bg(fill.gpui())
             .text_size(px(theme.type_scale.dialog_title))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(Color::opaque(0xffffff).gpui())
+            .text_color(ink.gpui())
             .child(initial),
     )
 }
@@ -964,6 +970,16 @@ mod tests {
             time_label(model.now_minutes() - 24 * 60, model.now_minutes(), Locale::En),
             "Yesterday"
         );
+    }
+
+    #[test]
+    fn avatar_fallback_is_the_neutral_theme_rung() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let (fill, ink) = avatar_colors(theme);
+            assert_eq!(fill, theme.colors.bg_search);
+            assert_eq!(ink, theme.colors.text_primary);
+            assert_ne!(fill, theme.colors.bg_panel, "disc separates from the panel");
+        }
     }
 
     #[test]
