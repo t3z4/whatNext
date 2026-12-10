@@ -182,7 +182,7 @@ use backend::{
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, LabelAction, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
-    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, ReceiptKind,
+    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, ReceiptKind, VideoRef,
 };
 
 use crate::backend::{
@@ -192,14 +192,16 @@ use crate::backend::{
     BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
     BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
     CallWaitingUser, CommunityActionKind, ContactCard, ContactLookup, EventDraftFields,
-    InvitePreview, OutgoingMedia, OutgoingMediaKind, QuickReply, SearchHit,
+    InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, QuickReply, SearchHit,
+    StatusContactInfo,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
     ChannelPoll, ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter,
     ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
     Label, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings,
-    StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -280,6 +282,14 @@ fn same_call_jid(a: &str, b: &str) -> bool {
 /// [`minutes_in_zone`] for the device's local zone.
 fn minutes(unix_seconds: i64) -> i64 {
     minutes_in_zone(unix_seconds, local_zone())
+}
+
+/// The wall clock in unix seconds, for a post whose
+/// answer carries no timestamp of its own.
+fn now_unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// The inverse crossing for a form's wall-clock minutes:
@@ -423,6 +433,12 @@ struct MessageMeta {
 struct StatusEntry {
     status: StatusUpdate,
     author_jid: String,
+    /// The archived re-download references the wire
+    /// status carried, kept beside it the way message
+    /// photo references are kept, so the media fetch can
+    /// ask by reference once the session cache is gone.
+    photo_ref: Option<PhotoRef>,
+    video_ref: Option<VideoRef>,
 }
 
 struct ChannelEntry {
@@ -780,6 +796,35 @@ pub struct LiveBackend {
     /// the unseen badge.
     own_statuses: BTreeMap<String, StatusEntry>,
     muted_status_authors: HashSet<String>,
+    /// The saved contacts the backend's identity book
+    /// reported, canonical JID to saved name, replaced
+    /// whole on each report. The status audience base
+    /// set and the picker's saved half.
+    saved_contacts: BTreeMap<String, String>,
+    /// A saved contact's other address forms, each
+    /// naming its canonical JID, so an audience list
+    /// recorded in either form resolves to the person.
+    contact_alt_forms: HashMap<String, String>,
+    /// The status-privacy record as last adopted;
+    /// `None` while no audience has been observed, which
+    /// is not an all-contacts answer.
+    status_audience: Option<StatusAudience>,
+    /// The fetch-once mark: a `FetchStatusPrivacy`
+    /// already left this session, so a state landing
+    /// without the audience keys never re-asks in a loop.
+    status_privacy_asked: bool,
+    /// The audience the most recent post used, and each
+    /// posted update's own audience by wire id: a revoke
+    /// fans out to the audience its post used, the egui
+    /// `post_audiences` rule.
+    last_status_audience: Vec<String>,
+    status_post_audiences: HashMap<String, Vec<String>>,
+    /// The stage background of a text post in flight,
+    /// filed when its answer lands, and the staged media
+    /// of a media post in flight, whose bytes are the
+    /// posted update's local copy.
+    pending_status_bg_argb: u32,
+    pending_status_media: Option<OutgoingStatusMedia>,
     channels: BTreeMap<String, ChannelEntry>,
     communities: BTreeMap<String, Community>,
     /// Server-reported subgroup lists by community JID,
@@ -876,6 +921,14 @@ impl LiveBackend {
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
+            saved_contacts: BTreeMap::new(),
+            contact_alt_forms: HashMap::new(),
+            status_audience: None,
+            status_privacy_asked: false,
+            last_status_audience: Vec::new(),
+            status_post_audiences: HashMap::new(),
+            pending_status_bg_argb: 0,
+            pending_status_media: None,
             channels: BTreeMap::new(),
             communities: BTreeMap::new(),
             community_subgroups: BTreeMap::new(),
@@ -1321,12 +1374,87 @@ impl LiveBackend {
                 }
             }
             WireEvent::StatusReceived { status } => self.upsert_status(*status),
+            WireEvent::StatusPosted { text, message_id } => {
+                // The post joins My status under its
+                // protocol id with the stage background the
+                // composer picked; its audience is recorded
+                // for its revoke. The matching echo, when
+                // it lands, replaces this entry by id.
+                self.status_post_audiences
+                    .insert(message_id.clone(), self.last_status_audience.clone());
+                let id = self.ids().status(&message_id);
+                let status = StatusUpdate {
+                    id,
+                    author: "You".to_owned(),
+                    author_address: self.own_jid.clone(),
+                    kind: StatusKind::Text {
+                        background_argb: Some(self.pending_status_bg_argb),
+                        font: 0,
+                    },
+                    caption: text,
+                    media_bytes: None,
+                    thumbnail: None,
+                    media_fetch: StatusMediaFetch::Ready,
+                    reactions: Vec::new(),
+                    posted_at: minutes(now_unix_seconds()),
+                    seen: true,
+                    author_muted: false,
+                    own: true,
+                    my_reaction: None,
+                };
+                self.own_statuses.insert(
+                    message_id,
+                    StatusEntry {
+                        status: status.clone(),
+                        author_jid: self.own_jid.clone(),
+                        photo_ref: None,
+                        video_ref: None,
+                    },
+                );
+                self.pending.push(PortEvent::StatusPosted(status));
+            }
+            WireEvent::StatusMediaPosted { status } => {
+                // The post joins My status carrying the
+                // bytes just posted, the only copy the
+                // session view can show until redelivery
+                // brings references.
+                self.status_post_audiences
+                    .insert(status.id.clone(), self.last_status_audience.clone());
+                let local_bytes = self
+                    .pending_status_media
+                    .take()
+                    .map(|staged| -> PhotoBytes { std::sync::Arc::from(staged.data.as_slice()) });
+                let wire_id = status.id.clone();
+                self.upsert_status(*status);
+                if let Some(entry) = self.own_statuses.get_mut(&wire_id) {
+                    if entry.status.media_bytes.is_none() {
+                        entry.status.media_bytes = local_bytes;
+                        entry.status.media_fetch = StatusMediaFetch::Ready;
+                    }
+                    let snapshot = entry.status.clone();
+                    self.pending.push(PortEvent::StatusPosted(snapshot));
+                }
+            }
+            WireEvent::StatusPostFailed { message } => {
+                // The staged media stays with the shell's
+                // composer for a retry; only the in-flight
+                // copy here is dropped.
+                self.pending_status_media = None;
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::StatusPostFailed(message));
+            }
             WireEvent::StatusDeleted { message_id } => {
                 self.statuses.remove(&message_id);
+                self.status_post_audiences.remove(&message_id);
                 if self.own_statuses.remove(&message_id).is_some() {
                     let id = self.ids().status(&message_id);
                     self.pending.push(PortEvent::OwnStatusDeleted(id));
                 }
+            }
+            WireEvent::StatusDeleteFailed { message_id, message } => {
+                let id = self.ids().status(&message_id);
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::StatusDeleteFailed { status_id: id, message });
             }
             WireEvent::StatusMuteChanged { author_jid, muted } => {
                 if muted {
@@ -1339,6 +1467,22 @@ impl LiveBackend {
                         entry.status.author_muted = muted;
                     }
                 }
+                self.pending
+                    .push(PortEvent::StatusAuthorMuteChanged { author_address: author_jid, muted });
+            }
+            WireEvent::SavedContacts { contacts } => {
+                // Replaced whole, the report's contract:
+                // canonical keys plus every other form
+                // naming its person.
+                self.saved_contacts.clear();
+                self.contact_alt_forms.clear();
+                for contact in contacts {
+                    for alt in &contact.alt_jids {
+                        self.contact_alt_forms.insert(alt.clone(), contact.jid.clone());
+                    }
+                    self.saved_contacts.insert(contact.jid, contact.name);
+                }
+                self.pending.push(PortEvent::StatusAudienceChanged);
             }
             WireEvent::ChannelsListed { channels } => {
                 for channel in channels {
@@ -2082,7 +2226,30 @@ impl LiveBackend {
                 self.apply_privacy(state);
             }
             WireEvent::PhotoBytes { chat_jid, message_id, bytes } => {
-                self.apply_photo_bytes(&chat_jid, &message_id, bytes);
+                if chat_jid == STATUS_BROADCAST_JID {
+                    self.apply_status_media_bytes(&message_id, bytes);
+                } else {
+                    self.apply_photo_bytes(&chat_jid, &message_id, bytes);
+                }
+            }
+            WireEvent::VideoReady { chat_jid, message_id, .. }
+            | WireEvent::VideoBytes { chat_jid, message_id, .. }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                // The video bytes stand in the cache; the
+                // poster keeps painting the stage, and the
+                // fetch state settles ready.
+                self.settle_status_media_fetch(&message_id, StatusMediaFetch::Ready);
+            }
+            WireEvent::VideoFetchFailed { chat_jid, message_id, .. }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                self.settle_status_media_fetch(&message_id, StatusMediaFetch::Failed);
+            }
+            WireEvent::PhotoFetchFailed { chat_jid, message_id, .. }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                self.settle_status_media_fetch(&message_id, StatusMediaFetch::Failed);
             }
             WireEvent::PhotoFetchFailed { chat_jid, message_id, .. } => {
                 // Per message, never a global error: the
@@ -2833,10 +3000,52 @@ impl LiveBackend {
         // the My status surface; the feed list stays other
         // people's updates, like the demo data.
         let id = self.ids().status(&live.id);
-        let seen =
-            live.from_me || self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
-        let (kind, body) = status_kind_and_body(&live);
-        let _ = kind;
+        let previous = if live.from_me {
+            self.own_statuses.get(&live.id)
+        } else {
+            self.statuses.get(&live.id)
+        };
+        let seen = live.from_me || previous.is_some_and(|entry| entry.status.seen);
+        // A redelivery replaces the entry by id, keeping
+        // bytes already fetched (or an own post's local
+        // copy) and a failed fetch's standing, so the
+        // viewer never loses pixels it already holds.
+        let kept_bytes = previous.and_then(|entry| entry.status.media_bytes.clone());
+        let kept_fetch = previous.map(|entry| entry.status.media_fetch);
+        let (kind, caption) = match &live.kind {
+            LiveMessageKind::Media { media, caption, seconds, .. } => {
+                let kind = match media {
+                    MediaKind::Photo | MediaKind::Sticker => StatusKind::Photo,
+                    MediaKind::Video => StatusKind::Video { seconds: *seconds },
+                    MediaKind::Voice | MediaKind::Audio => StatusKind::Voice { seconds: *seconds },
+                    MediaKind::Document => StatusKind::Other(live.body.clone()),
+                };
+                (kind, caption.clone())
+            }
+            LiveMessageKind::Other(label) | LiveMessageKind::Unsupported(label) => {
+                (StatusKind::Other(label.clone()), String::new())
+            }
+            _ => (
+                StatusKind::Text { background_argb: live.background_argb, font: 0 },
+                live.body.clone(),
+            ),
+        };
+        let thumbnail = match &kind {
+            StatusKind::Photo => live.photo_thumbnail.as_deref(),
+            StatusKind::Video { .. } => live.video_thumbnail.as_deref(),
+            _ => None,
+        }
+        .filter(|bytes| !bytes.is_empty())
+        .map(|bytes| -> PhotoBytes { std::sync::Arc::from(bytes) });
+        let media_fetch = if kept_bytes.is_some()
+            || matches!(
+                kind,
+                StatusKind::Text { .. } | StatusKind::Voice { .. } | StatusKind::Other(_)
+            ) {
+            StatusMediaFetch::Ready
+        } else {
+            kept_fetch.unwrap_or(StatusMediaFetch::Idle)
+        };
         let entry = StatusEntry {
             status: StatusUpdate {
                 id,
@@ -2846,9 +3055,19 @@ impl LiveBackend {
                     // contract); the row is this account.
                     "You".to_owned()
                 } else {
-                    live.author_name.unwrap_or_else(|| live.author_jid.clone())
+                    live.author_name.clone().unwrap_or_else(|| live.author_jid.clone())
                 },
-                caption: body,
+                author_address: if live.from_me {
+                    self.own_jid.clone()
+                } else {
+                    live.author_jid.clone()
+                },
+                kind,
+                caption,
+                media_bytes: kept_bytes,
+                thumbnail,
+                media_fetch,
+                reactions: live.reactions.clone(),
                 posted_at: minutes(live.timestamp),
                 seen,
                 author_muted: !live.from_me && self.muted_status_authors.contains(&live.author_jid),
@@ -2861,6 +3080,8 @@ impl LiveBackend {
                     .or_else(|| live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next())),
             },
             author_jid: live.author_jid,
+            photo_ref: live.photo_ref,
+            video_ref: live.video_ref,
         };
         if live.from_me {
             let snapshot = entry.status.clone();
@@ -2869,6 +3090,82 @@ impl LiveBackend {
         } else {
             self.statuses.insert(live.id, entry);
         }
+    }
+
+    /// One status photo's fetched bytes onto its update:
+    /// the full pixels replace the thumbnail on the
+    /// stage. An empty payload is a failed fetch, never
+    /// a blank stage.
+    fn apply_status_media_bytes(&mut self, wire_id: &str, bytes: Vec<u8>) {
+        if bytes.is_empty() {
+            self.settle_status_media_fetch(wire_id, StatusMediaFetch::Failed);
+            return;
+        }
+        let entry = self.statuses.get_mut(wire_id).or_else(|| self.own_statuses.get_mut(wire_id));
+        if let Some(entry) = entry {
+            entry.status.media_bytes = Some(std::sync::Arc::from(bytes.as_slice()));
+            entry.status.media_fetch = StatusMediaFetch::Ready;
+            let snapshot = entry.status.clone();
+            self.pending.push(PortEvent::StatusChanged(snapshot));
+        }
+    }
+
+    /// Settles one status update's media fetch state. A
+    /// late failure never clobbers bytes that landed:
+    /// only a fetch still loading can fail.
+    fn settle_status_media_fetch(&mut self, wire_id: &str, fetch: StatusMediaFetch) {
+        let entry = self.statuses.get_mut(wire_id).or_else(|| self.own_statuses.get_mut(wire_id));
+        if let Some(entry) = entry {
+            if fetch == StatusMediaFetch::Failed
+                && entry.status.media_fetch != StatusMediaFetch::Loading
+            {
+                return;
+            }
+            entry.status.media_fetch = fetch;
+            let snapshot = entry.status.clone();
+            self.pending.push(PortEvent::StatusChanged(snapshot));
+        }
+    }
+
+    /// Resolves one address form to the saved contact's
+    /// canonical JID, so a list recorded under a LID or
+    /// a phone form names the same person either way.
+    /// An address no report knows passes through.
+    fn resolve_contact_address(&self, address: &str) -> String {
+        if self.saved_contacts.contains_key(address) {
+            address.to_owned()
+        } else {
+            self.contact_alt_forms.get(address).cloned().unwrap_or_else(|| address.to_owned())
+        }
+    }
+
+    /// The account's status contacts: the saved contacts
+    /// the identity book reported, sorted so the
+    /// audience is deterministic. The base set is the
+    /// address book, not the chat list, so a DM partner
+    /// who is not a saved contact is never in the
+    /// audience: it can only be narrower than the book,
+    /// never wider. The egui `status_contact_jids` rule.
+    fn status_contact_jids(&self) -> Vec<String> {
+        self.saved_contacts.keys().cloned().collect()
+    }
+
+    /// The recipient list the standing privacy record
+    /// computes, its list resolved to canonical forms
+    /// first so the compare is person to person. Before
+    /// any record lands the contacts default stands, the
+    /// egui mirror's starting value.
+    fn status_recipients(&self) -> Vec<String> {
+        let audience = self.status_audience.clone().unwrap_or_default();
+        let resolved = StatusAudience {
+            list: audience
+                .list
+                .iter()
+                .map(|address| self.resolve_contact_address(address))
+                .collect(),
+            ..audience
+        };
+        resolved.recipients(&self.status_contact_jids())
     }
 
     fn upsert_channel(&mut self, live: LiveChannel) {
@@ -3316,6 +3613,43 @@ impl LiveBackend {
     }
 
     fn apply_privacy(&mut self, state: BTreeMap<String, String>) {
+        // The status audience rides this map in its own
+        // keys (an app-state record, not a privacy-IQ
+        // category): adopt it when present, resolved to
+        // canonical contact forms; when a state lands
+        // without it, ask once per session, because a
+        // backend with no audience observed yet answers
+        // without the keys and re-asking on every state
+        // would loop commands forever. The egui
+        // `apply_privacy_state` rule.
+        if let Some(mode) = state.get("statusprivacy") {
+            let previous = self.status_audience.clone().unwrap_or_default();
+            let list: Vec<String> = state
+                .get("statusprivacy_list")
+                .map(|list| {
+                    list.split(',')
+                        .filter(|address| !address.is_empty())
+                        .map(|address| self.resolve_contact_address(address))
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.status_audience = Some(StatusAudience {
+                mode: StatusAudienceMode::from_wire(mode),
+                list,
+                share_facebook: state
+                    .get("statusprivacy_share_fb")
+                    .map_or(previous.share_facebook, |on| on == "true"),
+                share_instagram: state
+                    .get("statusprivacy_share_ig")
+                    .map_or(previous.share_instagram, |on| on == "true"),
+            });
+            self.status_privacy_asked = true;
+            self.pending.push(PortEvent::StatusAudienceChanged);
+        } else if !self.status_privacy_asked && self.send(WireCommand::FetchStatusPrivacy).is_ok() {
+            // The fetch-once mark stands only when the
+            // ask actually left.
+            self.status_privacy_asked = true;
+        }
         for (category, value) in state {
             self.privacy.insert(category, value);
         }
@@ -3436,20 +3770,6 @@ fn wire_thumbnail(live: &LiveMessage) -> Option<PhotoBytes> {
         None
     } else {
         Some(Arc::from(bytes))
-    }
-}
-
-fn status_kind_and_body(live: &LiveStatus) -> (MessageKind, String) {
-    match &live.kind {
-        LiveMessageKind::Media { media, caption, .. } => {
-            let kind = match media {
-                MediaKind::Photo | MediaKind::Video | MediaKind::Sticker => MessageKind::Image,
-                MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
-                MediaKind::Document => MessageKind::Document,
-            };
-            (kind, caption.clone())
-        }
-        _ => (MessageKind::Text, live.body.clone()),
     }
 }
 
@@ -4438,6 +4758,256 @@ impl BackendPort for LiveBackend {
             entry.status.my_reaction = reaction;
         }
         self.pending.push(PortEvent::StatusReactionChanged { status_id: id, reaction });
+        Ok(())
+    }
+
+    fn status_contacts(&self) -> Vec<StatusContactInfo> {
+        // The egui picker's set: direct-chat partners in
+        // roster order first, resolved to canonical
+        // forms and deduplicated by person, then saved
+        // contacts the roster does not name, by name.
+        let mut contacts: Vec<StatusContactInfo> = Vec::new();
+        for (jid, entry) in &self.chats {
+            if entry.wire_kind != LiveChatKind::Dm {
+                continue;
+            }
+            let canonical = self.resolve_contact_address(jid);
+            if contacts.iter().any(|contact| contact.id == canonical) {
+                continue;
+            }
+            contacts.push(StatusContactInfo {
+                id: canonical,
+                name: entry.chat.name.clone(),
+                chat_id: Some(entry.chat.id),
+            });
+        }
+        let mut extra: Vec<StatusContactInfo> = self
+            .saved_contacts
+            .iter()
+            .filter(|(jid, _)| !contacts.iter().any(|contact| contact.id == **jid))
+            .map(|(jid, name)| StatusContactInfo {
+                id: jid.clone(),
+                name: name.clone(),
+                chat_id: self.ids().chats.get(jid).copied(),
+            })
+            .collect();
+        extra.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        contacts.extend(extra);
+        contacts
+    }
+
+    fn status_audience(&self) -> Option<StatusAudience> {
+        self.status_audience.clone()
+    }
+
+    fn fetch_status_privacy(&mut self) -> BackendResult<()> {
+        self.poll();
+        if self.status_audience.is_some() || self.status_privacy_asked {
+            return Ok(());
+        }
+        self.send(WireCommand::FetchStatusPrivacy)?;
+        self.status_privacy_asked = true;
+        Ok(())
+    }
+
+    fn set_status_privacy(
+        &mut self,
+        mode: StatusAudienceMode,
+        list: &[String],
+        share_facebook: Option<bool>,
+        share_instagram: Option<bool>,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jids: Vec<String> =
+            list.iter().map(|address| self.resolve_contact_address(address)).collect();
+        // Dispatch first: the mirror records the change
+        // only once the command has left, so a dead
+        // channel leaves the known audience alone. The
+        // backend's answer re-asserts the record it
+        // holds, so a rejected change reconciles it.
+        self.send(WireCommand::SetStatusPrivacy {
+            mode: mode.wire().to_owned(),
+            jids: jids.clone(),
+            share_to_fb: share_facebook,
+            share_to_ig: share_instagram,
+        })?;
+        let mut audience = self.status_audience.clone().unwrap_or_default();
+        audience.mode = mode;
+        audience.list = jids;
+        if let Some(on) = share_facebook {
+            audience.share_facebook = on;
+        }
+        if let Some(on) = share_instagram {
+            audience.share_instagram = on;
+        }
+        self.status_audience = Some(audience);
+        self.status_privacy_asked = true;
+        self.pending.push(PortEvent::StatusAudienceChanged);
+        Ok(())
+    }
+
+    fn post_text_status(
+        &mut self,
+        text: &str,
+        background_argb: u32,
+        font: u8,
+    ) -> BackendResult<()> {
+        self.poll();
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(BackendError::Invalid("Type a status first."));
+        }
+        let recipients = self.status_recipients();
+        if recipients.is_empty() {
+            return Err(BackendError::Invalid(
+                "Nobody to post to yet. Your status goes to your saved contacts.",
+            ));
+        }
+        let privacy = self
+            .status_audience
+            .as_ref()
+            .map_or(StatusAudienceMode::Contacts, |audience| audience.mode)
+            .post_privacy()
+            .to_owned();
+        self.send(WireCommand::PostTextStatus {
+            text: text.to_owned(),
+            recipients: recipients.clone(),
+            privacy,
+            background_argb,
+            font,
+        })?;
+        self.last_status_audience = recipients;
+        self.pending_status_bg_argb = background_argb;
+        Ok(())
+    }
+
+    fn post_media_status(&mut self, media: &OutgoingStatusMedia) -> BackendResult<()> {
+        self.poll();
+        if media.data.is_empty() {
+            return Err(BackendError::Invalid("That file could not be read."));
+        }
+        let recipients = self.status_recipients();
+        if recipients.is_empty() {
+            return Err(BackendError::Invalid(
+                "Nobody to post to yet. Your status goes to your saved contacts.",
+            ));
+        }
+        let privacy = self
+            .status_audience
+            .as_ref()
+            .map_or(StatusAudienceMode::Contacts, |audience| audience.mode)
+            .post_privacy()
+            .to_owned();
+        self.send(WireCommand::PostMediaStatus {
+            kind: if media.video { MediaKind::Video } else { MediaKind::Photo },
+            data: media.data.clone(),
+            mime: media.mime.clone(),
+            caption: media.caption.trim().to_owned(),
+            thumbnail: media.thumbnail.clone(),
+            seconds: media.seconds,
+            recipients: recipients.clone(),
+            privacy,
+        })?;
+        self.last_status_audience = recipients;
+        self.pending_status_media = Some(media.clone());
+        Ok(())
+    }
+
+    fn delete_status(&mut self, id: StatusId) -> BackendResult<()> {
+        self.poll();
+        let wire_id = self
+            .ids()
+            .status_wire
+            .get(&id)
+            .cloned()
+            .filter(|wire_id| self.own_statuses.contains_key(wire_id))
+            .ok_or(BackendError::UnknownStatus(id))?;
+        // The revoke fans out to the audience this post
+        // itself used, then the most recent post's, then
+        // the current audience for a post made on another
+        // device. Nothing leaves the local list until
+        // `StatusDeleted` confirms it.
+        let recipients = match self.status_post_audiences.get(&wire_id) {
+            Some(audience) if !audience.is_empty() => audience.clone(),
+            _ if !self.last_status_audience.is_empty() => self.last_status_audience.clone(),
+            _ => self.status_recipients(),
+        };
+        if recipients.is_empty() {
+            return Err(BackendError::Invalid(
+                "Nobody to post to yet. Your status goes to your saved contacts.",
+            ));
+        }
+        self.send(WireCommand::DeleteStatus { message_id: wire_id, recipients })
+    }
+
+    fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> BackendResult<()> {
+        self.poll();
+        // Dispatch first, mirror after: a dead channel
+        // leaves the feed's muted section alone.
+        self.send(WireCommand::SetStatusMute { author_jid: author_address.to_owned(), muted })?;
+        if muted {
+            self.muted_status_authors.insert(author_address.to_owned());
+        } else {
+            self.muted_status_authors.remove(author_address);
+        }
+        for entry in self.statuses.values_mut() {
+            if entry.author_jid == author_address {
+                entry.status.author_muted = muted;
+            }
+        }
+        self.pending.push(PortEvent::StatusAuthorMuteChanged {
+            author_address: author_address.to_owned(),
+            muted,
+        });
+        Ok(())
+    }
+
+    fn fetch_status_media(&mut self, id: StatusId, retry: bool) -> BackendResult<()> {
+        self.poll();
+        let wire_id = self
+            .ids()
+            .status_wire
+            .get(&id)
+            .cloned()
+            .filter(|wire_id| {
+                self.statuses.contains_key(wire_id) || self.own_statuses.contains_key(wire_id)
+            })
+            .ok_or(BackendError::UnknownStatus(id))?;
+        let command = {
+            let entry = self
+                .statuses
+                .get_mut(&wire_id)
+                .or_else(|| self.own_statuses.get_mut(&wire_id))
+                .expect("wire id filtered to a standing status");
+            match entry.status.media_fetch {
+                // Landed or already in flight: the retry
+                // gesture re-arms a failure only, never a
+                // second fetch beside the first.
+                StatusMediaFetch::Ready | StatusMediaFetch::Loading => return Ok(()),
+                StatusMediaFetch::Failed if !retry => return Ok(()),
+                _ => {}
+            }
+            let command = match entry.status.kind {
+                StatusKind::Photo => WireCommand::FetchPhoto {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: wire_id.clone(),
+                    photo_ref: entry.photo_ref.clone(),
+                },
+                StatusKind::Video { .. } => WireCommand::FetchVideo {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: wire_id.clone(),
+                    video_ref: entry.video_ref.clone(),
+                    view_once: false,
+                },
+                _ => return Ok(()),
+            };
+            entry.status.media_fetch = StatusMediaFetch::Loading;
+            command
+        };
+        if let Err(error) = self.send(command) {
+            self.settle_status_media_fetch(&wire_id, StatusMediaFetch::Failed);
+            return Err(error);
+        }
         Ok(())
     }
 
@@ -8305,6 +8875,282 @@ mod tests {
     }
 
     #[test]
+    fn status_post_privacy_mute_delete_and_media_fetch_dispatch_exactly() {
+        const BIMO: &str = "10000000002@s.whatsapp.net";
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![
+                backend::SavedContact {
+                    jid: DM.to_owned(),
+                    name: "Sarah Miller".to_owned(),
+                    alt_jids: vec!["999@lid".to_owned()],
+                },
+                backend::SavedContact {
+                    jid: BIMO.to_owned(),
+                    name: "Bimo".to_owned(),
+                    alt_jids: Vec::new(),
+                },
+            ],
+        });
+        // Picker set: the DM partner first, the saved
+        // contact the roster does not name after.
+        let contacts = live.status_contacts();
+        assert_eq!(contacts.len(), 2);
+        assert_eq!(contacts[0].id, DM);
+        assert!(contacts[0].chat_id.is_some());
+        assert_eq!(contacts[1].id, BIMO);
+        assert!(contacts[1].chat_id.is_none());
+        live.drain_events();
+
+        // A privacy state without the audience keys asks
+        // once; the answer adopts the record, its list
+        // resolved from the LID form to the person.
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        assert!(cmd_rx.try_recv().is_err(), "fetch-once, never a loop");
+        let mut state = BTreeMap::new();
+        state.insert("statusprivacy".to_owned(), "except".to_owned());
+        state.insert("statusprivacy_list".to_owned(), "999@lid".to_owned());
+        state.insert("statusprivacy_share_fb".to_owned(), "true".to_owned());
+        live.apply_wire_event(WireEvent::PrivacyState(state));
+        let record = live.status_audience().unwrap();
+        assert_eq!(record.mode, StatusAudienceMode::Except);
+        assert_eq!(record.list, vec![DM.to_owned()]);
+        assert!(record.share_facebook);
+        live.drain_events();
+
+        // Text post: audience is the saved contacts minus
+        // the exception, privacy spelling denylist.
+        live.post_text_status("  Halo  ", 0xff21_c063, 2).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::PostTextStatus {
+                text,
+                recipients,
+                privacy,
+                background_argb,
+                font,
+            }) => {
+                assert_eq!(text, "Halo");
+                assert_eq!(recipients, vec![BIMO.to_owned()]);
+                assert_eq!(privacy, "denylist");
+                assert_eq!(background_argb, 0xff21_c063);
+                assert_eq!(font, 2);
+            }
+            other => panic!("expected PostTextStatus, got {other:?}"),
+        }
+        assert!(live.own_statuses().is_empty(), "nothing files before the answer");
+        live.apply_wire_event(WireEvent::StatusPosted {
+            text: "Halo".to_owned(),
+            message_id: "post1".to_owned(),
+        });
+        let own = live.own_statuses();
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].kind, StatusKind::Text { background_argb: Some(0xff21_c063), font: 0 });
+        assert!(live.drain_events().iter().any(
+            |event| matches!(event, PortEvent::StatusPosted(status) if status.caption == "Halo")
+        ));
+
+        // Delete fans out to the post's own audience and
+        // removes nothing until confirmed.
+        live.delete_status(own[0].id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::DeleteStatus { message_id, recipients }) => {
+                assert_eq!(message_id, "post1");
+                assert_eq!(recipients, vec![BIMO.to_owned()]);
+            }
+            other => panic!("expected DeleteStatus, got {other:?}"),
+        }
+        assert_eq!(live.own_statuses().len(), 1);
+        live.apply_wire_event(WireEvent::StatusDeleteFailed {
+            message_id: "post1".to_owned(),
+            message: "could not delete".to_owned(),
+        });
+        assert_eq!(live.own_statuses().len(), 1, "failure keeps the update");
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::StatusDeleteFailed { message, .. } if message == "could not delete"
+        )));
+        live.delete_status(own[0].id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::DeleteStatus { .. })));
+        live.apply_wire_event(WireEvent::StatusDeleted { message_id: "post1".to_owned() });
+        assert!(live.own_statuses().is_empty());
+        live.drain_events();
+
+        // Privacy write: dispatch first, list resolved,
+        // the unnamed cross-post flag preserved as None.
+        live.set_status_privacy(
+            StatusAudienceMode::ShareWith,
+            &["999@lid".to_owned()],
+            None,
+            Some(true),
+        )
+        .unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SetStatusPrivacy { mode, jids, share_to_fb, share_to_ig }) => {
+                assert_eq!(mode, "share_with");
+                assert_eq!(jids, vec![DM.to_owned()]);
+                assert_eq!(share_to_fb, None);
+                assert_eq!(share_to_ig, Some(true));
+            }
+            other => panic!("expected SetStatusPrivacy, got {other:?}"),
+        }
+        let record = live.status_audience().unwrap();
+        assert_eq!(record.mode, StatusAudienceMode::ShareWith);
+        assert!(record.share_facebook, "the standing flag survives");
+        assert!(record.share_instagram);
+        live.drain_events();
+
+        // Media post to the share list, allowlist spelling,
+        // bytes and thumbnail exact.
+        live.post_media_status(&OutgoingStatusMedia {
+            video: false,
+            data: vec![0xff, 0xd8, 0xff, 1],
+            mime: "image/jpeg".to_owned(),
+            caption: "Foto".to_owned(),
+            thumbnail: vec![0xff, 0xd8, 0xff, 2],
+            seconds: 0,
+        })
+        .unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::PostMediaStatus {
+                kind,
+                data,
+                mime,
+                caption,
+                thumbnail,
+                seconds,
+                recipients,
+                privacy,
+            }) => {
+                assert_eq!(kind, MediaKind::Photo);
+                assert_eq!(data, vec![0xff, 0xd8, 0xff, 1]);
+                assert_eq!(mime, "image/jpeg");
+                assert_eq!(caption, "Foto");
+                assert_eq!(thumbnail, vec![0xff, 0xd8, 0xff, 2]);
+                assert_eq!(seconds, 0);
+                assert_eq!(recipients, vec![DM.to_owned()]);
+                assert_eq!(privacy, "allowlist");
+            }
+            other => panic!("expected PostMediaStatus, got {other:?}"),
+        }
+        live.apply_wire_event(WireEvent::StatusMediaPosted {
+            status: Box::new(LiveStatus {
+                id: "post2".to_owned(),
+                author_jid: "10000000000@s.whatsapp.net".to_owned(),
+                author_name: None,
+                body: "Foto".to_owned(),
+                timestamp: 1_700_000_500,
+                from_me: true,
+                kind: LiveMessageKind::Media {
+                    media: MediaKind::Photo,
+                    caption: "Foto".to_owned(),
+                    seconds: 0,
+                    size_bytes: 4,
+                },
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: Some(vec![0xff, 0xd8, 0xff, 2]),
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        let own = live.own_statuses();
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].kind, StatusKind::Photo);
+        assert_eq!(
+            own[0].media_bytes.as_deref(),
+            Some(&[0xff, 0xd8, 0xff, 1][..]),
+            "the posted bytes are the local copy"
+        );
+        live.drain_events();
+
+        // A refused post settles as its own event.
+        live.apply_wire_event(WireEvent::StatusPostFailed { message: "post refused".to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::StatusPostFailed("post refused".to_owned())));
+
+        // Feed photo: mute dispatch and mirror, media
+        // fetch, failure, retry-only re-ask, bytes land.
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: "st-photo".to_owned(),
+                author_jid: BIMO.to_owned(),
+                author_name: Some("Bimo".to_owned()),
+                body: String::new(),
+                timestamp: 1_700_000_600,
+                from_me: false,
+                kind: LiveMessageKind::Media {
+                    media: MediaKind::Photo,
+                    caption: "trail".to_owned(),
+                    seconds: 0,
+                    size_bytes: 10,
+                },
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: Some(vec![0xff, 0xd8, 0xff, 3]),
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        let feed = live.statuses();
+        assert_eq!(feed.len(), 1);
+        assert_eq!(feed[0].author_address, BIMO);
+        assert_eq!(feed[0].media_fetch, StatusMediaFetch::Idle);
+        live.set_status_author_muted(BIMO, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SetStatusMute { author_jid, muted }) => {
+                assert_eq!(author_jid, BIMO);
+                assert!(muted);
+            }
+            other => panic!("expected SetStatusMute, got {other:?}"),
+        }
+        assert!(live.statuses()[0].author_muted);
+        live.drain_events();
+
+        live.fetch_status_media(feed[0].id, false).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::FetchPhoto { chat_jid, message_id, photo_ref }) => {
+                assert_eq!(chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(message_id, "st-photo");
+                assert!(photo_ref.is_none());
+            }
+            other => panic!("expected FetchPhoto, got {other:?}"),
+        }
+        live.fetch_status_media(feed[0].id, false).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "in flight asks nothing again");
+        live.apply_wire_event(WireEvent::PhotoFetchFailed {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st-photo".to_owned(),
+            message: "gone".to_owned(),
+        });
+        assert_eq!(live.statuses()[0].media_fetch, StatusMediaFetch::Failed);
+        live.fetch_status_media(feed[0].id, false).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "only the retry gesture re-asks");
+        live.fetch_status_media(feed[0].id, true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchPhoto { .. })));
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st-photo".to_owned(),
+            bytes: vec![0xff, 0xd8, 0xff, 9],
+        });
+        let feed = live.statuses();
+        assert_eq!(feed[0].media_fetch, StatusMediaFetch::Ready);
+        assert_eq!(feed[0].media_bytes.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+    }
+
+    #[test]
     fn settings_round_trip_through_profile_and_privacy() {
         let (mut live, cmd_rx) = manual();
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
@@ -8319,6 +9165,9 @@ mod tests {
         privacy.insert("last".to_owned(), "contacts".to_owned());
         privacy.insert("readreceipts".to_owned(), "none".to_owned());
         live.apply_wire_event(WireEvent::PrivacyState(privacy));
+        // No audience keys in that state: the status
+        // privacy fetch asks once.
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
         let settings = live.settings();
         assert_eq!(settings.profile_name, "Rifan");
         assert_eq!(settings.about, "Hey there");

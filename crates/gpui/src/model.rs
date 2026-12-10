@@ -331,11 +331,180 @@ impl ChatFilter {
 // Status, channels, communities, calls
 // ---------------------------------------------------------------------------
 
+/// What one status update carries, the wire
+/// `LiveStatus.kind` facts the status surfaces paint:
+/// text on its picked background, photo and video with
+/// their caption in [`StatusUpdate::caption`], voice by
+/// length, anything else by its typed label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatusKind {
+    Text {
+        /// The stage background the author picked, as an
+        /// ARGB word; `None` rests on the accent.
+        background_argb: Option<u32>,
+        /// Protocol font value; the wire status carries
+        /// none back, so a received text status rests at
+        /// the default font and only a post made here
+        /// states its pick.
+        font: u8,
+    },
+    Photo,
+    Video {
+        /// Recorded length in seconds; 0 unknown.
+        seconds: u32,
+    },
+    Voice {
+        /// Recorded length in seconds; 0 unknown.
+        seconds: u32,
+    },
+    /// A payload the viewer cannot present, by the typed
+    /// label the backend recorded.
+    Other(String),
+}
+
+impl Default for StatusKind {
+    fn default() -> Self {
+        Self::Text { background_argb: None, font: 0 }
+    }
+}
+
+/// Where one status update's media bytes stand, so the
+/// viewer paints loading, the picture, or the failure
+/// with its retry, never a fabricated image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StatusMediaFetch {
+    /// Bytes are here, or the kind carries none.
+    #[default]
+    Ready,
+    /// No bytes yet and no fetch asked: a shown item
+    /// asks once.
+    Idle,
+    /// The fetch is in flight.
+    Loading,
+    /// The fetch failed; only the retry gesture re-asks.
+    Failed,
+}
+
+/// Who can see my status: the four native audiences, in
+/// the account record's own spellings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum StatusAudienceMode {
+    /// Every saved contact.
+    #[default]
+    Contacts,
+    /// My contacts except the list.
+    Except,
+    /// Only the list.
+    ShareWith,
+    /// Close friends: the list, its own native row.
+    CloseFriends,
+}
+
+impl StatusAudienceMode {
+    /// The account record's spelling (`SetStatusPrivacy`).
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Contacts => "contacts",
+            Self::Except => "except",
+            Self::ShareWith => "share_with",
+            Self::CloseFriends => "close_friends",
+        }
+    }
+
+    /// Parses the record's spelling; unknown rests at
+    /// contacts, the protocol default.
+    #[must_use]
+    pub fn from_wire(value: &str) -> Self {
+        match value {
+            "except" => Self::Except,
+            "share_with" => Self::ShareWith,
+            "close_friends" => Self::CloseFriends,
+            _ => Self::Contacts,
+        }
+    }
+
+    /// The per-post privacy spelling the library takes.
+    /// It has no close-friends value: the allow list is
+    /// its faithful form, because the recipient list
+    /// already names exactly the close friends.
+    #[must_use]
+    pub const fn post_privacy(self) -> &'static str {
+        match self {
+            Self::Contacts => "contacts",
+            Self::Except => "denylist",
+            Self::ShareWith | Self::CloseFriends => "allowlist",
+        }
+    }
+}
+
+/// The account's status-privacy record: audience, its
+/// list of contact addresses, and the cross-post flags.
+/// The same record the phone edits; a post's recipient
+/// list is computed from it at post time.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StatusAudience {
+    pub mode: StatusAudienceMode,
+    /// The list audience's contact addresses.
+    pub list: Vec<String>,
+    /// Also share to Facebook.
+    pub share_facebook: bool,
+    /// Also share to Instagram.
+    pub share_instagram: bool,
+}
+
+impl StatusAudience {
+    /// The recipient list this audience computes from the
+    /// account's status contacts: contacts takes everyone,
+    /// except takes everyone minus the list, share-with
+    /// and close friends take exactly the list in its own
+    /// order with duplicates dropped. The egui
+    /// `status_audience` rule whole.
+    #[must_use]
+    pub fn recipients(&self, contacts: &[String]) -> Vec<String> {
+        match self.mode {
+            StatusAudienceMode::Except => {
+                contacts.iter().filter(|id| !self.list.contains(id)).cloned().collect()
+            }
+            StatusAudienceMode::ShareWith | StatusAudienceMode::CloseFriends => {
+                let mut out: Vec<String> = Vec::new();
+                for id in &self.list {
+                    if !out.contains(id) {
+                        out.push(id.clone());
+                    }
+                }
+                out
+            }
+            StatusAudienceMode::Contacts => contacts.to_vec(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusUpdate {
     pub id: StatusId,
     pub author: String,
+    /// The author's address identity: the wire JID live,
+    /// the demo roster name in demo. Grouping, muting and
+    /// the audience list key on it, never the display
+    /// name alone.
+    pub author_address: String,
+    /// What the update carries.
+    pub kind: StatusKind,
+    /// The text body, or a media caption; empty when the
+    /// post carries no words.
     pub caption: String,
+    /// Fetched media bytes (a photo's pixels, an own
+    /// post's local copy), shared like message media.
+    pub media_bytes: Option<PhotoBytes>,
+    /// The embedded preview (a photo at preview fidelity,
+    /// a video's poster frame), painted until the full
+    /// bytes land.
+    pub thumbnail: Option<PhotoBytes>,
+    /// Where the media bytes stand.
+    pub media_fetch: StatusMediaFetch,
+    /// Reaction tallies on an own update, emoji and count.
+    pub reactions: Vec<(String, u32)>,
     pub posted_at: i64,
     pub seen: bool,
     pub author_muted: bool,
@@ -636,6 +805,7 @@ pub struct DemoModel {
     messages: Vec<Message>,
     statuses: Vec<StatusUpdate>,
     own_statuses: Vec<StatusUpdate>,
+    status_audience: StatusAudience,
     channels: Vec<Channel>,
     communities: Vec<Community>,
     calls: Vec<Call>,
@@ -796,6 +966,12 @@ impl DemoModel {
             StatusUpdate {
                 id: StatusId(1),
                 author: "Alya Prameswari".to_owned(),
+                author_address: "Alya Prameswari".to_owned(),
+                kind: StatusKind::default(),
+                media_bytes: None,
+                thumbnail: None,
+                media_fetch: StatusMediaFetch::Ready,
+                reactions: Vec::new(),
                 caption: "Studio light, no filter".to_owned(),
                 posted_at: at(3, 17, 50),
                 seen: false,
@@ -806,6 +982,12 @@ impl DemoModel {
             StatusUpdate {
                 id: StatusId(2),
                 author: "Bimo Aditama".to_owned(),
+                author_address: "Bimo Aditama".to_owned(),
+                kind: StatusKind::default(),
+                media_bytes: None,
+                thumbnail: None,
+                media_fetch: StatusMediaFetch::Ready,
+                reactions: Vec::new(),
                 caption: "Trail run done".to_owned(),
                 posted_at: at(3, 15, 20),
                 seen: false,
@@ -816,6 +998,12 @@ impl DemoModel {
             StatusUpdate {
                 id: StatusId(3),
                 author: "Citra Lestari".to_owned(),
+                author_address: "Citra Lestari".to_owned(),
+                kind: StatusKind::default(),
+                media_bytes: None,
+                thumbnail: None,
+                media_fetch: StatusMediaFetch::Ready,
+                reactions: Vec::new(),
                 caption: "New sketchbook".to_owned(),
                 posted_at: at(3, 8, 5),
                 seen: true,
@@ -826,6 +1014,12 @@ impl DemoModel {
             StatusUpdate {
                 id: StatusId(4),
                 author: "Sinta Maharani".to_owned(),
+                author_address: "Sinta Maharani".to_owned(),
+                kind: StatusKind::default(),
+                media_bytes: None,
+                thumbnail: None,
+                media_fetch: StatusMediaFetch::Ready,
+                reactions: Vec::new(),
                 caption: "Promo of the week".to_owned(),
                 posted_at: at(2, 19, 0),
                 seen: false,
@@ -842,6 +1036,12 @@ impl DemoModel {
         let own_statuses = vec![StatusUpdate {
             id: StatusId(5),
             author: "You".to_owned(),
+            author_address: "You".to_owned(),
+            kind: StatusKind::default(),
+            media_bytes: None,
+            thumbnail: None,
+            media_fetch: StatusMediaFetch::Ready,
+            reactions: Vec::new(),
             caption: "GPUI vocabulary, one rung at a time".to_owned(),
             posted_at: at(3, 16, 0),
             seen: true,
@@ -995,6 +1195,7 @@ impl DemoModel {
             messages,
             statuses,
             own_statuses,
+            status_audience: StatusAudience::default(),
             channels,
             communities,
             calls,
@@ -1038,6 +1239,7 @@ impl DemoModel {
             messages,
             statuses,
             own_statuses,
+            status_audience: StatusAudience::default(),
             channels,
             communities,
             calls,
@@ -1605,6 +1807,96 @@ impl DemoModel {
             }
             None => false,
         }
+    }
+
+    /// The standing status-privacy record.
+    #[must_use]
+    pub fn status_audience(&self) -> &StatusAudience {
+        &self.status_audience
+    }
+
+    /// Writes the status-privacy record: mode and list
+    /// whole, each cross-post flag only when named, so an
+    /// audience edit never resets cross-posting.
+    pub fn set_status_audience(
+        &mut self,
+        mode: StatusAudienceMode,
+        list: Vec<String>,
+        share_facebook: Option<bool>,
+        share_instagram: Option<bool>,
+    ) {
+        self.status_audience.mode = mode;
+        self.status_audience.list = list;
+        if let Some(on) = share_facebook {
+            self.status_audience.share_facebook = on;
+        }
+        if let Some(on) = share_instagram {
+            self.status_audience.share_instagram = on;
+        }
+    }
+
+    /// Mutes or unmutes one author's status updates by
+    /// address. `false` when no feed status names that
+    /// author, so the caller refuses instead of filing a
+    /// mute nobody stands behind.
+    pub fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> bool {
+        let mut known = false;
+        for status in &mut self.statuses {
+            if status.author_address == author_address {
+                status.author_muted = muted;
+                known = true;
+            }
+        }
+        known
+    }
+
+    /// Posts one of my own status updates at the demo
+    /// clock and answers it whole, the local post the
+    /// egui demo composer files. The id is fresh past
+    /// every standing status, feed and mine alike.
+    pub fn post_own_status(
+        &mut self,
+        kind: StatusKind,
+        caption: String,
+        media_bytes: Option<PhotoBytes>,
+        thumbnail: Option<PhotoBytes>,
+    ) -> StatusUpdate {
+        let id = self
+            .statuses
+            .iter()
+            .chain(&self.own_statuses)
+            .map(|status| status.id.0)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let posted_at = self.tick();
+        let status = StatusUpdate {
+            id: StatusId(id),
+            author: "You".to_owned(),
+            author_address: "You".to_owned(),
+            kind,
+            caption,
+            media_bytes,
+            thumbnail,
+            media_fetch: StatusMediaFetch::Ready,
+            reactions: Vec::new(),
+            posted_at,
+            seen: true,
+            author_muted: false,
+            own: true,
+            my_reaction: None,
+        };
+        self.own_statuses.push(status.clone());
+        status
+    }
+
+    /// Deletes one of my own status updates. `false` for
+    /// an id no own update carries: a feed status is
+    /// never deletable here.
+    pub fn delete_own_status(&mut self, id: StatusId) -> bool {
+        let before = self.own_statuses.len();
+        self.own_statuses.retain(|status| status.id != id);
+        self.own_statuses.len() != before
     }
 
     pub fn channels(&self) -> &[Channel] {

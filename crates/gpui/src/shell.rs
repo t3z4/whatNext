@@ -93,20 +93,19 @@
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (placing a call,
-//! posting a status, group and community creation, channel
-//! saves, file and camera pickers, sends of location and
-//! contact payloads, forwarding media without a destination
-//! picker, channel poll voting without post data in the
-//! port, external help pages) say so in a toast, or settle
-//! through the owning module's failure note where it has
-//! one, instead of pretending to work. Clear, delete and
-//! leave a chat, the status heart, channel follow and
-//! unfollow, list retries, the self chat, poll and event
-//! sends, media deletion, and the business tools (own
-//! profile and hours saves, catalog and collections,
-//! orders, quick replies, labels) run through the port for
-//! real; what the contract has no command for (placing or
-//! updating an order, catalog item writes, away and
+//! camera capture, group and community creation, channel
+//! saves, external help pages, a status reply's quoted
+//! send) say so in a toast, or settle through the owning
+//! module's failure note where it has one, instead of
+//! pretending to work. Clear, delete and leave a chat,
+//! the status heart, post, privacy, mute, delete and
+//! media retry, channel follow and unfollow, list
+//! retries, the self chat, poll and event sends, media
+//! deletion, calls, and the business tools (own profile
+//! and hours saves, catalog and collections, orders,
+//! quick replies, labels) run through the port for
+//! real; what the contract has no command for (placing
+//! or updating an order, catalog item writes, away and
 //! greeting messages, payments) names that reason.
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
@@ -118,8 +117,7 @@
 //! status and calls modules age their rows on the snapshot
 //! clock; the port carries no timezone offset yet, so live
 //! clock labels read UTC until that vocabulary lands. Shell-local overrides the port cannot write yet
-//! (muted status authors, the status audience record,
-//! channel favorites, follower mutes, blocks and post
+//! (channel favorites, follower mutes, blocks and post
 //! reactions, cleared call peers) live beside
 //! their module state and fold into the props mapping,
 //! exactly like the locked and blocked chat sets. The
@@ -159,6 +157,7 @@ use crate::backend::{
     BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase,
     CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia, OutgoingMediaKind,
+    OutgoingStatusMedia,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -178,7 +177,8 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
-    MessageId, MessageKind, PhotoBytes, Privacy, Sender, StatusId,
+    MessageId, MessageKind, PhotoBytes, Privacy, Sender, StatusAudienceMode, StatusId,
+    StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -731,6 +731,61 @@ struct StagedEntry {
     mime: String,
 }
 
+/// One frame of status surface data from the port,
+/// bundled so the props builder takes it whole.
+struct StatusFrameData {
+    feed: Vec<status::StatusItem>,
+    mine: Vec<status::StatusItem>,
+    contacts: Vec<status::StatusContact>,
+    audience: status::AudienceRecord,
+    emoji: Vec<status::EmojiEntry>,
+}
+
+/// One file staged in the status composer: the picked
+/// bytes and the derived posting material (JPEG
+/// thumbnail, probed duration), ready for the port's
+/// media status post. The status module paints only the
+/// chip; the shell holds the file behind it.
+struct StagedStatusFile {
+    name: String,
+    video: bool,
+    mime: String,
+    data: Vec<u8>,
+    thumbnail: Vec<u8>,
+    seconds: u32,
+}
+
+/// The JPEG thumbnail a status post carries: the photo
+/// itself at preview fidelity (longest side capped at
+/// 320, quality 70), the egui composer's material.
+/// Empty when the payload does not decode: the post
+/// goes out without a preview, never a fabricated one.
+fn status_jpeg_thumbnail(bytes: &[u8]) -> Vec<u8> {
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return Vec::new();
+    };
+    let img = if img.width() > 320 || img.height() > 320 {
+        img.resize(320, 320, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgb = img.to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 70);
+    if image::ImageEncoder::write_image(
+        encoder,
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .is_err()
+    {
+        return Vec::new();
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // Overlays
 // ---------------------------------------------------------------------------
@@ -890,13 +945,12 @@ pub struct Shell {
     settings_state: SettingsDeepState,
     settings_search: String,
     status_state: StatusState,
-    /// The standing status-privacy record; the port has no
-    /// audience write yet, so the shell holds it.
-    status_audience: status::AudienceRecord,
-    /// Authors muted from the status panel, by the author
-    /// identity the props mapping stamps; folded over the
-    /// model's own muted flag.
-    status_muted_authors: HashSet<String>,
+    /// The file staged in the status composer, bytes and
+    /// posting material behind the display chip the
+    /// status module paints. Cleared when the composer
+    /// closes, the chip is removed, or the post lands; a
+    /// failed post keeps it for the retry.
+    status_staged: Option<StagedStatusFile>,
     /// The status viewer's progress cadence, while a run
     /// stands open.
     status_timer: Option<Task<()>>,
@@ -1097,8 +1151,7 @@ impl Shell {
             settings_state,
             settings_search: String::new(),
             status_state: StatusState::new(),
-            status_audience: status::AudienceRecord::default(),
-            status_muted_authors: HashSet::new(),
+            status_staged: None,
             status_timer: None,
             channels_state: ChannelsState::default(),
             channels_favorites: HashSet::new(),
@@ -1658,13 +1711,42 @@ impl Shell {
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                 }
-                // Draft and own-status changes repaint from
-                // the rebuilt snapshot alone; no row moves.
+                // A status post this shell made landed:
+                // the composer closes and the staged file
+                // goes with it, the egui settlement.
+                BackendEvent::StatusPosted(_) => {
+                    self.status_state.note_posted();
+                    self.status_staged = None;
+                }
+                // The post was refused: the stage
+                // re-enables with the failure inside, draft
+                // and staged file intact for a retry.
+                BackendEvent::StatusPostFailed(message) => {
+                    self.status_state.note_post_failed(message);
+                }
+                BackendEvent::StatusDeleteFailed { message, .. } => {
+                    let run_len = self.backend.own_statuses().len();
+                    self.status_state.note_delete_settled(run_len, Some(message));
+                }
+                BackendEvent::OwnStatusDeleted(_) => {
+                    // Settle a delete this viewer asked
+                    // for; a delete landing from another
+                    // device only repaints.
+                    if self.status_state.viewer.as_ref().is_some_and(|viewer| viewer.deleting) {
+                        let run_len = self.backend.own_statuses().len();
+                        self.status_state.note_delete_settled(run_len, None);
+                    }
+                }
+                // Draft, own-status, audience, mute and
+                // media-fetch changes repaint from the
+                // rebuilt snapshot alone; no row moves.
                 BackendEvent::DraftChanged { .. }
                 | BackendEvent::OwnStatusChanged(_)
-                | BackendEvent::OwnStatusDeleted(_)
                 | BackendEvent::StatusSeen(_)
                 | BackendEvent::StatusReactionChanged { .. }
+                | BackendEvent::StatusAudienceChanged
+                | BackendEvent::StatusAuthorMuteChanged { .. }
+                | BackendEvent::StatusChanged(_)
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
                 BackendEvent::LabelsChanged => {
@@ -1937,6 +2019,11 @@ impl Shell {
             let _ = self.backend.request_verified_name(None);
             self.drain_backend_events();
         }
+        if destination == Destination::Surface(Surface::Status) {
+            // The audience record asks once per session;
+            // the answer repaints the privacy rows.
+            let _ = self.backend.fetch_status_privacy();
+        }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
         // The settings root search paints a query but has
@@ -1966,6 +2053,7 @@ impl Shell {
             self.status_state.kebab_open = false;
             self.status_state.context_author = None;
             self.status_timer = None;
+            self.status_staged = None;
         }
         if destination != Destination::Surface(Surface::Channels) {
             self.channels_state.sheet = channels::Sheet::None;
@@ -3717,77 +3805,136 @@ impl Shell {
 
     // -- status -------------------------------------------------------------
 
-    fn status_data(
+    /// One port status update as the status module
+    /// paints it: kind, bytes and fetch state whole, the
+    /// author keyed by address, the photo from the
+    /// roster row the address names.
+    fn status_item(
         &self,
-    ) -> (Vec<status::StatusItem>, Vec<status::StatusContact>, Vec<status::EmojiEntry>) {
+        update: &StatusUpdate,
+        contact_chats: &HashMap<String, ChatId>,
+    ) -> status::StatusItem {
+        let author_chat = contact_chats
+            .get(&update.author_address)
+            .copied()
+            .or_else(|| self.direct_chat_id(&update.author))
+            .and_then(|id| self.model().chat(id));
+        let image = update
+            .media_bytes
+            .as_deref()
+            .and_then(crate::avatar::photo_source)
+            .or_else(|| update.thumbnail.as_deref().and_then(crate::avatar::photo_source));
+        let fetch = match update.media_fetch {
+            ModelStatusFetch::Ready => status::MediaFetch::Ready,
+            ModelStatusFetch::Idle | ModelStatusFetch::Loading => status::MediaFetch::Loading,
+            ModelStatusFetch::Failed => status::MediaFetch::Failed,
+        };
+        let kind = match &update.kind {
+            ModelStatusKind::Text { background_argb, font } => status::StatusKind::Text {
+                body: update.caption.clone(),
+                background_argb: *background_argb,
+                font: *font,
+            },
+            ModelStatusKind::Photo => {
+                status::StatusKind::Photo { image, caption: update.caption.clone(), fetch }
+            }
+            ModelStatusKind::Video { seconds } => status::StatusKind::Video {
+                poster: image,
+                caption: update.caption.clone(),
+                seconds: *seconds,
+                fetch,
+            },
+            ModelStatusKind::Voice { seconds } => status::StatusKind::Voice { seconds: *seconds },
+            ModelStatusKind::Other(label) => status::StatusKind::Other { label: label.clone() },
+        };
+        status::StatusItem {
+            id: update.id.0.to_string(),
+            author_id: update.author_address.clone(),
+            author_name: update.author.clone(),
+            author_photo: author_chat.and_then(chat_photo_source),
+            kind,
+            posted_at: snapshot_unix(update.posted_at),
+            viewed: update.seen,
+            muted: update.author_muted,
+            viewers: Vec::new(),
+            reactions: update.reactions.clone(),
+            my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
+        }
+    }
+
+    /// The status surfaces' frame data, all from the
+    /// port: feed, my own updates, the audience picker
+    /// contacts, the standing privacy record (the
+    /// contacts default paints until the fetch lands),
+    /// and the emoji catalog.
+    fn status_data(&self) -> StatusFrameData {
+        let port_contacts = self.backend.status_contacts();
+        let contact_chats: HashMap<String, ChatId> = port_contacts
+            .iter()
+            .filter_map(|contact| contact.chat_id.map(|chat_id| (contact.id.clone(), chat_id)))
+            .collect();
         let feed = self
             .backend
             .statuses()
             .iter()
-            .map(|update| {
-                let author_chat =
-                    self.direct_chat_id(&update.author).and_then(|id| self.model().chat(id));
-                let author_id = author_chat
-                    .map(|chat| chat.id.0.to_string())
-                    .unwrap_or_else(|| update.author.clone());
-                status::StatusItem {
-                    id: update.id.0.to_string(),
-                    muted: update.author_muted || self.status_muted_authors.contains(&author_id),
-                    author_id,
-                    author_name: update.author.clone(),
-                    author_photo: author_chat.and_then(chat_photo_source),
-                    kind: status::StatusKind::Text {
-                        body: update.caption.clone(),
-                        background_argb: None,
-                        font: 0,
-                    },
-                    posted_at: snapshot_unix(update.posted_at),
-                    viewed: update.seen,
-                    viewers: Vec::new(),
-                    reactions: Vec::new(),
-                    my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
-                }
-            })
+            .map(|update| self.status_item(update, &contact_chats))
             .collect();
-        let contacts = self
-            .model()
-            .chats()
+        let mine = self
+            .backend
+            .own_statuses()
             .iter()
-            .filter(|chat| chat.kind == ChatKind::Direct)
-            .map(|chat| status::StatusContact {
-                id: chat.id.0.to_string(),
-                name: chat.name.clone(),
-                photo: chat_photo_source(chat),
+            .map(|update| self.status_item(update, &contact_chats))
+            .collect();
+        let contacts = port_contacts
+            .into_iter()
+            .map(|contact| status::StatusContact {
+                photo: contact
+                    .chat_id
+                    .and_then(|id| self.model().chat(id))
+                    .and_then(chat_photo_source),
+                id: contact.id,
+                name: contact.name,
             })
             .collect();
+        let audience =
+            self.backend.status_audience().map_or_else(status::AudienceRecord::default, |record| {
+                status::AudienceRecord {
+                    mode: match record.mode {
+                        StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                        StatusAudienceMode::Except => status::AudienceMode::Except,
+                        StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                        StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+                    },
+                    list: record.list,
+                    share_facebook: record.share_facebook,
+                    share_instagram: record.share_instagram,
+                }
+            });
         let emoji = emoji_entries()
             .into_iter()
             .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
             .collect();
-        (feed, contacts, emoji)
+        StatusFrameData { feed, mine, contacts, audience, emoji }
     }
 
     fn status_props<'a>(
         &'a self,
         theme: Theme,
-        feed: &'a [status::StatusItem],
-        contacts: &'a [status::StatusContact],
-        emoji: &'a [status::EmojiEntry],
+        data: &'a StatusFrameData,
         load: &'a status::FeedLoad,
     ) -> status::StatusProps<'a> {
         status::StatusProps {
             theme,
             locale: self.locale,
             state: &self.status_state,
-            // The port carries no statuses of mine yet.
-            mine: &[],
-            feed,
-            contacts,
-            audience: &self.status_audience,
+            mine: &data.mine,
+            feed: &data.feed,
+            contacts: &data.contacts,
+            audience: &data.audience,
             my_name: &self.model().settings.profile_name,
             my_photo: self.own_photo.as_ref().map(|(_, source)| source),
             load,
-            emoji,
+            emoji: &data.emoji,
             emoji_tabs: &[],
             now_unix: self.snapshot_now_unix(),
             tz_offset_minutes: 0,
@@ -3797,9 +3944,9 @@ impl Shell {
     }
 
     fn status_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let (feed, contacts, emoji) = self.status_data();
+        let data = self.status_data();
         let load = status::FeedLoad::Ready;
-        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        let props = self.status_props(theme, &data, &load);
         if self.platform.mode == LayoutMode::Portrait
             && self.status_state.page == status::Page::Feed
         {
@@ -3828,9 +3975,9 @@ impl Shell {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let (feed, contacts, emoji) = self.status_data();
+        let data = self.status_data();
         let load = status::FeedLoad::Ready;
-        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        let props = self.status_props(theme, &data, &load);
         status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
     }
 
@@ -3838,9 +3985,9 @@ impl Shell {
         if !self.status_state.overlay_open() {
             return None;
         }
-        let (feed, contacts, emoji) = self.status_data();
+        let data = self.status_data();
         let load = status::FeedLoad::Ready;
-        let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
+        let props = self.status_props(theme, &data, &load);
         Some(
             deferred(
                 div()
@@ -3855,19 +4002,22 @@ impl Shell {
         )
     }
 
-    /// Mark the viewer's shown item viewed exactly once per
-    /// item, the caller half of opening and stepping a run.
+    /// The viewer's shown item, once per item: a feed
+    /// item marks viewed, and a media item starts its
+    /// byte fetch, the caller half of opening and
+    /// stepping a run.
     fn sync_status_shown(&mut self) {
         let Some(viewer) = &self.status_state.viewer else {
             return;
         };
-        if viewer.mine {
-            return;
-        }
-        let (author_id, index, shown_id) =
-            (viewer.author_id.clone(), viewer.index, viewer.shown_id.clone());
-        let (feed, _, _) = self.status_data();
-        let run = status::status_run(&feed, author_id.as_deref(), self.snapshot_now_unix());
+        let (mine, author_id, index, shown_id) =
+            (viewer.mine, viewer.author_id.clone(), viewer.index, viewer.shown_id.clone());
+        let data = self.status_data();
+        let run = if mine {
+            status::status_run(&data.mine, None, self.snapshot_now_unix())
+        } else {
+            status::status_run(&data.feed, author_id.as_deref(), self.snapshot_now_unix())
+        };
         let Some(item) = run.get(index.min(run.len().saturating_sub(1))) else {
             return;
         };
@@ -3876,7 +4026,10 @@ impl Shell {
         }
         let id = item.id.clone();
         if let Ok(raw) = id.parse::<u32>() {
-            let _ = self.backend.mark_status_seen(StatusId(raw));
+            if !mine {
+                let _ = self.backend.mark_status_seen(StatusId(raw));
+            }
+            let _ = self.backend.fetch_status_media(StatusId(raw), false);
             self.drain_backend_events();
         }
         self.status_state.note_shown(&id);
@@ -3900,11 +4053,21 @@ impl Shell {
                         shell.status_timer = None;
                         return false;
                     }
-                    let (feed, _, _) = shell.status_data();
-                    let author_id =
-                        shell.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
-                    let run =
-                        status::status_run(&feed, author_id.as_deref(), shell.snapshot_now_unix());
+                    let data = shell.status_data();
+                    let (mine, author_id) = shell
+                        .status_state
+                        .viewer
+                        .as_ref()
+                        .map_or((false, None), |v| (v.mine, v.author_id.clone()));
+                    let run = if mine {
+                        status::status_run(&data.mine, None, shell.snapshot_now_unix())
+                    } else {
+                        status::status_run(
+                            &data.feed,
+                            author_id.as_deref(),
+                            shell.snapshot_now_unix(),
+                        )
+                    };
                     let seconds = shell
                         .status_state
                         .viewer
@@ -3931,6 +4094,123 @@ impl Shell {
         }));
     }
 
+    /// Open the platform file picker for a status media
+    /// post and stage what it returns in the composer;
+    /// a wrong kind or an unreadable file refuses inside
+    /// the composer, named, the egui picker's rule.
+    fn prompt_status_media(&mut self, cx: &mut Context<Self>) {
+        let prompt = platform::prompt_attach_files(cx, platform::AttachPick::StatusMedia);
+        cx.spawn(async move |this, cx| match prompt.await {
+            Ok(Some(selection)) => {
+                this.update(cx, |shell, cx| shell.stage_status_selection(selection, cx)).ok();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                this.update(cx, |shell, cx| {
+                    shell.status_state.open_composer_error(error);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Stage the picked status file: kind and MIME from
+    /// the extension (a GIF posts as a photo, the egui
+    /// rule), the JPEG thumbnail made here for a photo.
+    /// A video carries no poster and no probed duration
+    /// in this shell yet; the post states neither rather
+    /// than inventing them.
+    fn stage_status_selection(
+        &mut self,
+        selection: platform::AttachSelection,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(refused) = selection.refused.first() {
+            let error = match refused.refusal {
+                platform::AttachRefusal::WrongKind(_) => {
+                    status::s("updates.media_kind_error", self.locale).to_owned()
+                }
+                _ => status::s("updates.media_read_error", self.locale).to_owned(),
+            };
+            self.status_state.open_composer_error(error);
+            cx.notify();
+            return;
+        }
+        let Some(file) = selection.staged.into_iter().next() else {
+            return;
+        };
+        let name = file
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".to_owned());
+        let video = file.kind == platform::AttachFileKind::Video;
+        let data = match std::fs::read(&file.path) {
+            Ok(data) if !data.is_empty() => data,
+            _ => {
+                self.status_state.open_composer_error(
+                    status::s("updates.media_read_error", self.locale).to_owned(),
+                );
+                cx.notify();
+                return;
+            }
+        };
+        let ext = file
+            .path
+            .extension()
+            .map(|ext| ext.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let mime = if video {
+            format!("video/{ext}")
+        } else {
+            format!("image/{}", if ext == "jpg" { "jpeg" } else { ext.as_str() })
+        };
+        let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
+        let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
+        let image = (!video).then(|| ImageSource::from(file.path.clone()));
+        self.status_staged =
+            Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds: 0 });
+        self.status_state.open_media_composer(status::StagedMedia {
+            name,
+            size_label,
+            video,
+            image,
+        });
+        cx.notify();
+    }
+
+    /// Write one status-privacy change through the port,
+    /// merged over the standing record so an audience
+    /// edit keeps the cross-post flags and a cross-post
+    /// toggle keeps the audience, the egui editors' rule.
+    /// A refusal toasts and the rows repaint from the
+    /// record the port still holds.
+    fn write_status_privacy(
+        &mut self,
+        mode: status::AudienceMode,
+        list: Vec<String>,
+        share_facebook: Option<bool>,
+        share_instagram: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        let mode = match mode {
+            status::AudienceMode::Contacts => StatusAudienceMode::Contacts,
+            status::AudienceMode::Except => StatusAudienceMode::Except,
+            status::AudienceMode::ShareWith => StatusAudienceMode::ShareWith,
+            status::AudienceMode::CloseFriends => StatusAudienceMode::CloseFriends,
+        };
+        match self.backend.set_status_privacy(mode, &list, share_facebook, share_instagram) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
     fn on_status_action(&mut self, action: StatusAction, cx: &mut Context<Self>) {
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
@@ -3938,6 +4218,25 @@ impl Shell {
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
+        }
+        // Surfaces that read the audience ask for the
+        // record first; the fetch is once per session.
+        if matches!(
+            action,
+            StatusAction::OpenPrivacy
+                | StatusAction::OpenAudienceSheet
+                | StatusAction::CreateText
+                | StatusAction::CreateMedia
+                | StatusAction::MyStatusBadge
+        ) {
+            let _ = self.backend.fetch_status_privacy();
+        }
+        // The staged file goes with its chip or the
+        // composer, unless a post is in flight under it.
+        if matches!(action, StatusAction::RemoveStaged | StatusAction::CloseComposer)
+            && !self.status_state.composer.as_ref().is_some_and(|composer| composer.posting)
+        {
+            self.status_staged = None;
         }
         let settled = self.status_state.apply(&action, self.locale);
         if matches!(
@@ -3955,36 +4254,63 @@ impl Shell {
             return;
         }
         match action {
-            StatusAction::CreateMedia => self.unavailable("Photo and video picker", cx),
+            StatusAction::CreateMedia => self.prompt_status_media(cx),
             StatusAction::ToggleMuteAuthor { author_id } => {
-                if !self.status_muted_authors.remove(&author_id) {
-                    self.status_muted_authors.insert(author_id);
+                let muted = self
+                    .backend
+                    .statuses()
+                    .iter()
+                    .find(|update| update.author_address == author_id)
+                    .is_some_and(|update| update.author_muted);
+                match self.backend.set_status_author_muted(&author_id, !muted) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                 }
-                cx.notify();
             }
             StatusAction::SelectAudience { mode } => {
-                self.status_audience.mode = mode;
-                cx.notify();
+                let list = self.backend.status_audience().map_or_else(Vec::new, |r| r.list);
+                self.write_status_privacy(mode, list, None, None, cx);
             }
             StatusAction::ToggleCrossPost { facebook, on } => {
+                let record = self.backend.status_audience().unwrap_or_default();
+                let mode = match record.mode {
+                    StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                    StatusAudienceMode::Except => status::AudienceMode::Except,
+                    StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                    StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+                };
                 if facebook {
-                    self.status_audience.share_facebook = on;
+                    self.write_status_privacy(mode, record.list, Some(on), None, cx);
                 } else {
-                    self.status_audience.share_instagram = on;
+                    self.write_status_privacy(mode, record.list, None, Some(on), cx);
                 }
-                cx.notify();
             }
             StatusAction::PickerConfirm { mode, list } => {
-                self.status_audience.mode = mode;
-                self.status_audience.list = list;
-                cx.notify();
+                self.write_status_privacy(mode, list, None, None, cx);
             }
-            StatusAction::ConfirmDelete { .. } => {
-                self.status_state.note_delete_settled(
-                    0,
-                    Some("Delete status is not available in this build yet".to_owned()),
-                );
-                cx.notify();
+            StatusAction::ConfirmDelete { id } => {
+                let result = id
+                    .parse::<u32>()
+                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .and_then(|raw| {
+                        self.backend.delete_status(StatusId(raw)).map_err(|e| e.to_string())
+                    });
+                match result {
+                    // Demo settles in the drain; live
+                    // settles on the confirming event.
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(message) => {
+                        let run_len = self.backend.own_statuses().len();
+                        self.status_state.note_delete_settled(run_len, Some(message));
+                        cx.notify();
+                    }
+                }
             }
             StatusAction::SendReply { .. } => {
                 self.status_state.note_reply_failed(
@@ -3992,17 +4318,55 @@ impl Shell {
                 );
                 cx.notify();
             }
-            StatusAction::PostStatus(_) => {
-                self.status_state.note_post_failed(
-                    "Posting a status is not available in this build yet".to_owned(),
-                );
-                cx.notify();
+            StatusAction::PostStatus(payload) => {
+                let result = match &payload {
+                    status::PostPayload::Text { body, background_argb, font } => {
+                        self.backend.post_text_status(body, *background_argb, *font)
+                    }
+                    status::PostPayload::Media { name, video, caption } => {
+                        match self.status_staged.as_ref() {
+                            Some(staged) if staged.name == *name && staged.video == *video => {
+                                let media = OutgoingStatusMedia {
+                                    video: staged.video,
+                                    data: staged.data.clone(),
+                                    mime: staged.mime.clone(),
+                                    caption: caption.clone(),
+                                    thumbnail: staged.thumbnail.clone(),
+                                    seconds: staged.seconds,
+                                };
+                                self.backend.post_media_status(&media)
+                            }
+                            _ => Err(crate::backend::BackendError::Invalid(
+                                "That file could not be read.",
+                            )),
+                        }
+                    }
+                };
+                match result {
+                    // Demo settles in the drain; live stays
+                    // posting until its answer event.
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.status_state.note_post_failed(error.to_string());
+                        cx.notify();
+                    }
+                }
             }
-            StatusAction::RetryMedia { .. } => {
+            StatusAction::RetryMedia { id } => {
+                if let Ok(raw) = id.parse::<u32>() {
+                    let _ = self.backend.fetch_status_media(StatusId(raw), true);
+                    self.drain_backend_events();
+                }
                 self.sync_status_shown();
                 cx.notify();
             }
-            StatusAction::RetryFeed => self.refresh_lists(cx),
+            StatusAction::RetryFeed => {
+                let _ = self.backend.fetch_status_privacy();
+                self.refresh_lists(cx);
+            }
             StatusAction::ReactHeart { id, active, .. } => {
                 if let Ok(raw) = id.parse::<u32>() {
                     let next = if active { None } else { Some('\u{2764}') };
@@ -7724,10 +8088,17 @@ impl Shell {
             && self.text_target != TextTarget::Status(status::Field::Reply)
             && matches!(key, "left" | "right")
         {
-            let (feed, _, _) = self.status_data();
-            let author_id = self.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
-            let run_len =
-                status::status_run(&feed, author_id.as_deref(), self.snapshot_now_unix()).len();
+            let data = self.status_data();
+            let (mine, author_id) = self
+                .status_state
+                .viewer
+                .as_ref()
+                .map_or((false, None), |v| (v.mine, v.author_id.clone()));
+            let run_len = if mine {
+                status::status_run(&data.mine, None, self.snapshot_now_unix()).len()
+            } else {
+                status::status_run(&data.feed, author_id.as_deref(), self.snapshot_now_unix()).len()
+            };
             self.on_status_action(
                 StatusAction::ViewerStep { step: if key == "left" { -1 } else { 1 }, run_len },
                 cx,
@@ -7855,10 +8226,10 @@ impl Shell {
                 }
             }
             TextTarget::Status(status::Field::Reply) => {
-                let (feed, _, _) = self.status_data();
+                let data = self.status_data();
                 let shown = self.status_state.viewer.as_ref().and_then(|viewer| {
                     let run = status::status_run(
-                        &feed,
+                        &data.feed,
                         viewer.author_id.as_deref(),
                         self.snapshot_now_unix(),
                     );

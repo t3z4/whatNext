@@ -2626,6 +2626,10 @@ pub enum AttachPick {
     Document,
     Audio,
     Drop,
+    /// The status composer's Photos & videos row: one
+    /// photo or video stages, the egui status picker's
+    /// single file.
+    StatusMedia,
 }
 
 impl AttachPick {
@@ -2638,7 +2642,7 @@ impl AttachPick {
         PathPromptOptions {
             files: true,
             directories: false,
-            multiple: self != Self::Document,
+            multiple: !matches!(self, Self::Document | Self::StatusMedia),
             prompt: None,
         }
     }
@@ -2647,7 +2651,7 @@ impl AttachPick {
     #[must_use]
     pub const fn accepts(self, kind: AttachFileKind) -> bool {
         match self {
-            Self::PhotoVideo => {
+            Self::PhotoVideo | Self::StatusMedia => {
                 matches!(kind, AttachFileKind::Photo | AttachFileKind::Video | AttachFileKind::Gif)
             }
             Self::Audio => matches!(kind, AttachFileKind::Audio),
