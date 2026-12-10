@@ -2808,3 +2808,32 @@ Main and staging are never touched. PR #624 stays draft.
   notification daemon, the sound and Linux themed icon
   on that desktop, and every live wire path against a
   real linked account (no QR scan in this lane).
+- Batch 20 integration (merge-in of the group,
+  profile, lock and notify lanes onto the batch 19
+  integration head `4c2027f`): union resolutions where
+  the lanes met, every lane entry standing in this
+  file, the profile editor and app lock actions
+  sharing one settings dispatch, and one semantic
+  seam the textual merges could not see: the lock
+  lane retired the shell `locked_chats` set for the
+  model `chat.locked` flag while the notify lane
+  still read the set, so the message and call
+  notification gates now read the flag from the
+  chat they already fetched, keeping the locked
+  chat generic in every popup. Gate on the
+  integration box (folk-upstash-59,
+  obliging-salmon-73968, cloned at the remote
+  `gpui` base `4c2027f`, patch gzip sha256 verified
+  identical local and box before applying, the dev
+  packages already standing on the box): fmt clean,
+  clippy `--all-targets -D warnings` clean with and
+  without `headless-shots`, 519 tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), every
+  changed file sha256 identical local and box.
+  Still UNVERIFIED: every batch 20 live wire path
+  against a real linked account (no QR scan in this
+  batch), a real OS notification popup on a desktop
+  with a notification daemon, the lock gate and
+  profile editor in a real GPU window, and
+  GPU-window compositing.
