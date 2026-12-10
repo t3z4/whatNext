@@ -1165,3 +1165,48 @@ Main and staging are never touched. PR #624 stays draft.
     gallery, viewer, drawer, status and avatars); and
     the Meta AI model flag or rail stop so the gradient
     flower is proven in pixels instead of guessed.
+
+- Frame probe lane (`feat/gpui-frame-probe`, 10 Dec 2026):
+  the real-window frame cadence is now measurable in-tree.
+  `WHATNEXT_GPUI_FRAME_PROBE_SECS=<seconds>` arms
+  `src/frame_probe.rs` from the shell render path: it keeps
+  requesting animation frames, records render-start to
+  render-start intervals after a 500 ms warmup, prints
+  `frame_probe_*` lines (frames, fps, interval mean, median,
+  p95, p99, max, samples, viewport) and exits. Without the
+  env var it requests nothing. The interval covers element
+  build, layout, paint, scene encoding, GPU submission and
+  the wait for the next display tick; it is presented
+  cadence, not pure GPU execution time.
+  GPU hunt, as found: no accessible box has a GPU. The
+  aarch64 worker boxes stay llvmpipe CPU (batch 11 probe
+  above). The Simular desktop box (`main`, x86_64, 4 cores,
+  7.7 GiB) has no `/dev/dri`, its Xorg runs the `dummy`
+  driver with the DRISWRAST GL provider, and the binary logs
+  `libEGL warning: DRI3 error: Could not get DRI3 device`.
+  folk-instabox (x86_64) also has no `/dev/dri`. Kaggle GPU
+  stays gated on phone verification and has no window.
+  So GPU compositing and GPU frame time stay UNVERIFIED;
+  nothing below claims them.
+  What did run, on Simular `main` at this lane head:
+  release build `-p gpui-app` in 4m 52s, binary 20,737,600
+  bytes, `--demo` in the real Xorg desktop at 1280x800. The
+  window paints the full shell (rail, 440 pt list, open
+  conversation, composer), not the black root window the
+  Xvfb runs captured; screenshot evidence sits outside the
+  repo with the coordinator. Probe runs: 12 s span, 239
+  frames, 19.87 fps, interval median 50.155 ms, p95
+  50.274 ms, p99 82.065 ms, max 83.613 ms, viewport
+  1280x670, process CPU about 242 percent of one core and
+  RSS about 185 MB while repainting continuously; two 6 s
+  repeats read 23.98 and 27.03 fps with median 33.455 and
+  33.441 ms and p95 about 50.2 ms. The tight 33/50 ms
+  clustering is the software stack's frame pacing on this
+  box, not a GPU number. Idle without the probe: CPU
+  9.6 percent of one core at 6 s settling to 5.5 percent
+  at 11 s, RSS 165,852 KiB. The same probe on a host with
+  a real adapter is the remaining GPU proof step.
+  Gate on this lane head (Simular `main`): fmt clean after
+  one formatting hunk in `frame_probe.rs`, 404 tests passed
+  (402 before, plus the 2 probe unit tests), clippy clean
+  under `-D warnings`.

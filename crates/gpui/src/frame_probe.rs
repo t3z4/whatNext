@@ -76,16 +76,9 @@ fn percentile(sorted_ms: &[f64], pct: f64) -> f64 {
 fn summary(frames: u64, elapsed: Duration, intervals_ms: &[f64], viewport: (f32, f32)) -> String {
     let mut sorted = intervals_ms.to_vec();
     sorted.sort_by(f64::total_cmp);
-    let mean = if sorted.is_empty() {
-        0.0
-    } else {
-        sorted.iter().sum::<f64>() / sorted.len() as f64
-    };
-    let fps = if elapsed.as_secs_f64() > 0.0 {
-        frames as f64 / elapsed.as_secs_f64()
-    } else {
-        0.0
-    };
+    let mean =
+        if sorted.is_empty() { 0.0 } else { sorted.iter().sum::<f64>() / sorted.len() as f64 };
+    let fps = if elapsed.as_secs_f64() > 0.0 { frames as f64 / elapsed.as_secs_f64() } else { 0.0 };
     format!(
         "frame_probe_frames={frames}\n\
          frame_probe_elapsed_s={:.3}\n\
