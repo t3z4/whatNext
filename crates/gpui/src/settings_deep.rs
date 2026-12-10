@@ -3960,6 +3960,7 @@ fn row<T: 'static>(
     el = el.child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(px(theme.spacing.half))
@@ -4253,6 +4254,8 @@ fn section_label(theme: Theme, label: &'static str) -> Div {
 /// Body prose at the page inset, secondary ink.
 fn prose(theme: Theme, text: &str) -> Div {
     div()
+        .w_full()
+        .min_w(px(0.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
         .text_color(theme.colors.text_secondary.gpui())
@@ -4299,6 +4302,7 @@ fn empty_state(theme: Theme, title: &'static str, caption: &'static str) -> Div 
 fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
     div()
         .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .gap(px(theme.spacing.half))
@@ -4355,7 +4359,7 @@ fn avatar_disc(theme: Theme, initial: &str, size: f32) -> Div {
 }
 
 fn chevron(theme: Theme) -> Div {
-    div().child(icons::element_resting(
+    div().flex_none().child(icons::element_resting(
         Icon::ChevronRight,
         icons::SIZE_MENU,
         theme.colors.text_faint,
@@ -4366,6 +4370,7 @@ fn chevron(theme: Theme) -> Div {
 /// track when off, knob riding the active end.
 fn switch(theme: Theme, on: bool) -> Div {
     div()
+        .flex_none()
         .w(px(40.0))
         .h(px(22.0))
         .rounded_full()
@@ -4388,6 +4393,7 @@ fn switch(theme: Theme, on: bool) -> Div {
 /// standing.
 fn radio(theme: Theme, selected: bool) -> Div {
     div()
+        .flex_none()
         .size(px(20.0))
         .rounded_full()
         .border_1()
