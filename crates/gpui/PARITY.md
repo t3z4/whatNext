@@ -3784,7 +3784,20 @@ Main and staging are never touched. PR #624 stays draft.
   arriving anyway dropped unread; it cannot be replayed
   or saved from this surface. The opened receipt after
   a phone-side view has no seam in the port model yet
-  and is not painted. Still UNVERIFIED: conversation
+  and is not painted. The critic round on this lane
+  closed its gaps: a waiting pump stands while the
+  shown video's fetch is in flight (and the live poll
+  arms it after a drain), so a source landing async
+  presents its first frame with no navigation; viewer
+  arrow keys resync the player like the click path and
+  Space or Enter toggles the real player inside the
+  viewer; a fetched poster survives a re-upsert whose
+  payload carries no thumbnail; opening a video from
+  the info dock gallery or a channel post fetches and
+  stages it like a tile tap; the dead seek-by action
+  is gone (the transport seek track is the seek path)
+  and `fetch_video` refuses a non-video before any
+  dispatch in both backends. Still UNVERIFIED: conversation
   video playback against a real linked account and on a
   GPU window, GIF looping in the tile (the badge paints,
   the in-place loop does not), and the transport
