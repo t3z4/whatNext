@@ -257,7 +257,7 @@ pub trait BackendPort {
 /// overrides the clock; without it the newest row time stands,
 /// which keeps ordering and day labels stable for a backend
 /// with no clock of its own.
-pub(crate) fn assemble_snapshot(backend: &dyn BackendPort, now: Option<i64>) -> DemoModel {
+pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(backend: &B, now: Option<i64>) -> DemoModel {
     let mut chats = backend.chats(ChatFilter::All, "");
     chats.extend(backend.chats(ChatFilter::Archived, ""));
     let messages: Vec<Message> = chats
