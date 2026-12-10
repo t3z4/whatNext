@@ -55,7 +55,7 @@ open = "5"
 # IANA database. tz-rs supplies the zone type tzdb's
 # lookups return; tzdb does not re-export it.
 tzdb = "0.6"
-tz-rs = "0.6"
+tz-rs = "0.7"
 egui = { version = "0.37", features = ["default_fonts"] }
 unicode-segmentation = "1.13"
 # Bundled monochrome Noto Emoji: without this the emoji picker,

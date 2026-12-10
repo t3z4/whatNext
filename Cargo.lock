@@ -249,7 +249,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "tray-icon",
- "tz-rs",
+ "tz-rs 0.7.3",
  "tzdb",
  "ui-kit",
  "unicode-segmentation",
@@ -7481,13 +7481,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tz-rs"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fc6c929ffa10fb34f4a3c7e9a73620a83ef2e85e47f9ec3381b8289e6762f42"
+
+[[package]]
 name = "tzdb"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1b580f6b365fa89f5767cdb619a55d534d04a4e14c2d7e5b9a31e94598687fb1"
 dependencies = [
  "iana-time-zone",
- "tz-rs",
+ "tz-rs 0.6.14",
  "tzdb_data",
 ]
 
@@ -7497,7 +7503,7 @@ version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9019e6c429babeeb0b6d8162327bf64c926171de7b6e7ae95957f55acd85f9ee"
 dependencies = [
- "tz-rs",
+ "tz-rs 0.6.14",
 ]
 
 [[package]]
