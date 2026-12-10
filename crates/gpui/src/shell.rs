@@ -1325,6 +1325,9 @@ pub struct Shell {
     /// should-close callback, which runs without this
     /// entity. The tray step keeps it current.
     tray_close: Arc<Mutex<TrayClose>>,
+    /// Chat ids from clicked OS notification popups,
+    /// drained on the poll cadence.
+    notification_clicks: std::sync::mpsc::Receiver<u64>,
     destination: Destination,
     /// Where a deep door opened from outside its panel
     /// (theme, about, location) returns on Back, instead
@@ -1734,6 +1737,7 @@ impl Shell {
             window_handle: window.window_handle(),
             tray: None,
             tray_close,
+            notification_clicks: platform::register_notification_clicks(),
             destination: match mode {
                 ShellMode::Demo => Destination::Chats,
                 ShellMode::Live => Destination::Connect,
@@ -1929,6 +1933,7 @@ impl Shell {
                     // window is hidden in the tray: Open and
                     // Quit are the way back in.
                     shell.tray_step(cx, true);
+                    shell.drain_notification_clicks(cx);
                     if shell.app_locked() {
                         return true;
                     }
@@ -2287,7 +2292,15 @@ impl Shell {
                                     .to_owned(),
                                 )
                             };
-                            platform::fire_os_notification(summary, body, settings.sound);
+                            platform::fire_os_notification_for_chat(
+                                summary,
+                                body,
+                                settings.sound,
+                                // A locked chat's popup stays
+                                // generic, click included.
+                                (!locked).then(|| u64::from(chat_id.0)),
+                                self.label("shell.tray_open", "Open whatNext").to_owned(),
+                            );
                         }
                     }
                 }
@@ -3467,6 +3480,26 @@ impl Shell {
         }
     }
 
+    /// Applies clicked notification popups: raise the
+    /// window and open the chat the popup named. Behind
+    /// the app gate the window raises and nothing opens:
+    /// the gate is the way in, and a click must not mark
+    /// a chat read behind it. A chat that no longer stands
+    /// raises the window only.
+    fn drain_notification_clicks(&mut self, cx: &mut Context<Self>) {
+        let clicks: Vec<u64> = self.notification_clicks.try_iter().collect();
+        for chat_id in clicks {
+            self.raise_window(cx);
+            if self.app_locked() {
+                continue;
+            }
+            let id = ChatId(u32::try_from(chat_id).unwrap_or(u32::MAX));
+            if self.model().chat(id).is_some() {
+                self.activate_chat(id, cx);
+            }
+        }
+    }
+
     /// Queue one drain's live incoming messages into the
     /// platform planner and post what the settings allow:
     /// master and category switches, per-chat mute, block,
@@ -3519,8 +3552,15 @@ impl Shell {
         let looking_at = on_screen.then(|| self.open_chat.map(|id| u64::from(id.0))).flatten();
         let settings = self.notify_settings();
         let strings = self.notification_strings();
+        let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
-            platform::fire_os_notification(popup.title, popup.body, popup.sound);
+            platform::fire_os_notification_for_chat(
+                popup.title,
+                popup.body,
+                popup.sound,
+                popup.chat_id,
+                open_label.clone(),
+            );
         }
     }
 
