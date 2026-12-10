@@ -3375,3 +3375,78 @@ Main and staging are never touched. PR #624 stays draft.
   The tray checkbox stays open: Windows and macOS tray
   rendering and the Windows Run-key autostart write
   remain unported stubs from batch 21.
+- Batch 22 integration (merge-in of the account,
+  status, voice and desktop lanes onto the batch 21
+  integration head `2ddc8b4`): union resolutions
+  where the lanes met (the conversation import list
+  keeping the wallpaper image source beside the
+  waveform canvas and mouse types, every lane entry
+  standing in this file), and the semantic seams
+  the textual merges could not see, each read in
+  the merged tree. The settings document keeps the
+  account lane's `custom_theme` and `chat_wallpaper`
+  keys beside every earlier key, the custom theme
+  overlay narrows to accent, badge, active chip and
+  the radius ladder so tray and status tokens stand
+  untouched, and the wallpaper photo paints as a
+  sibling under the message stream, so the voice
+  waveform press and drag hit area stands above it.
+  `ConversationAction::VoiceSeek` carries its `f32`
+  fraction with `Eq` dropped at the one definition
+  and the one shell match, and the view-once voice
+  seal stands in both layers after the desktop and
+  status live changes: the live routing drops the
+  bytes and the voice reference, the shell paints
+  the sealed row. The status forward picker keeps
+  its status source in `ForwardState` and the
+  status branch in `send_forward`, and the viewer
+  run holds while the picker stands. The deep-link
+  drain holds a validated link until the session
+  links and the app gate lifts and never routes
+  past the locked folder, with `chat_id_for_jid`
+  standing in the backend trait beside the status
+  lane's `forward_status` and
+  `download_status_media`. The i18n tables stand at
+  295 keys each with no duplicate and no EN/ID
+  drift; four older `label` fallbacks
+  (`business.tools`, `chat.you`,
+  `connect.linked_devices`,
+  `conversation.editing_message`) predate this
+  batch and keep their English fallback words. One
+  seam stays honestly open: the shell has no wired
+  logout path yet (`ConnectAction::LogOut` answers
+  unavailable), so logout discarding the link inbox
+  and queue is not fabricated here;
+  `desktop::discard_link_inbox(gpui_slot_dir())`,
+  the shell queue and `platform.on_logout()` stand
+  ready for the lane that wires logout. Gate on
+  the integration box (folk-upstash-59,
+  obliging-salmon-73968, resumed, reset to the
+  remote `gpui` base `2ddc8b4`, patch gzip sha256
+  verified identical local and box before
+  applying, every changed file sha256 identical
+  local and box after formatting, the dev packages
+  including dbus already standing on the box, the
+  bloated workspace-crate build cache cleared
+  before the run): fmt clean, clippy
+  `--all-targets -D warnings` clean with and
+  without `headless-shots`, 548 tests passed in
+  both configurations (536 before, 12 new across
+  the four lanes; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the
+  69-shot headless capture run painted every
+  surface. Still UNVERIFIED: every batch 22 live
+  wire path against a real linked account (no QR
+  scan in this batch), a clicked deep link on a
+  real desktop and the chat-open and join-prefill
+  landings, every Windows and macOS desktop path
+  (the registry write, argv forwarding,
+  `on_open_urls` delivery and
+  `register_url_scheme` compile only behind their
+  `cfg`, which no Linux gate proves), Windows and
+  macOS tray rendering and the Windows Run-key
+  autostart write (honest stubs, not ported),
+  status video playback (the poster paints; the
+  decoder stack waits on extraction for both
+  shells), the account rows whose backend commands
+  do not stand yet, and GPU-window compositing.
