@@ -231,6 +231,41 @@ fn main() {
     run_live(&options, started);
 }
 
+fn report_and_exit_code(cases: &[(&str, bool)]) -> i32 {
+    let passed = cases.iter().filter(|(_, ok)| *ok).count();
+    let detail: Vec<String> = cases
+        .iter()
+        .map(|(name, ok)| format!("{{\"case\":\"{name}\",\"ok\":{ok}}}"))
+        .collect();
+    println!(
+        "REPORT {{\"schema\":1,\"mode\":\"live\",\"cases\":[{}],\"passed\":{passed},\"total\":{}}}",
+        detail.join(","),
+        cases.len()
+    );
+    i32::from(passed != cases.len())
+}
+
+fn request_test_send(channels: &backend::BackendChannels, target: &str) -> bool {
+    let text = format!(
+        "whatNext live test {}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default()
+    );
+    channels
+        .commands
+        .send(BackendCommand::SendText {
+            chat_jid: format!("{target}@s.whatsapp.net"),
+            send_id: None,
+            body: text,
+            mentions: Vec::new(),
+            quoted: None,
+            ephemeral_secs: 0,
+        })
+        .is_ok()
+}
+
 fn run_live(options: &Options, started: Instant) {
     let phone = options.phone.clone();
     let mut cases: Vec<(&str, bool)> = Vec::new();
@@ -270,17 +305,7 @@ fn run_live(options: &Options, started: Instant) {
                 if options.send_to.is_some() && !send_done {
                     cases.push(("send_text", false));
                 }
-                let passed = cases.iter().filter(|(_, ok)| *ok).count();
-                let detail: Vec<String> = cases
-                    .iter()
-                    .map(|(name, ok)| format!("{{\"case\":\"{name}\",\"ok\":{ok}}}"))
-                    .collect();
-                println!(
-                    "REPORT {{\"schema\":1,\"mode\":\"live\",\"cases\":[{}],\"passed\":{passed},\"total\":{}}}",
-                    detail.join(","),
-                    cases.len()
-                );
-                std::process::exit(if passed == cases.len() { 0 } else { 1 });
+                std::process::exit(report_and_exit_code(&cases));
             }
         }
         match channels.events.recv_timeout(Duration::from_secs(2)) {
@@ -299,24 +324,7 @@ fn run_live(options: &Options, started: Instant) {
                             cases.push(("connect", true));
                             println!("HARNESS connected");
                             if let Some(target) = &options.send_to {
-                                let text = format!(
-                                    "whatNext live test {}",
-                                    std::time::SystemTime::now()
-                                        .duration_since(std::time::UNIX_EPOCH)
-                                        .map(|d| d.as_secs())
-                                        .unwrap_or_default()
-                                );
-                                send_requested = channels
-                                    .commands
-                                    .send(BackendCommand::SendText {
-                                        chat_jid: format!("{target}@s.whatsapp.net"),
-                                        send_id: None,
-                                        body: text,
-                                        mentions: Vec::new(),
-                                        quoted: None,
-                                        ephemeral_secs: 0,
-                                    })
-                                    .is_ok();
+                                send_requested = request_test_send(&channels, target);
                                 println!("HARNESS send requested={send_requested}");
                             }
                         }
