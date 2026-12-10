@@ -264,20 +264,31 @@ fn request_test_send(channels: &backend::BackendChannels, target: &str) -> bool 
         .is_ok()
 }
 
-fn run_live(options: &Options, started: Instant) {
-    let phone = options.phone.clone();
-    let mut cases: Vec<(&str, bool)> = Vec::new();
-    let mut send_requested = false;
-
+fn spawn_pairtest_backend() -> backend::BackendChannels {
     // Same platform data dir as the app, separate account slot, so a
     // test session never touches the real account's data.
     let data_dir = backend::data_dir();
     let db_key = store::load_or_create_key(&data_dir).expect("database key");
     let config = BackendConfig { data_dir, account_id: "pairtest".to_owned(), db_key };
     let wake: backend::WakeFn = Arc::new(|| {});
-    let channels = spawn_backend(|| Box::new(WhatsappBackend) as Box<dyn Backend>, config, wake);
+    spawn_backend(|| Box::new(WhatsappBackend) as Box<dyn Backend>, config, wake)
+}
 
-    if channels.commands.send(BackendCommand::ConnectPairCode { phone: phone.clone() }).is_err() {
+fn request_pair_code(channels: &backend::BackendChannels, phone: &str) -> bool {
+    channels
+        .commands
+        .send(BackendCommand::ConnectPairCode { phone: phone.to_owned() })
+        .is_ok()
+}
+
+fn run_live(options: &Options, started: Instant) {
+    let phone = options.phone.clone();
+    let mut cases: Vec<(&str, bool)> = Vec::new();
+    let mut send_requested = false;
+
+    let channels = spawn_pairtest_backend();
+
+    if !request_pair_code(&channels, &phone) {
         eprintln!("HARNESS command channel closed");
         std::process::exit(8);
     }
@@ -350,9 +361,7 @@ fn run_live(options: &Options, started: Instant) {
                         {
                             retries += 1;
                             last_retry = Instant::now();
-                            let _ = channels
-                                .commands
-                                .send(BackendCommand::ConnectPairCode { phone: phone.clone() });
+                            let _ = request_pair_code(&channels, &phone);
                             println!("HARNESS pair code re-requested (retry {retries})");
                         }
                     }
@@ -366,9 +375,7 @@ fn run_live(options: &Options, started: Instant) {
                 if !saw_code && retries < 25 && last_retry.elapsed() > Duration::from_secs(4) {
                     retries += 1;
                     last_retry = Instant::now();
-                    let _ = channels
-                        .commands
-                        .send(BackendCommand::ConnectPairCode { phone: phone.clone() });
+                    let _ = request_pair_code(&channels, &phone);
                     println!(
                         "HARNESS pair code re-requested (timer retry {retries}) t={:.1}s",
                         started.elapsed().as_secs_f32()
