@@ -332,7 +332,7 @@ impl MediaItem {
             return;
         }
         match bytes {
-            Some(bytes) => match crate::avatar::photo_source(bytes) {
+            Some(bytes) => match crate::avatar::media_source(bytes) {
                 Some(source) => {
                     self.thumb = Some(source.clone());
                     self.full = Some(source);
@@ -2839,6 +2839,7 @@ fn sized_image(
     height: f32,
     fit: ObjectFit,
 ) -> AnyElement {
+    crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Media);
     let loading = theme;
     let fallback = theme;
     img(source.clone())

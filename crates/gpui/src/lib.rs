@@ -13,6 +13,7 @@
 
 pub mod a11y;
 pub mod app_lock;
+pub mod asset_cache;
 pub mod avatar;
 pub mod backend;
 pub mod business;

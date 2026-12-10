@@ -257,7 +257,7 @@ fn preview_source(rgba: &[u8], width: u32, height: u32) -> Option<ImageSource> {
     let image = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png).ok()?;
-    crate::avatar::photo_source(&png.into_inner())
+    crate::avatar::media_source(&png.into_inner())
 }
 
 /// The app data directory the egui app and the backend
@@ -1062,7 +1062,9 @@ fn scan_local_gifs(
         items.push(media::GifItem {
             id,
             label,
-            thumb: is_gif.then(|| ImageSource::from(path)),
+            thumb: is_gif.then(|| {
+                crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media)
+            }),
             duration_secs,
             recent: recents.contains(&id),
         });
@@ -6450,7 +6452,7 @@ impl Shell {
             price_currency: product.price_currency,
             availability: product.availability,
             hidden: product.hidden,
-            image: product.image.as_deref().and_then(crate::avatar::photo_source),
+            image: product.image.as_deref().and_then(crate::avatar::media_source),
         };
         business::CatalogData {
             products: catalog.products.into_iter().map(product).collect(),
@@ -7402,8 +7404,8 @@ impl Shell {
         let image = update
             .media_bytes
             .as_deref()
-            .and_then(crate::avatar::photo_source)
-            .or_else(|| update.thumbnail.as_deref().and_then(crate::avatar::photo_source));
+            .and_then(crate::avatar::media_source)
+            .or_else(|| update.thumbnail.as_deref().and_then(crate::avatar::media_source));
         let fetch = match update.media_fetch {
             ModelStatusFetch::Ready => status::MediaFetch::Ready,
             ModelStatusFetch::Idle | ModelStatusFetch::Loading => status::MediaFetch::Loading,
@@ -7916,7 +7918,12 @@ impl Shell {
         let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
         let seconds = if video { status_video_seconds(&data) } else { 0 };
         let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
-        let image = (!video).then(|| ImageSource::from(file.path.clone()));
+        let image = (!video).then(|| {
+            crate::asset_cache::resource_source(
+                file.path.clone(),
+                crate::asset_cache::ImageClass::Media,
+            )
+        });
         self.status_staged =
             Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds });
         self.status_state.open_media_composer(status::StagedMedia {
@@ -8278,7 +8285,7 @@ impl Shell {
                     media: post
                         .media_bytes
                         .as_ref()
-                        .and_then(|bytes| photo_source(Some(bytes)).map(|(_, source)| source)),
+                        .and_then(|bytes| crate::avatar::media_source(bytes)),
                     media_label: None,
                     duration_label: None,
                     reactions,
@@ -11127,7 +11134,10 @@ impl Shell {
             };
             let thumb = match kind {
                 media::StagedKind::Photo | media::StagedKind::Gif => {
-                    Some(ImageSource::from(file.path.clone()))
+                    Some(crate::asset_cache::resource_source(
+                        file.path.clone(),
+                        crate::asset_cache::ImageClass::Media,
+                    ))
                 }
                 _ => None,
             };
@@ -11295,7 +11305,10 @@ impl Shell {
                     items.push(media::StickerItem {
                         id,
                         label,
-                        thumb: Some(ImageSource::from(path)),
+                        thumb: Some(crate::asset_cache::resource_source(
+                            path,
+                            crate::asset_cache::ImageClass::Sticker,
+                        )),
                         favorite: self.sticker_favorites.contains(&id),
                         recent: self.sticker_recents.contains(&id),
                     });
@@ -14410,7 +14423,7 @@ impl Shell {
                 .settings
                 .wallpaper_photo
                 .as_deref()
-                .and_then(crate::avatar::photo_source);
+                .and_then(crate::avatar::media_source);
         }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
         let wallpaper = self.settings_state.wallpaper;
@@ -15369,6 +15382,12 @@ impl Render for Shell {
         for frame in std::mem::take(&mut self.status_video_retired) {
             cx.drop_image(frame, Some(window));
         }
+        // The app-wide asset-cache bound drains here too,
+        // window in hand and before the new tree builds:
+        // entries past the egui caps that no frame painted
+        // recently leave the asset cache and the atlas
+        // (asset_cache.rs).
+        crate::asset_cache::drain_evictions(window, cx);
         // Window bounds are the layout truth: mirror them into
         // the platform state, then paint the mode they imply.
         let viewport = window.viewport_size();

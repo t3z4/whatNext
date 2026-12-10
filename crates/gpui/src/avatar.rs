@@ -163,6 +163,7 @@ pub fn seeded(
     let size = if size.is_finite() && size > 0.0 { size } else { theme.layout.avatar_list };
     match photo {
         Some(source) => {
+            crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Avatar);
             let radius = kind.radius(size);
             let loading = theme;
             let fallback_name = name.to_owned();
@@ -198,6 +199,19 @@ pub fn seeded(
 /// failed decode gets from the facade's fallback.
 #[must_use]
 pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
+    source_with_class(bytes, crate::asset_cache::ImageClass::Avatar)
+}
+
+/// [`photo_source`] for media bytes (message photos,
+/// posters, product and wallpaper images): the same
+/// sniffing, registered under the media cap of the
+/// asset-cache bound instead of the avatar cap.
+#[must_use]
+pub fn media_source(bytes: &[u8]) -> Option<ImageSource> {
+    source_with_class(bytes, crate::asset_cache::ImageClass::Media)
+}
+
+fn source_with_class(bytes: &[u8], class: crate::asset_cache::ImageClass) -> Option<ImageSource> {
     let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         ImageFormat::Jpeg
     } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
@@ -209,7 +223,9 @@ pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
     } else {
         return None;
     };
-    Some(ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec()))))
+    let source = ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec())));
+    crate::asset_cache::touch(&source, class);
+    Some(source)
 }
 
 /// [`seeded`] for a row whose photo is encoded bytes, the

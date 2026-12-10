@@ -5205,6 +5205,9 @@ fn composer_media_stage(props: &StatusProps<'_>) -> Div {
     let Some(staged) = props.state.composer.as_ref().and_then(|c| c.staged.as_ref()) else {
         return div().flex_1();
     };
+    if let Some(source) = &staged.image {
+        crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Media);
+    }
     let mut stage = div().relative().flex_1().flex().items_center().justify_center();
     match &staged.image {
         Some(source) => {

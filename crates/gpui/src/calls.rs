@@ -5328,6 +5328,7 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
 /// letterbox rule lives in [`fit_stage`] for callers that
 /// size the box from the frame's aspect.
 fn frame_image(theme: Theme, source: ImageSource, radius: f32) -> AnyElement {
+    crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
     let loading = theme;
     img(source)
         .size_full()

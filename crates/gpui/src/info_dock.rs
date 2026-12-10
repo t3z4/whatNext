@@ -1625,7 +1625,7 @@ fn gallery_photo_bytes<'a>(photos: &[Option<&'a [u8]>], index: usize) -> Option<
 /// mark, never a broken image.
 fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>) -> AnyElement {
     let size = gallery_tile_size(theme);
-    match photo.and_then(crate::avatar::photo_source) {
+    match photo.and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
             let fallback = theme;

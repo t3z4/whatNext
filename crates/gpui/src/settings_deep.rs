@@ -4800,7 +4800,7 @@ fn wallpaper_body<T: 'static>(
     // photo covers the ground behind the sample bubbles,
     // the same layering the conversation paints.
     let photo_source = (state.wallpaper == WallpaperChoice::Photo)
-        .then(|| props.wallpaper_photo.and_then(crate::avatar::photo_source))
+        .then(|| props.wallpaper_photo.and_then(crate::avatar::media_source))
         .flatten();
     let preview = match photo_source {
         Some(source) => div()
