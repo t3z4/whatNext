@@ -10,6 +10,16 @@ versioning.
 
 - The Custom Theme radius scale slider wears the
   native track and thumb anatomy
+- Help and About links read as native accent actions
+  at the row title size, without the toolkit underline
+- The channel, list and about emoji popups answer the
+  pointer like the composer emoji grid
+- The business hours editor picks each day mode from
+  the native menu and edits times in the shared field
+- The event form steppers and calendar wear the native
+  icon buttons, date row and selected-day disc
+- The media gallery item menu wears the native context
+  menu rows, with icons and a danger Delete row
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc

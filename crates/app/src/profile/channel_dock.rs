@@ -165,7 +165,7 @@ pub(crate) fn channel_dock_followers(
     let Some(info) = info else {
         return;
     };
-    if info.follower_names.is_empty() {
+    if info.follower_names.iter().all(|name| name.trim().is_empty()) {
         return;
     }
     ui.add_space(SP_3);
@@ -176,6 +176,13 @@ pub(crate) fn channel_dock_followers(
     );
     ui.add_space(SP_1);
     for name in &info.follower_names {
+        // A blank display name carries nothing to show:
+        // painting it would leave an empty disc row in
+        // the sample.
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
         if !ui.is_rect_visible(rect) {
@@ -194,10 +201,19 @@ pub(crate) fn channel_dock_followers(
             crate::theme::medium(tokens::profile::BODY_SIZE),
             egui::Color32::WHITE,
         );
+        // The name ellipsizes to the row like the member
+        // rows' names: a long display name painted whole
+        // runs past the dock's right edge.
+        let shown = crate::widgets::ellipsize(
+            ui,
+            name,
+            crate::theme::medium(tokens::profile::BODY_SIZE),
+            (rect.width() - 48.0).max(0.0),
+        );
         ui.painter().text(
             egui::pos2(rect.left() + 48.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
-            name,
+            shown,
             crate::theme::medium(tokens::profile::BODY_SIZE),
             rgb(t.text_primary),
         );
@@ -228,6 +244,14 @@ pub(crate) fn channel_dock_actions(
 ) -> bool {
     if let Some(m) = meta {
         crate::channel_admin::draw_channel_admin_section(ui, t, panels, m, picks);
+        if exiting {
+            // The dock is sliding away: its other rows
+            // ignore clicks while exiting, and the admin
+            // picks (a picture dialog, a demote or
+            // transfer confirmation) must not fire from
+            // a surface the user already dismissed.
+            *picks = crate::channel_admin::ChannelAdminPicks::default();
+        }
     }
     dock_separator(ui, t);
     let fav_label = crate::i18n::t(if chat.favorite {
@@ -273,6 +297,7 @@ pub(crate) fn channel_dock_actions(
         crate::i18n::t(if blocked { "channels.unblock_channel" } else { "channels.block_channel" });
     if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
         .clicked()
+        && !exiting
     {
         intents.toggle_block = true;
     }
@@ -375,5 +400,78 @@ pub(crate) fn apply_channel_dock_out(
     if out.unfollow {
         app.shell.ui_confirm =
             Some(UiConfirm::UnfollowChannel { chat_id: chat.id, name: chat.title.clone() });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::channel_dock_followers;
+
+    fn info(names: Vec<String>) -> backend::LiveChannelInfo {
+        backend::LiveChannelInfo {
+            channel: backend::LiveChannel {
+                jid: "10000000008@newsletter".to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 3,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            },
+            admin_count: Some(1),
+            follower_names: names,
+        }
+    }
+
+    /// A long follower display name ellipsizes inside
+    /// the dock row instead of painting past its right
+    /// edge, and a blank name paints no row at all.
+    #[test]
+    fn follower_rows_truncate_long_names_and_skip_blanks() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let info =
+            info(vec!["Keluarga Besar Wijaya Kusuma Sejahtera 2026".to_owned(), "   ".to_owned()]);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 600.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let rect = egui::Rect::from_min_max(egui::pos2(16.0, 0.0), egui::pos2(304.0, 200.0));
+            let mut row_ui = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel-follower-row-test"),
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            channel_dock_followers(&mut row_ui, t, Some(&info));
+        });
+        out.textures_delta.clear();
+        let texts: Vec<(String, egui::Rect)> = out
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.galley.job.text.clone(), clipped.shape.visual_bounding_rect()))
+                }
+                _ => None,
+            })
+            .collect();
+        let name = texts
+            .iter()
+            .find(|(text, _)| text.starts_with("Keluarga"))
+            .expect("the follower name paints");
+        assert!(
+            name.1.right() <= 304.0,
+            "the name ends at {:.1}, past the row's right edge (304): {texts:?}",
+            name.1.right()
+        );
+        assert!(
+            texts.iter().all(|(text, _)| !text.trim().is_empty()),
+            "the blank name paints no row: {texts:?}"
+        );
     }
 }

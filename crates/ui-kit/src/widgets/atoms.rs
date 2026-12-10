@@ -84,6 +84,53 @@ pub fn flat_section<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R)
         .inner
 }
 
+/// One emoji glyph cell of a picker grid: a fixed square so
+/// wrapped rows lay out as an even grid regardless of each
+/// glyph's own advance width, answering the pointer with
+/// the hover wash and press dip on the shared springs and
+/// the accent ring under keyboard focus. The composer
+/// picker's cells wear this anatomy; the channel, list and
+/// about emoji popups hand-rolled frameless stock buttons
+/// that gave no feedback and read as printed text.
+pub fn emoji_cell(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    glyph: &str,
+    glyph_size: f32,
+    cell: f32,
+    key: impl std::hash::Hash + std::fmt::Debug,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(cell), egui::Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("emoji_cell_hover", &key), resp.hovered());
+    let press = crate::anim::press_scale_factor(
+        ui,
+        ("emoji_cell_press", &key),
+        resp.is_pointer_button_down_on(),
+    );
+    if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov * 0.55);
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            egui::CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let scale = 1.0 + 0.08 * hov - 0.10 * press;
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(glyph_size * scale),
+        rgb(t.text_primary),
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, glyph.to_owned()));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
