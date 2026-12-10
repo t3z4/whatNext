@@ -22,7 +22,9 @@
 //! the [`GateState`], folds [`LockAction`] taps and typed
 //! keys into it, and decides what a passing code opens.
 
-use gpui::{canvas, div, point, prelude::*, px, Context, Div, FontWeight, PathBuilder};
+use gpui::{
+    canvas, div, point, prelude::*, px, AnyElement, Context, Div, FontWeight, PathBuilder,
+};
 
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
@@ -136,12 +138,7 @@ impl GateState {
     /// the plaintext does not linger in freed memory
     /// longer than the submit that spent it.
     pub fn wipe_entry(&mut self) {
-        // SAFETY of the byte rewrite: the buffer keeps
-        // its length and every byte becomes ASCII, so
-        // the string stays valid UTF-8 throughout.
-        let bytes = unsafe { self.entry.as_bytes_mut() };
-        bytes.fill(0);
-        self.entry.clear();
+        wipe(&mut self.entry);
     }
 
     /// One dial digit; ignored past the PIN cap and in
@@ -214,8 +211,11 @@ impl GateState {
 /// Wipes a taken setup entry the way [`GateState`] wipes
 /// its own.
 pub fn wipe(text: &mut String) {
-    let bytes = unsafe { text.as_bytes_mut() };
-    bytes.fill(0);
+    // Safe overwrite: same byte length, in place, then
+    // clear. The crate forbids unsafe, and a best-effort
+    // overwrite is all a managed string can promise.
+    let zeros = "0".repeat(text.len());
+    text.replace_range(.., &zeros);
     text.clear();
 }
 
@@ -456,7 +456,7 @@ pub fn render_primary<T: 'static>(
     width: f32,
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
-) -> Div {
+) -> AnyElement {
     let colors = theme.colors;
     let fill = if ready {
         colors.accent
@@ -487,6 +487,7 @@ pub fn render_primary<T: 'static>(
                 on_action(this, LockAction::Submit, cx);
             }
         }))
+        .into_any_element()
 }
 
 /// A quiet centred text action (the mode toggle, Cancel):
@@ -499,7 +500,7 @@ pub fn render_quiet<T: 'static>(
     cx: &mut Context<T>,
     action: LockAction,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
-) -> Div {
+) -> AnyElement {
     let colors = theme.colors;
     div()
         .id(id)
@@ -518,6 +519,7 @@ pub fn render_quiet<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
         }))
+        .into_any_element()
 }
 
 /// The masked password field: bullets (or the entry while
@@ -530,7 +532,7 @@ pub fn render_password_field<T: 'static>(
     width: f32,
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
-) -> Div {
+) -> AnyElement {
     let colors = theme.colors;
     let shown = gate.masked_entry();
     div()

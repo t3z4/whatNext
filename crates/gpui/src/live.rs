@@ -218,43 +218,24 @@ use crate::model::{
 /// chat row, the same filter the egui app applies to its roster.
 const STATUS_BROADCAST_JID: &str = "status@broadcast";
 
-/// The local-preference half of the port settings, as
-/// one comparable tuple: what the settings document
-/// carries and nothing the wire owns.
-fn local_settings_of(
-    settings: &Settings,
-) -> (
-    crate::model::Theme,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    u64,
-    bool,
-    bool,
-    Option<core::lockcode::LockCode>,
-) {
-    (
-        settings.theme,
-        settings.enter_to_send,
-        settings.keep_chats_archived,
-        settings.notifications_enabled,
-        settings.notify_messages,
-        settings.notify_groups,
-        settings.notify_status,
-        settings.notify_calls,
-        settings.notification_sound,
-        settings.message_preview_in_notifications,
-        settings.update_last_check,
-        settings.update_auto_check,
-        settings.app_lock_enabled,
-        settings.lock_code.clone(),
-    )
+/// Whether the local-preference half of the port
+/// settings moved: what the settings document carries
+/// and nothing the wire owns.
+fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
+    a.theme != b.theme
+        || a.enter_to_send != b.enter_to_send
+        || a.keep_chats_archived != b.keep_chats_archived
+        || a.notifications_enabled != b.notifications_enabled
+        || a.notify_messages != b.notify_messages
+        || a.notify_groups != b.notify_groups
+        || a.notify_status != b.notify_status
+        || a.notify_calls != b.notify_calls
+        || a.notification_sound != b.notification_sound
+        || a.message_preview_in_notifications != b.message_preview_in_notifications
+        || a.update_last_check != b.update_last_check
+        || a.update_auto_check != b.update_auto_check
+        || a.app_lock_enabled != b.app_lock_enabled
+        || a.lock_code != b.lock_code
 }
 
 /// Applies one parsed settings document's local keys
@@ -7880,7 +7861,7 @@ impl BackendPort for LiveBackend {
                 value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
             })?;
         }
-        let local_changed = local_settings_of(&settings) != local_settings_of(&self.settings);
+        let local_changed = local_settings_changed(&settings, &self.settings);
         self.settings = settings;
         if local_changed {
             self.persist_local_settings();
