@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The business hours editor picks each day mode from
+  the native menu and edits times in the shared field
 - The event form steppers and calendar wear the native
   icon buttons, date row and selected-day disc
 - The media gallery item menu wears the native context
