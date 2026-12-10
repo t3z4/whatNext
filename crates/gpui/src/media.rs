@@ -3036,6 +3036,77 @@ fn gallery_grid<T: 'static>(
         .children(rows)
 }
 
+/// One overlay disc or badge a media tile can carry. The
+/// gallery tile, the sticker picker cell and the favorites
+/// grid share this vocabulary so a disc keeps one corner and
+/// one paint rank on every surface: play rests in the
+/// center, duration bottom right, the starred glyph bottom
+/// left, progress along the bottom edge, the sticker
+/// favorite disc top right and the selection disc top left.
+/// No two anchors collide, and selection paints last so its
+/// check is never covered by a disc under it. Gallery tiles
+/// carry no kebab disc and no favorite disc; the sticker
+/// cell carries only the favorite disc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TileDisc {
+    /// Video play disc, gallery tile center.
+    Play,
+    /// Video duration badge, gallery tile bottom right.
+    Duration,
+    /// Starred glyph, gallery tile bottom left.
+    Starred,
+    /// Download progress bar, gallery tile bottom edge.
+    Progress,
+    /// Sticker favorite disc, picker cell top right.
+    Favorite,
+    /// Selection check disc, gallery tile top left.
+    Selection,
+}
+
+/// Which corner or edge a [`TileDisc`] anchors to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiscAnchor {
+    /// Tile center.
+    Center,
+    /// Bottom right corner.
+    BottomRight,
+    /// Bottom left corner.
+    BottomLeft,
+    /// Along the bottom edge.
+    BottomEdge,
+    /// Top right corner.
+    TopRight,
+    /// Top left corner.
+    TopLeft,
+}
+
+impl TileDisc {
+    /// The anchor this disc keeps on every surface.
+    #[must_use]
+    pub const fn anchor(self) -> DiscAnchor {
+        match self {
+            Self::Play => DiscAnchor::Center,
+            Self::Duration => DiscAnchor::BottomRight,
+            Self::Starred => DiscAnchor::BottomLeft,
+            Self::Progress => DiscAnchor::BottomEdge,
+            Self::Favorite => DiscAnchor::TopRight,
+            Self::Selection => DiscAnchor::TopLeft,
+        }
+    }
+}
+
+/// Paint order for tile discs, first painted first. The
+/// gallery cell builds its overlays by walking this list,
+/// so the order a test locks is the order on screen.
+pub const TILE_DISC_PAINT_ORDER: [TileDisc; 6] = [
+    TileDisc::Play,
+    TileDisc::Duration,
+    TileDisc::Starred,
+    TileDisc::Progress,
+    TileDisc::Favorite,
+    TileDisc::Selection,
+];
+
 /// Make one gallery tile or row a keyboard stop and wire
 /// its keys through [`gallery_tile_key`]: Menu or Shift+F10
 /// opens the same item menu a right click or the row menu
@@ -3138,10 +3209,10 @@ fn media_cell<T: 'static>(
         .cursor_pointer()
         .when(selected, |tile| tile.border_2().border_color(colors.accent.gpui()))
         .child(content);
-    if let MediaKind::Video { duration_secs } = item.kind {
-        if !item.view_once {
-            tile = tile
-                .child(
+    for disc in TILE_DISC_PAINT_ORDER {
+        tile = match disc {
+            TileDisc::Play => match item.kind {
+                MediaKind::Video { .. } if !item.view_once => tile.child(
                     div()
                         .absolute()
                         .top(px(cell / 2.0 - 20.0))
@@ -3153,8 +3224,11 @@ fn media_cell<T: 'static>(
                         .items_center()
                         .justify_center()
                         .child(icons::element_selected(Icon::Play, icons::SIZE_MENU, ON_SCRIM)),
-                )
-                .child(
+                ),
+                _ => tile,
+            },
+            TileDisc::Duration => match item.kind {
+                MediaKind::Video { duration_secs } if !item.view_once => tile.child(
                     div()
                         .absolute()
                         .right(px(theme.spacing.s1_5))
@@ -3166,52 +3240,73 @@ fn media_cell<T: 'static>(
                         .text_color(ON_SCRIM.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(format_duration(duration_secs)),
-                );
-        }
-    }
-    if item.starred {
-        tile = tile.child(
-            div()
-                .absolute()
-                .left(px(theme.spacing.s1_5))
-                .bottom(px(theme.spacing.s1))
-                .child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, colors.warning)),
-        );
-    }
-    if let Some(progress) = item.progress {
-        let fraction = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
-        tile = tile.child(
-            div()
-                .absolute()
-                .left(px(0.0))
-                .bottom(px(0.0))
-                .w(px(cell * fraction))
-                .h(px(3.0))
-                .bg(colors.accent.gpui()),
-        );
-    }
-    if state.selecting {
-        tile = tile.child(
-            div()
-                .absolute()
-                .top(px(theme.spacing.s2))
-                .left(px(theme.spacing.s2))
-                .size(px(22.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(if selected { colors.accent } else { colors.popup }.gpui())
-                .border_1()
-                .border_color(colors.hairline.gpui())
-                .when(selected, |disc| {
-                    disc.child(icons::element_resting(
-                        Icon::Check,
-                        icons::SIZE_BADGE,
-                        colors.on_accent,
-                    ))
-                }),
-        );
+                ),
+                _ => tile,
+            },
+            TileDisc::Starred => {
+                if item.starred {
+                    tile.child(
+                        div()
+                            .absolute()
+                            .left(px(theme.spacing.s1_5))
+                            .bottom(px(theme.spacing.s1))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                icons::SIZE_BADGE,
+                                colors.warning,
+                            )),
+                    )
+                } else {
+                    tile
+                }
+            }
+            TileDisc::Progress => match item.progress {
+                Some(progress) => {
+                    let fraction =
+                        if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+                    tile.child(
+                        div()
+                            .absolute()
+                            .left(px(0.0))
+                            .bottom(px(0.0))
+                            .w(px(cell * fraction))
+                            .h(px(3.0))
+                            .bg(colors.accent.gpui()),
+                    )
+                }
+                None => tile,
+            },
+            // Gallery tiles carry no favorite disc; that disc
+            // belongs to the sticker picker cell.
+            TileDisc::Favorite => tile,
+            TileDisc::Selection => {
+                if state.selecting {
+                    tile.child(
+                        div()
+                            .absolute()
+                            .top(px(theme.spacing.s2))
+                            .left(px(theme.spacing.s2))
+                            .size(px(22.0))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(if selected { colors.accent } else { colors.popup }.gpui())
+                            .border_1()
+                            .border_color(colors.hairline.gpui())
+                            .when(selected, |disc| {
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_BADGE,
+                                    colors.on_accent,
+                                ))
+                            }),
+                    )
+                } else {
+                    tile
+                }
+            }
+        };
     }
     let id = item.id;
     let selecting = state.selecting;
@@ -4407,6 +4502,10 @@ fn sticker_body<T: 'static>(
                                         on_action(this, MediaAction::PickSticker(id), cx);
                                     })),
                             )
+                            // The favorite disc keeps the top
+                            // right anchor and paint rank of
+                            // TileDisc::Favorite, the same in
+                            // the favorites grid and a pack.
                             .child(
                                 div()
                                     .id(("media-sticker-favorite", index))
@@ -5506,6 +5605,38 @@ mod tests {
             "modified Escape is not the unwind key"
         );
         assert_eq!(gallery_tile_key("down", false, false, false, false, false, false, false), None);
+    }
+
+    #[test]
+    fn tile_discs_keep_one_anchor_and_paint_order() {
+        assert_eq!(
+            TILE_DISC_PAINT_ORDER,
+            [
+                TileDisc::Play,
+                TileDisc::Duration,
+                TileDisc::Starred,
+                TileDisc::Progress,
+                TileDisc::Favorite,
+                TileDisc::Selection,
+            ],
+            "selection paints last, its check stays uncovered"
+        );
+        let anchors = [
+            (TileDisc::Play, DiscAnchor::Center),
+            (TileDisc::Duration, DiscAnchor::BottomRight),
+            (TileDisc::Starred, DiscAnchor::BottomLeft),
+            (TileDisc::Progress, DiscAnchor::BottomEdge),
+            (TileDisc::Favorite, DiscAnchor::TopRight),
+            (TileDisc::Selection, DiscAnchor::TopLeft),
+        ];
+        for (disc, anchor) in anchors {
+            assert_eq!(disc.anchor(), anchor, "{disc:?} keeps its corner");
+        }
+        for (index, (disc, anchor)) in anchors.iter().enumerate() {
+            for (other, other_anchor) in &anchors[index + 1..] {
+                assert_ne!(anchor, other_anchor, "{disc:?} and {other:?} never collide");
+            }
+        }
     }
 
     #[test]
