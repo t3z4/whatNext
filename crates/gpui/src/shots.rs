@@ -885,3 +885,364 @@ mod tests {
         assert_eq!(bounds_array(bounds, read), [1.0, 2.0, 3.0, 4.0]);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Pixel statistics
+// ---------------------------------------------------------------------------
+
+/// What a captured PNG actually contains, measured from the
+/// pixels. This is the guard against the old failure mode
+/// (a black Xvfb frame reported as a screenshot): a parity
+/// shot must show many colors, almost no pure black unless
+/// the surface is black, and full opacity.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PixelStats {
+    pub width: u32,
+    pub height: u32,
+    pub unique_colors: usize,
+    pub mean_rgb: [f64; 3],
+    /// Fraction of pixels that are pure black, 0.0..=1.0.
+    pub black_fraction: f64,
+    /// Fraction of pixels with alpha below 255.
+    pub translucent_fraction: f64,
+}
+
+#[must_use]
+pub fn pixel_stats(image: &RgbaImage) -> PixelStats {
+    let (width, height) = image.dimensions();
+    let total = f64::from(width) * f64::from(height);
+    let mut colors = std::collections::HashSet::new();
+    let mut sums = [0_f64; 3];
+    let mut black = 0_u64;
+    let mut translucent = 0_u64;
+    for pixel in image.pixels() {
+        let [r, g, b, a] = pixel.0;
+        colors.insert(u32::from_be_bytes([r, g, b, a]));
+        sums[0] += f64::from(r);
+        sums[1] += f64::from(g);
+        sums[2] += f64::from(b);
+        black += u64::from(r == 0 && g == 0 && b == 0);
+        translucent += u64::from(a < 255);
+    }
+    let fraction = |count: u64| if total > 0.0 { count as f64 / total } else { 0.0 };
+    PixelStats {
+        width,
+        height,
+        unique_colors: colors.len(),
+        mean_rgb: [sums[0] / total.max(1.0), sums[1] / total.max(1.0), sums[2] / total.max(1.0)],
+        black_fraction: fraction(black),
+        translucent_fraction: fraction(translucent),
+    }
+}
+
+impl PixelStats {
+    /// A capture worth calling evidence: real size, a real
+    /// palette, not a black or transparent frame.
+    #[must_use]
+    pub fn looks_painted(self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.unique_colors >= 16
+            && self.black_fraction < 0.99
+            && self.translucent_fraction < 0.01
+    }
+
+    #[must_use]
+    pub fn summary(self) -> String {
+        format!(
+            "{}x{} colors={} mean_rgb=({:.1},{:.1},{:.1}) black={:.4} translucent={:.4}",
+            self.width,
+            self.height,
+            self.unique_colors,
+            self.mean_rgb[0],
+            self.mean_rgb[1],
+            self.mean_rgb[2],
+            self.black_fraction,
+            self.translucent_fraction,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Capture driver (Linux, feature headless-shots)
+// ---------------------------------------------------------------------------
+
+/// One finished shot: where the PNG landed, how big the file
+/// is, and the scene and pixel measurements that prove it
+/// painted.
+#[cfg(all(feature = "headless-shots", target_os = "linux"))]
+#[derive(Debug, Clone)]
+pub struct ShotReport {
+    pub name: String,
+    pub path: std::path::PathBuf,
+    pub file_bytes: u64,
+    pub scene: SceneStats,
+    pub pixels: PixelStats,
+}
+
+#[cfg(all(feature = "headless-shots", target_os = "linux"))]
+impl ShotReport {
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!(
+            "{} {} bytes={} scene[{}] pixels[{}]",
+            self.name,
+            self.path.display(),
+            self.file_bytes,
+            self.scene.summary(),
+            self.pixels.summary(),
+        )
+    }
+}
+
+#[cfg(all(feature = "headless-shots", target_os = "linux"))]
+mod driver {
+    use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use gpui::{
+        div, prelude::*, px, size, App, Context, Entity, HeadlessAppContext, ListState, Render,
+        Window,
+    };
+
+    use super::{pixel_stats, CpuAtlas, CpuHeadlessRenderer, SceneStats, ShotReport};
+    use crate::chat_list::{self, ChatListAction, ChatListState};
+    use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
+    use crate::i18n::Locale;
+    use crate::model::DemoModel;
+    use crate::settings_deep::{self, SettingsAction, SettingsDeepProps, SettingsDeepState};
+    use crate::shell;
+    use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
+    use crate::theme::{Scheme, Theme};
+
+    #[derive(Clone, Copy)]
+    enum ShotKind {
+        ChatList,
+        Conversation,
+        Settings,
+        Status,
+    }
+
+    /// One core surface composed from the public module
+    /// renders, in one scheme, over the demo model. The
+    /// shell itself only exposes its default (dark) scheme
+    /// through its public API, so light and dark pairs come
+    /// from these compositions and the shell shot stands as
+    /// the dark desktop and mobile framing.
+    struct ShotView {
+        kind: ShotKind,
+        theme: Theme,
+        model: DemoModel,
+        chat_list_state: ChatListState,
+        rows: Rc<Vec<ConversationRow>>,
+        list_state: ListState,
+        settings_state: SettingsDeepState,
+        status_state: StatusState,
+        audience: AudienceRecord,
+    }
+
+    impl ShotView {
+        fn new(kind: ShotKind, scheme: Scheme) -> Self {
+            let model = DemoModel::demo();
+            let rows = match model.visible_chats().first() {
+                Some(chat) => {
+                    let messages = model.messages_for(chat.id);
+                    Rc::new(conversation::build_rows(
+                        chat,
+                        &messages,
+                        model.now_minutes(),
+                        None,
+                    ))
+                }
+                None => Rc::new(Vec::new()),
+            };
+            let list_state = conversation::new_list_state(rows.len());
+            Self {
+                kind,
+                theme: Theme::for_scheme(scheme),
+                model,
+                chat_list_state: ChatListState::new(),
+                rows,
+                list_state,
+                settings_state: SettingsDeepState::default(),
+                status_state: StatusState::new(),
+                audience: AudienceRecord::default(),
+            }
+        }
+    }
+
+    fn ignore_chat(_: &mut ShotView, _: ChatListAction, _: &mut Context<ShotView>) {}
+    fn ignore_conversation(
+        _: &mut ShotView,
+        _: ConversationAction,
+        _: &mut Context<ShotView>,
+    ) {
+    }
+    fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
+    fn ignore_status(_: &mut ShotView, _: StatusAction, _: &mut Context<ShotView>) {}
+
+    impl Render for ShotView {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = self.theme;
+            let body = match self.kind {
+                ShotKind::ChatList => {
+                    chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
+                        .into_any_element()
+                }
+                ShotKind::Conversation => {
+                    let rows = Rc::clone(&self.rows);
+                    let list_state = self.list_state.clone();
+                    let chat = self.model.visible_chats().into_iter().next();
+                    Conversation::new(theme, chat, rows, list_state)
+                        .render(cx, ignore_conversation)
+                        .into_any_element()
+                }
+                ShotKind::Settings => {
+                    let props = SettingsDeepProps::new(theme, &self.settings_state);
+                    settings_deep::render(&props, cx, ignore_settings).into_any_element()
+                }
+                ShotKind::Status => {
+                    let load = FeedLoad::Ready;
+                    let props = StatusProps {
+                        theme,
+                        locale: Locale::default(),
+                        state: &self.status_state,
+                        mine: &[],
+                        feed: &[],
+                        contacts: &[],
+                        audience: &self.audience,
+                        my_name: "",
+                        my_photo: None,
+                        load: &load,
+                        emoji: &[],
+                        emoji_tabs: &[],
+                        now_unix: self.model.now_minutes() * 60,
+                        tz_offset_minutes: 0,
+                        width: 440.0,
+                        height: 900.0,
+                    };
+                    status::render(&props, cx, ignore_status).into_any_element()
+                }
+            };
+            div()
+                .size_full()
+                .flex()
+                .bg(theme.colors.bg_panel.gpui())
+                .text_color(theme.colors.text_primary.gpui())
+                .child(body)
+        }
+    }
+
+    fn capture_one<V: Render + 'static>(
+        out_dir: &Path,
+        name: &str,
+        width: f32,
+        height: f32,
+        build_root: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+    ) -> gpui::Result<ShotReport> {
+        let stats = Arc::new(Mutex::new(SceneStats::default()));
+        let factory_stats = Arc::clone(&stats);
+        // The same text system and fallback family the Linux
+        // platform constructs (gpui_ce_linux platform.rs),
+        // so glyph shaping matches the real window.
+        let text_system =
+            Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(
+            text_system,
+            Arc::new(()),
+            move || {
+                Some(Box::new(CpuHeadlessRenderer {
+                    atlas: Arc::new(CpuAtlas::new()),
+                    stats: Arc::clone(&factory_stats),
+                }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+            },
+        );
+        cx.update(shell::register);
+        let window = cx.open_window(size(px(width), px(height)), build_root)?;
+        // Let the first frame paint, then a second frame so
+        // virtual lists measure their rows before capture.
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(32));
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+        cx.run_until_parked();
+        let image = cx.capture_screenshot(window.into())?;
+        let pixels = pixel_stats(&image);
+        let path: PathBuf = out_dir.join(format!("{name}.png"));
+        image.save(&path)?;
+        let file_bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        let scene = stats.lock().map(|slot| *slot).unwrap_or_default();
+        Ok(ShotReport { name: name.to_owned(), path, file_bytes, scene, pixels })
+    }
+
+    /// Capture the core surfaces at fixed sizes: the shell
+    /// (dark, desktop and mobile framing) and chat list,
+    /// conversation, settings and status panels in light and
+    /// dark. Writes one PNG per shot into `out_dir` and
+    /// returns the measured report for each.
+    pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        reports.push(capture_one(out_dir, "shell-dark-desktop", 1440.0, 900.0, |window, cx| {
+            cx.new(|cx| shell::Shell::new(window, cx))
+        })?);
+        reports.push(capture_one(out_dir, "shell-dark-mobile", 405.0, 720.0, |window, cx| {
+            cx.new(|cx| shell::Shell::new(window, cx))
+        })?);
+        let panels = [
+            (ShotKind::ChatList, "chat-list", 440.0),
+            (ShotKind::Conversation, "conversation", 1000.0),
+            (ShotKind::Settings, "settings", 440.0),
+            (ShotKind::Status, "status", 440.0),
+        ];
+        for (kind, slug, width) in panels {
+            for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+                let name = format!("{slug}-{scheme_slug}-desktop");
+                reports.push(capture_one(out_dir, &name, width, 900.0, move |_, cx| {
+                    cx.new(|_| ShotView::new(kind, scheme))
+                })?);
+            }
+        }
+        Ok(reports)
+    }
+}
+
+#[cfg(all(feature = "headless-shots", target_os = "linux"))]
+pub use driver::capture_core_shots;
+
+#[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
+mod capture_tests {
+    use super::capture_core_shots;
+
+    /// The parity shot run. Ignored by default because it
+    /// writes files and needs system fonts; run it on the
+    /// worker box with WHATNEXT_SHOTS_DIR set. Every shot
+    /// must prove it painted: real palette, not black, and
+    /// glyphs in the scene.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_core_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_core_shots(&out_dir).expect("core shots capture");
+        assert_eq!(reports.len(), 10);
+        let mut lines = Vec::new();
+        for report in &reports {
+            println!("{}", report.summary());
+            lines.push(report.summary());
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(
+                report.scene.monochrome_sprites > 0,
+                "no glyphs: {}",
+                report.summary()
+            );
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+        std::fs::write(out_dir.join("shots-report.txt"), lines.join("\n") + "\n")
+            .expect("write shots report");
+    }
+}
