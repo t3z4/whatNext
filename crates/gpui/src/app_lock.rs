@@ -240,7 +240,6 @@ fn pin_arc_seats(entry_len: usize) -> usize {
     entry_len.max(MIN_CODE_LEN)
 }
 
-
 /// The rotary PIN dial at `diameter`: tick marks on the
 /// outer ring, the ten digits as large discs on the ring,
 /// the lock mark at the centre and the PIN progress as
@@ -272,10 +271,7 @@ pub fn render_dial<T: 'static>(
             let origin = bounds.origin;
             let center = point(origin.x + px(diameter / 2.0), origin.y + px(diameter / 2.0));
             let at = |angle: f32, radius: f32| {
-                point(
-                    center.x + px(angle.cos() * radius),
-                    center.y + px(angle.sin() * radius),
-                )
+                point(center.x + px(angle.cos() * radius), center.y + px(angle.sin() * radius))
             };
             let stroke = |window: &mut gpui::Window, width: f32, color, points: &[(f32, f32)]| {
                 let mut builder = PathBuilder::stroke(px(width));
@@ -291,9 +287,8 @@ pub fn render_dial<T: 'static>(
                 }
             };
             // The dial track.
-            let track: Vec<(f32, f32)> = (0..=60)
-                .map(|step| (step as f32 * std::f32::consts::TAU / 60.0, ring_r))
-                .collect();
+            let track: Vec<(f32, f32)> =
+                (0..=60).map(|step| (step as f32 * std::f32::consts::TAU / 60.0, ring_r)).collect();
             stroke(window, 1.0, colors.border.gpui(), &track);
             let tick_outer = diameter / 2.0 - 2.0;
             for step in 0..60 {
@@ -591,9 +586,7 @@ pub fn render_gate<T: 'static>(
         (GatePurpose::App, false) => ("App lock", "Enter your PIN to open whatNext"),
         (GatePurpose::App, true) => ("App lock", "Enter your password to open whatNext"),
         (GatePurpose::Folder, false) => ("Locked chats", "Enter your PIN to open locked chats"),
-        (GatePurpose::Folder, true) => {
-            ("Locked chats", "Enter your password to open locked chats")
-        }
+        (GatePurpose::Folder, true) => ("Locked chats", "Enter your password to open locked chats"),
     };
     let error_line = if gate.error {
         format!("That code does not match. Failed attempts: {}.", gate.attempts)
@@ -642,15 +635,12 @@ pub fn render_gate<T: 'static>(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icons::element_resting(
-                        Icon::Lock,
-                        icons::SIZE_LARGE,
-                        colors.accent,
-                    )),
+                    .child(icons::element_resting(Icon::Lock, icons::SIZE_LARGE, colors.accent)),
             )
             .child(render_password_field(theme, gate, column_w, cx, on_action.clone()));
     } else {
-        column = column.child(render_dial(theme, gate.entry_len(), column_w, cx, on_action.clone()));
+        column =
+            column.child(render_dial(theme, gate.entry_len(), column_w, cx, on_action.clone()));
     }
     column = column
         .child(render_primary(theme, "Unlock", gate.ready(), column_w, cx, on_action.clone()))

@@ -4162,7 +4162,6 @@ impl Shell {
         }
     }
 
-
     // -- app lock -----------------------------------------------------------
 
     /// Whether the app gate holds the whole window.
@@ -4184,12 +4183,7 @@ impl Shell {
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
         } else {
-            self.toast(
-                ToastKind::Info,
-                "Turn on app lock in Settings first".to_owned(),
-                None,
-                cx,
-            );
+            self.toast(ToastKind::Info, "Turn on app lock in Settings first".to_owned(), None, cx);
         }
     }
 
@@ -4408,11 +4402,7 @@ impl Shell {
 
     /// One lock tap from the settings pages. Returns
     /// whether it settled here.
-    fn on_lock_settings_action(
-        &mut self,
-        action: SettingsAction,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    fn on_lock_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) -> bool {
         match action {
             SettingsAction::Toggle(SettingToggle::AppLockEnabled) => {
                 if self.settings_state.app_lock_enabled {
@@ -4431,11 +4421,7 @@ impl Shell {
             }
             SettingsAction::ChangeAppLockCode => {
                 if self.backend.settings().lock_code.is_some() {
-                    self.start_lock_setup(
-                        SetupPurpose::Change,
-                        AppLockStage::VerifyCurrent,
-                        cx,
-                    );
+                    self.start_lock_setup(SetupPurpose::Change, AppLockStage::VerifyCurrent, cx);
                 } else {
                     self.start_lock_setup(SetupPurpose::Change, AppLockStage::Create, cx);
                 }
@@ -4662,13 +4648,8 @@ impl Shell {
     }
 
     fn locked_ids(&self) -> Vec<ChatId> {
-        let mut ids: Vec<ChatId> = self
-            .model()
-            .chats()
-            .iter()
-            .filter(|chat| chat.locked)
-            .map(|chat| chat.id)
-            .collect();
+        let mut ids: Vec<ChatId> =
+            self.model().chats().iter().filter(|chat| chat.locked).map(|chat| chat.id).collect();
         ids.sort_by_key(|id| id.0);
         ids
     }
@@ -10867,11 +10848,7 @@ impl Shell {
                 && self.destination == Destination::Surface(Surface::Settings))
         {
             let key = event.keystroke.key.as_str();
-            let typed = event
-                .keystroke
-                .key_char
-                .as_deref()
-                .and_then(|text| text.chars().next());
+            let typed = event.keystroke.key_char.as_deref().and_then(|text| text.chars().next());
             if self.gate.is_some() {
                 match key {
                     "backspace" => self.on_lock_action(LockAction::Delete, cx),
@@ -13094,9 +13071,12 @@ impl Render for Shell {
         let body = if let Some(gate) = &self.gate {
             // The gate is the whole window: no rail, no
             // panel, no conversation behind it.
-            div()
-                .size_full()
-                .child(crate::app_lock::render_gate(theme, gate, cx, Self::on_lock_action))
+            div().size_full().child(crate::app_lock::render_gate(
+                theme,
+                gate,
+                cx,
+                Self::on_lock_action,
+            ))
         } else if self.destination == Destination::Connect {
             div().size_full().child(self.connect_body(theme, cx))
         } else {
@@ -13226,41 +13206,41 @@ impl Render for Shell {
             .child(body);
         if self.gate.is_none() {
             if let Some(overlay) = self.status_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.channels_sheet_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.calls_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.emoji_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.attach_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.account_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.media_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.camera_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.bug_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.update_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.menu_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
-        if let Some(overlay) = self.dialog_overlay(theme, cx) {
-            root = root.child(overlay);
-        }
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.channels_sheet_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.calls_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.emoji_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.attach_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.account_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.media_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.camera_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.bug_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.update_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.menu_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.dialog_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
         }
         if let Some(overlay) = self.toast_overlay(theme, cx) {
             root = root.child(overlay);

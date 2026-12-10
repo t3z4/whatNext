@@ -3953,9 +3953,7 @@ fn app_lock_body<T: 'static>(
             LockAction::Delete => Some(SettingsAction::PinDelete),
             LockAction::Clear => Some(SettingsAction::PinClear),
             LockAction::ToggleReveal => Some(SettingsAction::TogglePinReveal),
-            LockAction::Submit
-            | LockAction::TogglePassword
-            | LockAction::Cancel => None,
+            LockAction::Submit | LockAction::TogglePassword | LockAction::Cancel => None,
         };
         if let Some(mapped) = mapped {
             on_action(this, mapped, cx);
@@ -3979,13 +3977,7 @@ fn app_lock_body<T: 'static>(
             )
             .child(password_setup_field(props, cx, on_action));
     } else {
-        column = column.child(app_lock::render_dial(
-            theme,
-            state.pin_len,
-            280.0,
-            cx,
-            dial_action,
-        ));
+        column = column.child(app_lock::render_dial(theme, state.pin_len, 280.0, cx, dial_action));
     }
     let ready = state.pin_len >= PIN_MIN_DIGITS;
     let mut children: Vec<AnyElement> = vec![column.into_any_element()];
@@ -4788,10 +4780,7 @@ mod tests {
             state.apply(SettingsAction::PinDigit(digit));
         }
         assert!(state.apply(SettingsAction::PinContinue));
-        assert!(
-            !state.app_lock_enabled,
-            "confirm settles with the caller who holds the entry"
-        );
+        assert!(!state.app_lock_enabled, "confirm settles with the caller who holds the entry");
         assert_eq!(state.app_lock_stage, AppLockStage::Confirm);
         // The caller verified and flipped the standing
         // state; turning off goes through its own prompt.
