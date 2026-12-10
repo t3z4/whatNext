@@ -190,7 +190,7 @@ use crate::backend::{
     BackendEvent as PortEvent, BackendPort, BackendResult, BusinessCatalog, BusinessCategories,
     BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
     BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
-    BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
+    BusinessProfileUpdate, CallControlKind, ChannelActionKind, CallLinkPreview, CallParticipant, CallPhase,
     CallWaitingUser, CommunityActionKind, ContactCard, ContactLookup, EventDraftFields,
     InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, QuickReply, SearchHit,
     StatusContactInfo,
@@ -662,6 +662,17 @@ fn wire_business_update(update: BusinessProfileUpdate) -> backend::LiveBusinessP
 /// an `Error` settles, and its optimistic half (an exit's
 /// removed community, a reset's dropped link) rolls back
 /// from the snapshot kept here.
+/// One dispatched channel write awaiting its answer
+/// event, oldest first. The create names no channel yet;
+/// its answer carries the new one. An edit keeps the
+/// post's previous body so a refusal restores it whole,
+/// the egui pending-edit rule.
+struct PendingChannelAction {
+    kind: ChannelActionKind,
+    channel_jid: Option<String>,
+    edit_snapshot: Option<((String, String), String)>,
+}
+
 struct PendingCommunityAction {
     kind: CommunityActionKind,
     community_jid: Option<String>,
@@ -735,6 +746,9 @@ pub struct LiveBackend {
     /// `ChannelPollVoteFailed` restores the standing,
     /// the egui `pending_channel_votes` rule.
     pending_channel_votes: BTreeMap<(String, u64), ChannelPoll>,
+    /// Dispatched channel writes awaiting settlement,
+    /// oldest first.
+    pending_channel_actions: Vec<PendingChannelAction>,
     /// Parked composer drafts by chat JID, the egui
     /// `chat_drafts` map. Drafts are local app state with
     /// no wire command; they live in the adapter cache so
@@ -896,6 +910,7 @@ impl LiveBackend {
             pending_status_reactions: BTreeMap::new(),
             pending_channel_follows: BTreeMap::new(),
             pending_channel_votes: BTreeMap::new(),
+            pending_channel_actions: Vec::new(),
             drafts: BTreeMap::new(),
             labels: BTreeMap::new(),
             chat_labels: BTreeMap::new(),
@@ -1493,8 +1508,37 @@ impl LiveBackend {
                 self.pending_channel_follows.remove(&channel.jid);
                 self.upsert_channel(channel);
             }
-            WireEvent::ChannelInfoUpdated { channel } => {
+            WireEvent::ChannelCreated { channel } => {
+                let jid = channel.jid.clone();
                 self.upsert_channel(channel);
+                self.settle_channel(ChannelActionKind::Create, Some(&jid), true, None);
+            }
+            WireEvent::ChannelCreateFailed { message } => {
+                self.last_error = Some(message.clone());
+                self.settle_channel(ChannelActionKind::Create, None, false, Some(message));
+            }
+            WireEvent::ChannelInfoUpdated { channel } => {
+                let jid = channel.jid.clone();
+                self.upsert_channel(channel);
+                // Only a dispatched edit settles; an info
+                // refresh answering the same event shape
+                // must not release a form guard it does not
+                // own.
+                if self.pending_channel_actions.iter().any(|pending| {
+                    pending.kind == ChannelActionKind::UpdateInfo
+                        && pending.channel_jid.as_deref() == Some(jid.as_str())
+                }) {
+                    self.settle_channel(ChannelActionKind::UpdateInfo, Some(&jid), true, None);
+                }
+            }
+            WireEvent::ChannelInfoUpdateFailed { jid, message } => {
+                self.last_error = Some(message.clone());
+                self.settle_channel(
+                    ChannelActionKind::UpdateInfo,
+                    Some(&jid),
+                    false,
+                    Some(message),
+                );
             }
             WireEvent::ChannelInfoFetched { info } => self.upsert_channel(info.channel),
             WireEvent::ChannelUnfollowed { jid } => {
@@ -1552,9 +1596,83 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChannelPictureChanged { jid } => {
+                // Reconcile through the avatar funnel, like
+                // a group's: drop the roster row's cached
+                // picture so the next shown-row fetch asks
+                // the server, never painting the picked
+                // bytes as server state.
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.chat.photo = None;
+                    entry.avatar_asked = false;
+                    entry.avatar_missing = false;
+                }
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
                     self.pending.push(PortEvent::ChannelUpdated(snapshot));
                 }
+                self.settle_channel(ChannelActionKind::SetPicture, Some(&jid), true, None);
+            }
+            WireEvent::ChannelPollCreated { jid } => {
+                // No local echo exists for a channel poll:
+                // pull the newest page so it lands from the
+                // backend's own record.
+                self.fetch_channel_page(&jid);
+                self.settle_channel(ChannelActionKind::CreatePoll, Some(&jid), true, None);
+            }
+            WireEvent::ChannelPollFailed { jid, message } => {
+                self.last_error = Some(message.clone());
+                self.settle_channel(
+                    ChannelActionKind::CreatePoll,
+                    Some(&jid),
+                    false,
+                    Some(message),
+                );
+            }
+            WireEvent::ChannelUpdateEdited { jid, .. } => {
+                self.fetch_channel_page(&jid);
+                self.settle_channel(ChannelActionKind::EditPost, Some(&jid), true, None);
+            }
+            WireEvent::ChannelUpdateEditFailed { jid, message, .. } => {
+                self.last_error = Some(message.clone());
+                let removed = self.settle_channel(
+                    ChannelActionKind::EditPost,
+                    Some(&jid),
+                    false,
+                    Some(message),
+                );
+                // The edit never reached the server: the
+                // update keeps its previous body.
+                if let Some((key, body)) = removed.and_then(|pending| pending.edit_snapshot) {
+                    if let Some(message) = self.messages.get_mut(&key) {
+                        message.body = body;
+                    }
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+            }
+            WireEvent::SpamReported { chat_jid } => {
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::ChatReported { chat_id });
+            }
+            WireEvent::SpamReportFailed { message } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::GroupPictureChanged { chat_jid } => {
+                // Our own picture write landed: drop the
+                // cached picture so the avatar funnel
+                // refetches the server's state. No success
+                // notice, the picture itself shows it.
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.chat.photo = None;
+                    entry.avatar_asked = false;
+                    entry.avatar_missing = false;
+                }
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::GroupPictureFailed { message, .. } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::ChannelUpdateRevoked { jid, message_id } => {
                 let key = (jid.clone(), message_id);
@@ -1588,9 +1706,17 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            WireEvent::ChannelPictureFailed { jid, message } => {
+                self.last_error = Some(message.clone());
+                self.settle_channel(
+                    ChannelActionKind::SetPicture,
+                    Some(&jid),
+                    false,
+                    Some(message),
+                );
+            }
             WireEvent::ChannelAdminDemoteFailed { message, .. }
             | WireEvent::ChannelOwnershipTransferFailed { message, .. }
-            | WireEvent::ChannelPictureFailed { message, .. }
             | WireEvent::ChannelUpdateRevokeFailed { message, .. } => {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -3254,6 +3380,56 @@ impl LiveBackend {
 
     /// Queues a settlement for the shell and drops the
     /// matching pending dispatch, when one stands.
+    /// Settles one pending channel write: removes the
+    /// oldest matching dispatch (a create matches on kind
+    /// alone, its channel unknown until the answer) and
+    /// queues the port settlement. Returns the removed
+    /// dispatch so an edit failure can restore its
+    /// snapshot. A stray answer with no dispatch still
+    /// settles, the community rule: the shell guards on
+    /// its own in-flight marks.
+    fn settle_channel(
+        &mut self,
+        kind: ChannelActionKind,
+        channel_jid: Option<&str>,
+        success: bool,
+        message: Option<String>,
+    ) -> Option<PendingChannelAction> {
+        let removed = self
+            .pending_channel_actions
+            .iter()
+            .position(|pending| {
+                pending.kind == kind
+                    && (kind == ChannelActionKind::Create
+                        || pending.channel_jid.as_deref() == channel_jid)
+            })
+            .map(|at| self.pending_channel_actions.remove(at));
+        let channel_id = channel_jid.and_then(|jid| self.ids().channels.get(jid).copied());
+        self.pending.push(PortEvent::ChannelActionSettled {
+            channel_id,
+            action: kind,
+            success,
+            message,
+        });
+        removed
+    }
+
+    /// Pulls a channel's newest history page so a created
+    /// poll or an edited update lands from the backend's
+    /// own record, the egui convergence rule. Best
+    /// effort: a dead worker already answered through the
+    /// settlement.
+    fn fetch_channel_page(&self, jid: &str) {
+        let channel_name =
+            self.channels.get(jid).map_or_else(String::new, |entry| entry.channel.name.clone());
+        let _ = self.send(WireCommand::FetchChannelHistory {
+            jid: jid.to_owned(),
+            channel_name,
+            count: 30,
+            before: None,
+        });
+    }
+
     fn settle_community(
         &mut self,
         kind: CommunityActionKind,
@@ -4301,6 +4477,26 @@ impl BackendPort for LiveBackend {
         if question.trim().is_empty() || options.len() < 2 {
             return Err(BackendError::Invalid("A poll needs a question and at least two options."));
         }
+        // One builder, two send contracts: a channel
+        // roster chat posts through `CreateChannelPoll`,
+        // a chat through `CreatePoll`, the egui rule.
+        if jid.ends_with("@newsletter") {
+            if self.channels.get(&jid).is_some_and(|entry| !entry.channel.role.can_post()) {
+                return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+            }
+            self.send(WireCommand::CreateChannelPoll {
+                jid: jid.clone(),
+                question: question.trim().to_owned(),
+                options,
+                multiple,
+            })?;
+            self.pending_channel_actions.push(PendingChannelAction {
+                kind: ChannelActionKind::CreatePoll,
+                channel_jid: Some(jid),
+                edit_snapshot: None,
+            });
+            return Ok(());
+        }
         self.send(WireCommand::CreatePoll {
             chat_jid: jid,
             question: question.trim().to_owned(),
@@ -5185,7 +5381,13 @@ impl BackendPort for LiveBackend {
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
         }
-        self.send(WireCommand::SetChannelPicture { jid, image: None })
+        self.send(WireCommand::SetChannelPicture { jid: jid.clone(), image: None })?;
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::SetPicture,
+            channel_jid: Some(jid),
+            edit_snapshot: None,
+        });
+        Ok(())
     }
 
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
@@ -5261,6 +5463,199 @@ impl BackendPort for LiveBackend {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
         Ok(())
+    }
+
+    fn create_channel(&mut self, name: &str, description: &str) -> BackendResult<()> {
+        self.poll();
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(BackendError::Invalid("Channel name is required."));
+        }
+        // Dispatch only: the channel stands when
+        // `ChannelCreated` lands it, the egui rule; a
+        // picked picture is set on it from there.
+        self.send(WireCommand::CreateChannel {
+            name: name.to_owned(),
+            description: description.trim().to_owned(),
+        })?;
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::Create,
+            channel_jid: None,
+            edit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn update_channel_info(
+        &mut self,
+        id: ChannelId,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if !self.channels[&jid].channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can edit the channel."));
+        }
+        if name.is_some_and(|name| name.trim().is_empty()) {
+            return Err(BackendError::Invalid("Channel name is required."));
+        }
+        if name.is_none() && description.is_none() {
+            return Ok(());
+        }
+        // Dispatch only: the refreshed metadata in
+        // `ChannelInfoUpdated` is the apply, so a refresh
+        // landing mid-edit never reverts an untouched
+        // field.
+        self.send(WireCommand::UpdateChannelInfo {
+            jid: jid.clone(),
+            name: name.map(|name| name.trim().to_owned()),
+            description: description.map(|description| description.trim().to_owned()),
+        })?;
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::UpdateInfo,
+            channel_jid: Some(jid),
+            edit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn set_channel_picture(&mut self, id: ChannelId, image: Vec<u8>) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if !self.channels[&jid].channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
+        }
+        if image.is_empty() {
+            return Err(BackendError::Invalid("That image cannot be used."));
+        }
+        self.send(WireCommand::SetChannelPicture { jid: jid.clone(), image: Some(image) })?;
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::SetPicture,
+            channel_jid: Some(jid),
+            edit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn create_channel_poll(
+        &mut self,
+        id: ChannelId,
+        question: &str,
+        options: &[String],
+        multiple: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if !self.channels[&jid].channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+        }
+        let options: Vec<String> = options
+            .iter()
+            .map(|option| option.trim().to_owned())
+            .filter(|option| !option.is_empty())
+            .collect();
+        if question.trim().is_empty() || options.len() < 2 {
+            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+        }
+        // Dispatch only: the poll lands through the
+        // history page `ChannelPollCreated` pulls, no
+        // local echo.
+        self.send(WireCommand::CreateChannelPoll {
+            jid: jid.clone(),
+            question: question.trim().to_owned(),
+            options,
+            multiple,
+        })?;
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::CreatePoll,
+            channel_jid: Some(jid),
+            edit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        if !self.channels[&jid].channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
+        }
+        if text.trim().is_empty() {
+            return Err(BackendError::Invalid("The update cannot be empty."));
+        }
+        let key = self.channel_post_key(&jid, post_id)?;
+        // Dispatch first: the failure event that rolls
+        // the local apply back can only answer a command
+        // that left.
+        self.send(WireCommand::EditChannelUpdate {
+            jid: jid.clone(),
+            message_id: key.1.clone(),
+            text: text.trim().to_owned(),
+        })?;
+        let previous = self
+            .messages
+            .get_mut(&key)
+            .map(|message| std::mem::replace(&mut message.body, text.trim().to_owned()));
+        self.pending_channel_actions.push(PendingChannelAction {
+            kind: ChannelActionKind::EditPost,
+            channel_jid: Some(jid.clone()),
+            edit_snapshot: previous.map(|body| (key, body)),
+        });
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+        }
+        if image.is_empty() {
+            return Err(BackendError::Invalid("That image cannot be used."));
+        }
+        // Dispatch only: `GroupPictureChanged` drops the
+        // cached picture and the avatar funnel refetches
+        // the server's state.
+        self.send(WireCommand::SetGroupPicture { chat_jid: jid, image: Some(image) })
+    }
+
+    fn report_chat(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        // The dock names no message, so the chat's latest
+        // incoming message carries the report, the egui
+        // rule. A chat with nothing reportable refuses
+        // in the archive's words instead of naming no
+        // message.
+        let candidate = self
+            .messages
+            .iter()
+            .filter(|((chat_jid, _), _)| chat_jid == &jid)
+            .filter(|(key, _)| self.message_meta.get(*key).is_some_and(|meta| !meta.from_me))
+            .max_by_key(|(_, message)| (message.sent_at, message.id))
+            .map(|(key, _)| key.clone());
+        let Some(key) = candidate else {
+            return Err(BackendError::Invalid(
+                "That message is not in the archive, so it cannot be reported.",
+            ));
+        };
+        let meta = self.message_meta.get(&key);
+        let sender_jid = if jid.ends_with("@g.us") {
+            meta.and_then(|meta| meta.sender_jid.clone())
+        } else {
+            None
+        };
+        let message_timestamp = meta.map_or(0, |meta| meta.timestamp);
+        self.send(WireCommand::ReportSpam {
+            chat_jid: jid,
+            message_id: key.1,
+            sender_jid,
+            message_timestamp,
+        })
     }
 
     fn communities(&self) -> Vec<Community> {
@@ -8303,9 +8698,15 @@ mod tests {
             jid: CHANNEL.to_owned(),
             message: "picture refused".to_owned(),
         });
-        assert!(live
-            .drain_events()
-            .contains(&PortEvent::ActionFailed("picture refused".to_owned())));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                action: ChannelActionKind::SetPicture,
+                success: false,
+                message: Some(message),
+                ..
+            } if message == "picture refused"
+        )));
 
         // The vote sends the selected option names keyed
         // on the server id and applies optimistically;
@@ -8348,6 +8749,265 @@ mod tests {
         });
         assert_eq!(live.channel_posts(channel_id).len(), 1);
         assert!(live.delete_channel_post(channel_id, &text_post).is_err());
+    }
+
+    #[test]
+    fn channel_create_edit_picture_poll_post_report_dispatch_and_settle() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: "Local news".to_owned(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "post1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "Hello",
+            1_700_000_300,
+            true,
+        )));
+        let post_id = live.channel_posts(channel_id)[0].id.clone();
+        live.drain_events();
+
+        // Create dispatches exactly and files nothing
+        // until the created event lands the new channel.
+        assert!(live.create_channel("  ", "").is_err());
+        live.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::CreateChannel { ref name, ref description })
+                if name == "Kelas Pagi" && description == "Info kelas"
+        ));
+        assert_eq!(live.channels().len(), 1, "no apply before confirm");
+        live.apply_wire_event(WireEvent::ChannelCreateFailed { message: "name taken".to_owned() });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                channel_id: None,
+                action: ChannelActionKind::Create,
+                success: false,
+                message: Some(message),
+            } if message == "name taken"
+        )));
+        live.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::CreateChannel { .. })));
+        live.apply_wire_event(WireEvent::ChannelCreated {
+            channel: LiveChannel {
+                jid: "120207222222222222@newsletter".to_owned(),
+                name: "Kelas Pagi".to_owned(),
+                description: "Info kelas".to_owned(),
+                followers: 0,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: true,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            },
+        });
+        assert_eq!(live.channels().len(), 2);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                channel_id: Some(_),
+                action: ChannelActionKind::Create,
+                success: true,
+                ..
+            }
+        )));
+
+        // Edit sends the delta only; the refreshed
+        // metadata in the answer is the apply.
+        live.update_channel_info(channel_id, None, Some("City and region")).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateChannelInfo { ref jid, name: None, description: Some(ref text) })
+                if jid == CHANNEL && text == "City and region"
+        ));
+        assert_eq!(live.channels()[0].description, "Local news", "no apply before confirm");
+        live.apply_wire_event(WireEvent::ChannelInfoUpdateFailed {
+            jid: CHANNEL.to_owned(),
+            message: "edit refused".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                action: ChannelActionKind::UpdateInfo,
+                success: false,
+                ..
+            }
+        )));
+
+        // Picture set dispatches the bytes whole.
+        assert!(live.set_channel_picture(channel_id, Vec::new()).is_err());
+        live.set_channel_picture(channel_id, vec![0xff, 0xd8, 0xff, 1]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetChannelPicture { ref jid, image: Some(ref bytes) })
+                if jid == CHANNEL && bytes == &[0xff, 0xd8, 0xff, 1]
+        ));
+        live.apply_wire_event(WireEvent::ChannelPictureChanged { jid: CHANNEL.to_owned() });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                action: ChannelActionKind::SetPicture,
+                success: true,
+                ..
+            }
+        )));
+
+        // Poll create dispatches; the confirming event
+        // pulls the newest history page and settles.
+        assert!(live
+            .create_channel_poll(channel_id, "Weekend?", &["Saturday".to_owned()], false)
+            .is_err());
+        live.create_channel_poll(
+            channel_id,
+            "Weekend?",
+            &["Saturday".to_owned(), "Sunday".to_owned()],
+            true,
+        )
+        .unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::CreateChannelPoll { ref jid, ref question, ref options, multiple: true })
+                if jid == CHANNEL && question == "Weekend?" && options.len() == 2
+        ));
+        live.apply_wire_event(WireEvent::ChannelPollCreated { jid: CHANNEL.to_owned() });
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelHistory { ref jid, count: 30, before: None, .. })
+                if jid == CHANNEL
+        ));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                action: ChannelActionKind::CreatePoll,
+                success: true,
+                ..
+            }
+        )));
+
+        // The composer poll builder on the channel roster
+        // chat routes to the channel contract.
+        let roster = live.channels()[0].chat_id.expect("roster chat");
+        live.send_poll(roster, "Lunch?", &["Yes".to_owned(), "No".to_owned()], false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::CreateChannelPoll { ref jid, .. }) if jid == CHANNEL
+        ));
+        live.apply_wire_event(WireEvent::ChannelPollFailed {
+            jid: CHANNEL.to_owned(),
+            message: "poll refused".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChannelActionSettled {
+                action: ChannelActionKind::CreatePoll,
+                success: false,
+                ..
+            }
+        )));
+
+        // Post edit applies optimistically keyed on the
+        // protocol id; failure restores the previous body.
+        live.edit_channel_post(channel_id, &post_id, "Hello again").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::EditChannelUpdate { ref jid, ref message_id, ref text })
+                if jid == CHANNEL && message_id == "post1" && text == "Hello again"
+        ));
+        assert_eq!(live.channel_posts(channel_id)[0].body, "Hello again");
+        live.apply_wire_event(WireEvent::ChannelUpdateEditFailed {
+            jid: CHANNEL.to_owned(),
+            message_id: "post1".to_owned(),
+            message: "edit refused".to_owned(),
+        });
+        assert_eq!(live.channel_posts(channel_id)[0].body, "Hello", "the edit rolls back");
+        live.drain_events();
+
+        // Group picture dispatches on the group chat and
+        // refuses a direct chat.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        let group_id = live.chats(ChatFilter::All, "").into_iter().find(|chat| chat.is_group());
+        let group_id = group_id.expect("group row").id;
+        let dm_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| !chat.is_group() && !chat.is_channel())
+            .expect("dm row")
+            .id;
+        assert!(live.set_group_picture(dm_id, vec![0xff, 0xd8, 0xff]).is_err());
+        live.set_group_picture(group_id, vec![0xff, 0xd8, 0xff, 2]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetGroupPicture { ref chat_jid, image: Some(ref bytes) })
+                if chat_jid == GROUP && bytes == &[0xff, 0xd8, 0xff, 2]
+        ));
+        live.apply_wire_event(WireEvent::GroupPictureFailed {
+            chat_jid: GROUP.to_owned(),
+            message: "picture refused".to_owned(),
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("picture refused".to_owned())));
+
+        // Report names the latest incoming message; a
+        // chat with none refuses and sends nothing.
+        assert!(live.report_chat(dm_id).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "spam1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Buy now",
+            1_700_000_400,
+            false,
+        )));
+        live.report_chat(dm_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ReportSpam {
+                ref chat_jid,
+                ref message_id,
+                sender_jid: None,
+                message_timestamp: 1_700_000_400,
+            }) if chat_jid == DM && message_id == "spam1"
+        ));
+        live.apply_wire_event(WireEvent::SpamReported { chat_jid: DM.to_owned() });
+        assert!(live.drain_events().contains(&PortEvent::ChatReported { chat_id: dm_id }));
+        live.apply_wire_event(WireEvent::SpamReportFailed { message: "report refused".to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("report refused".to_owned())));
     }
 
     #[test]

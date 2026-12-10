@@ -156,8 +156,8 @@ use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{
     BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase,
-    CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia, OutgoingMediaKind,
-    OutgoingStatusMedia,
+    ChannelActionKind, CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia,
+    OutgoingMediaKind, OutgoingStatusMedia,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -304,6 +304,64 @@ fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .write_to(&mut out, image::ImageFormat::WebP)
         .map_err(|e| format!("WebP encode failed: {e}"))?;
     Ok(out.into_inner())
+}
+
+/// Prepare a picked profile picture the way every egui
+/// picture picker does (`prepare_profile_jpeg`): limited
+/// decode of the untrusted bytes, centre square crop,
+/// capped at 640, JPEG quality 85. The channel, group
+/// and community picture writes carry these bytes as
+/// they stand; the caller crops and sizes, the protocol
+/// does neither.
+fn prepare_picture_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let unusable = || "That image cannot be used.".to_owned();
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| unusable())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|_| unusable())?;
+    let (width, height) = (img.width(), img.height());
+    let side = width.min(height);
+    if side == 0 {
+        return Err(unusable());
+    }
+    let cropped = img.crop_imm((width - side) / 2, (height - side) / 2, side, side);
+    let sized = if side > 640 {
+        cropped.resize(640, 640, image::imageops::FilterType::Lanczos3)
+    } else {
+        cropped
+    };
+    let rgb = sized.to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    image::ImageEncoder::write_image(
+        encoder,
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|_| unusable())?;
+    Ok(out)
+}
+
+/// Which surface a picture pick stands on. The pick flow
+/// is one: platform dialog, square preparation, then the
+/// bytes land where the target keeps them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PictureTarget {
+    /// The create channel page's photo disc.
+    ChannelCreate,
+    /// The open channel's photo, set at once.
+    ChannelChange(ChannelId),
+    /// The new group page's photo circle.
+    GroupCreate,
+    /// The create community page's photo step.
+    CommunityCreate,
 }
 
 /// One Nominatim place search, blocking; the caller
@@ -1057,6 +1115,23 @@ pub struct Shell {
     /// stands open (the egui create page's emoji button;
     /// a pick appends to the name).
     channels_emoji_open: bool,
+    /// The create channel page's picked picture, prepared
+    /// square JPEG bytes; the disc previews them through
+    /// the draft. The create command carries no photo, so
+    /// a submit clones them into
+    /// `pending_channel_create_picture` and the created
+    /// settlement sets them on the new channel, the egui
+    /// pending-picture pattern.
+    channel_create_picture: Option<Vec<u8>>,
+    pending_channel_create_picture: Option<Vec<u8>>,
+    /// The create community page's picked picture and its
+    /// preview source; the created settlement sets the
+    /// bytes on the parent group.
+    community_create_picture: Option<(Vec<u8>, ImageSource)>,
+    /// The new group page's picked picture; the bytes
+    /// ride the pending group create once that write
+    /// stands behind the port.
+    group_create_picture: Option<Vec<u8>>,
     /// Emoji picked in the media picker, inserted on the
     /// next frame: the handler has no `Window`, the
     /// composer insertion needs one.
@@ -1223,6 +1298,10 @@ impl Shell {
             toast_timer: None,
             emoji_open: false,
             channels_emoji_open: false,
+            channel_create_picture: None,
+            pending_channel_create_picture: None,
+            community_create_picture: None,
+            group_create_picture: None,
             pending_emoji: None,
             started: Instant::now(),
             _subscriptions: subscriptions,
@@ -1433,6 +1512,19 @@ impl Shell {
                 }
                 BackendEvent::CommunityActionSettled { community_id, action, success, message } => {
                     self.settle_community_action(community_id, action, success, message);
+                }
+                BackendEvent::ChannelActionSettled { channel_id, action, success, message } => {
+                    self.settle_channel_action(channel_id, action, success, message);
+                }
+                BackendEvent::ChatReported { chat_id } => {
+                    // The egui notice names the chat the
+                    // report stood on.
+                    let name = self
+                        .model()
+                        .chat(chat_id)
+                        .map_or_else(String::new, |chat| chat.name.clone());
+                    self.pending_notices
+                        .push(format!("Reported. Thanks for letting us know about {name}"));
                 }
                 BackendEvent::InvitePreviewReady(preview) => {
                     self.communities_state.note_join_preview(communities::InvitePreview {
@@ -1794,6 +1886,31 @@ impl Shell {
             CommunityActionKind::Create => {
                 if success {
                     self.communities_state.note_create_settled();
+                    // The picked picture rides the creation:
+                    // set it on the parent group now that
+                    // the community stands, the egui
+                    // pending-picture pattern. A refusal
+                    // answers through its own notice.
+                    if let Some((picture, _)) = self.community_create_picture.take() {
+                        let parent = community_id.and_then(|id| {
+                            self.backend
+                                .communities()
+                                .into_iter()
+                                .find(|community| community.id == id)
+                                .and_then(|community| community.announcement_chat)
+                        });
+                        match parent {
+                            Some(chat_id) => {
+                                if let Err(error) = self.backend.set_group_picture(chat_id, picture)
+                                {
+                                    self.pending_notices.push(error.to_string());
+                                }
+                            }
+                            None => self
+                                .pending_notices
+                                .push("The community photo could not be set.".to_owned()),
+                        }
+                    }
                 } else {
                     self.communities_state.note_create_failed(
                         message.unwrap_or_else(|| "Creating the community failed".to_owned()),
@@ -1853,6 +1970,64 @@ impl Shell {
             | CommunityActionKind::MemberAdmin
             | CommunityActionKind::FetchInvite
             | CommunityActionKind::ResetInvite => {
+                if !success {
+                    if let Some(message) = message {
+                        self.pending_notices.push(message);
+                    }
+                }
+            }
+        }
+    }
+
+    /// One channel write's settlement: release the form
+    /// guard it stood on and speak a refusal in place or
+    /// as a notice, never silence. A created channel
+    /// opens and takes the picked picture; a failed
+    /// create keeps the draft and its preview for a retry.
+    fn settle_channel_action(
+        &mut self,
+        channel_id: Option<ChannelId>,
+        action: ChannelActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        match action {
+            ChannelActionKind::Create => {
+                if success {
+                    let picture = self.pending_channel_create_picture.take();
+                    self.channel_create_picture = None;
+                    if let Some(id) = channel_id {
+                        self.channels_state.note_created(id.0.to_string());
+                        if let Some(picture) = picture {
+                            if let Err(error) = self.backend.set_channel_picture(id, picture) {
+                                self.pending_notices.push(error.to_string());
+                            }
+                        }
+                    }
+                } else {
+                    // The pending picture clears with the
+                    // failure; the preview bytes stay so
+                    // the retry re-stashes them.
+                    self.pending_channel_create_picture = None;
+                    self.channels_state.note_create_failed(
+                        message.unwrap_or_else(|| "Creating the channel failed".to_owned()),
+                    );
+                }
+            }
+            ChannelActionKind::UpdateInfo => {
+                if success {
+                    if self.channels_state.edit.saving {
+                        self.channels_state.edit.note_saved();
+                    }
+                } else {
+                    self.channels_state.edit.saving = false;
+                    self.channels_state.edit.error =
+                        Some(message.unwrap_or_else(|| "Saving channel changes failed".to_owned()));
+                }
+            }
+            ChannelActionKind::SetPicture
+            | ChannelActionKind::CreatePoll
+            | ChannelActionKind::EditPost => {
                 if !success {
                     if let Some(message) = message {
                         self.pending_notices.push(message);
@@ -2542,7 +2717,16 @@ impl Shell {
                     }
                 }
             }
-            ConfirmAction::ReportChat(_) => self.unavailable("Report", cx),
+            ConfirmAction::ReportChat(id) => match self.backend.report_chat(id) {
+                // The accepted report names itself through
+                // the drain's notice; a refusal speaks its
+                // own words here.
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
+                }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
             ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -4521,7 +4705,11 @@ impl Shell {
             followers_is_sample: false,
             info_load: load,
             media_count: 0,
-            live_mode: false,
+            live_mode: self.mode == ShellMode::Live,
+            // No channel report stands in the backend
+            // contract: `ReportSpam` names one message and
+            // carries no reason or details, so the report
+            // page keeps its honest notice and no submit.
             report_available: false,
             width,
         }
@@ -4607,6 +4795,16 @@ impl Shell {
             ChannelsAction::OpenChannel(id) | ChannelsAction::OpenInfo(id) => Some(id.clone()),
             _ => None,
         };
+        if action == ChannelsAction::Back
+            && self.channels_state.page == channels::ChannelsPage::Create
+        {
+            // Leaving mid-flight abandons the picture
+            // send: the pending bytes must not ride a
+            // later channel. The preview stays, a draft
+            // like the name, and the in-flight mark stays
+            // too, the egui rule.
+            self.pending_channel_create_picture = None;
+        }
         let settled = self.channels_state.apply(action.clone());
         if let Some(id) = opened {
             if let Ok(raw) = id.parse::<u32>() {
@@ -4715,20 +4913,58 @@ impl Shell {
                 },
             },
             ChannelsAction::CreateSubmit => {
-                self.channels_state.note_create_failed(
-                    "Creating a channel is not available in this build yet".to_owned(),
-                );
-                cx.notify();
+                let (name, description) = self.channels_state.create.submission();
+                // The picked picture waits for the created
+                // settlement: the preview stays for a retry
+                // after a failure, so the bytes are cloned
+                // into the pending slot, the egui rule.
+                self.pending_channel_create_picture = self.channel_create_picture.clone();
+                match self.backend.create_channel(&name, &description) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        // The command never left: no outcome
+                        // is coming, so neither the pending
+                        // mark nor the pending picture may
+                        // wait for one.
+                        self.pending_channel_create_picture = None;
+                        self.channels_state.note_create_failed(error.to_string());
+                        cx.notify();
+                    }
+                }
             }
             ChannelsAction::EditSave => {
-                self.channels_state.edit.saving = false;
-                self.channels_state.edit.error =
-                    Some("Saving channel changes is not available in this build yet".to_owned());
-                cx.notify();
+                let (name, description) = self.channels_state.edit.delta();
+                match self.open_channel_id() {
+                    Some(id) => match self.backend.update_channel_info(
+                        id,
+                        name.as_deref(),
+                        description.as_deref(),
+                    ) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.channels_state.edit.saving = false;
+                            self.channels_state.edit.error = Some(error.to_string());
+                            cx.notify();
+                        }
+                    },
+                    None => {
+                        self.channels_state.edit.saving = false;
+                        cx.notify();
+                    }
+                }
             }
             ChannelsAction::ReportSubmit => {
+                // Unreachable while `report_available`
+                // stands false; the refusal stays honest if
+                // a stray submit lands anyway.
                 self.channels_state.note_report_failed(
-                    "Reporting a channel is not available in this build yet".to_owned(),
+                    "Reporting a channel is not available in this client yet.".to_owned(),
                 );
                 cx.notify();
             }
@@ -4825,9 +5061,13 @@ impl Shell {
                     ),
                 }
             }
-            ChannelsAction::PickCreatePhoto | ChannelsAction::ChangePicture => {
-                self.unavailable("Photo picker", cx)
+            ChannelsAction::PickCreatePhoto => {
+                self.prompt_picture(PictureTarget::ChannelCreate, cx)
             }
+            ChannelsAction::ChangePicture => match self.open_channel_id() {
+                Some(id) => self.prompt_picture(PictureTarget::ChannelChange(id), cx),
+                None => cx.notify(),
+            },
             ChannelsAction::PickCreateEmoji => {
                 self.channels_emoji_open = !self.channels_emoji_open;
                 cx.notify();
@@ -4995,7 +5235,7 @@ impl Shell {
             load: &load,
             own_addresses: &own_addresses,
             live_mode: self.mode == ShellMode::Live,
-            create_photo: None,
+            create_photo: self.community_create_picture.as_ref().map(|(_, source)| source),
         };
         communities::render(&props, cx, Self::on_communities_action).into_any_element()
     }
@@ -5218,10 +5458,9 @@ impl Shell {
                 cx.open_url(communities::EXAMPLES_URL);
                 cx.notify();
             }
-            // No photo picker stands behind the GPUI shell
-            // yet, on any surface; the create page's photo
-            // step stays honestly unavailable until it does.
-            CommunitiesAction::PickCreatePhoto => self.unavailable("Photo picker", cx),
+            CommunitiesAction::PickCreatePhoto => {
+                self.prompt_picture(PictureTarget::CommunityCreate, cx)
+            }
             _ => self.unavailable("Community action", cx),
         }
     }
@@ -5496,7 +5735,7 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
-            NewChatAction::PickGroupPicture => self.unavailable("Photo picker", cx),
+            NewChatAction::PickGroupPicture => self.prompt_picture(PictureTarget::GroupCreate, cx),
             NewChatAction::OpenBroadcast(id) => match parse_chat_id(&id) {
                 Some(chat_id)
                     if self.model().chat(chat_id).is_some_and(|chat| chat.is_broadcast()) =>
@@ -7004,6 +7243,89 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Open the platform file picker for one picture
+    /// surface and adopt the pick: read, prepare square
+    /// JPEG, then land the bytes where the target keeps
+    /// them. A cancelled dialog changes nothing; a file
+    /// that cannot be read or is not an image is an
+    /// honest toast before anything is stored, the egui
+    /// pickers' rule.
+    fn prompt_picture(&mut self, target: PictureTarget, cx: &mut Context<Self>) {
+        let prompt = platform::prompt_attach_files(cx, platform::AttachPick::Picture);
+        cx.spawn(async move |this, cx| match prompt.await {
+            Ok(Some(selection)) => {
+                this.update(cx, |shell, cx| shell.adopt_picture(target, selection, cx)).ok();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                this.update(cx, |shell, cx| {
+                    shell.toast(ToastKind::Info, error, None, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn adopt_picture(
+        &mut self,
+        target: PictureTarget,
+        selection: platform::AttachSelection,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = selection.staged.first() else {
+            if let Some(refused) = selection.refused.first() {
+                let name = refused
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| refused.path.display().to_string());
+                self.toast(
+                    ToastKind::Info,
+                    format!("Could not use {name}: that file is not an image"),
+                    None,
+                    cx,
+                );
+            } else {
+                cx.notify();
+            }
+            return;
+        };
+        let prepared = std::fs::read(&file.path)
+            .map_err(|error| format!("Could not read that file: {error}"))
+            .and_then(|bytes| prepare_picture_jpeg(&bytes));
+        let jpeg = match prepared {
+            Ok(jpeg) => jpeg,
+            Err(error) => {
+                self.toast(ToastKind::Info, error, None, cx);
+                return;
+            }
+        };
+        match target {
+            PictureTarget::ChannelCreate => {
+                self.channels_state.create.photo = crate::avatar::photo_source(&jpeg);
+                self.channel_create_picture = Some(jpeg);
+                cx.notify();
+            }
+            PictureTarget::ChannelChange(id) => {
+                let result = self.backend.set_channel_picture(id, jpeg);
+                self.settle_channel_write(result, cx);
+            }
+            PictureTarget::GroupCreate => {
+                self.new_chat_state.group.picture_picked = true;
+                self.group_create_picture = Some(jpeg);
+                cx.notify();
+            }
+            PictureTarget::CommunityCreate => {
+                let source = crate::avatar::photo_source(&jpeg);
+                self.communities_state.create_photo_picked = true;
+                self.community_create_picture = source.map(|source| (jpeg, source));
+                cx.notify();
+            }
+        }
     }
 
     /// Stage picked, dropped or pasted files above the
@@ -10583,6 +10905,31 @@ mod tests {
         assert_eq!(nav_marker(NavTarget::Update, false, 0, 0, 0, 0, false), NavMarker::None);
         assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 1, false), NavMarker::Dot);
         assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 0, false), NavMarker::None);
+    }
+
+    #[test]
+    fn picture_preparation_crops_square_and_caps_the_size() {
+        let png = |width: u32, height: u32| {
+            let img = image::RgbaImage::from_pixel(width, height, image::Rgba([1, 2, 3, 255]));
+            let mut out = Vec::new();
+            image::ImageEncoder::write_image(
+                image::codecs::png::PngEncoder::new(&mut out),
+                img.as_raw(),
+                width,
+                height,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+            out
+        };
+        let jpeg = prepare_picture_jpeg(&png(900, 300)).unwrap();
+        let decoded = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (300, 300), "centre square crop");
+        let jpeg = prepare_picture_jpeg(&png(900, 900)).unwrap();
+        let decoded = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (640, 640), "capped at 640");
+        assert!(prepare_picture_jpeg(b"not an image").is_err());
+        assert!(prepare_picture_jpeg(&[]).is_err());
     }
 
     #[test]

@@ -2620,6 +2620,9 @@ pub fn attach_file_kind(path: &Path) -> AttachFileKind {
 /// conversation. Decides the prompt shape and which kinds
 /// may stage, matching the egui pickers: photos and videos
 /// as a set, one document, audio as a set, a drop anything.
+/// `Picture` is the profile-picture pick (channel, group
+/// and community create, channel photo change): one image,
+/// the egui picture dialogs' shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AttachPick {
     PhotoVideo,
@@ -2630,6 +2633,7 @@ pub enum AttachPick {
     /// photo or video stages, the egui status picker's
     /// single file.
     StatusMedia,
+    Picture,
 }
 
 impl AttachPick {
@@ -2642,7 +2646,7 @@ impl AttachPick {
         PathPromptOptions {
             files: true,
             directories: false,
-            multiple: !matches!(self, Self::Document | Self::StatusMedia),
+            multiple: !matches!(self, Self::Document | Self::StatusMedia | Self::Picture),
             prompt: None,
         }
     }
@@ -2655,6 +2659,9 @@ impl AttachPick {
                 matches!(kind, AttachFileKind::Photo | AttachFileKind::Video | AttachFileKind::Gif)
             }
             Self::Audio => matches!(kind, AttachFileKind::Audio),
+            // The egui picture dialogs filter png, jpg,
+            // jpeg, gif and webp: a photo or a GIF still.
+            Self::Picture => matches!(kind, AttachFileKind::Photo | AttachFileKind::Gif),
             Self::Document | Self::Drop => true,
         }
     }
@@ -3472,6 +3479,12 @@ mod tests {
         assert!(AttachPick::Audio.accepts(AttachFileKind::Audio));
         assert!(!AttachPick::Audio.accepts(AttachFileKind::Photo));
         assert!(AttachPick::Drop.accepts(AttachFileKind::Document));
+        // The picture pick is one image, never a set.
+        assert!(!AttachPick::Picture.prompt_options().multiple);
+        assert!(AttachPick::Picture.accepts(AttachFileKind::Photo));
+        assert!(AttachPick::Picture.accepts(AttachFileKind::Gif));
+        assert!(!AttachPick::Picture.accepts(AttachFileKind::Video));
+        assert!(!AttachPick::Picture.accepts(AttachFileKind::Document));
     }
 
     #[test]
