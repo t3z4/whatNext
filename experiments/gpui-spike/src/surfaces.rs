@@ -197,7 +197,7 @@ pub fn render(surface: Surface, dark: bool) -> Div {
 
 /// The 64pt rail. Clicks mutate the parent entity through `on_select` and
 /// notify, so selection state stays in exactly one place.
-pub fn navigation<T>(
+pub fn navigation<T: 'static>(
     active: Surface,
     dark: bool,
     cx: &mut Context<T>,

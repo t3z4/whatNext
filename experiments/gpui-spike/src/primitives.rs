@@ -940,9 +940,10 @@ fn menu_row<T: 'static>(
     id_prefix: &'static str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
-) -> Div {
+) -> gpui::Stateful<Div> {
     if item.separator {
         return div()
+            .id((id_prefix, index))
             .h(px(theme.spacing.s2 + 1.0))
             .flex()
             .items_center()
@@ -1230,7 +1231,7 @@ pub fn combobox<T: 'static>(
     let mut root = div().w(px(width)).flex().flex_col().child(trigger);
     if state.open {
         let filtered = state.filtered(options);
-        let rows: Vec<Div> = filtered
+        let rows: Vec<gpui::Stateful<Div>> = filtered
             .iter()
             .enumerate()
             .map(|(position, &index)| {

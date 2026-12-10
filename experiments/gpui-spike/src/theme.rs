@@ -246,7 +246,7 @@ impl Colors {
 
 /// Corner radii, the WDS shape ladder. There is no 20 step in
 /// WDS shape; panel was aligned 20 to 16 in wave 0.6.0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Radius {
     /// Panels, cards, menus, popovers (`--card-corner-radius`).
     pub panel: f32,

@@ -1579,7 +1579,7 @@ mod tests {
         let mut composer = state("e\u{0301}x");
         composer.set_selection(1, 2);
         assert_eq!(composer.anchor(), 0);
-        assert_eq!(composer.head(), 0);
+        assert_eq!(composer.head, 0);
     }
 
     #[test]
