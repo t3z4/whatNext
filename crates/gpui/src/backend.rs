@@ -132,6 +132,19 @@ pub enum BackendEvent {
     MessageSent { chat_id: ChatId, message_id: MessageId },
     /// A message was deleted from a chat.
     MessageDeleted { chat_id: ChatId, message_id: MessageId },
+    /// A message's star changed, by this shell's write or
+    /// confirmed back from the wire (`StarChanged`, or a
+    /// `StarFailed` rollback to the confirmed value).
+    MessageStarChanged { chat_id: ChatId, message_id: MessageId, starred: bool },
+    /// My reaction on a message changed, by this shell's
+    /// write or confirmed back from the wire
+    /// (`ReactionUpdate`, or a `ReactionFailed` rollback).
+    /// `None` is the cleared reaction.
+    MessageReactionChanged {
+        chat_id: ChatId,
+        message_id: MessageId,
+        reaction: Option<char>,
+    },
     /// A status update was marked seen.
     StatusSeen(StatusId),
     /// A channel's unread or mute state changed.
@@ -196,6 +209,34 @@ pub trait BackendPort {
     fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId>;
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
+
+    /// Stars or unstars a message. The live adapter sends
+    /// the wire `StarMessage` command exactly as the egui
+    /// app builds it (the group author named, my own and
+    /// direct-chat targets unnamed) and applies the write
+    /// optimistically; a wire `StarFailed` rolls it back
+    /// to the last confirmed value. Setting the standing
+    /// value is a no-op. The default refuses, so a port
+    /// without the vocabulary never pretends the write
+    /// landed; both shipped backends implement it.
+    fn set_message_starred(&mut self, _id: MessageId, _starred: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("star write"))
+    }
+
+    /// Sets or clears (`None`) my reaction on a message.
+    /// The live adapter sends the wire `React` command
+    /// exactly as the egui app builds it (empty emoji
+    /// clears) and applies the write optimistically; a
+    /// wire `ReactionFailed` rolls it back. Setting the
+    /// standing value is a no-op. The default refuses;
+    /// both shipped backends implement it.
+    fn set_message_reaction(
+        &mut self,
+        _id: MessageId,
+        _reaction: Option<char>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("reaction write"))
+    }
 
     /// Global search across every chat, oldest first. A blank query
     /// matches nothing rather than everything.
@@ -567,6 +608,36 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.starred == starred {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_starred(id, starred);
+        self.events.push(BackendEvent::MessageStarChanged { chat_id, message_id: id, starred });
+        Ok(())
+    }
+
+    fn set_message_reaction(
+        &mut self,
+        id: MessageId,
+        reaction: Option<char>,
+    ) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.reaction == reaction {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_reaction(id, reaction);
+        self.events.push(BackendEvent::MessageReactionChanged {
+            chat_id,
+            message_id: id,
+            reaction,
+        });
+        Ok(())
+    }
+
     fn search_messages(&self, query: &str) -> Vec<SearchHit> {
         self.model
             .search_messages(query)
@@ -850,6 +921,51 @@ mod tests {
         assert_eq!(
             backend.delete_message(MessageId(5)),
             Err(BackendError::UnknownMessage(MessageId(5)))
+        );
+    }
+
+    #[test]
+    fn star_and_reaction_writes_mutate_and_emit() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 1 starts unstarred with no reaction.
+        backend.set_message_starred(MessageId(1), true).unwrap();
+        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![
+                BackendEvent::MessageStarChanged {
+                    chat_id: ChatId(1),
+                    message_id: MessageId(1),
+                    starred: true,
+                },
+                BackendEvent::MessageReactionChanged {
+                    chat_id: ChatId(1),
+                    message_id: MessageId(1),
+                    reaction: Some('\u{1f44d}'),
+                },
+            ]
+        );
+        let message = &backend.messages(ChatId(1)).unwrap()[0];
+        assert!(message.starred);
+        assert_eq!(message.reaction, Some('\u{1f44d}'));
+        // Same values again: no mutation, no event.
+        backend.set_message_starred(MessageId(1), true).unwrap();
+        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        assert!(backend.drain_events().is_empty());
+        // Clearing the reaction and unstar round-trip.
+        backend.set_message_reaction(MessageId(1), None).unwrap();
+        backend.set_message_starred(MessageId(1), false).unwrap();
+        let message = &backend.messages(ChatId(1)).unwrap()[0];
+        assert!(!message.starred);
+        assert_eq!(message.reaction, None);
+        assert_eq!(
+            backend.set_message_starred(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert_eq!(
+            backend.set_message_reaction(MessageId(99), None),
+            Err(BackendError::UnknownMessage(MessageId(99)))
         );
     }
 

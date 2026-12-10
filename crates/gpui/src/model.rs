@@ -1073,10 +1073,40 @@ impl DemoModel {
         Some(id)
     }
 
-    pub fn toggle_starred(&mut self, id: MessageId) -> bool {
+    /// One message by id, whichever chat it lives in.
+    #[must_use]
+    pub fn message(&self, id: MessageId) -> Option<&Message> {
+        self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// Stars or unstars a message, the write the port's
+    /// star vocabulary carries. Returns `false` for an
+    /// unknown id and leaves state untouched.
+    pub fn set_starred(&mut self, id: MessageId, starred: bool) -> bool {
         match self.messages.iter_mut().find(|m| m.id == id) {
             Some(message) => {
-                message.starred = !message.starred;
+                message.starred = starred;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn toggle_starred(&mut self, id: MessageId) -> bool {
+        match self.message(id) {
+            Some(message) => self.set_starred(id, !message.starred),
+            None => false,
+        }
+    }
+
+    /// Sets my reaction on a message, or clears it with
+    /// `None`, the write the port's reaction vocabulary
+    /// carries (the wire `React` command's empty emoji).
+    /// Returns `false` for an unknown id.
+    pub fn set_reaction(&mut self, id: MessageId, reaction: Option<char>) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.reaction = reaction;
                 true
             }
             None => false,
@@ -1085,11 +1115,10 @@ impl DemoModel {
 
     /// Sets a reaction, or clears it when the same one is chosen again.
     pub fn toggle_reaction(&mut self, id: MessageId, reaction: char) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.message(id) {
             Some(message) => {
-                message.reaction =
-                    if message.reaction == Some(reaction) { None } else { Some(reaction) };
-                true
+                let next = if message.reaction == Some(reaction) { None } else { Some(reaction) };
+                self.set_reaction(id, next)
             }
             None => false,
         }

@@ -440,6 +440,14 @@ pub struct LiveBackend {
     chats: BTreeMap<String, ChatEntry>,
     messages: BTreeMap<(String, String), Message>,
     message_meta: BTreeMap<(String, String), MessageMeta>,
+    /// Pre-write star values awaiting wire settlement,
+    /// the egui `pending_stars` rule: a `StarChanged`
+    /// confirms and clears the entry, a `StarFailed`
+    /// restores the snapshot. An unsettled earlier write
+    /// keeps its older snapshot.
+    pending_stars: BTreeMap<(String, String), bool>,
+    /// The reaction counterpart of `pending_stars`.
+    pending_reactions: BTreeMap<(String, String), Option<char>>,
     statuses: BTreeMap<String, StatusEntry>,
     muted_status_authors: HashSet<String>,
     channels: BTreeMap<String, ChannelEntry>,
@@ -472,6 +480,8 @@ impl LiveBackend {
             chats: BTreeMap::new(),
             messages: BTreeMap::new(),
             message_meta: BTreeMap::new(),
+            pending_stars: BTreeMap::new(),
+            pending_reactions: BTreeMap::new(),
             statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             channels: BTreeMap::new(),
@@ -650,14 +660,76 @@ impl LiveBackend {
                 self.apply_receipt(&chat_jid, &message_ids, kind);
             }
             WireEvent::ReactionUpdate { chat_jid, message_id, emoji, .. } => {
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
-                    message.reaction = emoji.chars().next();
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_reactions.remove(&key);
+                let reaction = emoji.chars().next();
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.reaction != reaction {
+                        message.reaction = reaction;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageReactionChanged {
+                            chat_id,
+                            message_id: port_id,
+                            reaction,
+                        });
+                    }
                 }
             }
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
-                    message.starred = starred;
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_stars.remove(&key);
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.starred != starred {
+                        message.starred = starred;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageStarChanged {
+                            chat_id,
+                            message_id: port_id,
+                            starred,
+                        });
+                    }
                 }
+            }
+            WireEvent::StarFailed { chat_jid, message_id, message } => {
+                // The write never reached the server: roll
+                // the optimistic star back to the last
+                // confirmed value, the egui settlement rule.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(confirmed) = self.pending_stars.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.starred != confirmed {
+                            cached.starred = confirmed;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageStarChanged {
+                                chat_id,
+                                message_id: port_id,
+                                starred: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message);
+            }
+            WireEvent::ReactionFailed { chat_jid, message_id, message } => {
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(confirmed) = self.pending_reactions.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.reaction != confirmed {
+                            cached.reaction = confirmed;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageReactionChanged {
+                                chat_id,
+                                message_id: port_id,
+                                reaction: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message);
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
@@ -1559,6 +1631,33 @@ impl LiveBackend {
         Ok(jid)
     }
 
+    /// The wire key and target facts one message write
+    /// names, built the egui way: a group target authored
+    /// by someone else names its author (the library
+    /// builds the target key's participant from it and
+    /// refuses without one), my own messages and direct
+    /// chats name none.
+    fn message_target(
+        &self,
+        id: MessageId,
+    ) -> BackendResult<((String, String), Option<String>, bool)> {
+        let key = self
+            .ids()
+            .message_wire
+            .get(&id)
+            .cloned()
+            .filter(|key| self.messages.contains_key(key))
+            .ok_or(BackendError::UnknownMessage(id))?;
+        let meta = self.message_meta.get(&key);
+        let from_me = meta.is_some_and(|meta| meta.from_me);
+        let sender_jid = if !from_me && key.0.ends_with("@g.us") {
+            meta.and_then(|meta| meta.sender_jid.clone())
+        } else {
+            None
+        };
+        Ok((key, sender_jid, from_me))
+    }
+
     fn push_chat_upsert(&mut self, jid: &str) {
         if let Some(entry) = self.chats.get(jid) {
             self.pending.push(PortEvent::ChatUpserted(entry.chat.clone()));
@@ -1823,6 +1922,62 @@ impl BackendPort for LiveBackend {
         let chat_id = self.ids().chat(&chat_jid);
         self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(&chat_jid);
+        Ok(())
+    }
+
+    fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].starred == starred {
+            return Ok(());
+        }
+        self.send(WireCommand::StarMessage {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            star: starred,
+        })?;
+        // Optimistic, with the pre-write value held until
+        // the wire settles it (see `pending_stars`).
+        let previous = self.messages[&key].starred;
+        self.pending_stars.entry(key.clone()).or_insert(previous);
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.starred = starred;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageStarChanged { chat_id, message_id: id, starred });
+        Ok(())
+    }
+
+    fn set_message_reaction(
+        &mut self,
+        id: MessageId,
+        reaction: Option<char>,
+    ) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].reaction == reaction {
+            return Ok(());
+        }
+        self.send(WireCommand::React {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            emoji: reaction.map_or_else(String::new, |emoji| emoji.to_string()),
+        })?;
+        let previous = self.messages[&key].reaction;
+        self.pending_reactions.entry(key.clone()).or_insert(previous);
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.reaction = reaction;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageReactionChanged {
+            chat_id,
+            message_id: id,
+            reaction,
+        });
         Ok(())
     }
 
@@ -2570,6 +2725,133 @@ mod tests {
             message_id: "m1".to_owned(),
         });
         assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn star_and_reaction_writes_send_exact_wire_commands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+
+        live.set_message_starred(message_id, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::StarMessage { chat_jid, message_id, sender_jid, from_me, star }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m1");
+                // Direct chat: no participant named, the egui rule.
+                assert_eq!(sender_jid, None);
+                assert!(!from_me);
+                assert!(star);
+            }
+            other => panic!("expected StarMessage, got {other:?}"),
+        }
+        assert!(live.messages(chat_id).unwrap()[0].starred);
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageStarChanged {
+                chat_id,
+                message_id,
+                starred: true,
+            }]
+        );
+        // Same value again: no command, no event.
+        live.set_message_starred(message_id, true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(live.drain_events().is_empty());
+
+        live.set_message_reaction(message_id, Some('\u{2764}')).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::React { chat_jid, message_id, sender_jid, from_me, emoji }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m1");
+                assert_eq!(sender_jid, None);
+                assert!(!from_me);
+                assert_eq!(emoji, "\u{2764}");
+            }
+            other => panic!("expected React, got {other:?}"),
+        }
+        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, Some('\u{2764}'));
+        live.drain_events();
+
+        // A failed reaction rolls back to the confirmed
+        // value (none) and surfaces the wire's words.
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "reaction refused".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, None);
+        assert_eq!(live.last_error(), Some("reaction refused"));
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageReactionChanged {
+                chat_id,
+                message_id,
+                reaction: None,
+            }]
+        );
+
+        // Clearing sends the empty emoji, the wire's removal.
+        live.set_message_reaction(message_id, Some('\u{1f44d}')).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::React { .. })));
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: DM.to_owned(),
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        live.set_message_reaction(message_id, None).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::React { emoji, .. }) => assert_eq!(emoji, ""),
+            other => panic!("expected React clear, got {other:?}"),
+        }
+        assert_eq!(
+            live.set_message_starred(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn group_star_and_reaction_name_the_author() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let mut group_message = LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Sarah Miller".to_owned()),
+            "group note",
+            1_700_000_300,
+            false,
+        );
+        group_message.sender_jid = Some(DM.to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(group_message));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.drain_events();
+
+        live.set_message_starred(message_id, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::StarMessage { chat_jid, sender_jid, from_me, star, .. }) => {
+                assert_eq!(chat_jid, GROUP);
+                assert_eq!(sender_jid.as_deref(), Some(DM));
+                assert!(!from_me);
+                assert!(star);
+            }
+            other => panic!("expected group StarMessage, got {other:?}"),
+        }
+        // A failed star rolls back to unstarred.
+        live.apply_wire_event(WireEvent::StarFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "g1".to_owned(),
+            message: "star refused".to_owned(),
+        });
+        assert!(!live.messages(chat_id).unwrap()[0].starred);
+        assert_eq!(live.last_error(), Some("star refused"));
     }
 
     #[test]
