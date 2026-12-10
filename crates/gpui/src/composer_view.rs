@@ -1084,11 +1084,7 @@ impl ComposerView {
         let colors = theme.colors;
         // Only the emoji button is a toggle; a selected state
         // on a plain button is invalid accessibility state.
-        let node = if toggles {
-            a11y::toggle_button(label, active)
-        } else {
-            a11y::button(label)
-        };
+        let node = if toggles { a11y::toggle_button(label, active) } else { a11y::button(label) };
         node.apply(div().id(id))
             .size(px(theme.layout.composer))
             .flex_none()
@@ -1131,7 +1127,8 @@ impl ComposerView {
             .shadow_lg()
             .children(buttons.into_iter().enumerate().map(|(index, (format, glyph, label))| {
                 let active = format_active(&self.state, format);
-                a11y::toggle_button(label, active).apply(div().id(("composer-format", index)))
+                a11y::toggle_button(label, active)
+                    .apply(div().id(("composer-format", index)))
                     .min_w(px(theme.layout.hit_target_min))
                     .h(px(theme.layout.hit_target_min))
                     .px(px(theme.spacing.s2))
@@ -1360,38 +1357,34 @@ impl ComposerView {
         )
         .with_description(accessibility.hint)
         .apply(div().id("composer-field"))
-            .relative()
-            .flex_1()
-            .min_h(px(theme.layout.composer))
-            .max_h(px(theme.layout.composer * 5.0))
-            .overflow_y_scroll()
-            .rounded(px(theme.radius.sheet))
-            .bg(colors.bg_panel_alt.gpui())
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s3))
-            .cursor_text()
-            .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
-            .child(content)
-            .child(
-                canvas(
-                    |_bounds, _window, _cx| {},
-                    move |bounds, _state, window, cx| {
-                        *field_bounds.borrow_mut() = Some(bounds);
-                        window.handle_input(
-                            &focus_handle,
-                            ElementInputHandler::new(bounds, view),
-                            cx,
-                        );
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+        .relative()
+        .flex_1()
+        .min_h(px(theme.layout.composer))
+        .max_h(px(theme.layout.composer * 5.0))
+        .overflow_y_scroll()
+        .rounded(px(theme.radius.sheet))
+        .bg(colors.bg_panel_alt.gpui())
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .cursor_text()
+        .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
+        .child(content)
+        .child(
+            canvas(
+                |_bounds, _window, _cx| {},
+                move |bounds, _state, window, cx| {
+                    *field_bounds.borrow_mut() = Some(bounds);
+                    window.handle_input(&focus_handle, ElementInputHandler::new(bounds, view), cx);
+                },
             )
-            .on_click(cx.listener(|this, _event, window, cx| {
-                this.focus(window, cx);
-            }))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .on_click(cx.listener(|this, _event, window, cx| {
+            this.focus(window, cx);
+        }))
     }
 
     fn primary_button(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -1500,10 +1493,19 @@ impl Render for ComposerView {
                         )),
                     )
                     .child(
-                        self.icon_button(theme, "composer-attach", "\u{ff0b}", "Attach", false, false)
-                            .on_click(cx.listener(|_this, _event, _window, cx| {
+                        self.icon_button(
+                            theme,
+                            "composer-attach",
+                            "\u{ff0b}",
+                            "Attach",
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |_this, _event, _window, cx| {
                                 cx.emit(ComposerEvent::AttachRequested);
-                            })),
+                            },
+                        )),
                     )
                     .child(self.field(theme, window, cx))
                     .child(self.primary_button(theme, cx)),

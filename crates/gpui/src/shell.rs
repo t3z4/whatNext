@@ -5587,10 +5587,7 @@ fn focus_entries(
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
     let connect = destination == Destination::Connect;
-    if !connect
-        && mode == LayoutMode::Portrait
-        && mobile_page == MobilePage::Panel
-        && !drawer_open
+    if !connect && mode == LayoutMode::Portrait && mobile_page == MobilePage::Panel && !drawer_open
     {
         // The bottom bar replaces the rail on the panel page
         // (it leaves while a conversation or the drawer
@@ -5848,41 +5845,37 @@ mod tests {
     #[test]
     fn focus_registry_traps_on_dialog_and_walks_the_rail() {
         let mut registry = FocusRegistry::new();
-        for entry in
-            focus_entries(
-                Destination::Chats,
-                LayoutMode::TwoPane,
-                MobilePage::Panel,
-                true,
-                Locale::En,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-            )
-        {
+        for entry in focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
             registry.register(entry).expect("valid focus entry");
         }
         assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
         assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-status"));
         let mut trapped = FocusRegistry::new();
-        for entry in
-            focus_entries(
-                Destination::Chats,
-                LayoutMode::TwoPane,
-                MobilePage::Panel,
-                true,
-                Locale::En,
-                true,
-                false,
-                false,
-                false,
-                false,
-                false,
-            )
-        {
+        for entry in focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
             trapped.register(entry).expect("valid focus entry");
         }
         assert!(trapped.is_trapped());
@@ -5901,20 +5894,19 @@ mod tests {
             (Destination::Surface(Surface::Search), "search-panel"),
             (Destination::NewChat, "new-chat-panel"),
         ] {
-            let entries =
-                focus_entries(
-                    destination,
-                    LayoutMode::TwoPane,
-                    MobilePage::Panel,
-                    true,
-                    Locale::En,
-                    false,
-                    false,
-                    false,
-                    false,
-                    false,
-                    false,
-                );
+            let entries = focus_entries(
+                destination,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            );
             assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
     }
@@ -5966,7 +5958,14 @@ mod tests {
         ));
         assert_eq!(
             portrait,
-            ["nav-chats", "nav-status", "nav-communities", "nav-calls", "bottom-settings", "chat-list"]
+            [
+                "nav-chats",
+                "nav-status",
+                "nav-communities",
+                "nav-calls",
+                "bottom-settings",
+                "chat-list"
+            ]
         );
         // No chat open: no conversation or composer stop.
         let idle = ids(focus_entries(

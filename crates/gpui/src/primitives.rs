@@ -1041,13 +1041,13 @@ fn menu_row<T: 'static>(
         div()
             .id((id_prefix, index))
             .h(px(if context { CONTEXT_ROW_H } else { MENU_ROW_H }))
-        .flex()
-        .items_center()
-        .px(px(theme.spacing.s4))
-        .gap(px(theme.spacing.s3))
-        .rounded(px(theme.radius.micro))
-        .text_color(ink.gpui())
-        .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
+            .flex()
+            .items_center()
+            .px(px(theme.spacing.s4))
+            .gap(px(theme.spacing.s3))
+            .rounded(px(theme.radius.micro))
+            .text_color(ink.gpui())
+            .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
             .when(highlighted, |row| row.bg(wash.gpui()))
             .when(item.pickable(), |row| row.cursor_pointer()),
     );
@@ -1198,67 +1198,69 @@ pub fn dialog<T: 'static>(
             .id("dialog-card")
             .w_full()
             .max_w(px(400.0))
-        .p(px(theme.layout.dialog_padding))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s3))
-        .bg(colors.popup.gpui())
-        .border_1()
-        .border_color(colors.hairline.gpui())
-        .rounded(px(theme.radius.dialog))
-        .shadow_lg()
-        .child(
-            div()
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.dialog_title))
-                .child(title.to_string()),
-        )
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.dialog_body))
-                .child(body.to_string()),
-        )
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(theme.spacing.s2))
-                .pt(px(theme.spacing.s3))
-                .child(
-                    a11y::button(cancel_label.to_owned()).apply(
-                        div().id("dialog-cancel")
-                        .px(px(theme.spacing.s4))
-                        .py(px(theme.spacing.s2))
-                        .rounded(px(theme.radius.button_medium))
-                        .border_1()
-                        .border_color(colors.hairline.gpui())
-                        .text_color(colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.body2))
-                        .cursor_pointer()
-                        .child(cancel_label.to_string())
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                on_action(this, DialogAction::Cancel, cx);
-                            })),
+            .p(px(theme.layout.dialog_padding))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s3))
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.dialog))
+            .shadow_lg()
+            .child(
+                div()
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.dialog_title))
+                    .child(title.to_string()),
+            )
+            .child(
+                div()
+                    .text_color(colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.dialog_body))
+                    .child(body.to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(theme.spacing.s2))
+                    .pt(px(theme.spacing.s3))
+                    .child(
+                        a11y::button(cancel_label.to_owned()).apply(
+                            div()
+                                .id("dialog-cancel")
+                                .px(px(theme.spacing.s4))
+                                .py(px(theme.spacing.s2))
+                                .rounded(px(theme.radius.button_medium))
+                                .border_1()
+                                .border_color(colors.hairline.gpui())
+                                .text_color(colors.text_primary.gpui())
+                                .text_size(px(theme.type_scale.body2))
+                                .cursor_pointer()
+                                .child(cancel_label.to_string())
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, DialogAction::Cancel, cx);
+                                })),
+                        ),
+                    )
+                    .child(
+                        a11y::default_button(confirm_label.to_owned()).apply(
+                            div()
+                                .id("dialog-confirm")
+                                .px(px(theme.spacing.s4))
+                                .py(px(theme.spacing.s2))
+                                .rounded(px(theme.radius.button_medium))
+                                .bg(confirm_bg.gpui())
+                                .text_color(confirm_ink.gpui())
+                                .text_size(px(theme.type_scale.body2))
+                                .cursor_pointer()
+                                .child(confirm_label.to_string())
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, DialogAction::Confirm, cx);
+                                })),
+                        ),
                     ),
-                )
-                .child(
-                    a11y::default_button(confirm_label.to_owned()).apply(
-                        div().id("dialog-confirm")
-                        .px(px(theme.spacing.s4))
-                        .py(px(theme.spacing.s2))
-                        .rounded(px(theme.radius.button_medium))
-                        .bg(confirm_bg.gpui())
-                        .text_color(confirm_ink.gpui())
-                        .text_size(px(theme.type_scale.body2))
-                        .cursor_pointer()
-                        .child(confirm_label.to_string())
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                on_action(this, DialogAction::Confirm, cx);
-                            })),
-                    ),
-                ),
-        ),
+            ),
     );
     div()
         .size_full()
@@ -1299,15 +1301,15 @@ pub fn combobox<T: 'static>(
         div()
             .id((id_prefix, usize::MAX))
             .h(px(theme.layout.search_pill))
-        .px(px(theme.spacing.s4))
-        .flex()
-        .items_center()
-        .justify_between()
-        .rounded(px(theme.radius.small))
-        .bg(colors.bg_search.gpui())
-        .text_color(colors.text_primary.gpui())
-        .text_size(px(theme.type_scale.body2))
-        .child(trigger_label)
+            .px(px(theme.spacing.s4))
+            .flex()
+            .items_center()
+            .justify_between()
+            .rounded(px(theme.radius.small))
+            .bg(colors.bg_search.gpui())
+            .text_color(colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .child(trigger_label)
             .child(div().text_color(colors.text_faint.gpui()).child(if state.open {
                 "\u{2303}"
             } else {
@@ -1330,21 +1332,24 @@ pub fn combobox<T: 'static>(
                     filtered.len(),
                 )
                 .apply(
-                    div().id((id_prefix, index))
-                    .h(px(MENU_ROW_H))
-                    .px(px(theme.spacing.s4))
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s3))
-                    .rounded(px(theme.radius.micro))
-                    .text_color(colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .cursor_pointer()
-                    .when(state.highlighted == position, |row| row.bg(colors.menu_hover().gpui()))
-                    .child(div().flex_1().child(options[index].clone()))
-                    .when(selected, |row| {
-                        row.child(div().text_color(colors.accent.gpui()).child("\u{2713}"))
-                    })
+                    div()
+                        .id((id_prefix, index))
+                        .h(px(MENU_ROW_H))
+                        .px(px(theme.spacing.s4))
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s3))
+                        .rounded(px(theme.radius.micro))
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .cursor_pointer()
+                        .when(state.highlighted == position, |row| {
+                            row.bg(colors.menu_hover().gpui())
+                        })
+                        .child(div().flex_1().child(options[index].clone()))
+                        .when(selected, |row| {
+                            row.child(div().text_color(colors.accent.gpui()).child("\u{2713}"))
+                        })
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_pick(this, index, cx);
                         })),
@@ -1376,38 +1381,38 @@ pub fn slider(
         div()
             .id(id)
             .w(px(width))
-        .h(px(28.0))
-        .relative()
-        .flex()
-        .items_center()
-        .child(
-            div()
-                .absolute()
-                .left(px(10.0))
-                .w(px(track_width))
-                .h(px(4.0))
-                .rounded(px(theme.radius.hairline))
-                .bg(colors.bg_search.gpui()),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(10.0))
-                .w(px(filled))
-                .h(px(4.0))
-                .rounded(px(theme.radius.hairline))
-                .bg(colors.accent.gpui()),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(filled))
-                .size(px(20.0))
-                .rounded_full()
-                .bg(colors.accent.gpui())
-                .border_1()
-                .border_color(colors.bg_panel.gpui()),
-        ),
+            .h(px(28.0))
+            .relative()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(10.0))
+                    .w(px(track_width))
+                    .h(px(4.0))
+                    .rounded(px(theme.radius.hairline))
+                    .bg(colors.bg_search.gpui()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(10.0))
+                    .w(px(filled))
+                    .h(px(4.0))
+                    .rounded(px(theme.radius.hairline))
+                    .bg(colors.accent.gpui()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(filled))
+                    .size(px(20.0))
+                    .rounded_full()
+                    .bg(colors.accent.gpui())
+                    .border_1()
+                    .border_color(colors.bg_panel.gpui()),
+            ),
     )
 }
 
@@ -1460,7 +1465,8 @@ pub fn toast<T: 'static>(
     card = card.child(div().text_color(ink.gpui()).child(toast.text.clone()));
     if let Some(action) = &toast.action_label {
         card = card.child(
-            a11y::button(action.clone()).apply(div().id("toast-action"))
+            a11y::button(action.clone())
+                .apply(div().id("toast-action"))
                 .text_color(colors.accent.gpui())
                 .cursor_pointer()
                 .child(action.clone())

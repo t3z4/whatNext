@@ -374,17 +374,12 @@ impl<'a> Conversation<'a> {
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
             .child(header(theme, chat, self.typing, locale, cx, on_action))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(stream)
-                    .when(self.show_scroll_pill, |pane| {
-                        pane.child(scroll_pill(theme, self.unread_below, locale, margin, cx, on_action))
-                    }),
-            )
+            .child(div().relative().flex_1().flex().flex_col().child(stream).when(
+                self.show_scroll_pill,
+                |pane| {
+                    pane.child(scroll_pill(theme, self.unread_below, locale, margin, cx, on_action))
+                },
+            ))
     }
 }
 
@@ -542,7 +537,11 @@ fn row_element<T: 'static>(
 
 /// Centered system row with the stream's breathing room.
 fn system_row(theme: Theme, margin: f32, chip: Div) -> Div {
-    div().w_full().flex().justify_center().px(px(margin))
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px(px(margin))
         .pt(px(theme.spacing.s3))
         .pb(px(theme.spacing.s1))
         .child(chip)
