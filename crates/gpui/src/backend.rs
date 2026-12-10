@@ -4500,9 +4500,7 @@ impl BackendPort for DemoBackend {
             return Err(BackendError::Invalid("That request is no longer pending."));
         };
         let request = requests.remove(at);
-        if approve
-            && !info.members.iter().any(|member| member.address == request.address)
-        {
+        if approve && !info.members.iter().any(|member| member.address == request.address) {
             info.members.push(GroupMember {
                 address: request.address,
                 label: request.label,
@@ -4547,9 +4545,10 @@ impl BackendPort for DemoBackend {
             })
             .ok_or(BackendError::UnknownMessage(message_id))?;
         let info = self.demo_group(chat_id)?;
-        info.reported
-            .get_or_insert_with(Vec::new)
-            .push(GroupReportedMessage { snippet: Some(snippet), reporters: vec!["You".to_owned()] });
+        info.reported.get_or_insert_with(Vec::new).push(GroupReportedMessage {
+            snippet: Some(snippet),
+            reporters: vec!["You".to_owned()],
+        });
         self.settle_group(
             Some(chat_id),
             GroupActionKind::ReportToAdmins,

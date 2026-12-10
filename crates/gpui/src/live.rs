@@ -190,9 +190,8 @@ use backend::{
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
-    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
-    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, QuotedRef, ReceiptKind,
-    VideoRef, VoiceRef,
+    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
+    ParticipantOp, PhotoRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -203,9 +202,8 @@ use crate::backend::{
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
     CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
-    GroupPermissions, GroupReportedMessage,
-    InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
-    PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
+    GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia, OutgoingMediaKind,
+    OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -2422,10 +2420,7 @@ impl LiveBackend {
                     .into_iter()
                     .map(|(address, name)| {
                         let roster = self.chats.get(&address).map(|entry| entry.chat.name.as_str());
-                        GroupJoinRequest {
-                            label: person_label(roster, &name, &address),
-                            address,
-                        }
+                        GroupJoinRequest { label: person_label(roster, &name, &address), address }
                     })
                     .collect();
                 self.group_join_requests.insert(chat_jid.clone(), rows);
@@ -2433,8 +2428,7 @@ impl LiveBackend {
                     pending.kind == GroupActionKind::ReviewJoinRequest
                         && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
                 });
-                for kind in
-                    [GroupActionKind::FetchJoinRequests, GroupActionKind::ReviewJoinRequest]
+                for kind in [GroupActionKind::FetchJoinRequests, GroupActionKind::ReviewJoinRequest]
                 {
                     if self.pending_group_actions.iter().any(|pending| {
                         pending.kind == kind
@@ -2447,9 +2441,8 @@ impl LiveBackend {
                     // An approval joins the member list;
                     // refresh it off the review's own
                     // answer, never racing the write.
-                    let _ = self.send(WireCommand::FetchGroupMembers {
-                        chat_jid: chat_jid.clone(),
-                    });
+                    let _ =
+                        self.send(WireCommand::FetchGroupMembers { chat_jid: chat_jid.clone() });
                 }
                 self.push_chat_upsert(&chat_jid);
             }

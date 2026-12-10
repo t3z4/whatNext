@@ -696,12 +696,8 @@ pub fn render<T: 'static>(
         InfoSubpage::AddParticipants => {
             add_participants_body(props, cx, on_action).into_any_element()
         }
-        InfoSubpage::GroupRequests => {
-            group_requests_body(props, cx, on_action).into_any_element()
-        }
-        InfoSubpage::GroupReported => {
-            group_reported_body(props, cx, on_action).into_any_element()
-        }
+        InfoSubpage::GroupRequests => group_requests_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::GroupReported => group_reported_body(props, cx, on_action).into_any_element(),
     };
     div()
         .w(px(WIDTH))
@@ -1472,24 +1468,28 @@ fn member_label_editor<T: 'static>(
     };
     let unchanged = group.member_label_draft.trim() == group.own_label.unwrap_or("");
     let save = if unchanged || group.member_label_pending {
-        div()
-            .px(px(theme.layout.drawer_inset_x))
-            .pt(px(theme.spacing.s3))
-            .child(
-                div()
-                    .h(px(theme.layout.search_pill))
-                    .px(px(theme.spacing.s4))
-                    .rounded_full()
-                    .bg(theme.colors.bg_search.gpui())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.colors.text_faint.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .child("Save"),
-            )
+        div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
+            div()
+                .h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.text_faint.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child("Save"),
+        )
     } else {
-        group_button(props, "info-member-label-save", "Save", InfoAction::SaveMemberLabel, cx, on_action)
+        group_button(
+            props,
+            "info-member-label-save",
+            "Save",
+            InfoAction::SaveMemberLabel,
+            cx,
+            on_action,
+        )
     };
     div()
         .flex()
@@ -2448,7 +2448,11 @@ fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(crate::theme::Color::opaque(0xffffff).gpui())
-                .child(icons::element_resting(Icon::ChatLines, icons::SIZE_MENU, theme.colors.accent)),
+                .child(icons::element_resting(
+                    Icon::ChatLines,
+                    icons::SIZE_MENU,
+                    theme.colors.accent,
+                )),
         )
 }
 
@@ -2462,11 +2466,8 @@ fn group_requests_body<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, "Member requests"))
-        .child(group_button(
+    let mut body =
+        div().flex().flex_col().child(section_label(theme, "Member requests")).child(group_button(
             props,
             "info-group-review-requests",
             "Review",
@@ -2541,9 +2542,7 @@ fn request_button<T: 'static>(
         .py(px(theme.spacing.s1_5))
         .rounded_full()
         .bg(if primary { theme.colors.accent } else { theme.colors.bg_search }.gpui())
-        .text_color(
-            if primary { theme.colors.on_accent } else { theme.colors.text_primary }.gpui(),
-        )
+        .text_color(if primary { theme.colors.on_accent } else { theme.colors.text_primary }.gpui())
         .text_size(px(theme.type_scale.body2))
         .cursor_pointer()
         .child(label)
@@ -2576,21 +2575,16 @@ fn group_reported_body<T: 'static>(
     }
     match group.and_then(|group| group.reported) {
         None => body.child(prose(theme, "Loading reported messages")),
-        Some([]) => body.child(empty_state(
-            theme,
-            "No messages have been reported in this group.",
-            "",
-        )),
+        Some([]) => {
+            body.child(empty_state(theme, "No messages have been reported in this group.", ""))
+        }
         Some(rows) => {
             for row in rows {
                 body = match row.snippet {
-                    Some((sender, text)) => {
-                        body.child(prose(theme, &format!("{sender}: {text}")))
+                    Some((sender, text)) => body.child(prose(theme, &format!("{sender}: {text}"))),
+                    None => {
+                        body.child(prose(theme, "A reported message that is not on this device."))
                     }
-                    None => body.child(prose(
-                        theme,
-                        "A reported message that is not on this device.",
-                    )),
                 };
                 if !row.reporters.is_empty() {
                     body = body

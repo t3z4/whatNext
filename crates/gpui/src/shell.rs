@@ -2924,11 +2924,8 @@ impl Shell {
             }
             if self.group_label_draft_chat != Some(id) {
                 self.group_label_draft_chat = Some(id);
-                self.group_label_draft = self
-                    .backend
-                    .group_info(id)
-                    .and_then(|info| info.own_label)
-                    .unwrap_or_default();
+                self.group_label_draft =
+                    self.backend.group_info(id).and_then(|info| info.own_label).unwrap_or_default();
             }
         }
     }
@@ -3099,9 +3096,11 @@ impl Shell {
             .group_info(chat_id)
             .is_some_and(|info| info.permissions.allow_admin_reports == Some(true));
         allowed
-            && self.model().messages_for(chat_id).iter().any(|message| {
-                message.id == id && message.sender != Sender::Me
-            })
+            && self
+                .model()
+                .messages_for(chat_id)
+                .iter()
+                .any(|message| message.id == id && message.sender != Sender::Me)
     }
 
     fn message_starred(&self, id: MessageId) -> bool {
@@ -3224,8 +3223,7 @@ impl Shell {
             }
             (MenuKind::Message(id), index)
                 if index
-                    == 4
-                        + usize::from(self.message_editable(id))
+                    == 4 + usize::from(self.message_editable(id))
                         + usize::from(self.message_reportable_to_admins(id)) =>
             {
                 self.open_confirm(
@@ -3669,10 +3667,9 @@ impl Shell {
                     // it stands, the egui fetch-once.
                     if let Some(id) = self.open_chat {
                         let standing = self.backend.group_info(id);
-                        if standing
-                            .as_ref()
-                            .is_some_and(|info| info.reported.is_none() && info.reported_error.is_none())
-                        {
+                        if standing.as_ref().is_some_and(|info| {
+                            info.reported.is_none() && info.reported_error.is_none()
+                        }) {
                             let _ = self.backend.request_reported_messages(id);
                             self.drain_backend_events();
                         }
@@ -3979,9 +3976,7 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => {
-                                self.toast(ToastKind::Info, error.to_string(), None, cx)
-                            }
+                            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                         }
                     }
                 }
@@ -12033,11 +12028,8 @@ impl Shell {
                     .collect()
             })
             .unwrap_or_default();
-        let shown = if self.group_members_expanded {
-            filtered.len()
-        } else {
-            filtered.len().min(200)
-        };
+        let shown =
+            if self.group_members_expanded { filtered.len() } else { filtered.len().min(200) };
         let see_all_more = (filtered.len() > shown).then(|| filtered.len() - shown);
         let member_owned: Vec<(usize, String, String, bool, bool)> =
             filtered.into_iter().take(shown).collect();
@@ -12062,9 +12054,7 @@ impl Shell {
             .as_ref()
             .and_then(|info| info.reported.as_ref())
             .map(|rows| {
-                rows.iter()
-                    .map(|row| (row.snippet.clone(), row.reporters.join(", ")))
-                    .collect()
+                rows.iter().map(|row| (row.snippet.clone(), row.reporters.join(", "))).collect()
             })
             .unwrap_or_default();
         let reported: Vec<ReportedEntry<'_>> = reported_owned
@@ -12085,13 +12075,7 @@ impl Shell {
         let candidates: Vec<Member<'_>> = candidate_owned
             .iter()
             .enumerate()
-            .map(|(index, name)| Member {
-                index,
-                name,
-                subtitle: "",
-                admin: false,
-                is_self: false,
-            })
+            .map(|(index, name)| Member { index, name, subtitle: "", admin: false, is_self: false })
             .collect();
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
