@@ -64,7 +64,7 @@ use std::rc::Rc;
 use gpui::{
     actions, canvas, div, prelude::*, px, App, Bounds, ClipboardEntry, ClipboardItem, Context,
     ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    Pixels, Point, Role, UTF16Selection, Window,
+    MouseButton, Pixels, Point, Role, UTF16Selection, Window,
 };
 
 use crate::a11y;
@@ -204,8 +204,19 @@ pub enum ComposerEvent {
     Send(String),
     /// Attach button. The owner opens the picker and stages files.
     AttachRequested,
-    /// Mic button, shown only while there is nothing to send.
+    /// Mic press began, shown only while there is
+    /// nothing to send: the native press-and-hold
+    /// recording gesture starts here.
     MicPressed,
+    /// Mic press released. The owner sends a held take,
+    /// keeps a locked one, and locks a plain click.
+    MicReleased,
+    /// The held press slid up past the lock threshold:
+    /// recording continues hands-free.
+    MicLock,
+    /// The held press slid away past the cancel
+    /// threshold: the take is discarded.
+    MicCancel,
     /// Emoji button toggled; the owner shows or hides its picker
     /// and calls [`ComposerView::insert_emoji`] on a pick.
     EmojiToggled(bool),
@@ -342,6 +353,12 @@ pub struct ComposerView {
     /// Last painted field bounds, recorded by the input canvas so
     /// `bounds_for_range` can answer between frames.
     field_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    /// Where the mic press began, while it stands; the
+    /// slide thresholds measure from here.
+    mic_press: Option<Point<Pixels>>,
+    /// The standing press already reported its lock or
+    /// cancel slide, so it reports once.
+    mic_slide_reported: bool,
 }
 
 impl ComposerView {
@@ -360,6 +377,8 @@ impl ComposerView {
             formatting_visible: false,
             emoji_open: false,
             field_bounds: Rc::new(RefCell::new(None)),
+            mic_press: None,
+            mic_slide_reported: false,
         }
     }
 
@@ -1390,7 +1409,7 @@ impl ComposerView {
     fn primary_button(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let send = primary_action(&self.state) == PrimaryAction::Send;
-        a11y::button(if send { "Send message" } else { "Record voice message" })
+        let button = a11y::button(if send { "Send message" } else { "Record voice message" })
             .apply(div().id("composer-primary"))
             .size(px(theme.layout.composer))
             .flex_none()
@@ -1405,14 +1424,59 @@ impl ComposerView {
                 icons::SIZE_CONTROL,
                 colors.on_accent,
                 true,
-            ))
-            .on_click(cx.listener(move |this, _event, window, cx| {
-                if send {
-                    this.send(window, cx);
-                } else {
+            ));
+        if send {
+            return button.on_click(cx.listener(move |this, _event, window, cx| {
+                this.send(window, cx);
+            }));
+        }
+        // The mic is press-and-hold, the native gesture:
+        // press starts the take, release sends it, a
+        // slide up locks hands-free and a slide away
+        // cancels. A plain click still locks, the
+        // desktop gesture; the owner tells them apart
+        // by the press duration.
+        button
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, _window, cx| {
+                    this.mic_press = Some(event.position);
+                    this.mic_slide_reported = false;
                     cx.emit(ComposerEvent::MicPressed);
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _window, cx| {
+                let Some(origin) = this.mic_press else { return };
+                if this.mic_slide_reported {
+                    return;
+                }
+                let dx = f32::from(event.position.x) - f32::from(origin.x);
+                let dy = f32::from(event.position.y) - f32::from(origin.y);
+                if dy <= -64.0 {
+                    this.mic_slide_reported = true;
+                    cx.emit(ComposerEvent::MicLock);
+                } else if dx <= -96.0 {
+                    this.mic_slide_reported = true;
+                    this.mic_press = None;
+                    cx.emit(ComposerEvent::MicCancel);
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event: &gpui::MouseUpEvent, _window, cx| {
+                    if this.mic_press.take().is_some() {
+                        cx.emit(ComposerEvent::MicReleased);
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _event: &gpui::MouseUpEvent, _window, cx| {
+                    if this.mic_press.take().is_some() && !this.mic_slide_reported {
+                        cx.emit(ComposerEvent::MicReleased);
+                    }
+                }),
+            )
     }
 }
 

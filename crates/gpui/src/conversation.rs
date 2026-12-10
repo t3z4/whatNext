@@ -53,10 +53,11 @@ use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus,
-    PhotoBytes, Sender,
+    format_clock, format_day_label, voice_duration_label, Chat, Message, MessageId, MessageKind,
+    MessageStatus, PhotoBytes, Sender,
 };
 use crate::theme::Theme;
+use crate::voice::VoiceSpeed;
 
 /// Stream side margin at desktop widths: the egui stream clamps
 /// 5.5 percent of the pane into 14..=72, which lands near here on a
@@ -120,6 +121,12 @@ pub enum ConversationAction {
     More,
     /// A bubble (or its failed disc) tapped: context menu / resend.
     Message(MessageId),
+    /// A voice bubble's play disc tapped: play, pause,
+    /// or restart the note.
+    VoicePlay(MessageId),
+    /// A voice bubble's speed pill tapped: cycle the
+    /// per-message playback rate.
+    VoiceSpeed(MessageId),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
 }
@@ -143,7 +150,7 @@ pub struct Quote {
 /// One message bubble's snapshot: the message plus the stream
 /// context (run position, group sender line, resolved quote) that
 /// only neighbouring rows can decide.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MessageRow {
     /// The message itself.
     pub message: Message,
@@ -175,12 +182,27 @@ pub struct MessageRow {
     /// placeholder tile, and view-once rows always stand
     /// there.
     pub photo: Option<PhotoBytes>,
+    /// The per-message playback rate the speed pill
+    /// states, stamped by the shell from its rate map.
+    pub voice_speed: VoiceSpeed,
+    /// A playback session stands on this note: the
+    /// disc shows pause while playing, the pill shows,
+    /// and the waveform fill follows the playhead.
+    pub voice_session: bool,
+    /// The session is audibly playing right now.
+    pub voice_playing: bool,
+    /// Playhead progress 0.0-1.0 from the output's own
+    /// consumption, never a timed estimate.
+    pub voice_progress: f32,
+    /// The note's bytes are being fetched; the disc
+    /// stands dim until playback actually starts.
+    pub voice_fetching: bool,
 }
 
 /// One row of the conversation stream. Date chips and the
 /// encryption notice are rows, not stored messages, exactly like
 /// the native stream renders them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ConversationRow {
     /// Centered day separator ("Today", "Yesterday", ...).
     DateChip(String),
@@ -267,6 +289,11 @@ pub fn build_rows_localized(
                 }
                 _ => None,
             },
+            voice_speed: VoiceSpeed::default(),
+            voice_session: false,
+            voice_playing: false,
+            voice_progress: 0.0,
+            voice_fetching: false,
         })));
         previous = Some(message);
     }
@@ -825,7 +852,7 @@ fn bubble<T: 'static>(
     if let Some(quote) = &row.quote {
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
-    bubble = bubble.child(message_body(theme, row, locale));
+    bubble = bubble.child(message_body(theme, row, locale, weak, on_action));
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
@@ -889,12 +916,18 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
 
 /// Body per message kind. Non-text kinds render their native
 /// anatomy with labelled tiles until real media resolves.
-fn message_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+fn message_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
     let message = &row.message;
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
         MessageKind::Image => media_body(theme, row, locale),
-        MessageKind::Voice => voice_body(theme, message),
+        MessageKind::Voice => voice_body(theme, row, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, row, locale),
     }
@@ -1008,48 +1041,142 @@ fn meta_overlay(theme: Theme, message: &Message, locale: Locale) -> Div {
         .child(meta_line(theme, message, locale, true))
 }
 
-fn voice_body(theme: Theme, message: &Message) -> Div {
+fn voice_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
     let colors = theme.colors;
-    // Deterministic waveform bars; real peaks replace these when
-    // the audio pipeline lands.
-    let bars: Vec<_> = (0..28)
+    let message = &row.message;
+    let outgoing = message.is_outgoing();
+    // The wire waveform when the note carried one, flat
+    // bars when it did not: a waveform is never invented
+    // for a note that stated none. Bars the playhead
+    // has consumed fill in the accent, and an unplayed
+    // incoming note stands faint until heard, the egui
+    // played fill.
+    let played = message.voice_played || row.voice_session;
+    let bars: Vec<_> = (0..crate::voice::WAVEFORM_BARS)
         .map(|index| {
-            let height = 6.0 + ((index * 7 + 3) % 17) as f32;
-            div().w(px(3.0)).h(px(height)).rounded_full().bg(colors.text_faint.gpui())
+            let level = message
+                .voice_waveform
+                .as_ref()
+                .and_then(|waveform| waveform.get(index).copied())
+                .map_or(0.18, |byte| f32::from(byte) / 100.0);
+            let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
+            let consumed = row.voice_session
+                && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
+            let color = if consumed || (played && !row.voice_session) {
+                colors.accent
+            } else {
+                colors.text_faint
+            };
+            div().w(px(3.0)).h(px(height)).rounded_full().bg(color.gpui())
         })
         .collect();
-    // No core i18n key for the voice-message label yet.
-    let duration =
-        if message.body.is_empty() { "Voice message".to_owned() } else { message.body.clone() };
+    // Elapsed while a session stands, the total length
+    // otherwise, both m:ss; a note whose wire stated no
+    // length keeps its body label.
+    let duration = if row.voice_session && message.voice_secs > 0 {
+        let elapsed = (row.voice_progress * message.voice_secs as f32).floor() as u32;
+        voice_duration_label(elapsed.min(message.voice_secs))
+    } else if message.voice_secs > 0 {
+        voice_duration_label(message.voice_secs)
+    } else if message.body.is_empty() {
+        "Voice message".to_owned()
+    } else {
+        message.body.clone()
+    };
+    let id = message.id;
+    let weak_play = weak.clone();
+    let play_disc =
+        a11y::button(if row.voice_playing { "Pause voice message" } else { "Play voice message" })
+            .apply(
+                div()
+                    .id(("voice-play", id.0 as usize))
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .bg(colors.bg_search.gpui())
+                    .child(icons::element_resting(
+                        if row.voice_playing { Icon::Pause } else { Icon::Play },
+                        icons::SIZE_MENU,
+                        if row.voice_fetching { colors.text_faint } else { colors.text_primary },
+                    )),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_play.update(app, |this, cx| {
+                    on_action(this, ConversationAction::VoicePlay(id), cx);
+                });
+            });
+    // The speed pill parks at the waveform's right end
+    // while a session stands, the native placement; a
+    // tap cycles 1x, 1.5x, 2x for this message only.
+    let weak_speed = weak.clone();
+    let speed_pill = div().flex().items_center().when(row.voice_session, |row_el| {
+        row_el.child(
+            a11y::button(format!("Playback speed: {}", row.voice_speed.label()))
+                .apply(
+                    div()
+                        .id(("voice-speed", id.0 as usize))
+                        .w(px(42.0))
+                        .h(px(22.0))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .bg(colors.bg_search.gpui())
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(row.voice_speed.label()),
+                )
+                .on_click(move |_event, _window, app| {
+                    let _ = weak_speed.update(app, |this, cx| {
+                        on_action(this, ConversationAction::VoiceSpeed(id), cx);
+                    });
+                }),
+        )
+    });
+    let unplayed_dot = !outgoing && !played;
     div()
         .w(px(VOICE_W))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2_5))
         .py(px(theme.spacing.s1))
-        .child(
-            div()
-                .size(px(40.0))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(colors.bg_search.gpui())
-                .child(icons::element_resting(Icon::Play, icons::SIZE_MENU, colors.text_primary)),
-        )
+        .child(play_disc)
         .child(
             div()
                 .flex_1()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s1))
-                .child(div().flex().items_center().gap(px(2.0)).children(bars))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .child(div().flex().items_center().gap(px(2.0)).children(bars))
+                        .child(speed_pill),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s1_5))
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child(duration),
+                        .child(duration)
+                        .when(unplayed_dot, |line| {
+                            line.child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()))
+                        }),
                 ),
         )
 }
@@ -1197,6 +1324,10 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     }
     if failed {
         line = line.child(div().child(i18n::t("message.not_sent", locale)));
+    }
+    if message.edited {
+        // The native edited mark beside the time.
+        line = line.child(div().child(i18n::t("message.edited", locale)));
     }
     line = line.child(div().child(format_clock(message.sent_at)));
     if outgoing && !failed {

@@ -196,6 +196,7 @@ use crate::settings_deep::{
 use crate::status::{self, StatusAction, StatusState};
 use crate::surfaces::{DeepRoute, Surface};
 use crate::theme::{Color, Scheme, Theme};
+use crate::voice::{self, RecordingState, VoiceSpeed};
 
 /// Register every key binding the shell answers: the platform
 /// shortcut registry and the composer editing bindings. Call
@@ -1136,6 +1137,37 @@ pub struct Shell {
     /// next frame: the handler has no `Window`, the
     /// composer insertion needs one.
     pending_emoji: Option<String>,
+    /// The voice recording in progress and its capture
+    /// engine; the bar above the composer paints from
+    /// both, and switching chats cancels the take.
+    recording: Option<RecordingState>,
+    recorder: Option<voice::Recorder>,
+    recording_press_at: Option<Instant>,
+    recording_timer: Option<Task<()>>,
+    /// The own message being edited in the composer,
+    /// with the edit bar above it; mutually exclusive
+    /// with a fresh send, the egui composer target.
+    editing: Option<MessageId>,
+    /// Per-message playback rates chosen on the speed
+    /// pill, the egui rate map.
+    voice_speeds: HashMap<MessageId, VoiceSpeed>,
+    /// The standing playback session, one note at a
+    /// time; dropping it stops the sound.
+    voice_player: Option<(MessageId, voice::VoicePlayer)>,
+    /// The note the user most recently asked to hear;
+    /// fetched bytes start a player only for this one.
+    voice_wanted: Option<MessageId>,
+    voice_fetching: HashSet<MessageId>,
+    /// Decoded-source bytes held for replay: notes
+    /// recorded here and notes already fetched, memory
+    /// only, bounded by evicting the whole cache past
+    /// a handful of notes.
+    voice_bytes: HashMap<MessageId, Vec<u8>>,
+    voice_timer: Option<Task<()>>,
+    /// Fetched voice bytes queued by the drain, which
+    /// has no context to start the player with; the
+    /// render pass starts it.
+    pending_voice_start: Option<(MessageId, Vec<u8>)>,
     started: Instant,
     _subscriptions: Vec<Subscription>,
 }
@@ -1303,6 +1335,18 @@ impl Shell {
             community_create_picture: None,
             group_create_picture: None,
             pending_emoji: None,
+            recording: None,
+            recorder: None,
+            recording_press_at: None,
+            recording_timer: None,
+            editing: None,
+            voice_speeds: HashMap::new(),
+            voice_player: None,
+            voice_wanted: None,
+            voice_fetching: HashSet::new(),
+            voice_bytes: HashMap::new(),
+            voice_timer: None,
+            pending_voice_start: None,
             started: Instant::now(),
             _subscriptions: subscriptions,
         };
@@ -1829,6 +1873,30 @@ impl Shell {
                         self.status_state.note_delete_settled(run_len, None);
                     }
                 }
+                BackendEvent::MessageEdited { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
+                }
+                BackendEvent::VoiceBytes { message_id, bytes } => {
+                    self.voice_fetching.remove(&message_id);
+                    if self.voice_bytes.len() > 8 {
+                        self.voice_bytes.clear();
+                    }
+                    self.voice_bytes.insert(message_id, bytes.clone());
+                    // Bytes that land late for a note the
+                    // user moved past are dropped, not
+                    // played over the current one.
+                    if self.voice_wanted == Some(message_id) {
+                        self.pending_voice_start = Some((message_id, bytes));
+                    }
+                }
+                BackendEvent::VoiceFetchFailed { message_id, message } => {
+                    self.voice_fetching.remove(&message_id);
+                    if self.voice_wanted == Some(message_id) {
+                        self.voice_wanted = None;
+                    }
+                    self.pending_notices.push(message);
+                }
                 // Draft, own-status, audience, mute and
                 // media-fetch changes repaint from the
                 // rebuilt snapshot alone; no row moves.
@@ -2072,7 +2140,7 @@ impl Shell {
 
     fn refresh_rows(&mut self, refresh: RowsRefresh) {
         let old_len = self.rows.len();
-        let rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
+        let mut rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
             Some(chat) => {
                 let messages = self.model().messages_for(chat.id);
                 conversation::build_rows(chat, &messages, self.model().now_minutes(), None)
@@ -2082,6 +2150,23 @@ impl Shell {
         // Full photo bytes for the rows about to paint, so
         // image bubbles resolve past their thumbnails.
         let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+        // Stamp the voice playback standing onto the
+        // rows: per-message speed, the session's
+        // playhead and the fetch dim.
+        for row in &mut rows {
+            if let ConversationRow::Message(row) = row {
+                let id = row.message.id;
+                row.voice_speed = self.voice_speeds.get(&id).copied().unwrap_or_default();
+                row.voice_fetching = self.voice_fetching.contains(&id);
+                if let Some((playing_id, player)) = &self.voice_player {
+                    if *playing_id == id {
+                        row.voice_session = true;
+                        row.voice_playing = player.is_playing();
+                        row.voice_progress = player.progress();
+                    }
+                }
+            }
+        }
         let new_len = rows.len();
         self.rows = Rc::new(rows);
         match refresh {
@@ -2299,6 +2384,13 @@ impl Shell {
     }
 
     fn activate_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
+        // A take belongs to the chat it was recorded
+        // in; switching cancels it, and an armed edit
+        // never crosses chats either.
+        if self.recording.is_some() {
+            self.cancel_recording(cx);
+        }
+        self.editing = None;
         self.save_draft(cx);
         if self.view.chat(id).is_none() {
             return;
@@ -2327,6 +2419,10 @@ impl Shell {
     }
 
     fn close_conversation(&mut self, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            self.cancel_recording(cx);
+        }
+        self.editing = None;
         self.save_draft(cx);
         self.open_chat = None;
         self.platform.drawer_open = false;
@@ -2439,15 +2535,31 @@ impl Shell {
             }
             MenuKind::Message(id) => {
                 let starred = self.message_starred(id);
-                vec![
+                let mut items = vec![
                     MenuItem::new("React \u{2764}"),
                     MenuItem::new(if starred { "Unstar" } else { "Star" }),
                     MenuItem::new(self.label("common.copy", "Copy")),
-                    MenuItem::separator(),
-                    MenuItem::danger(self.label("common.delete", "Delete")),
-                ]
+                ];
+                // Edit only where the native window and
+                // settlement allow it, the egui menu gate.
+                if self.message_editable(id) {
+                    items.push(MenuItem::new(self.label("common.edit", "Edit")));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::danger(self.label("common.delete", "Delete")));
+                items
             }
         }
+    }
+
+    fn message_editable(&self, id: MessageId) -> bool {
+        let now = self.model().now_minutes();
+        self.open_chat.is_some_and(|chat_id| {
+            self.model()
+                .messages_for(chat_id)
+                .iter()
+                .any(|message| message.id == id && voice::can_edit(message, now))
+        })
     }
 
     fn message_starred(&self, id: MessageId) -> bool {
@@ -2542,14 +2654,21 @@ impl Shell {
                     self.toast(ToastKind::Info, "Message copied", None, cx);
                 }
             }
-            (MenuKind::Message(id), 4) => self.open_confirm(
-                "Delete message?",
-                "This message will be deleted for you.",
-                "Delete",
-                true,
-                ConfirmAction::DeleteMessage(id),
-                cx,
-            ),
+            (MenuKind::Message(id), 3) if self.message_editable(id) => {
+                self.start_edit(id, cx);
+            }
+            (MenuKind::Message(id), index)
+                if index == if self.message_editable(id) { 5 } else { 4 } =>
+            {
+                self.open_confirm(
+                    "Delete message?",
+                    "This message will be deleted for you.",
+                    "Delete",
+                    true,
+                    ConfirmAction::DeleteMessage(id),
+                    cx,
+                );
+            }
             _ => {}
         }
     }
@@ -2804,6 +2923,8 @@ impl Shell {
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
+            ConversationAction::VoicePlay(id) => self.voice_play(id, cx),
+            ConversationAction::VoiceSpeed(id) => self.cycle_voice_speed(id, cx),
             ConversationAction::ScrollToBottom => {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
@@ -4665,7 +4786,7 @@ impl Shell {
                             .collect(),
                         multiple: poll.multiple,
                     }),
-                    edited: false,
+                    edited: post.edited,
                     views: post.views,
                 }
             })
@@ -7433,6 +7554,7 @@ impl Shell {
                 file_name: Some(entry.item.name.clone()),
                 seconds: 0,
                 view_once: entry.item.view_once,
+                waveform: None,
             };
             match self.backend.send_media(chat_id, &media) {
                 Ok(_) => {
@@ -7576,6 +7698,7 @@ impl Shell {
             file_name: None,
             seconds: 0,
             view_once: false,
+            waveform: None,
         };
         match self.backend.send_media(chat_id, &media) {
             Ok(_) => {
@@ -7877,16 +8000,19 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::CopyBugDetails(index) => {
+                // One entry's details when named, the
+                // whole log bundle otherwise; either way
+                // the clipboard carries real text.
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
-                    .map(|entry| entry.message.clone());
-                match text {
-                    Some(text) => {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                        self.toast(ToastKind::Info, "Error details copied", None, cx);
-                    }
-                    None => self.unavailable("Copy error details", cx),
-                }
+                    .map(|entry| entry.message.clone())
+                    .unwrap_or_else(|| self.bug_bundle());
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                self.toast(ToastKind::Info, "Error details copied", None, cx);
+            }
+            ConnectAction::CopyBugBundle => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.bug_bundle()));
+                self.toast(ToastKind::Info, "Error details copied", None, cx);
             }
             _ => {
                 let what = match action {
@@ -7909,13 +8035,33 @@ impl Shell {
                     ConnectAction::CrashRestart => "Restart",
                     ConnectAction::ReportBug(_) => "Report bug",
                     ConnectAction::ReportAllBugs => "Report all bugs",
-                    ConnectAction::CopyBugBundle => "Copy bug bundle",
                     ConnectAction::ExportBugBundle => "Export bug bundle",
                     _ => "Connect action",
                 };
                 self.unavailable(what, cx);
             }
         }
+    }
+
+    /// The bug log as copyable text: version header,
+    /// then every entry with its count and sightings.
+    fn bug_bundle(&self) -> String {
+        let mut text = format!("whatNext {} error log\n", env!("CARGO_PKG_VERSION"));
+        if self.platform.bugs.entries().is_empty() {
+            text.push_str("No errors recorded.\n");
+        }
+        for entry in self.platform.bugs.entries() {
+            text.push_str(&format!(
+                "[{:?}/{:?}] x{} first {} last {}: {}\n",
+                entry.kind,
+                entry.severity,
+                entry.count,
+                entry.first_unix,
+                entry.last_unix,
+                entry.message
+            ));
+        }
+        text
     }
 
     fn starred_row(&self, index: usize) -> Option<usize> {
@@ -7964,6 +8110,318 @@ impl Shell {
         }
     }
 
+    // -- voice messages and message editing ---------------------------
+
+    /// Mic press: start the take and state the
+    /// recording chat state, the egui `start_recording`.
+    /// An unavailable microphone surfaces its honest
+    /// reason and no bar stands.
+    fn start_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        match voice::Recorder::start() {
+            Ok(recorder) => {
+                self.recorder = Some(recorder);
+                self.recording = Some(RecordingState::held(chat_id));
+                self.recording_press_at = Some(Instant::now());
+                let _ = self.backend.set_recording(chat_id, true);
+                self.start_recording_timer(cx);
+                cx.notify();
+            }
+            Err(message) => self.toast(ToastKind::Info, message, None, cx),
+        }
+    }
+
+    /// The bar's cadence: repaint the timer and
+    /// waveform, and auto-send at the five-minute cap.
+    fn start_recording_timer(&mut self, cx: &mut Context<Self>) {
+        self.recording_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.recording.is_none() {
+                        return false;
+                    }
+                    if shell.recorder.as_ref().is_some_and(voice::Recorder::capped) {
+                        shell.finish_recording(cx);
+                        return false;
+                    }
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    /// Mic release: a held take sends, a locked take
+    /// keeps recording, and a plain click (a press too
+    /// short to be a hold) locks, the desktop gesture.
+    fn mic_released(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.recording else { return };
+        let held_for = self.recording_press_at.map_or(Duration::ZERO, |at| at.elapsed());
+        self.recording_press_at = None;
+        match state.release() {
+            voice::ReleaseOutcome::KeepRecording => cx.notify(),
+            voice::ReleaseOutcome::Send if held_for < Duration::from_millis(400) => {
+                if let Some(state) = &mut self.recording {
+                    state.lock();
+                }
+                cx.notify();
+            }
+            voice::ReleaseOutcome::Send => self.finish_recording(cx),
+        }
+    }
+
+    fn toggle_recording_pause(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = &mut self.recording else { return };
+        if !state.toggle_pause() {
+            return;
+        }
+        let paused = state.paused;
+        let chat_id = state.chat_id;
+        if let Some(recorder) = &self.recorder {
+            if recorder.is_paused() != paused {
+                recorder.toggle_pause();
+            }
+        }
+        // The peer state follows the take: paused reads
+        // as no longer recording.
+        let _ = self.backend.set_recording(chat_id, !paused);
+        cx.notify();
+    }
+
+    /// Cancel: the capture drops, the peer state
+    /// pauses, nothing sends.
+    fn cancel_recording(&mut self, cx: &mut Context<Self>) {
+        if let Some(state) = self.recording.take() {
+            let _ = self.backend.set_recording(state.chat_id, false);
+        }
+        self.recorder = None;
+        self.recording_press_at = None;
+        self.recording_timer = None;
+        cx.notify();
+    }
+
+    /// Stop, encode and send the take as a voice note:
+    /// the recording state ends before the note goes
+    /// out, exactly as a composing state ends before
+    /// its message, the egui finish.
+    fn finish_recording(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.recording.take() else { return };
+        let Some(recorder) = self.recorder.take() else { return };
+        self.recording_press_at = None;
+        self.recording_timer = None;
+        let _ = self.backend.set_recording(state.chat_id, false);
+        let waveform = recorder.waveform();
+        match recorder.finish() {
+            Ok((bytes, secs)) => {
+                let media = OutgoingMedia {
+                    kind: OutgoingMediaKind::Voice,
+                    data: bytes.clone(),
+                    mime: "audio/ogg; codecs=opus".to_owned(),
+                    caption: String::new(),
+                    file_name: None,
+                    seconds: secs,
+                    view_once: false,
+                    waveform: Some(waveform),
+                };
+                match self.backend.send_media(state.chat_id, &media) {
+                    Ok(id) => {
+                        // The sent note plays back from
+                        // the bytes just recorded, memory
+                        // only.
+                        if self.voice_bytes.len() > 8 {
+                            self.voice_bytes.clear();
+                        }
+                        self.voice_bytes.insert(id, bytes);
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Append);
+                        conversation::scroll_to_bottom(&self.list_state);
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            Err(message) => self.toast(ToastKind::Info, message, None, cx),
+        }
+        cx.notify();
+    }
+
+    /// Play disc: pause or resume the standing session,
+    /// restart an ended one, play held bytes, or fetch
+    /// the note's bytes first.
+    fn voice_play(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if let Some((playing_id, player)) = &self.voice_player {
+            if *playing_id == id {
+                if player.is_ended() {
+                    player.seek_fraction(0.0);
+                }
+                player.toggle_pause();
+                self.voice_wanted = Some(id);
+                self.start_voice_timer(cx);
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+                return;
+            }
+        }
+        self.voice_wanted = Some(id);
+        if let Some(bytes) = self.voice_bytes.get(&id).cloned() {
+            self.start_voice_player(id, &bytes, cx);
+            return;
+        }
+        if self.voice_fetching.contains(&id) {
+            return;
+        }
+        match self.backend.fetch_voice(id) {
+            Ok(()) => {
+                self.voice_fetching.insert(id);
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+            }
+            Err(error) => {
+                self.voice_wanted = None;
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+    }
+
+    /// Decode and start the engine for one note.
+    /// Playback actually starting is what a played
+    /// receipt means, so the record dispatches here,
+    /// the one point every play gesture passes once
+    /// real audio is running; a failed start sends
+    /// nothing and says why.
+    fn start_voice_player(&mut self, id: MessageId, bytes: &[u8], cx: &mut Context<Self>) {
+        let pcm = match voice::decode_voice(bytes) {
+            Ok(pcm) => std::sync::Arc::from(pcm),
+            Err(message) => {
+                self.voice_wanted = None;
+                self.toast(ToastKind::Info, message, None, cx);
+                return;
+            }
+        };
+        let speed = self.voice_speeds.get(&id).copied().unwrap_or_default();
+        match voice::VoicePlayer::start(pcm, speed, voice::VoiceSink::Device) {
+            Ok(player) => {
+                self.voice_player = Some((id, player));
+                self.voice_wanted = Some(id);
+                let _ = self.backend.mark_voice_played(id);
+                self.drain_backend_events();
+                self.start_voice_timer(cx);
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            Err(message) => {
+                self.voice_wanted = None;
+                self.toast(ToastKind::Info, message, None, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The playhead cadence while a session plays: the
+    /// waveform fill and elapsed label follow the
+    /// output's own consumption.
+    fn start_voice_timer(&mut self, cx: &mut Context<Self>) {
+        self.voice_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    let playing =
+                        shell.voice_player.as_ref().is_some_and(|(_, player)| player.is_playing());
+                    if playing {
+                        shell.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    playing
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    /// Speed pill tap: cycle this message's rate and
+    /// apply it to the standing session at once.
+    fn cycle_voice_speed(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let next = self.voice_speeds.get(&id).copied().unwrap_or_default().next();
+        self.apply_voice_speed(id, next, cx);
+    }
+
+    /// Speed shortcuts step the wanted note's rate,
+    /// clamped at both ends, the egui step.
+    fn step_voice_speed(&mut self, up: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.voice_wanted else { return };
+        let current = self.voice_speeds.get(&id).copied().unwrap_or_default();
+        let next = if up { current.stepped_up() } else { current.stepped_down() };
+        self.apply_voice_speed(id, next, cx);
+    }
+
+    fn apply_voice_speed(&mut self, id: MessageId, speed: VoiceSpeed, cx: &mut Context<Self>) {
+        self.voice_speeds.insert(id, speed);
+        if let Some((playing_id, player)) = &self.voice_player {
+            if *playing_id == id {
+                player.set_speed(speed);
+            }
+        }
+        self.refresh_rows(RowsRefresh::Remeasure);
+        cx.notify();
+    }
+
+    /// Start editing one own message: the composer
+    /// takes its body and the edit bar stands, the
+    /// egui `start_edit`. Outside the native window
+    /// or unsettled, nothing arms.
+    fn start_edit(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else { return };
+        let now = self.model().now_minutes();
+        let body = self
+            .model()
+            .messages_for(chat_id)
+            .iter()
+            .find(|message| message.id == id && voice::can_edit(message, now))
+            .map(|message| message.body.clone());
+        let Some(body) = body else { return };
+        self.editing = Some(id);
+        self.composer.update(cx, |composer, cx| composer.set_text(&body, cx));
+        self.pending_focus = PendingFocus::Composer;
+        cx.notify();
+    }
+
+    fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        if self.editing.take().is_some() {
+            self.composer.update(cx, |composer, cx| composer.set_text("", cx));
+            if let Some(id) = self.open_chat {
+                self.set_draft(id, "");
+            }
+        }
+        cx.notify();
+    }
+
+    /// Edit-last shortcut: the newest own text message
+    /// in the open chat, inside the edit window.
+    fn edit_last_message(&mut self, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else { return };
+        let now = self.model().now_minutes();
+        let last = self
+            .model()
+            .messages_for(chat_id)
+            .iter()
+            .rev()
+            .find(|message| voice::can_edit(message, now))
+            .map(|message| message.id);
+        if let Some(id) = last {
+            self.start_edit(id, cx);
+        }
+    }
+
     fn on_composer_event(
         &mut self,
         composer: &Entity<ComposerView>,
@@ -7972,7 +8430,23 @@ impl Shell {
     ) {
         match event {
             ComposerEvent::Send(text) => {
-                if let Some(id) = self.open_chat {
+                if let Some(editing) = self.editing.take() {
+                    // The composer submit takes the edit
+                    // first, the egui target rule.
+                    match self.backend.edit_message(editing, &text) {
+                        Ok(()) => {
+                            if let Some(id) = self.open_chat {
+                                self.set_draft(id, "");
+                            }
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Remeasure);
+                        }
+                        Err(error) => {
+                            self.editing = Some(editing);
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                } else if let Some(id) = self.open_chat {
                     if self.backend.send_message(id, &text).is_ok() {
                         self.drain_backend_events();
                         self.refresh_rows(RowsRefresh::Append);
@@ -7982,7 +8456,15 @@ impl Shell {
                 cx.notify();
             }
             ComposerEvent::AttachRequested => self.attach_requested(cx),
-            ComposerEvent::MicPressed => self.unavailable("Voice messages", cx),
+            ComposerEvent::MicPressed => self.start_recording(cx),
+            ComposerEvent::MicReleased => self.mic_released(cx),
+            ComposerEvent::MicLock => {
+                if let Some(state) = &mut self.recording {
+                    state.lock();
+                }
+                cx.notify();
+            }
+            ComposerEvent::MicCancel => self.cancel_recording(cx),
             ComposerEvent::EmojiToggled(open) => {
                 if open && !self.emoji_open {
                     self.refresh_sticker_packs();
@@ -8089,11 +8571,17 @@ impl Shell {
                 self.emoji_open = true;
                 cx.notify();
             }
-            ShortcutAction::VoiceSpeedUp | ShortcutAction::VoiceSpeedDown => {
-                self.unavailable("Voice playback speed", cx)
+            ShortcutAction::VoiceSpeedUp => self.step_voice_speed(true, cx),
+            ShortcutAction::VoiceSpeedDown => self.step_voice_speed(false, cx),
+            ShortcutAction::SendPtt => {
+                // Consumed whether or not a recording
+                // stands; an active recording finishes,
+                // the egui chord.
+                if self.recording.is_some() {
+                    self.finish_recording(cx);
+                }
             }
-            ShortcutAction::SendPtt => self.unavailable("Voice messages", cx),
-            ShortcutAction::EditLastMessage => self.unavailable("Message editing", cx),
+            ShortcutAction::EditLastMessage => self.edit_last_message(cx),
             ShortcutAction::CallCamera
             | ShortcutAction::CallMute
             | ShortcutAction::CallHand
@@ -8223,6 +8711,15 @@ impl Shell {
             self.search_text.clear();
             self.search_query.clear();
             self.view.clear_search();
+        } else if self.recording.is_some() {
+            // Escape cancels a live recording before it
+            // can close the chat over a hot microphone,
+            // the egui layer order.
+            self.cancel_recording(cx);
+            return;
+        } else if self.editing.is_some() {
+            self.cancel_edit(cx);
+            return;
         } else if self.platform.drawer_open {
             self.platform.drawer_open = false;
         } else if self.destination == Destination::Business
@@ -9201,6 +9698,192 @@ impl Shell {
         }
     }
 
+    /// The live recording bar above the composer:
+    /// pulsing red dot, running timer, level waveform,
+    /// pause and cancel, and the send disc once locked,
+    /// the egui bar anatomy. A held take states the
+    /// native slide hints instead of pause and send.
+    fn recording_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let state = self.recording?;
+        let colors = theme.colors;
+        let secs = self.recorder.as_ref().map_or(0, voice::Recorder::elapsed_secs);
+        let levels = self.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
+        let bars: Vec<_> = levels
+            .iter()
+            .map(|level| {
+                let height = (22.0 * level.clamp(0.04, 1.0)).max(2.0);
+                div().w(px(3.0)).h(px(height)).rounded_full().bg(colors.text_secondary.gpui())
+            })
+            .collect();
+        let dot_alpha = if state.paused { 0.35 } else { 1.0 };
+        let mut bar = div()
+            .flex_none()
+            .mx(px(theme.spacing.s4))
+            .mb(px(theme.spacing.s2))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .rounded(px(theme.radius.sheet))
+            .bg(colors.bg_panel_alt.gpui())
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .child(
+                div().size(px(11.0)).flex_none().rounded_full().bg(Color::with_alpha(
+                    colors.danger.hex,
+                    (dot_alpha * 255.0) as u8,
+                )
+                .gpui()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(voice::recording_timer_label(secs)),
+            )
+            .child(div().flex_1().flex().items_center().gap(px(2.0)).children(bars));
+        if state.locked {
+            bar = bar
+                .child(
+                    a11y::button(if state.paused { "Resume recording" } else { "Pause recording" })
+                        .apply(
+                            div()
+                                .id("recording-pause")
+                                .size(px(36.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icons::element_resting(
+                                    if state.paused { Icon::Play } else { Icon::Pause },
+                                    icons::SIZE_MENU,
+                                    colors.text_primary,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.toggle_recording_pause(cx);
+                        })),
+                )
+                .child(
+                    a11y::button("Cancel recording")
+                        .apply(
+                            div()
+                                .id("recording-cancel")
+                                .size(px(36.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icons::element_resting(
+                                    Icon::Delete,
+                                    icons::SIZE_MENU,
+                                    colors.text_primary,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.cancel_recording(cx);
+                        })),
+                )
+                .child(
+                    a11y::button("Send voice message")
+                        .apply(
+                            div()
+                                .id("recording-send")
+                                .size(px(theme.layout.composer))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .bg(colors.accent.gpui())
+                                .child(icons::element(
+                                    Icon::Send,
+                                    icons::SIZE_CONTROL,
+                                    colors.on_accent,
+                                    true,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.finish_recording(cx);
+                        })),
+                );
+        } else {
+            bar = bar
+                .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.text_secondary))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child("Slide to cancel"),
+                );
+        }
+        Some(bar)
+    }
+
+    /// The edit bar above the composer: accent edge,
+    /// "Editing message", and the cancel cross, the
+    /// egui accessory bar treatment.
+    fn edit_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        self.editing?;
+        let colors = theme.colors;
+        Some(
+            div()
+                .flex_none()
+                .mx(px(theme.spacing.s4))
+                .mb(px(theme.spacing.s2))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .rounded(px(theme.radius.sheet))
+                .bg(colors.bg_panel_alt.gpui())
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(18.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colors.accent.gpui()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(self.label("conversation.editing_message", "Editing message")),
+                )
+                .child(
+                    a11y::button("Cancel")
+                        .apply(
+                            div()
+                                .id("edit-cancel")
+                                .size(px(28.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icons::element_resting(
+                                    Icon::X,
+                                    icons::SIZE_ROW,
+                                    colors.text_secondary,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.cancel_edit(cx);
+                        })),
+                ),
+        )
+    }
+
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
         let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone())
@@ -9241,6 +9924,12 @@ impl Shell {
                         .bg(theme.colors.bg_panel.gpui())
                         .child(media::render_staged(&props, cx, Self::on_media_action)),
                 );
+            }
+            if let Some(bar) = self.recording_bar(theme, cx) {
+                column = column.child(bar);
+            }
+            if let Some(bar) = self.edit_bar(theme, cx) {
+                column = column.child(bar);
             }
             column.child(
                 div()
@@ -9990,6 +10679,9 @@ impl Render for Shell {
             // start path, the egui dial resolution.
             self.activate_chat(chat_id, cx);
             self.start_call_to(chat_id, false, cx);
+        }
+        if let Some((message_id, bytes)) = self.pending_voice_start.take() {
+            self.start_voice_player(message_id, &bytes, cx);
         }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {

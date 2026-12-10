@@ -90,6 +90,14 @@
 //!   H.264 decoder stands in this crate yet, so the
 //!   stage keeps the avatar tile; the local preview
 //!   frames ride through whole.
+//! * Voice notes carry their length, waveform and played
+//!   record on the port message; the archived `VoiceRef`
+//!   stays beside it for `FetchVoice`, view-once notes keep
+//!   no reference and refuse the fetch, and a played
+//!   incoming note dispatches `MarkAsPlayed` once playback
+//!   starts. Message edits dispatch first, apply
+//!   optimistically with the edited mark, and roll back on
+//!   `EditMessageFailed`, the egui settlement.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references
 //!   other than a photo's, poll and event payloads beyond a text label,
@@ -183,6 +191,7 @@ use backend::{
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, LabelAction, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
     LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, ReceiptKind, VideoRef,
+    VoiceRef,
 };
 
 use crate::backend::{
@@ -419,6 +428,14 @@ struct MessageMeta {
     /// kept for view-once media.
     photo_ref: Option<PhotoRef>,
     photo_fetch: PhotoFetch,
+    /// The wire kind is a voice note, the one kind the
+    /// `FetchVoice` and `MarkAsPlayed` commands serve.
+    is_voice: bool,
+    /// The voice note's archived re-download reference,
+    /// kept beside the message the way the egui session
+    /// keeps `voice_refs`. Never kept for view-once
+    /// media.
+    voice_ref: Option<VoiceRef>,
     /// Channel post facts the port message cannot carry:
     /// the server id votes and counters key on, the poll
     /// standing, the reaction summary, and the view
@@ -731,6 +748,11 @@ pub struct LiveBackend {
     pending_stars: BTreeMap<(String, String), bool>,
     /// The reaction counterpart of `pending_stars`.
     pending_reactions: BTreeMap<(String, String), Option<char>>,
+    /// Pre-edit (body, edited mark) snapshots awaiting
+    /// wire settlement, the egui `pending_edits` rule:
+    /// a `MessageEdited` confirms and clears the entry,
+    /// an `EditMessageFailed` restores it verbatim.
+    pending_edits: BTreeMap<(String, String), (String, bool)>,
     /// Pre-leave archived flags awaiting settlement: a
     /// `LeaveGroupFailed` restores the row, the egui
     /// `pending_leave` rule.
@@ -906,6 +928,7 @@ impl LiveBackend {
             message_meta: BTreeMap::new(),
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
+            pending_edits: BTreeMap::new(),
             pending_leave: BTreeMap::new(),
             pending_status_reactions: BTreeMap::new(),
             pending_channel_follows: BTreeMap::new(),
@@ -1323,9 +1346,33 @@ impl LiveBackend {
                 }
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_edits.remove(&key);
+                if let Some(message) = self.messages.get_mut(&key) {
                     message.body = new_body;
+                    message.edited = true;
+                    let chat_id = self.ids().chat(&chat_jid);
+                    let port_id = self.ids().message(&chat_jid, &message_id);
+                    self.pending.push(PortEvent::MessageEdited { chat_id, message_id: port_id });
                 }
+            }
+            WireEvent::EditMessageFailed { chat_jid, message_id, message } => {
+                // The edit never reached the server: the
+                // previous body and mark stand again, and
+                // the wire's words are the notice, the
+                // egui rollback.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((body, edited)) = self.pending_edits.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        cached.body = body;
+                        cached.edited = edited;
+                    }
+                    let chat_id = self.ids().chat(&chat_jid);
+                    let port_id = self.ids().message(&chat_jid, &message_id);
+                    self.pending.push(PortEvent::MessageEdited { chat_id, message_id: port_id });
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::MessageRevoked { chat_jid, message_id } => {
                 // The port model has no revoked flag; an empty
@@ -2462,6 +2509,17 @@ impl LiveBackend {
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.pending.push(PortEvent::MediaSaved { message_id: id, path });
             }
+            WireEvent::VoiceBytes { chat_jid, message_id, bytes } => {
+                // Bytes travel in memory only, straight
+                // to the shell's player; nothing is
+                // stored on the cached message.
+                let id = self.ids().message(&chat_jid, &message_id);
+                self.pending.push(PortEvent::VoiceBytes { message_id: id, bytes });
+            }
+            WireEvent::VoiceFetchFailed { chat_jid, message_id, message } => {
+                let id = self.ids().message(&chat_jid, &message_id);
+                self.pending.push(PortEvent::VoiceFetchFailed { message_id: id, message });
+            }
             WireEvent::MediaDownloadFailed { message, .. } => {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -3031,6 +3089,16 @@ impl LiveBackend {
         } else {
             wire_thumbnail(&live)
         };
+        let voice_secs = match &live.kind {
+            LiveMessageKind::Media {
+                media: MediaKind::Voice | MediaKind::Audio, seconds, ..
+            } => *seconds,
+            _ => 0,
+        };
+        // The played record is this client's own: a
+        // re-upsert never unplays a note it already
+        // heard.
+        let voice_played = self.messages.get(&key).is_some_and(|message| message.voice_played);
         let message = Message {
             id,
             chat_id,
@@ -3044,6 +3112,14 @@ impl LiveBackend {
             reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
             media_bytes,
             view_once: live.view_once,
+            edited: live.edited,
+            voice_secs,
+            voice_waveform: live
+                .voice_waveform
+                .as_ref()
+                .filter(|waveform| !waveform.is_empty())
+                .map(|waveform| Arc::from(waveform.as_slice())),
+            voice_played,
         };
         self.message_meta.insert(
             key.clone(),
@@ -3061,6 +3137,11 @@ impl LiveBackend {
                 // fetch it later by accident.
                 photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
                 photo_fetch: if live.view_once { PhotoFetch::Idle } else { previous_fetch },
+                is_voice: matches!(
+                    live.kind,
+                    LiveMessageKind::Media { media: MediaKind::Voice, .. }
+                ),
+                voice_ref: if live.view_once { None } else { live.voice_ref.clone() },
                 server_id: live.server_id,
                 poll: match &live.kind {
                     LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
@@ -3111,6 +3192,12 @@ impl LiveBackend {
                 // Receipts only ever move a message forward.
                 if status_rank(status) > status_rank(message.status) {
                     message.status = status;
+                }
+                // Played on another of the account's own
+                // devices: the note is heard, so the
+                // unplayed dot leaves here too.
+                if kind == ReceiptKind::PlayedSelf {
+                    message.voice_played = true;
                 }
             }
         }
@@ -4121,6 +4208,10 @@ impl LiveBackend {
             reaction: None,
             media_bytes: if view_once { None } else { media_bytes },
             view_once,
+            edited: false,
+            voice_secs: 0,
+            voice_waveform: None,
+            voice_played: false,
         };
         let key = (jid.to_owned(), wire_id);
         self.message_meta.insert(
@@ -4133,6 +4224,8 @@ impl LiveBackend {
                 view_once,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                is_voice: false,
+                voice_ref: None,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -4400,6 +4493,10 @@ impl BackendPort for LiveBackend {
             reaction: None,
             media_bytes: None,
             view_once: false,
+            edited: false,
+            voice_secs: 0,
+            voice_waveform: None,
+            voice_played: false,
         };
         let key = (jid.clone(), wire_id);
         self.message_meta.insert(
@@ -4412,6 +4509,8 @@ impl BackendPort for LiveBackend {
                 view_once: false,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                is_voice: false,
+                voice_ref: None,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -4559,6 +4658,12 @@ impl BackendPort for LiveBackend {
                 MessageKind::Document,
                 media.file_name.clone().unwrap_or_default(),
             ),
+            // A recorded note: the voice kind with the
+            // Opus mime the shell states, no caption and
+            // no file name, the egui recording send.
+            OutgoingMediaKind::Voice => {
+                (MediaKind::Voice, false, MessageKind::Voice, String::new())
+            }
         };
         let wire_id = mint_message_id();
         self.send(WireCommand::SendMedia {
@@ -4583,9 +4688,11 @@ impl BackendPort for LiveBackend {
             | OutgoingMediaKind::Video
             | OutgoingMediaKind::Gif
             | OutgoingMediaKind::Sticker => Some(Arc::from(media.data.as_slice())),
-            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => None,
+            OutgoingMediaKind::Document | OutgoingMediaKind::Audio | OutgoingMediaKind::Voice => {
+                None
+            }
         };
-        Ok(self.file_send_echo(
+        let echo = self.file_send_echo(
             chat_id,
             &jid,
             wire_id,
@@ -4594,7 +4701,22 @@ impl BackendPort for LiveBackend {
             bytes,
             media.view_once,
             media.kind == OutgoingMediaKind::Photo,
-        ))
+        );
+        if media.kind == OutgoingMediaKind::Voice {
+            // The echo bubble states the recorded length
+            // and measured waveform at once, the egui
+            // live voice echo.
+            let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
+            if let Some(message) = self.messages.get_mut(&key) {
+                message.voice_secs = media.seconds;
+                message.voice_waveform =
+                    media.waveform.clone().map(|waveform| Arc::from(waveform.as_slice()));
+            }
+            if let Some(meta) = self.message_meta.get_mut(&key) {
+                meta.is_voice = true;
+            }
+        }
+        Ok(echo)
     }
 
     fn send_location(
@@ -4724,6 +4846,81 @@ impl BackendPort for LiveBackend {
         self.send(WireCommand::DownloadMedia { chat_jid, message_id, document_ref: None })
     }
 
+    fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
+        self.poll();
+        if new_body.trim().is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        // Dispatch first: the failure event that would
+        // roll the local apply back can only answer a
+        // command that left. A channel update edits
+        // through the channel contract, the egui rule;
+        // its failure settles through the channel
+        // settlement the channels lane already wires.
+        if chat_jid.ends_with("@newsletter") {
+            self.send(WireCommand::EditChannelUpdate {
+                jid: chat_jid.clone(),
+                message_id: message_id.clone(),
+                text: new_body.trim().to_owned(),
+            })?;
+        } else {
+            self.send(WireCommand::EditMessage {
+                chat_jid: chat_jid.clone(),
+                message_id: message_id.clone(),
+                new_body: new_body.trim().to_owned(),
+            })?;
+        }
+        let key = (chat_jid, message_id);
+        if let Some(message) = self.messages.get(&key) {
+            let previous = (message.body.clone(), message.edited);
+            self.pending_edits.entry(key.clone()).or_insert(previous);
+        }
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.body = new_body.trim().to_owned();
+            message.edited = true;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageEdited { chat_id, message_id: id });
+        Ok(())
+    }
+
+    fn set_recording(&mut self, chat_id: ChatId, recording: bool) -> BackendResult<()> {
+        self.poll();
+        let chat_jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::SetRecording { chat_jid, recording })
+    }
+
+    fn mark_voice_played(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), sender_jid, from_me) = self.message_target(id)?;
+        // The local played record lands first, before
+        // the receipt's addressing: a note that started
+        // playing in this client is played in this
+        // client, the egui rule.
+        if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id.clone())) {
+            message.voice_played = true;
+        }
+        // Own notes earn no receipt.
+        if from_me {
+            return Ok(());
+        }
+        self.send(WireCommand::MarkAsPlayed { chat_jid, sender_jid, message_ids: vec![message_id] })
+    }
+
+    fn fetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        let key = (chat_jid.clone(), message_id.clone());
+        if self.messages.get(&key).is_some_and(|m| m.view_once) {
+            return Err(BackendError::Invalid(
+                "View once voice message. For your privacy, it opens only on your phone.",
+            ));
+        }
+        let voice_ref = self.message_meta.get(&key).and_then(|meta| meta.voice_ref.clone());
+        self.send(WireCommand::FetchVoice { chat_jid, message_id, voice_ref })
+    }
+
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
@@ -4844,6 +5041,10 @@ impl BackendPort for LiveBackend {
                             reaction: None,
                             media_bytes: None,
                             view_once: false,
+                            edited: false,
+                            voice_secs: 0,
+                            voice_waveform: None,
+                            voice_played: false,
                         },
                     }
                 })
@@ -5339,6 +5540,7 @@ impl BackendPort for LiveBackend {
                     my_reaction: meta.and_then(|meta| meta.my_reaction.clone()),
                     poll,
                     views: meta.and_then(|meta| meta.views),
+                    edited: message.edited,
                 }
             })
             .collect();
@@ -8351,6 +8553,167 @@ mod tests {
     }
 
     #[test]
+    fn voice_and_edit_dispatch_exactly_and_settle() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // An incoming voice note files its length,
+        // waveform and reference beside the bubble.
+        let mut note =
+            LiveMessage::text("v1", DM, Some("Sarah Miller".to_owned()), "", 1_700_000_400, false);
+        note.kind = LiveMessageKind::Media {
+            media: MediaKind::Voice,
+            caption: String::new(),
+            seconds: 42,
+            size_bytes: 9000,
+        };
+        note.voice_waveform = Some(vec![10, 60, 100]);
+        live.apply_wire_event(WireEvent::MessageUpsert(note));
+        let filed = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(filed.kind, MessageKind::Voice);
+        assert_eq!(filed.voice_secs, 42);
+        assert_eq!(filed.voice_waveform.as_deref(), Some([10, 60, 100].as_slice()));
+        assert!(!filed.voice_played);
+        // Playback starting records played locally and
+        // dispatches the receipt, unnamed in a DM.
+        live.mark_voice_played(filed.id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::MarkAsPlayed { ref chat_jid, sender_jid: None, ref message_ids })
+                if chat_jid == DM && message_ids == &vec!["v1".to_owned()]
+        ));
+        assert!(live.messages(chat_id).unwrap().pop().unwrap().voice_played);
+        // The fetch names the note; bytes answer as a
+        // port event in memory only.
+        live.fetch_voice(filed.id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchVoice { ref chat_jid, ref message_id, voice_ref: None })
+                if chat_jid == DM && message_id == "v1"
+        ));
+        live.apply_wire_event(WireEvent::VoiceBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            bytes: vec![9, 8, 7],
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::VoiceBytes { message_id: filed.id, bytes: vec![9, 8, 7] }));
+        // Recording state rides SetRecording both ways.
+        live.set_recording(chat_id, true).unwrap();
+        live.set_recording(chat_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetRecording { ref chat_jid, recording: true }) if chat_jid == DM
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetRecording { ref chat_jid, recording: false }) if chat_jid == DM
+        ));
+        // A recorded note sends as SendMedia voice kind
+        // with the Opus mime, and the echo states its
+        // length and waveform.
+        let outgoing = OutgoingMedia {
+            kind: OutgoingMediaKind::Voice,
+            data: vec![1, 2, 3],
+            mime: "audio/ogg; codecs=opus".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 7,
+            view_once: false,
+            waveform: Some(vec![20, 80]),
+        };
+        let echo = live.send_media(chat_id, &outgoing).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendMedia {
+                chat_jid,
+                kind,
+                mime,
+                caption,
+                file_name,
+                gif_playback,
+                seconds,
+                view_once,
+                ..
+            }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(kind, MediaKind::Voice);
+                assert_eq!(mime, "audio/ogg; codecs=opus");
+                assert!(caption.is_empty());
+                assert_eq!(file_name, None);
+                assert!(!gif_playback && !view_once);
+                assert_eq!(seconds, 7);
+            }
+            other => panic!("expected voice send media, got {other:?}"),
+        }
+        let filed = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(filed.id, echo);
+        assert_eq!(filed.kind, MessageKind::Voice);
+        assert_eq!(filed.voice_secs, 7);
+        assert_eq!(filed.voice_waveform.as_deref(), Some([20, 80].as_slice()));
+        // Own notes earn no played receipt.
+        live.mark_voice_played(echo).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        // Edit dispatches first, applies optimistically
+        // with the mark, and a failure restores both.
+        let own = LiveMessage::text("m9", DM, None, "before", 1_700_000_500, true);
+        live.apply_wire_event(WireEvent::MessageUpsert(own));
+        let own_id = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.body == "before")
+            .unwrap()
+            .id;
+        live.drain_events();
+        live.edit_message(own_id, "after").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::EditMessage { ref chat_jid, ref message_id, ref new_body })
+                if chat_jid == DM && message_id == "m9" && new_body == "after"
+        ));
+        let edited = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == own_id)
+            .unwrap();
+        assert_eq!(edited.body, "after");
+        assert!(edited.edited);
+        live.apply_wire_event(WireEvent::EditMessageFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m9".to_owned(),
+            message: "Editing failed: connection lost".to_owned(),
+        });
+        let restored = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == own_id)
+            .unwrap();
+        assert_eq!(restored.body, "before");
+        assert!(!restored.edited);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ActionFailed(message) if message == "Editing failed: connection lost"
+        )));
+        // A confirmed edit settles and keeps the mark.
+        live.edit_message(own_id, "final").unwrap();
+        assert!(cmd_rx.try_recv().is_ok());
+        live.apply_wire_event(WireEvent::MessageEdited {
+            chat_jid: DM.to_owned(),
+            message_id: "m9".to_owned(),
+            new_body: "final".to_owned(),
+        });
+        let settled = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == own_id)
+            .unwrap();
+        assert_eq!(settled.body, "final");
+        assert!(settled.edited);
+    }
+
+    #[test]
     fn poll_and_event_dispatch_exactly() {
         let (mut live, cmd_rx, chat_id) = seeded();
         live.send_poll(
@@ -8420,6 +8783,7 @@ mod tests {
             file_name: Some("loop.gif".to_owned()),
             seconds: 3,
             view_once: false,
+            waveform: None,
         };
         let echo = live.send_media(chat_id, &gif).unwrap();
         match cmd_rx.try_recv() {

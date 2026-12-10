@@ -44,3 +44,4 @@ pub mod status;
 pub mod surfaces;
 pub mod theme;
 pub mod r#virtual;
+pub mod voice;
