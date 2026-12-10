@@ -1588,3 +1588,59 @@ Main and staging are never touched. PR #624 stays draft.
   real linked account (no QR scan in this lane), the
   deep door pages and Back return in a real GPU window,
   and GPU-window compositing.
+
+- Batch 16 channels wire lane (branch
+  `feat/gpui-chan16-wire`, base `44d771a`): the
+  channels toasts that had a real backend behind them
+  are wired whole. The port `Channel` now carries the
+  wire facts it was dropping (role, description,
+  follower mute, invite code, and the roster chat link
+  by JID), so the admin surfaces stand on the true
+  standing instead of follower-or-guest, and
+  `channel_posts` reads the roster chat's cached
+  updates with poll standing, reactions, views, and
+  media bytes (the demo model's one standing post in
+  demo). Demote admin, transfer ownership, remove
+  channel photo, and delete post dispatch the egui
+  wire commands (`DemoteChannelAdmin`,
+  `TransferChannelOwnership`, `SetChannelPicture`
+  with no image, `RevokeChannelUpdate`) and apply only
+  on their confirming events, transfer leaving this
+  account as admin; failures answer `ActionFailed`.
+  Poll voting sends `VoteChannelPoll` keyed on the
+  post's server id with the selected option names
+  (the egui `apply_vote` ballot), applies
+  optimistically, and rolls back on
+  `ChannelPollVoteFailed`; a poll whose server id has
+  not landed refuses with the still-loading line.
+  Share channel copies the invite link built from the
+  server invite code, the egui dock's desktop share,
+  and invents no link without a code. Pick create
+  emoji opens the shell emoji picker over the create
+  page and a pick appends to the channel name, the
+  egui rule. Open post media opens the gallery viewer
+  scoped to the channel's roster chat on that post's
+  item when a viewable item stands. Still honestly
+  unavailable: LoadMoreDirectory (the backend
+  contract carries no channel directory fetch at all
+  and the egui panel paints no Find channels surface,
+  so the directory stays the honest empty list),
+  create and edit channel and report submit (outside
+  this lane's named actions), the photo pickers, and
+  open post media for a post with no viewable gallery
+  item. Gate on the lane box (folk-upstash-135,
+  hip-buck-66564, cloned at the lane base, patch
+  applied, sha256 of every changed file verified
+  identical local and box before and after
+  formatting; the box needed pkg-config, fontconfig,
+  xcb, and xkbcommon dev packages installed before
+  linking): fmt clean, clippy `--all-targets -D
+  warnings` clean with and without `headless-shots`,
+  463 tests passed in both configurations (1 ignored
+  capture with the feature), two of them new demo and
+  live wire tests for the channel admin and post
+  writes. Still UNVERIFIED: every new live wire path
+  against a real linked account (no QR scan in this
+  lane), the emoji picker and gallery viewer over the
+  channels panel in a real GPU window, and GPU-window
+  compositing.

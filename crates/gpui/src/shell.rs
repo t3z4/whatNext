@@ -168,8 +168,8 @@ use crate::info_dock::{
 use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
-    ChannelId, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
-    PhotoBytes, Privacy, Sender, StatusId,
+    ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
+    MessageId, MessageKind, PhotoBytes, Privacy, Sender, StatusId,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -775,6 +775,10 @@ pub struct Shell {
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
     emoji_open: bool,
+    /// The create channel name field's emoji picker
+    /// stands open (the egui create page's emoji button;
+    /// a pick appends to the name).
+    channels_emoji_open: bool,
     /// Emoji picked in the media picker, inserted on the
     /// next frame: the handler has no `Window`, the
     /// composer insertion needs one.
@@ -935,6 +939,7 @@ impl Shell {
             toast_undo: None,
             toast_timer: None,
             emoji_open: false,
+            channels_emoji_open: false,
             pending_emoji: None,
             started: Instant::now(),
             _subscriptions: subscriptions,
@@ -2671,21 +2676,23 @@ impl Shell {
             .map(|channel| {
                 let id = channel.id.0.to_string();
                 channels::ChannelEntry {
-                    role: if channel.following {
-                        channels::Role::Follower
-                    } else {
-                        channels::Role::Guest
+                    role: match channel.role {
+                        ChannelRole::Guest => channels::Role::Guest,
+                        ChannelRole::Follower => channels::Role::Follower,
+                        ChannelRole::Admin => channels::Role::Admin,
+                        ChannelRole::Owner => channels::Role::Owner,
                     },
                     muted: channel.muted,
-                    follower_muted: self.channels_follower_muted.contains(&id),
+                    follower_muted: channel.follower_muted
+                        || self.channels_follower_muted.contains(&id),
                     favorite: self.channels_favorites.contains(&id),
                     blocked: self.channels_blocked.contains(&id),
                     id,
                     name: channel.name.clone(),
-                    description: String::new(),
+                    description: channel.description.clone(),
                     followers: channel.followers,
                     verified: channel.verified,
-                    invite_code: None,
+                    invite_code: channel.invite_code.clone(),
                     created_label: None,
                     unread: channel.unread_count,
                     last_post: channel.last_post.clone(),
@@ -2697,33 +2704,69 @@ impl Shell {
             .collect()
     }
 
-    /// The open channel's stream: the backend carries the
-    /// last post only, so the stream is that one post, never
-    /// an invented history behind it.
+    /// The open channel's stream from the port: the
+    /// roster chat's cached updates live (poll standing
+    /// and media bytes included), the demo model's one
+    /// standing post in demo. No history is invented
+    /// behind what the backend carries.
     fn channel_posts(&self, entry: &channels::ChannelEntry) -> Vec<channels::Post> {
-        if entry.last_post.is_empty() {
+        let Ok(raw) = entry.id.parse::<u32>() else {
             return Vec::new();
-        }
-        let id = format!("{}-post", entry.id);
-        let my_reaction = self.channel_reactions.get(&id).cloned();
-        vec![channels::Post {
-            reactions: my_reaction
-                .as_ref()
-                .map(|emoji| vec![(emoji.clone(), 1)])
-                .unwrap_or_default(),
-            my_reaction,
-            id,
-            kind: channels::PostKind::Text,
-            body: entry.last_post.clone(),
-            time_label: entry.last_time_label.clone(),
-            day_label: None,
-            media: None,
-            media_label: None,
-            duration_label: None,
-            poll: None,
-            edited: false,
-            views: None,
-        }]
+        };
+        self.backend
+            .channel_posts(ChannelId(raw))
+            .into_iter()
+            .map(|post| {
+                let my_reaction = self
+                    .channel_reactions
+                    .get(&post.id)
+                    .cloned()
+                    .or_else(|| post.my_reaction.clone());
+                let mut reactions = post.reactions.clone();
+                if reactions.is_empty() {
+                    if let Some(emoji) = &my_reaction {
+                        reactions.push((emoji.clone(), 1));
+                    }
+                }
+                channels::Post {
+                    id: post.id,
+                    kind: match post.kind {
+                        ChannelPostKind::Text => channels::PostKind::Text,
+                        ChannelPostKind::Image => channels::PostKind::Image,
+                        ChannelPostKind::Voice => channels::PostKind::Voice,
+                        ChannelPostKind::Document => channels::PostKind::Document,
+                        ChannelPostKind::Poll => channels::PostKind::Poll,
+                        ChannelPostKind::Unsupported => channels::PostKind::Unsupported,
+                    },
+                    body: post.body,
+                    time_label: self.time_label(post.sent_at),
+                    day_label: None,
+                    media: post
+                        .media_bytes
+                        .as_ref()
+                        .and_then(|bytes| photo_source(Some(bytes)).map(|(_, source)| source)),
+                    media_label: None,
+                    duration_label: None,
+                    reactions,
+                    my_reaction,
+                    poll: post.poll.map(|poll| channels::Poll {
+                        question: poll.question,
+                        options: poll
+                            .options
+                            .into_iter()
+                            .map(|option| channels::PollOption {
+                                label: option.label,
+                                votes: option.votes,
+                                selected: option.selected,
+                            })
+                            .collect(),
+                        multiple: poll.multiple,
+                    }),
+                    edited: false,
+                    views: post.views,
+                }
+            })
+            .collect()
     }
 
     fn channels_props<'a>(
@@ -2808,6 +2851,29 @@ impl Shell {
                 .with_priority(3)
                 .into_any_element()
         })
+    }
+
+    /// One channel write's settlement in the shell: a
+    /// dispatched write drains the confirming events
+    /// and repaints; a refusal surfaces its own words,
+    /// never the generic unavailable line.
+    fn settle_channel_write(
+        &mut self,
+        result: Result<(), crate::backend::BackendError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// The open channel's port id, when one stands open.
+    fn open_channel_id(&self) -> Option<ChannelId> {
+        self.channels_state.open_id.as_deref()?.parse::<u32>().ok().map(ChannelId)
     }
 
     fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
@@ -2900,12 +2966,34 @@ impl Shell {
                     self.channels_blocked.remove(&id);
                     cx.notify();
                 }
-                channels::Confirm::RemovePicture { .. } => {
-                    self.unavailable("Remove channel photo", cx)
-                }
-                channels::Confirm::Demote { .. } => self.unavailable("Demote admin", cx),
-                channels::Confirm::Transfer { .. } => self.unavailable("Transfer ownership", cx),
-                channels::Confirm::DeletePost { .. } => self.unavailable("Delete post", cx),
+                channels::Confirm::RemovePicture { .. } => match self.open_channel_id() {
+                    Some(id) => {
+                        let result = self.backend.remove_channel_picture(id);
+                        self.settle_channel_write(result, cx);
+                    }
+                    None => cx.notify(),
+                },
+                channels::Confirm::Demote { user_id, .. } => match self.open_channel_id() {
+                    Some(id) => {
+                        let result = self.backend.demote_channel_admin(id, &user_id);
+                        self.settle_channel_write(result, cx);
+                    }
+                    None => cx.notify(),
+                },
+                channels::Confirm::Transfer { user_id, .. } => match self.open_channel_id() {
+                    Some(id) => {
+                        let result = self.backend.transfer_channel_ownership(id, &user_id);
+                        self.settle_channel_write(result, cx);
+                    }
+                    None => cx.notify(),
+                },
+                channels::Confirm::DeletePost { post_id } => match self.open_channel_id() {
+                    Some(id) => {
+                        let result = self.backend.delete_channel_post(id, &post_id);
+                        self.settle_channel_write(result, cx);
+                    }
+                    None => cx.notify(),
+                },
             },
             ChannelsAction::CreateSubmit => {
                 self.channels_state.note_create_failed(
@@ -2988,16 +3076,77 @@ impl Shell {
                     None => self.refresh_lists(cx),
                 }
             }
-            // No directory paging stands behind the port;
-            // the directory itself is an honest empty list.
+            // No directory paging stands behind the
+            // backend contract: it carries no directory
+            // fetch at all (the egui panel paints no Find
+            // channels surface), so the directory stays
+            // the honest empty list and this row, which
+            // only paints with a next page, cannot be
+            // reached with data behind it.
             ChannelsAction::LoadMoreDirectory => self.unavailable("Channel directory", cx),
-            ChannelsAction::ShareChannel(_) => self.unavailable("Share channel", cx),
+            ChannelsAction::ShareChannel(id) => {
+                // The desktop share the egui dock performs:
+                // the invite link goes to the clipboard.
+                // No invite code, no link invented.
+                let url = self
+                    .channel_entries()
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .and_then(|entry| entry.invite_url());
+                match url {
+                    Some(url) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                        self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                    }
+                    None => self.toast(
+                        ToastKind::Info,
+                        "Invite link is not available for this channel yet",
+                        None,
+                        cx,
+                    ),
+                }
+            }
             ChannelsAction::PickCreatePhoto | ChannelsAction::ChangePicture => {
                 self.unavailable("Photo picker", cx)
             }
-            ChannelsAction::PickCreateEmoji => self.unavailable("Emoji picker", cx),
-            ChannelsAction::VotePoll { .. } => self.unavailable("Poll voting", cx),
-            ChannelsAction::OpenPostMedia(_) => self.unavailable("Open post media", cx),
+            ChannelsAction::PickCreateEmoji => {
+                self.channels_emoji_open = !self.channels_emoji_open;
+                cx.notify();
+            }
+            ChannelsAction::VotePoll { post_id, option } => match self.open_channel_id() {
+                Some(id) => {
+                    let result = self.backend.vote_channel_poll(id, &post_id, option);
+                    self.settle_channel_write(result, cx);
+                }
+                None => cx.notify(),
+            },
+            ChannelsAction::OpenPostMedia(post_id) => {
+                // The post's media opens in the gallery
+                // viewer scoped to the channel's roster
+                // chat, the info dock's gallery rule. A
+                // post with no viewable gallery item (demo
+                // text post, unfetched media) says so.
+                let opened = self.open_channel_id().and_then(|id| {
+                    let channel =
+                        self.backend.channels().into_iter().find(|channel| channel.id == id)?;
+                    let chat_id = channel.chat_id?;
+                    let items = self.media_items();
+                    let item = items
+                        .iter()
+                        .find(|item| {
+                            item.chat == Some(chat_id)
+                                && item.id.0.to_string() == post_id
+                                && item.kind.viewable()
+                        })?
+                        .clone();
+                    self.gallery_state = GalleryState::for_chat(chat_id, channel.name.clone());
+                    self.gallery_state.open_viewer(&item).then_some(())
+                });
+                match opened {
+                    Some(()) => self.go(Destination::Surface(Surface::Media), cx),
+                    None => self.unavailable("Open post media", cx),
+                }
+            }
             _ => self.unavailable("Channel action", cx),
         }
     }
@@ -3945,7 +4094,14 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::PickEmoji(glyph) => {
-                self.pending_emoji = Some(glyph);
+                if self.channels_emoji_open {
+                    // The egui create page rule: a pick
+                    // appends to the channel name.
+                    self.channels_state.create.name.push_str(&glyph);
+                    self.channels_emoji_open = false;
+                } else {
+                    self.pending_emoji = Some(glyph);
+                }
                 cx.notify();
             }
             MediaAction::PickSticker(_) => self.unavailable("Send sticker", cx),
@@ -4629,6 +4785,8 @@ impl Shell {
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
             return;
+        } else if self.channels_emoji_open {
+            self.channels_emoji_open = false;
         } else if self.emoji_open {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
@@ -5971,6 +6129,23 @@ impl Shell {
     }
 
     fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if self.channels_emoji_open {
+            // The create channel name field's picker,
+            // over the channels panel.
+            let emojis = emoji_entries();
+            let props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+            return Some(
+                deferred(
+                    div()
+                        .absolute()
+                        .right(px(theme.spacing.s4))
+                        .bottom(px(88.0))
+                        .child(media::render_picker(&props, cx, Self::on_media_action)),
+                )
+                .with_priority(1)
+                .into_any_element(),
+            );
+        }
         if !self.emoji_open || self.open_chat.is_none() {
             return None;
         }

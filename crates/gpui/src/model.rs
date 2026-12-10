@@ -351,19 +351,102 @@ pub struct StatusUpdate {
     pub my_reaction: Option<char>,
 }
 
+/// This account's standing in one channel, the wire
+/// `LiveChannelRole` whole. Guest is the only unfollowed
+/// standing; admin and owner keep the admin surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChannelRole {
+    #[default]
+    Guest,
+    Follower,
+    Admin,
+    Owner,
+}
+
+impl ChannelRole {
+    #[must_use]
+    pub const fn can_post(self) -> bool {
+        matches!(self, Self::Admin | Self::Owner)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channel {
     pub id: ChannelId,
     pub name: String,
-    /// Whether this account follows the channel. The wire
-    /// role whole: guest is the only unfollowed standing.
+    pub description: String,
+    /// Whether this account follows the channel, kept in
+    /// step with `role` (guest is the only unfollowed
+    /// standing) for the roster readers.
     pub following: bool,
+    pub role: ChannelRole,
     pub followers: u64,
     pub verified: bool,
     pub unread_count: u32,
     pub muted: bool,
+    /// Follower-activity notifications muted (admins and
+    /// owners only, the wire `follower_muted`).
+    pub follower_muted: bool,
+    /// The invite code (`whatsapp.com/channel/<code>`),
+    /// when the server reports one; sharing copies the
+    /// link built from it and invents none without it.
+    pub invite_code: Option<String>,
+    /// The roster chat row carrying this channel's posts,
+    /// when the backend has filed one. The channel and
+    /// chat id spaces are separate, so the link is data,
+    /// never an id equality guess.
+    pub chat_id: Option<ChatId>,
     pub last_post: String,
     pub last_activity: i64,
+}
+
+/// What one channel post carries, the port vocabulary
+/// behind the channels stream. Poll posts carry their
+/// standing in [`ChannelPost::poll`]; media posts carry
+/// preview bytes when the backend holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChannelPostKind {
+    #[default]
+    Text,
+    Image,
+    Voice,
+    Document,
+    Poll,
+    Unsupported,
+}
+
+/// One poll option's standing on a channel poll post.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelPollOption {
+    pub label: String,
+    pub votes: u32,
+    pub selected: bool,
+}
+
+/// A channel poll post's standing, caller-resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelPoll {
+    pub question: String,
+    pub options: Vec<ChannelPollOption>,
+    pub multiple: bool,
+}
+
+/// One channel update as the port reports it. The id is
+/// opaque to surfaces: the demo backend names its one
+/// standing post, the live adapter names the interned
+/// message, and only the backend that minted it resolves
+/// it back for a vote or a revoke.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelPost {
+    pub id: String,
+    pub kind: ChannelPostKind,
+    pub body: String,
+    pub sent_at: i64,
+    pub media_bytes: Option<PhotoBytes>,
+    pub reactions: Vec<(String, u32)>,
+    pub my_reaction: Option<String>,
+    pub poll: Option<ChannelPoll>,
+    pub views: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -678,22 +761,32 @@ impl DemoModel {
             Channel {
                 id: ChannelId(1),
                 name: "whatNext Updates".to_owned(),
+                description: String::new(),
                 following: true,
+                role: ChannelRole::Follower,
                 followers: 12_480,
                 verified: true,
                 unread_count: 2,
                 muted: false,
+                follower_muted: false,
+                invite_code: None,
+                chat_id: None,
                 last_post: "GPUI spike: shell measurements are in.".to_owned(),
                 last_activity: at(3, 12, 0),
             },
             Channel {
                 id: ChannelId(2),
                 name: "Rust Weekly".to_owned(),
+                description: String::new(),
                 following: true,
+                role: ChannelRole::Follower,
                 followers: 98_200,
                 verified: true,
                 unread_count: 0,
                 muted: true,
+                follower_muted: false,
+                invite_code: None,
+                chat_id: None,
                 last_post: "This week in Rust, issue 612.".to_owned(),
                 last_activity: at(2, 7, 30),
             },
@@ -1357,9 +1450,61 @@ impl DemoModel {
         match self.channels.iter_mut().find(|channel| channel.id == id) {
             Some(channel) => {
                 channel.following = following;
+                // Admin and owner standings survive a follow
+                // write; only the guest/follower line moves.
+                if !channel.role.can_post() {
+                    channel.role =
+                        if following { ChannelRole::Follower } else { ChannelRole::Guest };
+                }
                 true
             }
             None => false,
+        }
+    }
+
+    /// Mutable channel rows, for the backend adapter
+    /// applying a confirmed channel write to its model.
+    pub fn channels_mut(&mut self) -> &mut [Channel] {
+        &mut self.channels
+    }
+
+    /// The channel's standing posts. The demo model
+    /// carries the last post only, so the stream is that
+    /// one post, never an invented history behind it; an
+    /// unknown or post-less channel reads empty.
+    #[must_use]
+    pub fn channel_posts(&self, id: ChannelId) -> Vec<ChannelPost> {
+        let Some(channel) = self.channels.iter().find(|channel| channel.id == id) else {
+            return Vec::new();
+        };
+        if channel.last_post.is_empty() {
+            return Vec::new();
+        }
+        vec![ChannelPost {
+            id: format!("{}-post", channel.id.0),
+            kind: ChannelPostKind::Text,
+            body: channel.last_post.clone(),
+            sent_at: channel.last_activity,
+            media_bytes: None,
+            reactions: Vec::new(),
+            my_reaction: None,
+            poll: None,
+            views: None,
+        }]
+    }
+
+    /// Deletes the standing post named by `post_id`
+    /// (the id [`DemoModel::channel_posts`] minted).
+    /// `false` for an unknown channel or post.
+    pub fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> bool {
+        match self.channels.iter_mut().find(|channel| channel.id == id) {
+            Some(channel)
+                if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
+            {
+                channel.last_post.clear();
+                true
+            }
+            _ => false,
         }
     }
 

@@ -69,8 +69,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::{
-    Call, Channel, ChannelId, Chat, ChatFilter, ChatId, Community, CommunityId, DemoModel, Message,
-    MessageId, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, Community,
+    CommunityId, DemoModel, Message, MessageId, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 // ---------------------------------------------------------------------------
@@ -417,6 +417,75 @@ pub trait BackendPort {
     /// refuses.
     fn set_channel_following(&mut self, _id: ChannelId, _following: bool) -> BackendResult<()> {
         Err(BackendError::Unsupported("channel follow"))
+    }
+
+    /// The channel's posts, oldest first. The live
+    /// adapter reads the roster chat's cached updates
+    /// (poll standing included, from the wire kind);
+    /// the demo model carries its one standing post.
+    /// The default is empty: a port with no post
+    /// vocabulary paints the honest empty stream.
+    fn channel_posts(&self, _id: ChannelId) -> Vec<ChannelPost> {
+        Vec::new()
+    }
+
+    /// Demotes one channel admin back to follower
+    /// (owner only). The live adapter sends the wire
+    /// `DemoteChannelAdmin` and changes nothing locally
+    /// until `ChannelAdminDemoted` confirms it, the
+    /// egui dispatch rule; a failure answers
+    /// [`BackendEvent::ActionFailed`]. The demo backend
+    /// validates the owner standing and the target
+    /// address. The default refuses.
+    fn demote_channel_admin(&mut self, _id: ChannelId, _user_jid: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("demote channel admin"))
+    }
+
+    /// Transfers channel ownership to another account
+    /// (owner only); this account stays on as an admin
+    /// once `ChannelOwnershipTransferred` confirms it,
+    /// the egui rule. Same settlement as
+    /// [`BackendPort::demote_channel_admin`].
+    fn transfer_channel_ownership(&mut self, _id: ChannelId, _user_jid: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("transfer channel ownership"))
+    }
+
+    /// Removes the channel's picture (admins and
+    /// owners): wire `SetChannelPicture` with no image,
+    /// confirmed by `ChannelPictureChanged`, the egui
+    /// removal path. The default refuses.
+    fn remove_channel_picture(&mut self, _id: ChannelId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove channel picture"))
+    }
+
+    /// Deletes one channel post (revoke for everyone).
+    /// The live adapter sends the wire
+    /// `RevokeChannelUpdate` keyed on the post's
+    /// protocol id and removes nothing until
+    /// `ChannelUpdateRevoked` confirms it; a failure
+    /// answers [`BackendEvent::ActionFailed`] with the
+    /// post standing. The demo backend clears its
+    /// standing post. The default refuses.
+    fn delete_channel_post(&mut self, _id: ChannelId, _post_id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete channel post"))
+    }
+
+    /// Votes one option on a channel poll post. The
+    /// live adapter sends the wire `VoteChannelPoll`
+    /// keyed on the post's server id with the selected
+    /// option names (the egui ballot rule: single-choice
+    /// replaces, multiple toggles) and applies the vote
+    /// optimistically; `ChannelPollVoteFailed` rolls it
+    /// back with an [`BackendEvent::ActionFailed`]
+    /// notice. A post with no poll standing or no
+    /// server id refuses honestly. The default refuses.
+    fn vote_channel_poll(
+        &mut self,
+        _id: ChannelId,
+        _post_id: &str,
+        _option: usize,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel poll voting"))
     }
 
     fn communities(&self) -> Vec<Community>;
@@ -1018,6 +1087,77 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn channel_posts(&self, id: ChannelId) -> Vec<ChannelPost> {
+        self.model.channel_posts(id)
+    }
+
+    fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if channel.role != ChannelRole::Owner {
+            return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
+        }
+        if !valid_user_jid(user_jid) {
+            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+        }
+        // The demo model keeps no admin roster, so the
+        // confirmed demotion changes no local row; the
+        // channel update is the repaint signal.
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn transfer_channel_ownership(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if channel.role != ChannelRole::Owner {
+            return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
+        }
+        if !valid_user_jid(user_jid) {
+            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+        }
+        // The previous owner stays on as an admin, the
+        // wire rule the confirming event states.
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
+        {
+            channel.role = ChannelRole::Admin;
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn remove_channel_picture(&mut self, id: ChannelId) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if !channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
+        }
+        // The demo model carries no channel photo bytes;
+        // the removal confirms against the standing
+        // glyph disc and repaints the row.
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
+        self.require_channel(id)?;
+        if !self.model.delete_channel_post(id, post_id) {
+            return Err(BackendError::Invalid("That post is no longer available."));
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn vote_channel_poll(
+        &mut self,
+        id: ChannelId,
+        _post_id: &str,
+        _option: usize,
+    ) -> BackendResult<()> {
+        self.require_channel(id)?;
+        // The demo stream carries no poll post, so there
+        // is no ballot to cast; refuse rather than
+        // invent a tally.
+        Err(BackendError::Unsupported("channel poll voting"))
+    }
+
     fn communities(&self) -> Vec<Community> {
         self.model.communities().to_vec()
     }
@@ -1067,11 +1207,35 @@ impl BackendPort for DemoBackend {
 }
 
 impl DemoBackend {
+    fn require_channel(&self, id: ChannelId) -> BackendResult<&Channel> {
+        self.model
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .ok_or(BackendError::UnknownChannel(id))
+    }
+
     fn push_channel_update(&mut self, id: ChannelId) {
         if let Some(channel) = self.model.channels().iter().find(|channel| channel.id == id) {
             self.events.push(BackendEvent::ChannelUpdated(channel.clone()));
         }
     }
+}
+
+/// Whether `user_jid` names one account the way the
+/// channel admin target field resolves it: a phone or
+/// LID address with a numeric local part. The live
+/// adapter validates the same shape before dispatch;
+/// the server remains the authority on the account.
+pub(crate) fn valid_user_jid(user_jid: &str) -> bool {
+    let Some((local, domain)) = user_jid.trim().split_once('@') else {
+        return false;
+    };
+    if !matches!(domain, "s.whatsapp.net" | "lid") {
+        return false;
+    }
+    let number = local.split(':').next().unwrap_or_default();
+    !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -1470,6 +1634,47 @@ mod tests {
         assert!(events.contains(&BackendEvent::StatusSeen(StatusId(1))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::ChannelUpdated(_))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::CommunityUpdated(_))));
+    }
+
+    #[test]
+    fn channel_admin_and_post_writes_validate_and_apply() {
+        let mut model = DemoModel::demo();
+        model.channels_mut()[0].role = ChannelRole::Owner;
+        let mut backend = DemoBackend::from_model(model);
+        let id = ChannelId(1);
+
+        // The demo stream is the one standing post.
+        let posts = backend.channel_posts(id);
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].id, "1-post");
+
+        backend.demote_channel_admin(id, "10000000001@s.whatsapp.net").unwrap();
+        assert!(backend.demote_channel_admin(id, "not-an-address").is_err());
+        backend.remove_channel_picture(id).unwrap();
+        backend.transfer_channel_ownership(id, "10000000002@s.whatsapp.net").unwrap();
+        assert_eq!(backend.channels()[0].role, ChannelRole::Admin);
+        // No longer owner: demote and transfer refuse.
+        assert!(backend.demote_channel_admin(id, "10000000001@s.whatsapp.net").is_err());
+        assert!(backend.transfer_channel_ownership(id, "10000000002@s.whatsapp.net").is_err());
+
+        // A follower channel refuses every admin write.
+        let follower = ChannelId(2);
+        assert!(backend.remove_channel_picture(follower).is_err());
+        assert!(backend.demote_channel_admin(follower, "10000000001@s.whatsapp.net").is_err());
+
+        // Delete clears the standing post; a repeat and
+        // a poll vote on a text post refuse honestly.
+        backend.delete_channel_post(id, "1-post").unwrap();
+        assert!(backend.channel_posts(id).is_empty());
+        assert!(backend.delete_channel_post(id, "1-post").is_err());
+        assert_eq!(
+            backend.vote_channel_poll(id, "1-post", 0),
+            Err(BackendError::Unsupported("channel poll voting"))
+        );
+        assert_eq!(
+            backend.delete_channel_post(ChannelId(99), "99-post"),
+            Err(BackendError::UnknownChannel(ChannelId(99)))
+        );
     }
 
     #[test]
