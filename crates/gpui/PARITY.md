@@ -1415,3 +1415,40 @@ Main and staging are never touched. PR #624 stays draft.
   the update offer and ready states, a second stored
   account in the switcher, measured storage usage, and
   the video transport.
+- Deep surface routing lane (batch 15,
+  `fix/gpui-deep-surface-routing`, 10 Dec 2026): the generic
+  `surfaces.rs` slicing no longer pretends to be the page
+  where a deep page stands. `Surface::deep_route` names the
+  real home of every variant and a test pins the table:
+  status, channels, communities, calls, media, search and
+  archived are shell-deep modules; settings, theme and about
+  route to deep settings pages (root, theme picker, help,
+  since native has no standalone about page); location
+  routes to the media location picker; lock alone stays
+  generic-only, because it is the unlock screen and its
+  rotary PIN dial is not sliced yet. App lock setup is a
+  different page from the unlock screen and no surface
+  routes to it; it stays reachable from inside settings.
+  Deep settings gains door entry points
+  (`render_page`, `render_theme_picker`,
+  `render_custom_theme`, `render_app_lock_setup`, over
+  `SettingsDeepState::at_page`) so a shell door paints a
+  named page from the standing values without mutating the
+  panel state. The location shot now paints the deep picker
+  over its empty state instead of the generic slicing.
+  Still generic and still routed by the shell until the
+  shell lane lands: the theme, lock, location and about
+  bodies in `surfaces::render`, which stay as compiling
+  stand-ins (stateless, tapless) behind the doors the shell
+  has not moved yet. Gate on the lane box
+  (folk-upstash-deep15, possible-basilisk-94331, base
+  7147331 cloned and patch-applied): `cargo fmt -p gpui-app
+  -- --check` clean, clippy `--all-targets -D warnings`
+  clean with and without `headless-shots`, 442 tests passed
+  in both configurations (1 ignored capture with the
+  feature), and the capture painted all 68 shots with the
+  deep location pair at zero missing tiles and zero skipped
+  backgrounds. Still UNVERIFIED: the shell doors themselves
+  (theme, about and location still paint generic in the
+  shell until that lane routes them), the unlock dial, and
+  GPU-window compositing.
