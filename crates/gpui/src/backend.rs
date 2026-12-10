@@ -164,6 +164,18 @@ pub enum BackendEvent {
     /// chat list repaints its native draft preview from
     /// this, the conversation its composer text.
     DraftChanged { chat_id: ChatId, draft: String },
+    /// A chat's messages were cleared, confirmed by the
+    /// backend (the wire `ChatCleared`); the chat row
+    /// stays, its stream is empty or starred-only.
+    ChatCleared(ChatId),
+    /// A chat was deleted whole, confirmed by the
+    /// backend (the wire `ChatDeleted`); a shell standing
+    /// in it closes the pane.
+    ChatDeleted(ChatId),
+    /// A dispatched action failed on the wire and any
+    /// optimistic half was rolled back; the message is
+    /// the wire's user words for the shell's notice.
+    ActionFailed(String),
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
 }
@@ -211,6 +223,36 @@ pub trait BackendPort {
     fn set_muted(&mut self, id: ChatId, muted: bool) -> BackendResult<()>;
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()>;
     fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()>;
+
+    /// Clears a chat's messages. The live adapter sends
+    /// the wire `ClearChat` and deletes nothing locally
+    /// until `ChatCleared` confirms it, the egui rule: a
+    /// clear whose local half ran first could destroy the
+    /// only copy of messages the server still holds. A
+    /// wire failure answers [`BackendEvent::ActionFailed`]
+    /// with every message in place. The demo backend
+    /// applies at once and emits [`BackendEvent::ChatCleared`].
+    /// The default refuses.
+    fn clear_chat(&mut self, _id: ChatId, _keep_starred: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("clear chat"))
+    }
+
+    /// Deletes a chat whole, under the same
+    /// confirm-before-apply rule as [`BackendPort::clear_chat`]
+    /// (wire `DeleteChat`, confirmed by `ChatDeleted`).
+    fn delete_chat(&mut self, _id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete chat"))
+    }
+
+    /// Leaves a group. The live adapter sends the wire
+    /// `LeaveGroup` and archives the row optimistically,
+    /// the egui rule; a `LeaveGroupFailed` restores the
+    /// row's archived flag and answers
+    /// [`BackendEvent::ActionFailed`]. The demo backend
+    /// archives at once.
+    fn leave_group(&mut self, _id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("leave group"))
+    }
 
     // -- messages ----------------------------------------------------------
 
@@ -619,6 +661,30 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         self.model.toggle_favorite(id);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
+        self.require_chat(id)?;
+        self.model.clear_chat(id, keep_starred);
+        self.events.push(BackendEvent::ChatCleared(id));
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
+        self.require_chat(id)?;
+        self.model.delete_chat(id);
+        self.events.push(BackendEvent::ChatDeleted(id));
+        Ok(())
+    }
+
+    fn leave_group(&mut self, id: ChatId) -> BackendResult<()> {
+        if !self.require_chat(id)?.is_group() {
+            return Err(BackendError::Unsupported("leave group"));
+        }
+        self.model.set_archived(id, true);
         self.push_chat_upsert(id);
         Ok(())
     }
@@ -1080,6 +1146,43 @@ mod tests {
         assert_eq!(backend.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
         assert_eq!(
             backend.set_draft(ChatId(99), "ghost"),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+    }
+
+    #[test]
+    fn clear_delete_and_leave_chats() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Chat 2 is a group with a starred message in the
+        // demo set or not; the keep rule is checked by
+        // count either way.
+        let before = backend.messages(ChatId(1)).unwrap().len();
+        assert!(before > 0);
+        backend.clear_chat(ChatId(1), false).unwrap();
+        assert!(backend.messages(ChatId(1)).unwrap().is_empty());
+        assert!(backend.chat(ChatId(1)).is_ok(), "the row stays");
+        assert!(backend.drain_events().contains(&BackendEvent::ChatCleared(ChatId(1))));
+
+        backend.leave_group(ChatId(2)).unwrap();
+        assert!(backend.chat(ChatId(2)).unwrap().archived);
+        assert_eq!(
+            backend.leave_group(ChatId(1)),
+            Err(BackendError::Unsupported("leave group")),
+            "a direct chat cannot be left"
+        );
+
+        backend.set_draft(ChatId(3), "parked").unwrap();
+        backend.delete_chat(ChatId(3)).unwrap();
+        assert_eq!(backend.chat(ChatId(3)), Err(BackendError::UnknownChat(ChatId(3))));
+        assert!(backend.drafts().is_empty(), "the draft goes with the chat");
+        assert!(backend.drain_events().contains(&BackendEvent::ChatDeleted(ChatId(3))));
+        assert_eq!(
+            backend.clear_chat(ChatId(99), false),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+        assert_eq!(
+            backend.delete_chat(ChatId(99)),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
     }

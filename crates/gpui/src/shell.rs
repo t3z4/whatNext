@@ -760,6 +760,10 @@ pub struct Shell {
     menu_origin: (f32, f32),
     dialog: Option<DialogKind>,
     dialog_state: DialogState,
+    /// Wire failure notices queued by the event drain,
+    /// which has no context to raise a toast with; the
+    /// render pass flushes them.
+    pending_notices: Vec<String>,
     toasts: ToastState,
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
@@ -920,6 +924,7 @@ impl Shell {
             menu_origin: (0.0, 0.0),
             dialog: None,
             dialog_state: DialogState::new(2),
+            pending_notices: Vec::new(),
             toasts: ToastState::new(),
             toast_undo: None,
             toast_timer: None,
@@ -1098,6 +1103,22 @@ impl Shell {
                 }
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
+                }
+                BackendEvent::ChatCleared(chat_id) => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
+                }
+                BackendEvent::ChatDeleted(chat_id) => {
+                    roster_moved = true;
+                    if Some(chat_id) == self.open_chat {
+                        self.open_chat = None;
+                        self.platform.drawer_open = false;
+                        self.mobile_page = MobilePage::Panel;
+                        refresh_rows = true;
+                    }
+                }
+                BackendEvent::ActionFailed(message) => {
+                    self.pending_notices.push(message);
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
@@ -1757,10 +1778,45 @@ impl Shell {
                     self.toast(ToastKind::Info, "Contact unblocked", None, cx);
                 }
             }
-            ConfirmAction::ClearChat(_) => self.unavailable("Clear chat", cx),
+            ConfirmAction::ClearChat(id) => {
+                // The confirm dialog carries no keep-starred
+                // checkbox, so the standing default stands:
+                // starred messages clear with the rest. The
+                // toast names the dispatch; the stream
+                // empties when the backend confirms.
+                match self.backend.clear_chat(id, false) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        if Some(id) == self.open_chat {
+                            self.refresh_rows(RowsRefresh::Reset);
+                        }
+                        self.toast(ToastKind::Info, "Clearing chat", None, cx);
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
             ConfirmAction::ReportChat(_) => self.unavailable("Report", cx),
-            ConfirmAction::DeleteChat(_) => self.unavailable("Delete chat", cx),
-            ConfirmAction::ExitGroup(_) => self.unavailable("Exit group", cx),
+            ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
+                    self.toast(ToastKind::Info, "Deleting chat", None, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
+            ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    self.toast(ToastKind::Info, "You exited the group", None, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
         }
     }
 
@@ -6038,6 +6094,9 @@ impl Render for Shell {
             self.toast_undo = None;
         }
         self.drain_backend_events();
+        for notice in std::mem::take(&mut self.pending_notices) {
+            self.toast(ToastKind::Info, notice, None, cx);
+        }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {
                 composer.insert_emoji(&glyph, window, cx);

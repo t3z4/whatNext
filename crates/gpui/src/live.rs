@@ -456,6 +456,10 @@ pub struct LiveBackend {
     pending_stars: BTreeMap<(String, String), bool>,
     /// The reaction counterpart of `pending_stars`.
     pending_reactions: BTreeMap<(String, String), Option<char>>,
+    /// Pre-leave archived flags awaiting settlement: a
+    /// `LeaveGroupFailed` restores the row, the egui
+    /// `pending_leave` rule.
+    pending_leave: BTreeMap<String, bool>,
     /// Parked composer drafts by chat JID, the egui
     /// `chat_drafts` map. Drafts are local app state with
     /// no wire command; they live in the adapter cache so
@@ -502,6 +506,7 @@ impl LiveBackend {
             message_meta: BTreeMap::new(),
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
+            pending_leave: BTreeMap::new(),
             drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
@@ -648,18 +653,67 @@ impl LiveBackend {
             }
             WireEvent::ChatDeleted { chat_jid } => {
                 self.drafts.remove(&chat_jid);
+                self.pending_leave.remove(&chat_jid);
                 self.chats.remove(&chat_jid);
                 self.messages.retain(|(chat, _), _| chat != &chat_jid);
                 self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::ChatDeleted(chat_id));
             }
-            WireEvent::ChatCleared { chat_jid, .. } => {
-                self.messages.retain(|(chat, _), _| chat != &chat_jid);
-                self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
+            WireEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
+                // The clearing device's choices bound the
+                // clear: starred messages survive unless it
+                // deleted them too, and nothing stamped
+                // after the bound is the clear's to remove.
+                let keep = |key: &(String, String), message: &Message| {
+                    if key.0 != chat_jid {
+                        return true;
+                    }
+                    if !delete_starred && message.starred {
+                        return true;
+                    }
+                    match last_message_timestamp {
+                        Some(bound) => self
+                            .message_meta
+                            .get(key)
+                            .is_some_and(|meta| meta.timestamp > bound),
+                        None => false,
+                    }
+                };
+                let kept: Vec<(String, String)> = self
+                    .messages
+                    .iter()
+                    .filter(|(key, message)| keep(key, message))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                self.messages.retain(|key, _| kept.contains(key));
+                self.message_meta.retain(|key, _| kept.contains(key));
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.preview.clear();
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::ChatCleared(chat_id));
+            }
+            WireEvent::ClearChatFailed { message, .. }
+            | WireEvent::DeleteChatFailed { message, .. } => {
+                // Nothing was staged locally for either
+                // command, so nothing rolls back; the
+                // notice is the whole settlement.
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::LeaveGroupFailed { chat_jid, message } => {
+                if let Some(previous) = self.pending_leave.remove(&chat_jid) {
+                    if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                        entry.chat.archived = previous;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
@@ -1880,6 +1934,38 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(id)?;
+        // Dispatch only: the local clear is the confirming
+        // `ChatCleared` report's, never this call's.
+        self.send(WireCommand::ClearChat { chat_jid: jid, keep_starred })
+    }
+
+    fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(id)?;
+        self.send(WireCommand::DeleteChat { chat_jid: jid })
+    }
+
+    fn leave_group(&mut self, id: ChatId) -> BackendResult<()> {
+        self.poll();
+        if !self.chat(id)?.is_group() {
+            return Err(BackendError::Unsupported("leave group"));
+        }
+        let jid = self.chat_jid(id)?;
+        self.send(WireCommand::LeaveGroup { chat_jid: jid.clone() })?;
+        // Optimistic archive, settled by the failure
+        // event alone; no success event stands.
+        let previous = self.chats.get(&jid).is_some_and(|entry| entry.chat.archived);
+        self.pending_leave.entry(jid.clone()).or_insert(previous);
+        if let Some(entry) = self.chats.get_mut(&jid) {
+            entry.chat.archived = true;
+        }
+        self.push_chat_upsert(&jid);
+        Ok(())
+    }
+
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
         self.chat(chat_id)?;
         let mut messages: Vec<Message> =
@@ -2514,6 +2600,75 @@ mod tests {
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         live.drain_events();
         (live, cmd_rx, chat_id)
+    }
+
+    #[test]
+    fn clear_delete_and_leave_dispatch_exactly_and_settle_on_events() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // Clear dispatches only; the message stands until
+        // the wire confirms.
+        live.clear_chat(chat_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ClearChat { ref chat_jid, keep_starred: false }) if chat_jid == DM
+        ));
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+        live.apply_wire_event(WireEvent::ClearChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not clear".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1, "failure clears nothing");
+        assert!(
+            live.drain_events().contains(&PortEvent::ActionFailed("could not clear".to_owned()))
+        );
+        live.apply_wire_event(WireEvent::ChatCleared {
+            chat_jid: DM.to_owned(),
+            delete_starred: true,
+            last_message_timestamp: None,
+        });
+        assert!(live.messages(chat_id).unwrap().is_empty());
+        assert!(live.drain_events().contains(&PortEvent::ChatCleared(chat_id)));
+
+        // Delete likewise waits for its confirmation.
+        live.delete_chat(chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DeleteChat { ref chat_jid }) if chat_jid == DM
+        ));
+        assert!(live.chat(chat_id).is_ok());
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        assert!(live.chat(chat_id).is_err());
+        assert!(live.drain_events().contains(&PortEvent::ChatDeleted(chat_id)));
+
+        // Leave archives optimistically and rolls back on
+        // failure; a direct chat refuses before the wire.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Alice group",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.is_group())
+            .unwrap()
+            .id;
+        live.drain_events();
+        live.leave_group(group_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LeaveGroup { ref chat_jid }) if chat_jid == GROUP
+        ));
+        assert!(live.chat(group_id).unwrap().archived);
+        live.apply_wire_event(WireEvent::LeaveGroupFailed {
+            chat_jid: GROUP.to_owned(),
+            message: "still a member".to_owned(),
+        });
+        assert!(!live.chat(group_id).unwrap().archived, "the row is restored");
+        assert!(
+            live.drain_events().contains(&PortEvent::ActionFailed("still a member".to_owned()))
+        );
     }
 
     #[test]

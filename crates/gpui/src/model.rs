@@ -1219,6 +1219,33 @@ impl DemoModel {
         true
     }
 
+    /// Clears one chat's messages, keeping starred ones
+    /// when `keep_starred` stands, the clear confirmation's
+    /// checkbox rule. The chat row, its settings and its
+    /// draft stay. `false` for an unknown chat.
+    pub fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> bool {
+        if self.chat(id).is_none() {
+            return false;
+        }
+        self.messages.retain(|m| m.chat_id != id || (keep_starred && m.starred));
+        true
+    }
+
+    /// Deletes one chat whole: row, messages, draft and
+    /// selection. `false` for an unknown chat.
+    pub fn delete_chat(&mut self, id: ChatId) -> bool {
+        if self.chat(id).is_none() {
+            return false;
+        }
+        self.chats.retain(|chat| chat.id != id);
+        self.messages.retain(|m| m.chat_id != id);
+        self.drafts.remove(&id);
+        if self.selected_chat == Some(id) {
+            self.selected_chat = None;
+        }
+        true
+    }
+
     // -- status --------------------------------------------------------------
 
     /// Unseen first, muted authors last, newest first within each group.
