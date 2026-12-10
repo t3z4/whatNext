@@ -2344,19 +2344,34 @@ fn menu_row<T: 'static>(
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
     let node = a11y::menu_item(label.clone(), false);
+    // The stock menu row (ui-kit `menu_item_icon`, the
+    // primitives menu anatomy): 32 pt, medium caption
+    // label at the 38 pt inset, the glyph secondary in its
+    // gutter. The 41 pt row is the context menu's, and
+    // these dropdowns are not context menus.
     let mut row = div()
         .id(id)
-        .h(px(41.0))
-        .px(px(theme.spacing.s4))
+        .h(px(32.0))
+        .pr(px(theme.spacing.s4))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.menu_hover().gpui()))
-        .text_size(px(theme.type_scale.body2))
+        .text_size(px(theme.type_scale.caption))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(ink.gpui());
     if let Some(icon) = icon {
-        row = row.child(icons::element(icon, icons::SIZE_MENU, ink, false));
+        let glyph_ink = if danger { colors.danger } else { colors.text_secondary };
+        row =
+            row.child(div().w(px(38.0)).flex_none().flex().justify_center().child(icons::element(
+                icon,
+                icons::SIZE_MENU,
+                glyph_ink,
+                false,
+            )));
+    } else {
+        row = row.child(div().w(px(38.0)).flex_none());
     }
     let row = row.child(div().flex_1().overflow_hidden().truncate().child(label));
     let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
@@ -2383,26 +2398,30 @@ fn search_pill<T: 'static>(
     let placeholder = s(placeholder_key, locale).to_owned();
     let node = a11y::search_input(placeholder.clone(), query.to_owned(), placeholder.clone());
     let empty = query.is_empty();
+    // The one search pill (ui-kit `search_pill`): glyph
+    // centred 26 pt in, the 15 pt text at 48 pt, the clear
+    // disc inside the 40 pt height at the hit floor.
     let mut pill = div()
         .id(id)
         .h(px(theme.layout.search_pill))
         .mx(px(theme.spacing.s4))
-        .px(px(theme.spacing.s3))
+        .px(px(theme.spacing.s4))
         .rounded_full()
         .bg(colors.bg_search.gpui())
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s2))
+        .gap(px(theme.spacing.s3))
         .cursor_pointer()
-        .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
+        .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_faint, false))
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(theme.type_scale.body2))
+                .text_size(px(theme.type_scale.dialog_body))
                 .text_color(if empty {
-                    colors.text_faint.gpui()
+                    colors.text_secondary.gpui()
                 } else {
                     colors.text_primary.gpui()
                 })
@@ -2412,17 +2431,31 @@ fn search_pill<T: 'static>(
             on_action(this, StatusAction::FocusField(field), cx);
         }));
     if !empty {
-        pill = pill.child(icon_button(
-            theme,
-            "status-search-clear",
-            Icon::X,
-            s("search.clear", locale).to_owned(),
-            colors.text_secondary,
-            false,
-            StatusAction::ClearSearch(field),
-            cx,
-            on_action,
-        ));
+        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        pill = pill.child(
+            clear_node
+                .apply(
+                    div()
+                        .id("status-search-clear")
+                        .size(px(theme.layout.hit_target_min))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+                        .child(icons::element(
+                            Icon::X,
+                            icons::SIZE_ROW,
+                            colors.text_secondary,
+                            false,
+                        )),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, StatusAction::ClearSearch(field), cx);
+                })),
+        );
     }
     node.apply(pill)
 }
@@ -3104,7 +3137,7 @@ fn audience_row<T: 'static>(
         text = text.child(edit_node.apply(edit));
     }
     let radio = div()
-        .size(px(18.0))
+        .size(px(theme.layout.radio))
         .flex_none()
         .rounded_full()
         .border_2()
@@ -3113,7 +3146,9 @@ fn audience_row<T: 'static>(
         .items_center()
         .justify_center()
         .when(selected, |radio| {
-            radio.child(div().size(px(9.0)).rounded_full().bg(colors.accent.gpui()))
+            radio.child(
+                div().size(px(theme.layout.radio_dot)).rounded_full().bg(colors.accent.gpui()),
+            )
         });
     let row = div()
         .id(("status-audience-row", position))
@@ -3179,20 +3214,23 @@ fn cross_post_row<T: 'static>(
 fn switch(theme: Theme, on: bool) -> Div {
     let colors = theme.colors;
     div()
-        .w(px(44.0))
-        .h(px(26.0))
+        .w(px(theme.layout.switch_w))
+        .h(px(theme.layout.switch_h))
         .flex_none()
         .rounded_full()
-        .bg(if on { colors.accent.gpui() } else { colors.bg_search.gpui() })
+        .bg(if on { colors.accent } else { theme.switch_off_track() }.gpui())
         .flex()
         .items_center()
         .px(px(3.0))
         .when(on, |track| track.justify_end())
-        .child(div().size(px(20.0)).rounded_full().bg(if on {
-            colors.on_accent.gpui()
-        } else {
-            colors.text_secondary.gpui()
-        }))
+        .child(
+            div().size(px(theme.layout.switch_thumb)).rounded_full().bg(if on {
+                colors.on_accent
+            } else {
+                theme.switch_off_thumb()
+            }
+            .gpui()),
+        )
 }
 
 /// The panel contact picker page: title, search, selected

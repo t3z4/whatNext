@@ -13,11 +13,11 @@
 //! the remaining literals are strings with no key in that subset yet, kept
 //! verbatim rather than re-translated here.
 
-use gpui::{div, prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, px, Context, Div, FontWeight};
 
 use crate::i18n::{t, Locale};
 use crate::icons::{self, Icon};
-use crate::theme::{Scheme, Theme};
+use crate::theme::{Color, Scheme, Theme};
 
 /// Locale the shell API resolves strings at today (module note).
 const LOCALE: Locale = Locale::En;
@@ -141,18 +141,15 @@ impl Surface {
         }
     }
 
-    /// Rail surfaces; the rest are reached from inside another surface.
+    /// Rail surfaces; the rest are reached from inside another
+    /// surface. The native rail carries the destinations plus
+    /// settings pinned at the foot: search and archived live
+    /// inside the chat list, never as rail stops of their own.
     #[must_use]
     pub const fn is_primary(self) -> bool {
         matches!(
             self,
-            Self::Status
-                | Self::Channels
-                | Self::Communities
-                | Self::Calls
-                | Self::Settings
-                | Self::Search
-                | Self::Archived
+            Self::Status | Self::Channels | Self::Communities | Self::Calls | Self::Settings
         )
     }
 }
@@ -196,42 +193,52 @@ pub fn navigation<T: 'static>(
     on_select: impl Fn(&mut T, Surface) + Clone + 'static,
 ) -> Div {
     let theme = Theme::for_scheme(if dark { Scheme::Dark } else { Scheme::Light });
+    // One seat per destination, the shell rail's anatomy: a
+    // 48 pt rounded square, the chip tone while active, the
+    // search rung on hover, settings pinned at the foot
+    // below the spacer.
+    let seat = |surface: Surface, cx: &mut Context<T>| {
+        let on_select = on_select.clone();
+        div()
+            .size(px(theme.layout.rail_button))
+            .flex_none()
+            .rounded(px(theme.radius.panel))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(surface == active, |item| item.bg(theme.colors.chip_active.gpui()))
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .child(icons::element(
+                surface.icon(),
+                icons::SIZE_TAB,
+                if surface == active { theme.colors.accent } else { theme.colors.text_secondary },
+                surface == active,
+            ))
+            .id(surface.id())
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| {
+                on_select(view, surface);
+                cx.notify();
+            }))
+    };
     let items: Vec<_> = Surface::ALL
         .into_iter()
-        .filter(|surface| surface.is_primary())
-        .map(|surface| {
-            let on_select = on_select.clone();
-            div()
-                .size(px(40.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(surface == active, |item| item.bg(theme.colors.bg_search.gpui()))
-                .child(icons::element(
-                    surface.icon(),
-                    icons::SIZE_TAB,
-                    if surface == active { theme.colors.accent } else { theme.colors.text_primary },
-                    surface == active,
-                ))
-                .id(surface.id())
-                .cursor_pointer()
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    on_select(view, surface);
-                    cx.notify();
-                }))
-        })
+        .filter(|surface| surface.is_primary() && *surface != Surface::Settings)
+        .map(|surface| seat(surface, cx))
         .collect();
     div()
         .w(px(theme.layout.rail))
         .h_full()
+        .flex_none()
         .flex()
         .flex_col()
         .items_center()
-        .py_4()
-        .gap_3()
+        .py(px(theme.spacing.s3))
+        .gap(px(theme.spacing.s1))
         .bg(theme.colors.bg_app.gpui())
         .children(items)
+        .child(div().flex_1())
+        .child(seat(Surface::Settings, cx))
 }
 
 // ---------------------------------------------------------------------------
@@ -241,11 +248,11 @@ pub fn navigation<T: 'static>(
 fn status(theme: Theme) -> Div {
     column(vec![
         div()
+            .h(px(64.))
             .flex()
             .items_center()
-            .gap_3()
-            .px_4()
-            .py_3()
+            .gap(px(theme.spacing.s3))
+            .px(px(theme.spacing.s4))
             .w_full()
             .child(status_ring(theme))
             .child(text_block(theme, tr("updates.my_status"), tr("updates.add_prompt"))),
@@ -264,8 +271,11 @@ fn channels(theme: Theme) -> Div {
         section_label(theme, "Channels you follow"),
         empty_state(theme, tr("channels.empty_caption")),
         divider(theme),
-        row(theme, &Row::icon(Icon::Search, "Find channels", "Browse channels to follow")),
-        row(theme, &Row::icon(Icon::Plus, tr("channels.create"), "Reach followers with updates")),
+        row(theme, &Row::disc(Icon::Search, "Find channels", "Browse channels to follow")),
+        row(
+            theme,
+            &Row::accent_disc(Icon::Plus, tr("channels.create"), "Reach followers with updates"),
+        ),
     ])
 }
 
@@ -273,7 +283,7 @@ fn communities(theme: Theme) -> Div {
     column(vec![
         row(
             theme,
-            &Row::icon(
+            &Row::accent_disc(
                 Icon::Plus,
                 tr("community.new"),
                 "Bring members together in topic-based groups",
@@ -287,7 +297,7 @@ fn communities(theme: Theme) -> Div {
 
 fn calls(theme: Theme) -> Div {
     column(vec![
-        row(theme, &Row::icon(Icon::Link, "Create call link", "Share a link for your call")),
+        row(theme, &Row::disc(Icon::Link, "Create call link", "Share a link for your call")),
         section_label(theme, tr("calls.recent")),
         empty_state(theme, tr("calls.empty_hint")),
     ])
@@ -299,9 +309,9 @@ fn settings(theme: Theme) -> Div {
         div()
             .flex()
             .items_center()
-            .gap_3()
-            .px_4()
-            .py_3()
+            .gap(px(theme.spacing.s4))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
             .w_full()
             .child(crate::avatar::element(theme, "", crate::avatar::AvatarKind::Own, None, 56.))
             .child(text_block(
@@ -411,7 +421,7 @@ fn location(theme: Theme) -> Div {
     column(vec![
         div().px_4().py_3().child(
             div()
-                .h(px(220.))
+                .h(px(180.))
                 .rounded(px(theme.radius.panel))
                 .bg(theme.colors.bg_chat.gpui())
                 .flex()
@@ -427,19 +437,19 @@ fn location(theme: Theme) -> Div {
                 .child(
                     div()
                         .text_color(theme.colors.text_secondary.gpui())
-                        .text_size(px(13.))
+                        .text_size(px(theme.type_scale.body2))
                         .child("Map preview"),
                 ),
         ),
         rows(
             theme,
             &[
-                Row::icon(
+                Row::disc(
                     Icon::LocationOn,
                     "Send your current location",
                     "Accurate to a few metres",
                 ),
-                Row::icon(Icon::Share, "Share live location", "Share for a set period"),
+                Row::disc(Icon::Share, "Share live location", "Share for a set period"),
             ],
         ),
         section_label(theme, "Nearby places"),
@@ -453,9 +463,9 @@ fn media(theme: Theme) -> Div {
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .px_4()
-            .py_3()
+            .gap(px(theme.spacing.s1))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
             .child(media_row(theme))
             .child(media_row(theme)),
         empty_state(theme, "Media from this chat appears here"),
@@ -535,16 +545,35 @@ fn about(theme: Theme) -> Div {
 // Components
 // ---------------------------------------------------------------------------
 
+/// How a row's mark stands: plain on the shared icon seat
+/// (settings and info rows), on a neutral disc (call link,
+/// location), or on the accent disc (create doors).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seat {
+    Plain,
+    Disc,
+    AccentDisc,
+}
+
 #[derive(Clone, Copy)]
 struct Row {
     icon: Icon,
     title: &'static str,
     subtitle: &'static str,
+    seat: Seat,
 }
 
 impl Row {
     const fn icon(icon: Icon, title: &'static str, subtitle: &'static str) -> Self {
-        Self { icon, title, subtitle }
+        Self { icon, title, subtitle, seat: Seat::Plain }
+    }
+
+    const fn disc(icon: Icon, title: &'static str, subtitle: &'static str) -> Self {
+        Self { icon, title, subtitle, seat: Seat::Disc }
+    }
+
+    const fn accent_disc(icon: Icon, title: &'static str, subtitle: &'static str) -> Self {
+        Self { icon, title, subtitle, seat: Seat::AccentDisc }
     }
 }
 
@@ -557,35 +586,58 @@ fn rows(theme: Theme, rows: &[Row]) -> Div {
 }
 
 fn row(theme: Theme, item: &Row) -> Div {
+    // The settings root rhythm: a 56 pt row, the plain seat
+    // at the panel inset with the text column 56 pt in. A
+    // disc row keeps the list axis instead: 40 pt disc, the
+    // text 68 pt in.
+    let gap = if item.seat == Seat::Plain { theme.spacing.s4 } else { theme.spacing.s3 };
     div()
+        .min_h(px(56.))
         .flex()
         .items_center()
-        .gap_3()
-        .px_4()
-        .py_3()
+        .gap(px(gap))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
         .w_full()
-        .child(icon_tile(theme, item.icon))
+        .child(icon_seat(theme, item))
         .child(text_block(theme, item.title, item.subtitle))
 }
 
 fn header(theme: Theme, title: &'static str) -> Div {
+    // The panel header every deep module paints: 64 pt,
+    // semibold heading at the inset, the kebab in its 40 pt
+    // disc at the right edge.
     div()
-        .px_4()
-        .py_4()
+        .h(px(theme.layout.header))
+        .px(px(theme.spacing.s4))
         .flex()
-        .justify_between()
         .items_center()
+        .gap(px(theme.spacing.s1))
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_color(theme.colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(icons::element_resting(
-            Icon::MoreVert,
-            icons::SIZE_MENU,
-            theme.colors.text_secondary,
-        ))
+        .child(
+            div()
+                .size(px(40.))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::MoreVert,
+                    icons::SIZE_MENU,
+                    theme.colors.text_secondary,
+                )),
+        )
 }
 
 fn text_block(theme: Theme, title: &'static str, subtitle: &'static str) -> Div {
@@ -594,67 +646,109 @@ fn text_block(theme: Theme, title: &'static str, subtitle: &'static str) -> Div 
         .min_w(px(0.0))
         .flex()
         .flex_col()
-        .gap_1()
+        .gap(px(theme.spacing.half))
         .child(
             div()
+                .overflow_hidden()
+                .truncate()
                 .text_color(theme.colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
                 .child(title),
         )
         .when(!subtitle.is_empty(), |block| {
             block.child(
                 div()
+                    .overflow_hidden()
+                    .truncate()
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
                     .child(subtitle),
             )
         })
 }
 
-fn avatar(theme: Theme, icon: Icon, size: f32) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(theme.colors.accent.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.on_accent))
-}
-
+/// My Status avatar at the feed measure: the 49 pt own
+/// avatar with the add badge riding its lower right (a
+/// near-white disc, dark plus, ringed in the panel color,
+/// the status module's measured badge), never a green disc
+/// with a plus for a face.
 fn status_ring(theme: Theme) -> Div {
     div()
-        .size(px(56.))
-        .rounded_full()
-        .bg(theme.colors.accent.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
+        .relative()
+        .flex_none()
+        .child(crate::avatar::element(
+            theme,
+            "",
+            crate::avatar::AvatarKind::Own,
+            None,
+            theme.layout.avatar_list + 6.0,
+        ))
         .child(
             div()
-                .size(px(50.))
+                .absolute()
+                .right(px(-2.))
+                .bottom(px(-2.))
+                .size(px(20.))
                 .rounded_full()
                 .bg(theme.colors.bg_panel.gpui())
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(avatar(theme, Icon::Plus, 44.)),
+                .child(
+                    div()
+                        .size(px(17.))
+                        .rounded_full()
+                        .bg(Color::opaque(0xfa_fafa).gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element_resting(
+                            Icon::Plus,
+                            icons::SIZE_BADGE,
+                            Color::opaque(0x12_1212),
+                        )),
+                ),
         )
 }
 
-fn icon_tile(theme: Theme, icon: Icon) -> Div {
-    div()
-        .size(px(40.))
-        .rounded_full()
-        .bg(theme.colors.bg_search.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
+fn icon_seat(theme: Theme, item: &Row) -> Div {
+    match item.seat {
+        Seat::Plain => div().w(px(24.)).flex_none().flex().justify_center().child(
+            icons::element_resting(item.icon, icons::SIZE_MENU, theme.colors.text_secondary),
+        ),
+        Seat::Disc | Seat::AccentDisc => {
+            let accent = item.seat == Seat::AccentDisc;
+            div()
+                .size(px(40.))
+                .flex_none()
+                .rounded_full()
+                .bg(if accent { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    item.icon,
+                    icons::SIZE_MENU,
+                    if accent { theme.colors.on_accent } else { theme.colors.text_secondary },
+                ))
+        }
+    }
 }
 
 fn section_label(theme: Theme, label: &'static str) -> Div {
-    div().px_4().py_3().text_color(theme.colors.accent.gpui()).text_size(px(13.)).child(label)
+    // The grouped-list section line (ui-kit `section_label`):
+    // semibold at the caption step in the secondary tone,
+    // never accent green at an off-ladder size.
+    div()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
 }
 
 fn empty_state(theme: Theme, message: &'static str) -> Div {
@@ -672,7 +766,8 @@ fn banner(theme: Theme, message: &'static str) -> Div {
         .py_3()
         .bg(theme.colors.bg_search.gpui())
         .text_color(theme.colors.text_secondary.gpui())
-        .text_size(px(13.))
+        .text_size(px(theme.type_scale.body2))
+        .line_height(px(theme.type_scale.leading_body2))
         .child(message)
 }
 
@@ -681,22 +776,25 @@ fn divider(theme: Theme) -> Div {
 }
 
 fn search_field(theme: Theme, placeholder: &'static str) -> Div {
-    div().px_4().pb_3().child(
+    // The one search pill (ui-kit `search_pill`): 40 pt,
+    // fully round, glyph at menu size in the faint tone,
+    // the 15 pt hint starting 48 pt in.
+    div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(
         div()
-            .h(px(40.))
-            .rounded_lg()
-            .px_4()
+            .h(px(theme.layout.search_pill))
+            .rounded_full()
+            .px(px(theme.spacing.s4))
             .flex()
             .items_center()
-            .gap_3()
+            .gap(px(theme.spacing.s3))
             .bg(theme.colors.bg_search.gpui())
-            .child(icons::element_resting(
-                Icon::Search,
-                icons::SIZE_ROW,
-                theme.colors.text_secondary,
-            ))
+            .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, theme.colors.text_faint))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.dialog_body))
                     .child(placeholder),
@@ -705,69 +803,102 @@ fn search_field(theme: Theme, placeholder: &'static str) -> Div {
 }
 
 fn chips(theme: Theme, labels: &[&'static str]) -> Div {
-    div().flex().gap_2().px_4().pb_3().children(labels.iter().enumerate().map(|(index, label)| {
-        let active = index == 0;
-        div()
-            .px_3()
-            .py_2()
-            .rounded_full()
-            .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }.gpui())
-            .text_color(
-                if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
-            )
-            .text_size(px(theme.type_scale.body2))
-            .child(*label)
-    }))
+    // The filter chip (ui-kit `chip`): 28 pt tall, medium
+    // label, the resting chip transparent over the panel
+    // and read through its inset ring, the selected chip
+    // on the chip tone. The row wraps instead of clipping
+    // the last chip at the panel edge.
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(theme.spacing.s2))
+        .px(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s3))
+        .children(labels.iter().enumerate().map(|(index, label)| {
+            let active = index == 0;
+            div()
+                .h(px(theme.layout.chip_h))
+                .flex_none()
+                .px(px(theme.spacing.s3))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .bg(if active { theme.colors.chip_active } else { theme.colors.bg_panel }.gpui())
+                .border_1()
+                .border_color(theme.chip_ring().gpui())
+                .text_color(
+                    if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+                )
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .child(*label)
+        }))
 }
 
 fn radio_row(theme: Theme, label: &'static str, selected: bool) -> Div {
-    div().flex().items_center().gap_3().px_4().py_3().w_full().child(radio(theme, selected)).child(
-        div()
-            .text_color(theme.colors.text_primary.gpui())
-            .text_size(px(theme.type_scale.body))
-            .child(label),
-    )
+    div()
+        .min_h(px(52.))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .px(px(theme.spacing.s4))
+        .w_full()
+        .child(radio(theme, selected))
+        .child(
+            div()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(label),
+        )
 }
 
 fn radio(theme: Theme, selected: bool) -> Div {
+    // The native radio: a 20 pt ring with a 2 pt stroke and
+    // a 10 pt accent centre, never a filled disc.
     div()
-        .size(px(20.))
+        .size(px(theme.layout.radio))
+        .flex_none()
         .rounded_full()
-        .bg(if selected { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
+        .border_2()
+        .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            div().size(px(if selected { 8. } else { 16. })).rounded_full().bg(if selected {
-                theme.colors.on_accent
-            } else {
-                theme.colors.bg_panel
-            }
-            .gpui()),
-        )
+        .when(selected, |ring| {
+            ring.child(
+                div()
+                    .size(px(theme.layout.radio_dot))
+                    .rounded_full()
+                    .bg(theme.colors.accent.gpui()),
+            )
+        })
 }
 
 fn bubble(theme: Theme, text: &'static str, outgoing: bool) -> Div {
     div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
         div()
             .max_w(px(320.))
-            .px_3()
-            .py_2()
+            .px(px(theme.spacing.s2))
+            .py(px(theme.spacing.s1_5))
             .rounded(px(theme.radius.bubble))
+            .shadow_sm()
             .bg(if outgoing { theme.colors.bubble_out } else { theme.colors.bubble_in }.gpui())
             .text_color(theme.colors.text_primary.gpui())
-            .text_size(px(theme.type_scale.body2))
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
             .child(text),
     )
 }
 
 fn media_row(theme: Theme) -> Div {
-    div().flex().gap_2().children((0..3).map(|_| {
+    // Grid tiles at the micro radius on the tile rung,
+    // 4 pt gutters, the drawer gallery's anatomy.
+    div().flex().gap(px(theme.spacing.s1)).children((0..3).map(|_| {
         div()
             .flex_1()
             .h(px(132.))
-            .rounded(px(theme.radius.panel))
-            .bg(theme.colors.bg_search.gpui())
+            .rounded(px(theme.radius.micro))
+            .bg(theme.colors.bg_tile.gpui())
             .flex()
             .items_center()
             .justify_center()
@@ -806,4 +937,38 @@ fn keypad(theme: Theme) -> Div {
             }))
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rail_stops_are_the_native_destinations_plus_settings() {
+        let primary: Vec<Surface> =
+            Surface::ALL.into_iter().filter(|surface| surface.is_primary()).collect();
+        assert_eq!(
+            primary,
+            [
+                Surface::Status,
+                Surface::Channels,
+                Surface::Communities,
+                Surface::Calls,
+                Surface::Settings,
+            ]
+        );
+        // Search and archived are chat-list doors, not rail
+        // stops; the drilled surfaces stay off the rail too.
+        for surface in [
+            Surface::Search,
+            Surface::Archived,
+            Surface::Theme,
+            Surface::Lock,
+            Surface::Location,
+            Surface::Media,
+            Surface::About,
+        ] {
+            assert!(!surface.is_primary(), "{surface:?}");
+        }
+    }
 }

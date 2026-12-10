@@ -1704,7 +1704,8 @@ fn header<T: 'static>(
             bar.child(
                 div()
                     .id("settings-deep-back")
-                    .size(px(theme.layout.hit_target_min))
+                    .size(px(40.0))
+                    .flex_none()
                     .rounded_full()
                     .flex()
                     .items_center()
@@ -1723,6 +1724,10 @@ fn header<T: 'static>(
         })
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(page.title()),
@@ -1858,20 +1863,17 @@ fn search_field<T: 'static>(
     div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(
         div()
             .h(px(theme.layout.search_pill))
-            .rounded(px(theme.radius.small))
+            .rounded_full()
             .px(px(theme.spacing.s4))
             .flex()
             .items_center()
             .gap(px(theme.spacing.s3))
             .bg(theme.colors.bg_search.gpui())
-            .child(icons::element_resting(
-                Icon::Search,
-                icons::SIZE_MENU,
-                theme.colors.text_secondary,
-            ))
+            .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, theme.colors.text_faint))
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .truncate()
                     .text_color(
@@ -2552,9 +2554,10 @@ fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) ->
         div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
             div()
                 .max_w(px(320.0))
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s2))
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.s1_5))
                 .rounded(px(theme.radius.bubble))
+                .shadow_sm()
                 .bg(if outgoing { colors.bubble_out } else { colors.bubble_in }.gpui())
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(font_points))
@@ -2577,7 +2580,7 @@ fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) ->
         .child(
             div().flex().justify_end().child(
                 div()
-                    .size(px(40.0))
+                    .size(px(theme.layout.composer))
                     .rounded_full()
                     .bg(accent.gpui())
                     .flex()
@@ -4360,44 +4363,51 @@ fn chevron(theme: Theme) -> Div {
     ))
 }
 
-/// The native switch: accent track when on, search-rung
-/// track when off, knob riding the active end.
+/// The native switch: a 46 by 26 capsule, accent track
+/// when on and the tone-step track when off, the 20 pt
+/// thumb inset 3 pt riding the active end (ui-kit
+/// `switch_paint`).
 fn switch(theme: Theme, on: bool) -> Div {
     div()
         .flex_none()
-        .w(px(40.0))
-        .h(px(22.0))
+        .w(px(theme.layout.switch_w))
+        .h(px(theme.layout.switch_h))
         .rounded_full()
-        .px(px(theme.spacing.half))
+        .px(px(3.0))
         .flex()
         .items_center()
         .when(on, |track| track.justify_end())
-        .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .bg(if on { theme.colors.accent } else { theme.switch_off_track() }.gpui())
         .child(
-            div().size(px(18.0)).rounded_full().bg(if on {
+            div().size(px(theme.layout.switch_thumb)).rounded_full().bg(if on {
                 theme.colors.on_accent
             } else {
-                theme.colors.text_secondary
+                theme.switch_off_thumb()
             }
             .gpui()),
         )
 }
 
-/// Radio ring, accent-filled with an on-accent dot when
-/// standing.
+/// The native radio: a 20 pt ring with a 2 pt stroke and
+/// a 10 pt accent centre when standing, never a filled
+/// disc with a pale dot.
 fn radio(theme: Theme, selected: bool) -> Div {
     div()
         .flex_none()
-        .size(px(20.0))
+        .size(px(theme.layout.radio))
         .rounded_full()
-        .border_1()
+        .border_2()
         .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
-        .bg(if selected { theme.colors.accent } else { theme.colors.bg_panel }.gpui())
         .flex()
         .items_center()
         .justify_center()
         .when(selected, |ring| {
-            ring.child(div().size(px(8.0)).rounded_full().bg(theme.colors.on_accent.gpui()))
+            ring.child(
+                div()
+                    .size(px(theme.layout.radio_dot))
+                    .rounded_full()
+                    .bg(theme.colors.accent.gpui()),
+            )
         })
 }
 
