@@ -1388,13 +1388,16 @@ pub fn crash_focus_stops(can_restart: bool, strings: &ConnectStrings) -> Vec<Con
 
 /// The account switcher's keyboard stops in painted
 /// order: one per other stored account, then the
-/// action rows the frame paints.
+/// action rows the frame paints. The stops carry the
+/// trapping account-switcher group, so Tab walks the
+/// switcher only and never the connect controls (or
+/// the rail) behind it while it stands open.
 #[must_use]
 pub fn account_focus_stops(
     view: &AccountSwitcherView<'_>,
     strings: &ConnectStrings,
 ) -> Vec<ConnectFocusStop> {
-    let group = a11y::FocusGroup::Menu;
+    let group = a11y::FocusGroup::AccountSwitcher;
     let mut stops = Vec::new();
     for slot in view.others {
         let label = if slot.label.is_empty() {
@@ -4575,6 +4578,41 @@ mod tests {
                 "account-log-out",
                 "account-quit",
             ]
+        );
+        // The combined registry the shell rebuilds on the
+        // connect destination with the switcher open: the
+        // connect stops stand registered behind it, yet
+        // Tab walks the switcher rows only, wrapping
+        // inside them, so no connect control behind the
+        // switcher is reachable while it stands.
+        let mut combined = a11y::FocusRegistry::new();
+        for stop in connect_focus_stops(&failed, &strings) {
+            combined.register(stop.entry).expect("valid connect stop");
+        }
+        for stop in account_focus_stops(&switcher, &strings) {
+            combined.register(stop.entry).expect("valid account stop");
+        }
+        assert!(combined.is_trapped());
+        assert_eq!(
+            combined.ordered_ids(),
+            [
+                "account-switch-gpui-2",
+                "account-my-profile",
+                "account-manage",
+                "account-add",
+                "account-log-out",
+                "account-quit",
+            ]
+        );
+        assert_eq!(
+            combined.next(Some("account-quit")).map(|e| e.id.as_str()),
+            Some("account-switch-gpui-2"),
+            "the trap wraps inside the switcher"
+        );
+        assert_eq!(
+            combined.next(Some("connect-accounts")).map(|e| e.id.as_str()),
+            Some("account-switch-gpui-2"),
+            "focus left on the connect pill lands on the first switcher row"
         );
     }
 

@@ -1367,7 +1367,7 @@ Main and staging are never touched. PR #624 stays draft.
   `headless-shots` under `-D warnings`, 438 tests passed
   with and without `headless-shots` (1 ignored capture),
   and the capture re-ran all 48 shots painted with
-  `missing_tiles=0` on every shot. Before proof for the
+    `missing_tiles=0` on every shot. Before proof for the
   search gap: a probe test tapping the standing kind
   chip failed on the base (`left: Media, right: All`)
   and the shipped test covers the toggle. Still
@@ -1692,7 +1692,7 @@ Main and staging are never touched. PR #624 stays draft.
   still-drake-30601, changed-file sha256 verified
   identical local versus box before and after
   formatting): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   467 tests passed in both configurations (1 ignored
   capture with the feature). Still UNVERIFIED: every
   live community wire path against a real linked
@@ -1796,7 +1796,7 @@ Main and staging are never touched. PR #624 stays draft.
   (folk-upstash-137, ethical-lizard-79151, patch
   sha256 verified identical before and after
   formatting): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 465 tests passed in both
   configurations (1 ignored capture with the
   feature), and the headless capture re-ran painted
@@ -1949,7 +1949,7 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical local versus box; the box needed
   pkg-config, fontconfig, xcb, xkbcommon, wayland and
   ssl dev packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   480 tests passed in both configurations (1 ignored
   capture with the feature), two of them new demo and
   live wire tests for the business reads and writes.
@@ -2111,7 +2111,7 @@ Main and staging are never touched. PR #624 stays draft.
   (folk-upstash-138, alive-monkfish-57554, reset to
   the lane base, patch sha256 verified identical
   before applying): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 487 tests passed in both
   configurations (1 ignored capture with the
   feature). Still UNVERIFIED: every batch 17 live
@@ -2223,7 +2223,7 @@ Main and staging are never touched. PR #624 stays draft.
   formatting; the box disk filled mid-gate and two
   stale clone target directories were removed before
   the rerun): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 493 tests passed in both
   configurations (1 ignored capture with the
   feature), six of them new (open routing, stable
@@ -2306,7 +2306,7 @@ Main and staging are never touched. PR #624 stays draft.
   xkbcommon, wayland and ssl dev packages): fmt
   clean, clippy `--all-targets -D warnings` clean
   with and without `headless-shots`, 491 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), four of them new (composer
   Enter rule, header call actions, slot settings
   persistence, update offer comparison). Still
@@ -2380,7 +2380,7 @@ Main and staging are never touched. PR #624 stays draft.
   sha256 verified identical before applying, alsa,
   opus and cmake dev packages installed for the
   voice recorder): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 509 tests passed in both
   configurations (1 ignored capture with the
   feature), every changed file sha256 identical
@@ -2486,7 +2486,7 @@ Main and staging are never touched. PR #624 stays draft.
   dbus, cmake and clang dev packages installed on the
   box): fmt clean, clippy `--all-targets -D warnings`
   clean with and without `headless-shots`, 510 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), one of them a new live wire test
   for the quoted reply, viewers and tallies beside
   the extended demo status test, every changed file
@@ -2594,7 +2594,7 @@ Main and staging are never touched. PR #624 stays draft.
   at `48375ff`, patch gzip sha256 verified identical
   before applying, the dev packages already standing
   on the box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 513 tests passed in both
   configurations (1 ignored capture with the feature),
   every changed file sha256 identical local and box.
@@ -2655,7 +2655,7 @@ Main and staging are never touched. PR #624 stays draft.
   hash-identical): fmt clean (`cargo fmt --all --
   --check`), clippy `--all-targets -D warnings`
   clean with and without `headless-shots`, 514 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), one of them a new live wire
   test for requests, reported, label and history
   beside the extended demo group test. Still
@@ -2750,7 +2750,7 @@ Main and staging are never touched. PR #624 stays draft.
   needed pkg-config, fontconfig, xcb, xkbcommon with
   its x11 part, wayland, ssl, alsa, opus and cmake
   dev packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 516 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both). Still
@@ -2791,7 +2791,7 @@ Main and staging are never touched. PR #624 stays draft.
   pkg-config, fontconfig, xcb, xkbcommon with its x11
   part, wayland, ssl, alsa, opus and cmake dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   513 tests passed in both configurations (1 ignored
   capture with the feature). Still honestly unwired:
   status-post OS popups (the status event conflates new
@@ -2941,7 +2941,7 @@ Main and staging are never touched. PR #624 stays draft.
   identical local and box after formatting): fmt
   clean, clippy `--all-targets -D warnings` clean
   with and without `headless-shots`, 522 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature, 2 ignored doc tests in both),
   three of them new (the new-post signal
   separation, the About emoji and duration
@@ -3055,7 +3055,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon with its x11 part,
   wayland, ssl, alsa, opus, cmake and dbus dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 522 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), and the
@@ -3106,7 +3106,7 @@ Main and staging are never touched. PR #624 stays draft.
   file sha256 identical local and box, the dev
   packages including dbus already standing on the
   box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 536 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), and the
@@ -3167,7 +3167,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon with its x11 part,
   wayland, ssl, alsa, opus, cmake and dbus dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 538 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), two of
@@ -3231,7 +3231,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon, wayland, ssl, alsa,
   opus, cmake and dbus dev packages installed on
   the box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 537 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), one of
@@ -3727,7 +3727,7 @@ Main and staging are never touched. PR #624 stays draft.
   with and without `headless-shots` and for app
   plus video, gpui-app 554 tests passed in both
   configurations (548 before, 5 video, 1 account;
-  1 ignored capture with the feature, 2 ignored doc
+    1 ignored capture with the feature, 2 ignored doc
   tests), video 20 passed, app 1696 passed with 5
   ignored and no failure (the batch 23 video lane
   flake in `session_starts_empty_after_logout` did
@@ -4096,8 +4096,8 @@ Main and staging are never touched. PR #624 stays draft.
   installed with sudo): fmt clean, clippy
   `--all-targets -D warnings` clean for gpui-app
   with and without `headless-shots`, and 555 tests
-  passed in both configurations (554 before, 1 new;
-  1 ignored capture with the feature, 2 ignored doc
+    passed in both configurations (554 before, 1 new;
+    1 ignored capture with the feature, 2 ignored doc
   tests). Still UNVERIFIED: the
   real GPU atlas on a desktop window across a long
   video (the bound is proven at the slot seam and by
@@ -4439,7 +4439,7 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical local and box before applying,
   dev packages including dbus, cmake and xcb
   installed): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 581 tests passed in both
   configurations (579 before, 2 new: the played
   receipt mapping with the read receipt refused as
@@ -4644,9 +4644,7 @@ Main and staging are never touched. PR #624 stays draft.
     label nodes on every control, Enter and Space
     activation, fields focused by Tab, the crash
     dialog trapping Tab with Escape closing it and
-    focus returning). Recorded deviations: the
-    pairing-failure notice paints the scrubbed server
-    words, not yet the egui humanized error table;
+    focus returning). Recorded deviation:
     settling a pairing failure, ban or QR expiry
     also retires a standing passkey gate so the
     failure paints, where egui leaves its stage
@@ -4665,3 +4663,44 @@ Main and staging are never touched. PR #624 stays draft.
     and keyboard and screen-reader operation in a
     real window; the seam tests prove the stops,
     actions and settlements only.
+  - Independent critic round three (the five-gap fix):
+    the humanized error table moved to the shared
+    `core::error_text` seam keyed by locale key, both
+    shells translating the same key, so the
+    pairing-failure notice speaks the fixed sentence
+    in the shell locale (the error keys joined the
+    core tables from the catalogs, and the calls
+    table's local copy retired into them) while the
+    failed phase keeps the scrubbed server words; the
+    three settles retire the passkey gate uniformly
+    (QR expiry now retires the ceremony slot in the
+    shell and the stage latch in the live adapter, a
+    pairing failure retires the latch, as the ban
+    already did); a start fresh keeps `db.key` while
+    any other slot's archive stands on it, an
+    archive-only slot included; the account switcher
+    traps Tab in its own focus group under a dialog,
+    opens with focus on its first row and returns
+    focus on close, so the connect controls behind it
+    are unreachable while it stands; every crash
+    dismissal runs one close helper that returns
+    focus, the report and auto-dismiss paths
+    included; the older entries' whitespace churn
+    from round two is restored, and the
+    connect-accounts shot joins both schemes with
+    the brand-bar switcher pill standing. Critic
+    gate on the same box (patch gzip sha256 verified
+    identical local and box, formatted files pulled
+    back hash-identical): fmt clean, clippy
+    `--all-targets -D warnings` clean for gpui-app in
+    both configurations and for app, 611 gpui-app
+    tests passed in both configurations (609 before
+    this round; 1 ignored capture with the feature,
+    2 ignored doc tests), 1677 app tests with 5
+    ignored, 275 core tests, and the capture wrote
+    98 PNG with `missing_tiles=0` on every shot.
+    Still UNVERIFIED: the live behaviours above
+    against a real account, and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the stops, actions and
+    settlements only.

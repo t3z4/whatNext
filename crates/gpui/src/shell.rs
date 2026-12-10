@@ -2825,7 +2825,7 @@ impl Shell {
         self.phone_form = phone_form_seed();
         self.pair_code_at = None;
         self.ceremony_slot = passkey::CeremonySlot::default();
-        self.crash = None;
+        let _ = self.close_crash_dialog();
         self.start_error = None;
         self.account_open = false;
         self.focus_registry = FocusRegistry::new();
@@ -2932,7 +2932,7 @@ impl Shell {
                     self.connection = ConnectionState::Online;
                     self.banner_dismissed = false;
                     self.start_error = None;
-                    self.crash = None;
+                    let _ = self.close_crash_dialog();
                     self.pair_code_at = None;
                     self.phone_form.code_shown = false;
                     self.ceremony_slot.retire();
@@ -3028,7 +3028,14 @@ impl Shell {
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.platform.connect.pairing_failed(message.clone());
-                    self.pending_notices.push(message);
+                    // The notice speaks the humanized
+                    // fixed sentence for a known pattern,
+                    // the egui Error arm; the failed phase
+                    // above keeps the scrubbed server
+                    // words, so the status line stays
+                    // specific while the banner stays
+                    // readable in the shell locale.
+                    self.pending_notices.push(humanized_notice(&message, self.locale));
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
@@ -3054,6 +3061,17 @@ impl Shell {
                     let outstanding =
                         self.phone_form.code_shown && self.platform.connect.pair_code.is_none();
                     if self.platform.connect.qr_expired(outstanding) {
+                        // The settle retires a standing
+                        // passkey ceremony with the gate it
+                        // served, the same retire the
+                        // pairing-failure and ban settles
+                        // run, so no stale ceremony answers
+                        // a later gate. A standing or
+                        // outstanding code outlives the QR
+                        // budget above and keeps its
+                        // ceremony with it.
+                        self.ceremony_slot.retire();
+                        self.ceremony_slot.submitted = false;
                         self.pair_code_at = None;
                         self.phone_form.code_shown = false;
                         self.destination = Destination::Connect;
@@ -3916,7 +3934,7 @@ impl Shell {
         if moved && matches!(self.crash, Some((_, true, _))) {
             // The restarted worker is pairing again;
             // its crash dialog has said its piece.
-            self.crash = None;
+            let _ = self.close_crash_dialog();
             return true;
         }
         moved
@@ -13687,7 +13705,7 @@ impl Shell {
         let slot = self.backend.current_account_slot();
         match slot {
             Some(slot) if self.respawn.is_some() => {
-                self.crash = None;
+                let _ = self.close_crash_dialog();
                 self.park_current_session();
                 self.respawn_to(RespawnRequest::Slot(slot));
             }
@@ -13741,7 +13759,7 @@ impl Shell {
                     None => core::crash::bug_issue_url(),
                 };
                 cx.open_url(&url);
-                if let Some((_, _, fingerprint)) = self.crash.take() {
+                if let Some(fingerprint) = self.close_crash_dialog() {
                     // Settle the crash's own bug-log
                     // entry by its fingerprint identity,
                     // dismissed like the indexed crash
@@ -13970,14 +13988,14 @@ impl Shell {
                 self.report_all_bugs(cx);
             }
             ConnectAction::MyProfile => {
-                self.account_open = false;
+                self.close_account_switcher();
                 self.open_profile_editor(None, cx);
             }
             ConnectAction::ManageProfiles => {
                 // The switcher itself is the manage
                 // surface: it stands open with every
                 // stored slot's switch row.
-                self.account_open = true;
+                self.open_account_switcher();
                 cx.notify();
             }
             ConnectAction::AddAccount => {
@@ -13987,7 +14005,7 @@ impl Shell {
                 self.lock_app_now(cx);
             }
             ConnectAction::LogOut => {
-                self.account_open = false;
+                self.close_account_switcher();
                 if self.backend.can_log_out() {
                     // The native confirm, worded as the
                     // egui shell words it; the confirm
@@ -14038,8 +14056,11 @@ impl Shell {
             }
             ConnectAction::ClosePanel => {
                 self.bug_open = false;
-                self.crash = None;
-                self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                if self.close_crash_dialog().is_none() {
+                    // The bug center's own close: focus
+                    // returns where it stood before it.
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
                 cx.notify();
             }
             ConnectAction::FocusBugSearch => {
@@ -14887,14 +14908,13 @@ impl Shell {
         } else if self.menu.is_some() {
             self.close_menu();
         } else if self.crash.is_some() {
-            self.crash = None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            let _ = self.close_crash_dialog();
         } else if self.bug_open {
             self.bug_open = false;
             self.text_target = TextTarget::None;
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.account_open {
-            self.account_open = false;
+            self.close_account_switcher();
         } else if self.camera_capture.is_some() {
             self.camera_capture = None;
             self.camera_timer = None;
@@ -15947,10 +15967,10 @@ impl Shell {
                         24.0,
                     ))
                     .on_click(cx.listener(|shell, _event, _window, cx| {
-                        shell.account_open = !shell.account_open;
                         if shell.account_open {
-                            shell.focus_return = shell.focus_stop.clone();
-                            shell.focus_stop = Some("account-switcher".to_owned());
+                            shell.close_account_switcher();
+                        } else {
+                            shell.open_account_switcher();
                         }
                         cx.notify();
                     })),
@@ -17658,6 +17678,45 @@ impl Shell {
         connect::account_focus_stops(&view, &strings)
     }
 
+    /// Opens the account switcher with keyboard focus
+    /// on its first row, remembering where focus stood
+    /// (the connect pill, the rail avatar's neighbour)
+    /// for the close. Opening an open switcher (its own
+    /// manage row) moves nothing.
+    fn open_account_switcher(&mut self) {
+        if self.account_open {
+            return;
+        }
+        self.account_open = true;
+        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.clone());
+        open_account_focus(&mut self.focus_stop, &mut self.focus_return, first);
+    }
+
+    /// Closes the account switcher, returning focus to
+    /// where it stood before the open when focus still
+    /// stands on a switcher row.
+    fn close_account_switcher(&mut self) {
+        if !self.account_open {
+            return;
+        }
+        self.account_open = false;
+        close_account_focus(&mut self.focus_stop, &mut self.focus_return);
+    }
+
+    /// Closes the crash dialog, the one path every
+    /// dismissal runs (Escape, the close row, report,
+    /// restart, the link landing, the restarted worker
+    /// pairing again, the account reset): focus returns
+    /// to where it stood before the dialog when it
+    /// still stands on a crash stop, never stranding on
+    /// a dead crash row. Returns the crash entry's
+    /// bug-log fingerprint when a dialog stood.
+    fn close_crash_dialog(&mut self) -> Option<String> {
+        let (_, _, fingerprint) = self.crash.take()?;
+        restore_crash_focus(&mut self.focus_stop, &mut self.focus_return);
+        Some(fingerprint)
+    }
+
     /// Fires the standing focus stop's action on the
     /// connect, account-switcher and crash surfaces.
     /// Returns whether a stop claimed the key.
@@ -18217,6 +18276,61 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
         .map(|item| item.id)
 }
 
+/// The notice words for a scrubbed backend error: the
+/// shared humanized table's fixed sentence in the shell
+/// locale when a known pattern stands, else the scrubbed
+/// words themselves, trimmed, the egui `human_error`. The
+/// failed phase keeps the scrubbed server words; only
+/// the notice humanizes.
+fn humanized_notice(message: &str, locale: Locale) -> String {
+    match core::error_text::human_error_key(message) {
+        Some(key) => i18n::t(key, locale).to_owned(),
+        None => message.trim().to_owned(),
+    }
+}
+
+/// Focus on opening the account switcher: the first
+/// switcher row takes it, and where focus stood (the
+/// connect pill the Enter landed on, the rail) is
+/// remembered for the close, unless focus already
+/// stands on a switcher row, whose stale id is no
+/// return address.
+fn open_account_focus(
+    focus_stop: &mut Option<String>,
+    focus_return: &mut Option<String>,
+    first: Option<String>,
+) {
+    if !focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
+        *focus_return = focus_stop.clone();
+    }
+    if first.is_some() {
+        *focus_stop = first;
+    }
+}
+
+/// Focus on closing the account switcher: back to
+/// where it stood before the open, when it still
+/// stands on a switcher row. Focus that moved
+/// elsewhere while the switcher stood (a dialog over
+/// it) is never stolen back.
+fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+    if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
+        *focus_stop = focus_return.take();
+    }
+}
+
+/// Focus on closing the crash dialog, every dismissal
+/// path through the one helper: back to where it
+/// stood before the dialog, when it still stands on a
+/// crash stop, so no close strands focus on a dead
+/// crash row. With no return address focus clears and
+/// the next Tab lands on the first standing stop.
+fn restore_crash_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+    if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("crash-")) {
+        *focus_stop = focus_return.take();
+    }
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -18329,7 +18443,12 @@ fn focus_entries(
         entries.push(FocusEntry::new("media-attach", "Attach", FocusGroup::Menu, 1));
     }
     if account_open {
-        entries.push(FocusEntry::new("account-switcher", "Account", FocusGroup::Menu, 2));
+        entries.push(FocusEntry::new(
+            "account-switcher",
+            "Account",
+            FocusGroup::AccountSwitcher,
+            2,
+        ));
     }
     if modal_overlay_open {
         entries.push(FocusEntry::new("media-picker", "Picker", FocusGroup::Dialog, 0));
@@ -19003,6 +19122,76 @@ mod tests {
         }
         assert!(trapped.is_trapped());
         assert_eq!(trapped.ordered_ids(), ["shell-dialog"]);
+    }
+
+    #[test]
+    fn humanized_notice_speaks_the_fixed_sentence_in_both_locales() {
+        // A refused pairing code (401) and a timeout
+        // humanize through the shared table, English and
+        // Indonesian, never painting the server words in
+        // the notice.
+        assert_eq!(
+            humanized_notice("pairing refused: 401", Locale::En),
+            "WhatsApp refused that action for this account."
+        );
+        assert_eq!(
+            humanized_notice("pairing refused: 401", Locale::Id),
+            "WhatsApp menolak tindakan tersebut untuk akun ini."
+        );
+        assert_eq!(
+            humanized_notice("dial timed out", Locale::En),
+            "The connection had a problem. Check your internet and try again."
+        );
+        assert_eq!(
+            humanized_notice("dial timed out", Locale::Id),
+            "Koneksi bermasalah. Periksa internet Anda dan coba lagi."
+        );
+        // No known pattern: the scrubbed words stand,
+        // trimmed, specific over generic.
+        assert_eq!(
+            humanized_notice("  pairing refused by the server  ", Locale::En),
+            "pairing refused by the server"
+        );
+    }
+
+    #[test]
+    fn account_and_crash_focus_return_on_every_close() {
+        // Opened by Enter on the connect pill: focus
+        // lands on the first switcher row, so the next
+        // Enter fires that row, and closing returns to
+        // the pill.
+        let mut stop = Some("connect-accounts".to_owned());
+        let mut back = None;
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".to_owned()));
+        assert_eq!(stop.as_deref(), Some("account-switch-gpui-2"));
+        assert_eq!(back.as_deref(), Some("connect-accounts"));
+        close_account_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("connect-accounts"));
+        assert_eq!(back, None);
+        // Focus that moved elsewhere while the switcher
+        // stood is not stolen on close.
+        let mut stop = Some("shell-dialog".to_owned());
+        let mut back = Some("nav-chats".to_owned());
+        close_account_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("shell-dialog"));
+        // The crash helper restores from any crash stop
+        // and clears with no return address, never
+        // stranding on the dead crash row.
+        let mut stop = Some("crash-close".to_owned());
+        let mut back = Some("connect-help".to_owned());
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("connect-help"));
+        let mut stop = Some("crash-report".to_owned());
+        let mut back = None;
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop, None);
+        // Focus off the crash stops (the switcher opened
+        // over it) survives the auto-dismiss.
+        let mut stop = Some("account-quit".to_owned());
+        let mut back = Some("nav-profile".to_owned());
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("account-quit"));
+        assert_eq!(back.as_deref(), Some("nav-profile"));
     }
 
     #[test]

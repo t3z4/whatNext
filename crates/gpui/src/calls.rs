@@ -206,7 +206,6 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
     ("call.admit", "Admit"),
-    ("call.already_in_progress", "A call is already in progress."),
     ("call.answered_elsewhere", "Answered on another device"),
     ("call.copy_link", "Copy link"),
     ("call.create_link", "Create a call link"),
@@ -266,7 +265,6 @@ pub const EN: &[(&str, &str)] = &[
 /// same keys in the same order.
 pub const ID: &[(&str, &str)] = &[
     ("call.admit", "Izinkan masuk"),
-    ("call.already_in_progress", "Panggilan sedang berlangsung."),
     ("call.answered_elsewhere", "Dijawab di perangkat lain"),
     ("call.copy_link", "Salin tautan"),
     ("call.create_link", "Buat tautan panggilan"),

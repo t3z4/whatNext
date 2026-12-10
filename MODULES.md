@@ -24,7 +24,7 @@ never imports another feature module.
 
 | Layer | Crate / area | May depend on |
 |---|---|---|
-| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update, `countries` dial table) | nothing in the workspace |
+| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update, `countries` dial table, `error_text` humanized error table) | nothing in the workspace |
 | 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |

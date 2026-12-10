@@ -1803,6 +1803,13 @@ impl LiveBackend {
                 // never unsettle the link.
                 if self.account.is_none() {
                     self.qr = None;
+                    // The settle retires a standing
+                    // passkey gate's latch with it, the
+                    // same retire the ban and QR-expiry
+                    // settles run, so no stale assertion
+                    // or confirmation can answer a later
+                    // gate.
+                    self.passkey_stage = None;
                     self.pending
                         .push(PortEvent::PairingFailed(core::crash::scrub_for_display(&message)));
                 }
@@ -3285,6 +3292,11 @@ impl LiveBackend {
             }
             WireEvent::QrExpired => {
                 self.qr = None;
+                // The expiry settle retires a standing
+                // passkey gate's latch, as the ban
+                // settle below does, so the three
+                // settles retire the gate uniformly.
+                self.passkey_stage = None;
                 self.pending.push(PortEvent::QrExpired);
             }
             WireEvent::TemporaryBan { code } => {
@@ -10482,6 +10494,24 @@ mod tests {
         assert!(live.drain_events().contains(&PortEvent::TemporaryBan { code: 401 }));
         live.apply_wire_event(WireEvent::QrExpired);
         assert!(live.drain_events().contains(&PortEvent::QrExpired));
+        // Every settle retires a standing passkey gate's
+        // latch: QR expiry with the gate standing, and a
+        // pairing failure answering while it stands.
+        live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
+        let _ = live.drain_events();
+        assert_eq!(live.passkey_stage, Some(PasskeyLatch::AwaitingAssertion));
+        live.apply_wire_event(WireEvent::QrExpired);
+        assert_eq!(live.passkey_stage, None, "QR expiry retires the gate latch");
+        let _ = live.drain_events();
+        live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
+        let _ = live.drain_events();
+        assert_eq!(live.passkey_stage, Some(PasskeyLatch::AwaitingAssertion));
+        live.apply_wire_event(WireEvent::Error { message: "pairing refused".to_owned() });
+        assert_eq!(live.passkey_stage, None, "the pairing failure retires the gate latch");
+        assert!(
+            live.drain_events().iter().any(|event| matches!(event, PortEvent::PairingFailed(_))),
+            "the failure still forwards"
+        );
         // Linked: a wire error settles its action and
         // never forwards as a pairing failure.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });

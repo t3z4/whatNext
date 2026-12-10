@@ -9,6 +9,8 @@
 //! - [`credentials`], [`update`], [`crash`], [`debug`], [`error_report`], [`rich`],
 //!   credential storage, self-update checks, crash reports, debug
 //!   bundles and rich-text parsing.
+//! - [`error_text`], the humanized backend-error table both shells
+//!   translate by key.
 //! - [`net`], the shared public-address validation every remote
 //!   fetch (GIF media) runs before connecting.
 //!
@@ -23,6 +25,7 @@ pub mod crash;
 pub mod credentials;
 pub mod debug;
 pub mod error_report;
+pub mod error_text;
 pub mod filter;
 pub mod lockcode;
 pub mod model;

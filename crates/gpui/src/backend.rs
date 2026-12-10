@@ -1517,11 +1517,15 @@ pub fn clear_registry_label(text: &str, slot: &str) -> String {
 
 /// Whether a database outside `slot` stands under
 /// `data_dir`: the egui first slot's top-level archive,
-/// or any other slot's session store (the egui slots
-/// and this binary's other slots alike). Every database
-/// in the shared directory encrypts under the one
-/// `db.key`, so its presence decides whether a start
-/// fresh may set the key aside with this slot's stores.
+/// or any other slot's session store or archive (the
+/// egui slots and this binary's other slots alike; an
+/// added slot keeps its archive beside its session
+/// store, the egui `archive_path_for`, so an
+/// archive-only slot still stands on the key). Every
+/// database in the shared directory encrypts under the
+/// one `db.key`, so its presence decides whether a
+/// start fresh may set the key aside with this slot's
+/// stores.
 #[must_use]
 pub fn other_database_stands(data_dir: &std::path::Path, slot: &str) -> bool {
     fn present(path: &std::path::Path) -> bool {
@@ -1534,7 +1538,9 @@ pub fn other_database_stands(data_dir: &std::path::Path, slot: &str) -> bool {
         return false;
     };
     entries.flatten().any(|entry| {
-        entry.file_name().to_str() != Some(slot) && present(&entry.path().join("session.db"))
+        entry.file_name().to_str() != Some(slot)
+            && (present(&entry.path().join("session.db"))
+                || present(&entry.path().join("archive.db")))
     })
 }
 
@@ -7398,6 +7404,17 @@ mod tests {
         let backup = move_stranded_gpui_slot(&dir, "gpui").unwrap();
         assert!(backup.join("db.key").is_file());
         assert!(!dir.join("db.key").exists());
+        // An archive-only other slot (no session store)
+        // still stands on the shared key: moving the key
+        // would orphan its archive, so the key stays.
+        std::fs::write(dir.join("db.key"), b"key").unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        let archive_only = dir.join("accounts").join("account-2");
+        std::fs::create_dir_all(&archive_only).unwrap();
+        std::fs::write(archive_only.join("archive.db"), b"x").unwrap();
+        assert!(other_database_stands(&dir, "gpui"), "the archive-only slot stands");
+        let files = stranded_gpui_files(&dir, "gpui");
+        assert!(!files.iter().any(|f| f.ends_with("db.key")), "the key stays for it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -4157,6 +4157,18 @@ mod tests {
         assert!(outstanding.qr_received("payload".to_owned()));
         assert!(!outstanding.qr_expired(true), "an outstanding request outlives it too");
         assert_eq!(outstanding.phase, ConnectPhase::WaitingQr);
+        // QR expiry with the passkey gate standing settles
+        // failed and retires the gate stage, the uniform
+        // settle the shell pairs with retiring the
+        // ceremony slot.
+        let mut gated = ConnectState::default();
+        assert!(gated.passkey_required("{}".to_owned()));
+        assert!(gated.passkey.is_some());
+        assert!(gated.qr_expired(false));
+        assert_eq!(gated.passkey, None, "the gate stage retires with the settle");
+        assert!(
+            matches!(gated.phase, ConnectPhase::Failed(message) if message.contains("QR code expired"))
+        );
     }
 
     #[test]

@@ -54,8 +54,8 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 96 shots, the shell in both schemes on desktop
-//! and mobile, 35 module surfaces in both schemes, and the
+//! report: 98 shots, the shell in both schemes on desktop
+//! and mobile, 36 module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen again in
 //! Indonesian in both
 //! schemes at the same 440 pt panel framing (chat list,
@@ -1104,6 +1104,7 @@ mod driver {
         Connect,
         ConnectCode,
         ConnectPasskey,
+        ConnectAccounts,
         CrashDialog,
         InfoDock,
         InfoDockMedia,
@@ -1123,7 +1124,7 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 35] = [
+        const ALL: [(Self, &'static str, f32); 36] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1143,6 +1144,7 @@ mod driver {
             (Self::Connect, "connect", 1440.0),
             (Self::ConnectCode, "connect-code", 1440.0),
             (Self::ConnectPasskey, "connect-passkey", 1440.0),
+            (Self::ConnectAccounts, "connect-accounts", 1440.0),
             (Self::CrashDialog, "crash-dialog", 1000.0),
             (Self::InfoDock, "info-dock", info_dock::WIDTH),
             (Self::InfoDockMedia, "info-dock-media", info_dock::WIDTH),
@@ -2299,7 +2301,10 @@ mod driver {
                     };
                     business::render(&props, cx, ignore_business).into_any_element()
                 }
-                ShotKind::Connect | ShotKind::ConnectCode | ShotKind::ConnectPasskey => {
+                ShotKind::Connect
+                | ShotKind::ConnectCode
+                | ShotKind::ConnectPasskey
+                | ShotKind::ConnectAccounts => {
                     let strings = match self.locale {
                         Locale::Id => ConnectStrings::indonesian(),
                         Locale::En => ConnectStrings::default(),
@@ -2312,7 +2317,12 @@ mod driver {
                         start_error: None,
                         demo: true,
                         can_go_back: true,
-                        has_other_accounts: false,
+                        // The connect-accounts shot stands
+                        // the brand-bar switcher pill the
+                        // way a live shell with another
+                        // stored account paints it, so the
+                        // surface carries visual proof.
+                        has_other_accounts: self.kind == ShotKind::ConnectAccounts,
                         window_width: 1440.0,
                     };
                     connect::connect_screen(theme, &view, &strings, cx, ignore_connect)
@@ -2456,7 +2466,7 @@ mod driver {
     /// English pair instead of resting on catalog tests
     /// alone. Writes one PNG per shot into `out_dir` and
     /// returns the measured report for each: 4 shell shots,
-    /// 35 surfaces times 2 schemes, and 11 Indonesian
+    /// 36 surfaces times 2 schemes, and 11 Indonesian
     /// surfaces times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
@@ -2523,7 +2533,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 96);
+        assert_eq!(reports.len(), 98);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

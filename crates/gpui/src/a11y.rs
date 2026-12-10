@@ -873,6 +873,12 @@ pub enum FocusGroup {
     Settings,
     /// Open menu or popover.
     Menu,
+    /// Open account switcher. Trapped while present,
+    /// under a dialog: the switcher stands over the
+    /// connect screen and the rail alike, so Tab walks
+    /// its rows only and never the controls behind it,
+    /// while a modal dialog over it still wins.
+    AccountSwitcher,
     /// Open modal dialog. Trapped while present.
     Dialog,
 }
@@ -1001,20 +1007,29 @@ impl FocusRegistry {
         }
     }
 
+    /// The group trapping traversal, when one stands: a
+    /// modal dialog first, then the account switcher
+    /// under it. Either makes the rest of the window
+    /// inert for Tab while it stands open.
+    fn trap_group(&self) -> Option<FocusGroup> {
+        [FocusGroup::Dialog, FocusGroup::AccountSwitcher]
+            .into_iter()
+            .find(|group| self.entries.iter().any(|e| e.group == *group && e.is_reachable()))
+    }
+
     /// Reachable stops in Tab order: group, then order, then
-    /// registration. When a dialog group has reachable stops it
-    /// traps: only dialog stops are returned, because a modal
+    /// registration. When a trapping group has reachable
+    /// stops only its stops are returned, because a modal
     /// makes the rest of the window inert.
     #[must_use]
     pub fn ordered(&self) -> Vec<&FocusEntry> {
-        let trapped =
-            self.entries.iter().any(|e| e.group == FocusGroup::Dialog && e.is_reachable());
+        let trap = self.trap_group();
         let mut stops: Vec<(usize, &FocusEntry)> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, e)| e.is_reachable())
-            .filter(|(_, e)| !trapped || e.group == FocusGroup::Dialog)
+            .filter(|(_, e)| trap.is_none_or(|group| e.group == group))
             .collect();
         stops.sort_by(|(ai, a), (bi, b)| (a.group, a.order, ai).cmp(&(b.group, b.order, bi)));
         stops.into_iter().map(|(_, e)| e).collect()
@@ -1073,7 +1088,7 @@ impl FocusRegistry {
     /// Whether a modal trap is currently in force.
     #[must_use]
     pub fn is_trapped(&self) -> bool {
-        self.entries.iter().any(|e| e.group == FocusGroup::Dialog && e.is_reachable())
+        self.trap_group().is_some()
     }
 
     /// Registered stop count, reachable or not.
@@ -1673,6 +1688,27 @@ mod tests {
         assert_eq!(registry.clear_group(FocusGroup::Dialog), 2);
         assert!(!registry.is_trapped());
         assert_eq!(registry.first().map(|e| e.id.as_str()), Some("rail-chats"));
+
+        // The account switcher traps under a dialog: its
+        // rows alone walk while it stands over the connect
+        // screen, and a dialog over it wins the trap.
+        registry
+            .register(FocusEntry::new(
+                "account-switch-gpui-2",
+                "Work",
+                FocusGroup::AccountSwitcher,
+                0,
+            ))
+            .expect("valid entry");
+        registry
+            .register(FocusEntry::new("account-quit", "Quit", FocusGroup::AccountSwitcher, 1))
+            .expect("valid entry");
+        assert!(registry.is_trapped());
+        assert_eq!(registry.ordered_ids(), vec!["account-switch-gpui-2", "account-quit"]);
+        registry
+            .register(FocusEntry::new("crash-close", "Close", FocusGroup::Dialog, 0))
+            .expect("valid entry");
+        assert_eq!(registry.ordered_ids(), vec!["crash-close"], "the dialog trap wins");
     }
 
     #[test]
