@@ -607,7 +607,7 @@ fn contact_sections<T: 'static>(
             props,
             RowSpec::toggle(
                 "info-mute",
-                if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+                "\u{266a}",
                 "Mute notifications",
                 props.chat.muted,
                 InfoAction::ToggleMute,
@@ -672,7 +672,7 @@ fn group_sections<T: 'static>(
             props,
             RowSpec::nav(
                 "info-notifications",
-                if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+                "\u{266a}",
                 "Notification settings",
                 InfoSubpage::Notifications,
             ),
@@ -1034,7 +1034,7 @@ fn notifications_body<T: 'static>(
         props,
         RowSpec::toggle(
             "info-mute",
-            if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+            "\u{266a}",
             "Mute notifications",
             props.chat.muted,
             InfoAction::ToggleMute,

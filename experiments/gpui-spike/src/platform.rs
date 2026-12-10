@@ -1198,7 +1198,7 @@ pub fn compose_popup(
 
 /// Localized summary lines the popup planner needs, injected
 /// by the shell from its locale table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct NotificationStrings<'a> {
     /// The generic body: "New message".
     pub new_message: &'a str,
