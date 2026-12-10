@@ -4055,3 +4055,48 @@ Main and staging are never touched. PR #624 stays draft.
   paint on a real desktop window. The batch 25
   atlas, asset-cache and Indonesian shots lanes are
   not in this tree.
+
+- Batch 26 GIF tile loop lane (branch
+  `feat/gpui-gifloop26`, base `d05654a`): a GIF
+  loops inside its conversation tile, the egui
+  stream rule carried over whole. The first visible
+  GIF in stream order owns the one tile player
+  (`gif_tile_candidate` over the list's own
+  `item_is_above_viewport` and
+  `item_is_below_viewport` queries, so an unmeasured
+  or offscreen GIF never owns it), the rest keep
+  their posters, and the presented frame paints
+  over the poster with the GIF badge standing and
+  the play disc and duration covered, exactly the
+  egui paint. The backend gives a GIF as a video
+  source, so the tile rides the existing
+  `VideoStage` over the shared video player: it
+  plays on sight and wraps at the end under
+  animated autoplay (`pump_loop`), holds its first
+  or last frame with autoplay off, and asks for its
+  moving picture once, silently, when it stands on
+  its poster. Only a visible tile ticks: the 33ms
+  pump stops whole when the tile leaves the
+  viewport, the viewer opens, a settled frame
+  stands under autoplay off, or the stream fails,
+  and the live poll cadence arms it when a GIF
+  scrolls into view. Replaced frames are retired
+  and evicted from the sprite atlas through
+  `App::drop_image` on the tick that presents their
+  successor, in the tile, conversation viewer and
+  status timers alike, and dropping the tile stage
+  evicts every frame it holds, so a looping tile
+  holds one atlas entry, not one per frame. A
+  view-once GIF is never the candidate and never
+  fetched: its row stands sealed as ever. Seam
+  tests cover the candidate choice with view-once
+  and offscreen exclusion, the loop restart rule,
+  the pump standing rule, and the fetch-once rule.
+  Still UNVERIFIED: a live GIF looping in a real
+  window against a linked account, the frame
+  cadence and atlas eviction on a real GPU, the
+  scroll-in arm timing, a demo-session GIF tile
+  (no poll cadence stands in demo, and the egui
+  demo route does not animate the tile either),
+  and GIF looping inside the opened viewer, which
+  still stands on the transport.

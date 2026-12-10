@@ -11,6 +11,11 @@
 //! starts paused on its first frame, the egui rule: the
 //! poster paints until that frame presents, then the
 //! frame replaces it and the transport offers play.
+//! The same stage loops a GIF in its conversation tile:
+//! the shell starts it on the first visible GIF, pumps
+//! it with [`VideoStage::pump_loop`], and drops it when
+//! the tile leaves the viewport or the viewer opens,
+//! the egui stream's one-player rule.
 //!
 //! Frames cross into GPUI as decoded pixels: the decoder
 //! hands RGBA, GPUI's [`RenderImage`] carries BGRA, so
@@ -18,7 +23,12 @@
 //! frame and the result rides an
 //! [`ImageSource::Render`]. A fresh `RenderImage` is
 //! built only when the presented frame's timestamp
-//! changes, never per repaint.
+//! changes, never per repaint. The frame it replaces
+//! is retired, not forgotten: the caller drains
+//! [`VideoStage::take_retired`] each tick and evicts
+//! those images from the sprite atlas through
+//! `App::drop_image`, so a looping tile holds one
+//! atlas entry, never one per presented frame.
 //!
 //! The transport is the egui bar rule for rule: a 40pt
 //! black-alpha bar inside the stage's bottom edge, the
@@ -112,6 +122,10 @@ pub struct VideoStage {
     /// when the frame's timestamp changes.
     frame: Option<Arc<RenderImage>>,
     frame_pts_bits: Option<u64>,
+    /// Presented frames the current one replaced, in
+    /// presentation order, waiting for the caller to
+    /// evict them from the sprite atlas.
+    retired: Vec<Arc<RenderImage>>,
     /// The viewer froze playback (hold, menu, viewers
     /// sheet, reply focus): resume on release only when
     /// the freeze, not the user, paused it.
@@ -130,7 +144,14 @@ impl VideoStage {
         // stage's own key is the caller's item id, so the
         // numeric slot rests unused here.
         let player = video::VideoPlayer::start(0, source, info);
-        Self { key, player, frame: None, frame_pts_bits: None, viewer_paused: false }
+        Self {
+            key,
+            player,
+            frame: None,
+            frame_pts_bits: None,
+            retired: Vec::new(),
+            viewer_paused: false,
+        }
     }
 
     /// The item this stage shows.
@@ -152,8 +173,73 @@ impl VideoStage {
             return changed;
         }
         self.frame_pts_bits = Some(pts_bits);
-        self.frame = frame_source(frame.width, frame.height, &frame.rgba);
+        let next = frame_source(frame.width, frame.height, &frame.rgba);
+        if let Some(old) = std::mem::replace(&mut self.frame, next) {
+            self.retired.push(old);
+        }
         true
+    }
+
+    /// Advances the player as a looping GIF tile: the
+    /// egui stream pump, where an ended GIF starts over
+    /// at once while animated autoplay stands, and
+    /// stays on its last frame with autoplay off. The
+    /// restart seeks to zero, so the next tick presents
+    /// the first frame again; the last frame paints
+    /// until it lands, never a poster flash.
+    pub fn pump_loop(&mut self, autoplay: bool) -> bool {
+        let changed = self.pump();
+        if gif_loop_restart(self.player.ended, autoplay) {
+            self.player.play();
+            return true;
+        }
+        changed
+    }
+
+    /// Starts playback from the presented frame, the
+    /// GIF tile's autoplay on sight.
+    pub fn play(&mut self) {
+        self.player.play();
+    }
+
+    /// Pauses on the presented frame: animated
+    /// autoplay switched off under a looping tile.
+    pub fn pause(&mut self) {
+        self.player.pause();
+    }
+
+    /// The player is running.
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        self.player.is_playing()
+    }
+
+    /// The stream presented its last frame.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.player.ended
+    }
+
+    /// The replaced frames waiting for atlas eviction.
+    /// The caller drops each through `App::drop_image`
+    /// on the same tick that presented its successor,
+    /// which bounds the atlas to the current frame
+    /// plus one tick of retirees.
+    pub fn take_retired(&mut self) -> Vec<Arc<RenderImage>> {
+        std::mem::take(&mut self.retired)
+    }
+
+    /// Every frame this stage still holds, current and
+    /// retired, for atlas eviction when the stage
+    /// itself drops: closing a tile or viewer leaves
+    /// no frame behind in the atlas.
+    pub fn take_frames(&mut self) -> Vec<Arc<RenderImage>> {
+        let mut frames = self.take_retired();
+        if let Some(frame) = self.frame.take() {
+            frames.push(frame);
+        }
+        self.frame_pts_bits = None;
+        frames
     }
 
     /// The presented frame's pixels, once one presents.
@@ -231,6 +317,15 @@ impl VideoStage {
             self.player.play();
         }
     }
+}
+
+/// Whether an ended GIF starts over: only under
+/// animated autoplay, the egui stream and viewer rule.
+/// With autoplay off the tile holds its last frame and
+/// the viewer offers the transport instead.
+#[must_use]
+pub fn gif_loop_restart(ended: bool, autoplay: bool) -> bool {
+    ended && autoplay
 }
 
 /// One decoded RGBA frame as GPUI pixels: channels swap
@@ -576,6 +671,14 @@ mod tests {
         assert_eq!(pixels, vec![30, 20, 10, 255, 3, 2, 1, 128]);
         assert!(frame_source(2, 1, &[0; 7]).is_none());
         assert!(frame_source(1, 1, &[255, 0, 0, 255]).is_some());
+    }
+
+    #[test]
+    fn a_gif_restarts_only_at_the_end_under_autoplay() {
+        assert!(gif_loop_restart(true, true), "the loop wraps");
+        assert!(!gif_loop_restart(true, false), "autoplay off holds the last frame");
+        assert!(!gif_loop_restart(false, true), "mid-stream never restarts");
+        assert!(!gif_loop_restart(false, false));
     }
 
     #[test]
