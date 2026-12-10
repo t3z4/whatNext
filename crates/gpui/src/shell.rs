@@ -517,6 +517,15 @@ fn releases_url() -> String {
 /// payload that vanished (expired, logged out) retires
 /// the painted code back to the waiting phase rather
 /// than leaving a dead matrix scannable-looking.
+/// The relink respawn decision, pure for its test: fire
+/// only behind a logout that is waiting, once the old
+/// run has ended, and only with a host factory. A run
+/// that ended without a logout (the supervisor gave up)
+/// never respawns here; its failure state stands.
+fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
+    awaiting && session_ended && has_factory
+}
+
 fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) -> bool {
     if !state.phase.is_pairing() || state.passkey.is_some() {
         return false;
@@ -1385,11 +1394,33 @@ struct PendingOutgoingCall {
 // Entity
 // ---------------------------------------------------------------------------
 
+/// Spawns a fresh backend session for relinking after a
+/// log out: the host's own spawn (the same slot, archive
+/// and settings document, prepared fresh), handed back
+/// as a port the shell connects at once. The shell never
+/// spawns a session itself; without a factory a logged
+/// out shell names the state and relinking waits for a
+/// fresh launch, the demo standing.
+pub type BackendFactory = Box<dyn FnMut() -> Box<dyn BackendPort>>;
+
 /// The shell view entity. Construct with [`Shell::new`] inside
 /// `cx.new`; it creates and subscribes to the composer entity
 /// itself, so the caller only keeps the window's root handle.
 pub struct Shell {
     backend: Box<dyn BackendPort>,
+    /// The host's respawn factory for relinking after a
+    /// log out; `None` in demo, where no session ends.
+    respawn: Option<BackendFactory>,
+    /// A `LoggedOut` landed and the fresh session waits
+    /// on the old run actually ending (its event channel
+    /// closing), the egui teardown order. Cleared by the
+    /// respawn itself, so one logout respawns once.
+    awaiting_respawn: bool,
+    /// The composer entity still holds the ended
+    /// account's draft text; the next render syncs it
+    /// from the fresh snapshot (the drain that respawns
+    /// has no context to update the entity with).
+    composer_reset_pending: bool,
     mode: ShellMode,
     /// The render snapshot, rebuilt from the port whenever
     /// drained events say the backend moved, with shell-local
@@ -1778,15 +1809,20 @@ impl Shell {
     /// default launch is [`Shell::live`]; demo data is never
     /// the final source a plain launch paints.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo)
+        Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo, None)
     }
 
     /// The live shell over a real backend session (or the
     /// fake, which speaks the same contract). Starts on the
     /// connect screen with no chat open; the linked event
     /// moves it to the chat list.
-    pub fn live(window: &mut Window, cx: &mut Context<Self>, backend: LiveBackend) -> Self {
-        Self::with_backend(window, cx, Box::new(backend), ShellMode::Live)
+    pub fn live(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        backend: LiveBackend,
+        respawn: BackendFactory,
+    ) -> Self {
+        Self::with_backend(window, cx, Box::new(backend), ShellMode::Live, Some(respawn))
     }
 
     /// A shell over any port implementation. The backend is
@@ -1797,6 +1833,7 @@ impl Shell {
         cx: &mut Context<Self>,
         mut backend: Box<dyn BackendPort>,
         mode: ShellMode,
+        respawn: Option<BackendFactory>,
     ) -> Self {
         let connect_error = backend.connect().err();
         if let Some(error) = &connect_error {
@@ -1858,6 +1895,9 @@ impl Shell {
         let own_photo = photo_source(view.settings.own_photo.as_ref());
         let mut shell = Self {
             backend,
+            respawn,
+            awaiting_respawn: false,
+            composer_reset_pending: false,
             mode,
             view,
             own_photo,
@@ -2261,6 +2301,210 @@ impl Shell {
         self.drain_backend_events();
     }
 
+    /// Whether the relink respawn may fire: a logout is
+    /// waiting on it, the old run has ended, and the host
+    /// gave the shell a factory. One logout respawns
+    /// once, because firing clears the wait; a respawn
+    /// whose connect fails parks on the failed phase
+    /// instead of looping, the egui failed-start rule.
+    fn maybe_respawn(&mut self) -> bool {
+        if !should_respawn(
+            self.awaiting_respawn,
+            self.backend.session_ended(),
+            self.respawn.is_some(),
+        ) {
+            return false;
+        }
+        self.awaiting_respawn = false;
+        // The old spawn drops before the factory runs:
+        // its archive handle and settings document must
+        // be released before the host prepares the slot
+        // fresh (archive removed, lock cleared) and the
+        // new spawn reads them back. The demo backend
+        // stands in for the swap only and never paints.
+        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
+        drop(old);
+        let Some(factory) = &mut self.respawn else {
+            return false;
+        };
+        self.backend = factory();
+        self.reset_account_state();
+        // Pairing starts on its own, the way a first run
+        // does: the connect screen is the plain login
+        // page again, not a panel waiting on a tap.
+        self.platform.connect.restart_pairing();
+        match self.backend.connect() {
+            Ok(()) => {
+                self.connection = ConnectionState::Offline;
+            }
+            Err(error) => {
+                eprintln!("whatNext-gpui: relink connect failed: {error}");
+                self.connection = ConnectionState::Lost(error.to_string());
+                self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
+            }
+        }
+        self.refresh_view();
+        self.refresh_rows(RowsRefresh::Reset);
+        true
+    }
+
+    /// The ended account's shell mirrors, reset whole
+    /// for the fresh session: chats, contacts, settings
+    /// drafts, statuses, channels, communities, calls,
+    /// business, staged files, pickers, overlays, gates
+    /// and every in-flight flag whose settlement belonged
+    /// to the dead run, the egui end-of-session teardown
+    /// in this shell's vocabulary. Device and app state
+    /// stands: window, tray, locale, update standing and
+    /// queued notices are not the account's. The fresh
+    /// backend's own mirror starts empty by construction,
+    /// so nothing of the old account can paint, notify
+    /// or submit under the next link.
+    fn reset_account_state(&mut self) {
+        self.own_photo = None;
+        self.filter = ChatFilter::All;
+        self.search_query.clear();
+        self.search_text.clear();
+        self.deep_link_queue.clear();
+        self.deep_link_gate_raised = false;
+        self.destination = Destination::Connect;
+        self.return_destination = None;
+        self.mobile_page = MobilePage::Panel;
+        self.platform.drawer_open = false;
+        self.open_chat = None;
+        self.chat_list_state = ChatListState::new();
+        self.rows = Rc::new(Vec::new());
+        self.list_state = conversation::new_list_state(0);
+        self.pending_focus = PendingFocus::Shell;
+        self.text_target = TextTarget::None;
+        self.composer_reset_pending = true;
+        // Settings seed from the fresh snapshot: local
+        // preferences the host kept, no account values.
+        let fresh = self.backend.snapshot();
+        self.scheme = scheme_of(fresh.settings.theme);
+        self.settings_state = settings_seed(&fresh);
+        self.settings_search.clear();
+        self.profile_editor = settings_deep::ProfileEditorState::default();
+        self.gradient_editor = None;
+        self.storage_report = None;
+        self.storage_clear_chat = None;
+        self.business_name_save_pending = false;
+        self.status_state = StatusState::new();
+        self.status_staged = None;
+        self.status_timer = None;
+        self.status_video = None;
+        self.status_video_timer = None;
+        self.channels_state = ChannelsState::default();
+        self.channels_favorites.clear();
+        self.channels_follower_muted.clear();
+        self.channels_blocked.clear();
+        self.channel_reactions.clear();
+        self.communities_state = CommunitiesState::default();
+        self.new_chat_state = NewChatState::new();
+        self.search_state = SearchState::new();
+        self.calls_state = CallsState::new();
+        self.calls_cleared_peers.clear();
+        self.pending_outgoing_call = None;
+        self.pending_dial_call = None;
+        self.business_state = BusinessState::default();
+        self.business_browse_chat = None;
+        self.business_dock_hours_expanded = false;
+        self.business_payments = business::PaymentsAvailability::Unavailable(
+            "Payments are not available in this build".to_owned(),
+        );
+        self.pending_business_save = None;
+        self.business_delete = None;
+        self.gallery_state = GalleryState::global();
+        self.picker_state = PickerState::default();
+        self.attach_state = media::AttachState::default();
+        self.media_overlay = None;
+        self.media_focused = None;
+        self.location_state = media::LocationState::default();
+        self.place_results.clear();
+        // A place search still in flight for the ended
+        // account answers under its old sequence and is
+        // dropped as stale.
+        self.place_search_seq += 1;
+        self.contact_state = media::ContactState::default();
+        self.poll_draft = media::PollDraft::default();
+        self.event_draft = media::EventDraft::default();
+        self.staged.clear();
+        self.staged_caption.clear();
+        self.next_staged_id = 1;
+        self.sticker_packs.clear();
+        self.sticker_files.clear();
+        self.sticker_favorites.clear();
+        self.sticker_recents.clear();
+        self.gif_items.clear();
+        self.gif_files.clear();
+        self.gif_recents.clear();
+        self.camera_capture = None;
+        self.camera_timer = None;
+        self.forward_state = media::ForwardState::default();
+        self.connection = ConnectionState::Offline;
+        self.banner_dismissed = false;
+        self.phone_form = connect::PhoneForm::default();
+        self.ceremony = connect::PasskeyCeremony::default();
+        self.account_open = false;
+        self.focus_registry = FocusRegistry::new();
+        self.focus_stop = Some("nav-chats".to_owned());
+        self.focus_return = None;
+        self.drawer_subpage = InfoSubpage::Root;
+        self.group_subject_draft.clear();
+        self.group_description_draft.clear();
+        self.group_draft_chat = None;
+        self.group_member_search.clear();
+        self.group_member_search_open = false;
+        self.group_members_expanded = false;
+        self.group_share_history = false;
+        self.group_label_draft.clear();
+        self.group_label_draft_chat = None;
+        self.group_label_open = false;
+        self.group_label_pending = false;
+        self.group_remove_member = None;
+        self.disappearing.clear();
+        self.blocked_chats.clear();
+        // The lock went with the logout; no gate stands
+        // over the fresh link.
+        self.gate = None;
+        self.pending_locked_chat = None;
+        self.folder_unlocked = false;
+        self.setup_entry = GateState::new(GatePurpose::App);
+        self.setup_first = None;
+        self.setup_purpose = SetupPurpose::Enable;
+        self.menu = None;
+        self.menu_state = MenuState::new();
+        self.context_menu_state = ContextMenuState::new();
+        self.menu_origin = (0.0, 0.0);
+        self.dialog = None;
+        self.dialog_state = DialogState::new(2);
+        self.pending_open_chat = None;
+        self.toasts = ToastState::new();
+        self.toast_undo = None;
+        self.toast_timer = None;
+        self.emoji_open = false;
+        self.channels_emoji_open = false;
+        self.channel_create_picture = None;
+        self.pending_channel_create_picture = None;
+        self.community_create_picture = None;
+        self.group_create_picture = None;
+        self.pending_group_create_picture = None;
+        self.pending_emoji = None;
+        self.recording = None;
+        self.recorder = None;
+        self.recording_press_at = None;
+        self.recording_timer = None;
+        self.editing = None;
+        self.voice_speeds.clear();
+        self.voice_player = None;
+        self.voice_wanted = None;
+        self.voice_fetching.clear();
+        self.voice_pending_seek = None;
+        self.voice_bytes.clear();
+        self.voice_timer = None;
+        self.pending_voice_start = None;
+    }
+
     /// Route queued backend events into shell state and
     /// rebuild the snapshot when anything moved. Called once
     /// per frame, on the live poll cadence, and after shell
@@ -2269,6 +2513,12 @@ impl Shell {
     fn drain_backend_events(&mut self) -> bool {
         let events = self.backend.drain_events();
         if events.is_empty() {
+            // The old run may have ended since the drain
+            // that carried its LoggedOut: the relink
+            // respawn stands on this cadence too.
+            if self.maybe_respawn() {
+                return true;
+            }
             // The pairing QR rides no port event: a payload
             // arriving, rotating or expiring moves nothing
             // else, so the sync stands on this cadence too
@@ -2312,7 +2562,11 @@ impl Shell {
                     // forwarded links for the old account
                     // die unread, queued popups and a held
                     // link die with it, and the connect
-                    // gate stands again.
+                    // gate stands again. The fresh session
+                    // for relinking respawns once the old
+                    // run has actually ended, so whatever
+                    // the backend reports behind this event
+                    // still lands first, the egui order.
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
                     self.account_open = false;
@@ -2321,6 +2575,8 @@ impl Shell {
                         self.deep_link_queue.clear();
                         self.platform.on_logout();
                         self.destination = Destination::Connect;
+                        self.pending_notices.push("The device was logged out.".to_owned());
+                        self.awaiting_respawn = self.respawn.is_some();
                     }
                 }
                 BackendEvent::SettingsChanged(settings) => {
@@ -2871,6 +3127,16 @@ impl Shell {
                     }
                 }
             }
+        }
+        if self.maybe_respawn() {
+            // The ended account's mirrors are gone and
+            // the fresh session stands on the connect
+            // screen: nothing from the batch that carried
+            // the logout (notifications, read marks, list
+            // asks) may act under the new session. Queued
+            // notices survive; they are how a failure
+            // reported behind the logout still speaks.
+            return true;
         }
         if mark_open_read {
             if let Some(id) = self.open_chat {
@@ -15831,6 +16097,10 @@ impl Render for Shell {
         if let Some(viewer) = &mut self.gallery_state.viewer {
             viewer.fullscreen = self.window_fullscreen;
         }
+        if self.composer_reset_pending {
+            self.composer_reset_pending = false;
+            self.sync_composer(cx);
+        }
         for notice in std::mem::take(&mut self.pending_notices) {
             self.toast(ToastKind::Info, notice, None, cx);
         }
@@ -16559,6 +16829,21 @@ mod tests {
         assert!((places[0].latitude - -1.2379).abs() < f64::EPSILON);
         assert!(parse_place_results("not json").is_err());
         assert!(parse_place_results("{}").is_err());
+    }
+
+    #[test]
+    fn respawn_fires_once_behind_an_ended_logout_only() {
+        // Waiting on a logout, old run ended, factory in
+        // hand: the one firing case.
+        assert!(should_respawn(true, true, true));
+        // The run is still reporting behind its LoggedOut.
+        assert!(!should_respawn(true, false, true));
+        // A run that ended without a logout (supervisor
+        // gave up) keeps its failure state standing.
+        assert!(!should_respawn(false, true, true));
+        // No factory (demo): the logged-out screen names
+        // the state instead of painting a dead QR slot.
+        assert!(!should_respawn(true, true, false));
     }
 
     #[test]

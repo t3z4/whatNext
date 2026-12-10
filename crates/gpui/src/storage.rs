@@ -165,6 +165,24 @@ fn is_archive_file(name: &str) -> bool {
     matches!(name, "archive.db" | "archive.db-wal" | "archive.db-shm" | "archive.db-journal")
 }
 
+/// Removes the ended session's archive from its slot
+/// before a relink respawn opens a fresh one: logging
+/// out ends the link and the local archive with it, so
+/// the next account never searches the unlinked
+/// account's history, the egui teardown. Only this
+/// slot's archive files go; the session store (the
+/// backend's own sign-in data, already deleted by the
+/// backend on logout) and the settings document stand.
+/// Best effort: a file already gone is success. The
+/// caller gates on a real session, the way egui does:
+/// a fake session never owned an archive and must not
+/// delete one.
+pub fn remove_archive_files(slot_dir: &Path) {
+    for name in ["archive.db", "archive.db-wal", "archive.db-shm", "archive.db-journal"] {
+        let _ = std::fs::remove_file(slot_dir.join(name));
+    }
+}
+
 /// Splits the slot directory into archive bytes and
 /// everything else, walking subdirectories without
 /// following symlinks.
@@ -296,6 +314,25 @@ mod tests {
         std::fs::create_dir_all(root.join("video-cache")).unwrap();
         let roots = StorageRoots { data_dir: root.clone(), slot_dir: slot };
         (root, roots)
+    }
+
+    #[test]
+    fn removing_the_archive_takes_only_the_archive_files() {
+        let (root, roots) = roots("relink");
+        for name in ["archive.db", "archive.db-wal", "archive.db-shm", "archive.db-journal"] {
+            std::fs::write(roots.slot_dir.join(name), b"x").unwrap();
+        }
+        std::fs::write(roots.slot_dir.join("session.db"), b"x").unwrap();
+        std::fs::write(roots.slot_dir.join("settings.json"), b"x").unwrap();
+        remove_archive_files(&roots.slot_dir);
+        for name in ["archive.db", "archive.db-wal", "archive.db-shm", "archive.db-journal"] {
+            assert!(!roots.slot_dir.join(name).exists(), "{name} removed");
+        }
+        assert!(roots.slot_dir.join("session.db").exists());
+        assert!(roots.slot_dir.join("settings.json").exists());
+        // Already gone is success, not an error path.
+        remove_archive_files(&roots.slot_dir);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
