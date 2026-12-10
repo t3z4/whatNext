@@ -7,6 +7,7 @@
 
 use crate::state::{App, Notice, PanelState, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::tokens;
 use backend::BackendCommand;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -68,14 +69,28 @@ pub(crate) fn update_channel_info(app: &mut App, chat_id: u64) {
     // seeded with, not the live metadata: a refresh that
     // landed while the dialog sat open must not turn an
     // untouched field into a change that reverts it.
-    let name = if name == app.panels.channel_edit_seed_name { None } else { Some(name) };
-    let description =
-        if description == app.panels.channel_edit_seed_desc { None } else { Some(description) };
-    if name.is_none() && description.is_none() {
+    let name_changed = name != app.panels.channel_edit_seed_name;
+    let desc_changed = description != app.panels.channel_edit_seed_desc;
+    if !name_changed && !desc_changed {
         return;
     }
     if let Some(jid) = app.live_jid(chat_id) {
-        app.send_backend(BackendCommand::UpdateChannelInfo { jid, name, description });
+        let dispatched = app.send_backend_outcome(BackendCommand::UpdateChannelInfo {
+            jid,
+            name: name_changed.then(|| name.clone()),
+            description: desc_changed.then(|| description.clone()),
+        });
+        if dispatched {
+            // The submitted values are the form's new
+            // baseline: without reseeding, reverting a
+            // field to its pre-save value diffed clean
+            // against the stale seed and the save sent
+            // nothing while the server kept the new
+            // value. A failed dispatch keeps the old
+            // seed, so the same save can be retried.
+            app.panels.channel_edit_seed_name = name;
+            app.panels.channel_edit_seed_desc = description;
+        }
     }
 }
 
@@ -153,7 +168,7 @@ pub(crate) fn draw_channel_admin_section(
         rect.left_top() + egui::vec2(0.0, 14.0),
         egui::Align2::LEFT_CENTER,
         crate::i18n::t("channels.follower_mute"),
-        egui::FontId::proportional(13.0),
+        egui::FontId::proportional(tokens::rich::BODY_SIZE),
         rgb(t.text_primary),
     );
     let switch_rect = egui::Rect::from_min_size(
@@ -168,10 +183,8 @@ pub(crate) fn draw_channel_admin_section(
         switch_rect,
         t,
         meta.follower_muted,
-        resp.id,
-        resp.hovered(),
-        resp.is_pointer_button_down_on(),
-        resp.has_focus(),
+        &resp,
+        &crate::i18n::t("channels.follower_mute"),
     );
     if resp.clicked() {
         picks.follower_mute = Some(!meta.follower_muted);
@@ -179,7 +192,7 @@ pub(crate) fn draw_channel_admin_section(
     ui.add_space(SP_2);
     ui.label(
         RichText::new(crate::i18n::t("channels.edit_title"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_1);
@@ -249,7 +262,7 @@ fn draw_channel_owner_section(
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("channels.admin_title"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_1);
@@ -322,8 +335,11 @@ pub(crate) fn apply_channel_admin_picks(
                     Err(e) => app.shell.notice = Some(Notice::error(e)),
                 },
                 Err(e) => {
-                    app.shell.notice =
-                        Some(Notice::error(format!("Could not read that file: {e}")));
+                    app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                        "channels.photo_read_error",
+                        "error",
+                        &e.to_string(),
+                    )));
                 }
             }
         }

@@ -46,7 +46,11 @@ impl Store {
     /// an unresolved placeholder (a raw identifier or its
     /// masked form) while letting any real title through.
     fn write_chat(conn: &Connection, chat: &LiveChat) -> Result<(), StoreError> {
-        conn.execute(
+        // Cached statement: a first link upserts around a
+        // thousand chats in one burst, and re-parsing this
+        // guard-heavy SQL per row was pure overhead, the
+        // same cost the message write already avoids.
+        let mut stmt = conn.prepare_cached(
         "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(jid) DO UPDATE SET
@@ -81,7 +85,8 @@ impl Store {
                 muted = excluded.muted,
                 mute_until = excluded.mute_until,
                 locked = excluded.locked",
-        params![
+    )?;
+        stmt.execute(params![
             chat.jid,
             chat.title,
             kind_str(chat.kind),
@@ -95,8 +100,7 @@ impl Store {
             i64::from(chat.muted),
             chat.mute_until,
             i64::from(chat.locked),
-        ],
-    )?;
+        ])?;
         Ok(())
     }
 
@@ -267,7 +271,8 @@ impl Store {
              AND messages.sender = chats.preview_sender))"
         ));
         preview_params.push(sender_jid);
-        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
+        conn.prepare_cached(&preview_sql)?
+            .execute(rusqlite::params_from_iter(preview_params.iter()))?;
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
@@ -277,8 +282,9 @@ impl Store {
         // mapping-learned broadcast writes it) must still give
         // way to a real name, and an exact full number can only
         // ever be this sender.
-        let changed = conn.execute(
-            "UPDATE messages SET sender = ?2
+        let changed = conn
+            .prepare_cached(
+                "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
              AND sender IS NOT NULL
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
@@ -287,8 +293,8 @@ impl Store {
                   OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
                       OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
                       OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
-            params![sender_jid, name, formatted],
-        )?;
+            )?
+            .execute(params![sender_jid, name, formatted])?;
         Ok(Some(changed))
     }
 
@@ -309,6 +315,11 @@ impl Store {
         self.note_revision();
         let tx = self.conn.unchecked_transaction()?;
         let messages = tx.execute("DELETE FROM messages WHERE chat_jid = ?1", params![chat_jid])?;
+        // Label associations name this chat and its messages;
+        // they go in the same transaction, or the archive
+        // keeps pointing at rows it no longer holds.
+        tx.execute("DELETE FROM chat_labels WHERE chat_jid = ?1", params![chat_jid])?;
+        tx.execute("DELETE FROM message_labels WHERE chat_jid = ?1", params![chat_jid])?;
         let changed = tx.execute("DELETE FROM chats WHERE jid = ?1", params![chat_jid])?;
         tx.commit()?;
         if messages + changed > 0 {
@@ -324,7 +335,7 @@ impl Store {
     pub fn chats(&self) -> Result<Vec<LiveChat>, StoreError> {
         let mut stmt = self.conn.prepare(
         "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked
-             FROM chats ORDER BY timestamp DESC",
+             FROM chats ORDER BY timestamp DESC, jid ASC",
     )?;
         let rows = stmt.query_map([], |row| {
             Ok(LiveChat {
@@ -382,10 +393,13 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn set_chat_favorite(&self, chat_jid: &str, favorite: bool) -> Result<(), StoreError> {
-        self.conn.execute(
-            "UPDATE chats SET favorite = ?2 WHERE jid = ?1",
-            params![chat_jid, i64::from(favorite)],
-        )?;
+        // The guard keeps a replayed favorite state from
+        // rewriting the row (and its WAL page) when nothing
+        // changed, the same rule the label and quick-reply
+        // upserts below apply.
+        self.conn
+            .prepare_cached("UPDATE chats SET favorite = ?2 WHERE jid = ?1 AND favorite != ?2")?
+            .execute(params![chat_jid, i64::from(favorite)])?;
         Ok(())
     }
 
@@ -423,11 +437,28 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn set_label(&self, label: &backend::LiveLabel) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO labels (id, name, color, predefined_id, list_type) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4, list_type = ?5",
-            params![label.id, label.name, label.color, label.predefined_id, label.list_type],
-        )?;
+        // App-state sync replays the whole label set; the
+        // WHERE guard leaves an unchanged definition
+        // untouched instead of rewriting it on every replay.
+        self.conn
+            .prepare_cached(
+                "INSERT INTO labels (id, name, color, predefined_id, list_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                    color = excluded.color, predefined_id = excluded.predefined_id,
+                    list_type = excluded.list_type
+                 WHERE labels.name IS NOT excluded.name
+                    OR labels.color IS NOT excluded.color
+                    OR labels.predefined_id IS NOT excluded.predefined_id
+                    OR labels.list_type IS NOT excluded.list_type",
+            )?
+            .execute(params![
+                label.id,
+                label.name,
+                label.color,
+                label.predefined_id,
+                label.list_type
+            ])?;
         Ok(())
     }
 
@@ -438,9 +469,15 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn delete_label(&self, label_id: &str) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label_id])?;
-        self.conn.execute("DELETE FROM message_labels WHERE label_id = ?1", params![label_id])?;
-        self.conn.execute("DELETE FROM labels WHERE id = ?1", params![label_id])?;
+        // One transaction: the definition and its
+        // associations go together, so an interrupted
+        // delete cannot leave associations pointing at a
+        // label that no longer exists (or the reverse).
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label_id])?;
+        tx.execute("DELETE FROM message_labels WHERE label_id = ?1", params![label_id])?;
+        tx.execute("DELETE FROM labels WHERE id = ?1", params![label_id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -576,12 +613,25 @@ impl Store {
         // practice; the fallback keeps the write total.
         let keywords_json =
             serde_json::to_string(&reply.keywords).unwrap_or_else(|_| "[]".to_owned());
-        self.conn.execute(
-            "INSERT INTO quick_replies (id, shortcut, message, keywords, count)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET shortcut = ?2, message = ?3, keywords = ?4, count = ?5",
-            params![reply.id, reply.shortcut, reply.message, keywords_json, reply.count],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO quick_replies (id, shortcut, message, keywords, count)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET shortcut = excluded.shortcut,
+                    message = excluded.message, keywords = excluded.keywords,
+                    count = excluded.count
+                 WHERE quick_replies.shortcut IS NOT excluded.shortcut
+                    OR quick_replies.message IS NOT excluded.message
+                    OR quick_replies.keywords IS NOT excluded.keywords
+                    OR quick_replies.count IS NOT excluded.count",
+            )?
+            .execute(params![
+                reply.id,
+                reply.shortcut,
+                reply.message,
+                keywords_json,
+                reply.count
+            ])?;
         Ok(())
     }
 
@@ -603,11 +653,14 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn record_call(&self, record: &backend::CallRecord) -> Result<Option<u64>, StoreError> {
-        let changed = self.conn.execute(
-            "INSERT OR IGNORE INTO calls
+        let changed = self
+            .conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO calls
                 (call_id, chat_jid, video, outgoing, missed, duration_secs, started_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+            )?
+            .execute(params![
                 record.call_id,
                 record.chat_jid,
                 i64::from(record.video),
@@ -615,8 +668,7 @@ impl Store {
                 i64::from(record.missed),
                 i64::from(record.duration_secs),
                 record.started_at,
-            ],
-        )?;
+            ])?;
         if changed == 0 {
             return Ok(None);
         }
@@ -661,9 +713,30 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn export_json(&self) -> Result<String, StoreError> {
         let mut chats_json = Vec::new();
-        for chat in self.chats()? {
+        // Messages can exist without a chat row (history
+        // sync landing before the chat, a late upsert racing
+        // a chat delete). The export is the whole archive,
+        // so those chats export too, with no title invented
+        // for them, instead of their messages vanishing
+        // from the one portable copy.
+        let mut orphan_jids: Vec<String> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT DISTINCT chat_jid FROM messages
+                 WHERE chat_jid NOT IN (SELECT jid FROM chats)
+                 ORDER BY chat_jid",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                orphan_jids.push(row?);
+            }
+        }
+        let mut export_chats: Vec<(String, String)> =
+            self.chats()?.into_iter().map(|chat| (chat.jid, chat.title)).collect();
+        export_chats.extend(orphan_jids.into_iter().map(|jid| (jid, String::new())));
+        for (chat_jid, chat_title) in export_chats {
             let mut messages_json = Vec::new();
-            for (msg, flags) in self.messages(&chat.jid)? {
+            for (msg, flags) in self.messages(&chat_jid)? {
                 messages_json.push(serde_json::json!({
                     "id": msg.id,
                     "sender": msg.sender,
@@ -674,8 +747,8 @@ impl Store {
                 }));
             }
             chats_json.push(serde_json::json!({
-                "jid": chat.jid,
-                "title": chat.title,
+                "jid": chat_jid,
+                "title": chat_title,
                 "messages": messages_json,
             }));
         }
@@ -819,5 +892,69 @@ fn kind_of(s: &str) -> LiveChatKind {
         "channel" => LiveChatKind::Channel,
         "broadcast" => LiveChatKind::Broadcast,
         _ => LiveChatKind::Dm,
+    }
+}
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
+
+    #[test]
+    fn chat_kind_spelling_round_trips_and_unknown_reads_as_dm() {
+        assert_eq!(kind_str(LiveChatKind::Dm), "dm");
+        assert_eq!(kind_str(LiveChatKind::Group), "group");
+        assert_eq!(kind_str(LiveChatKind::Channel), "channel");
+        assert_eq!(kind_str(LiveChatKind::Broadcast), "broadcast");
+        assert_eq!(kind_of("group"), LiveChatKind::Group);
+        assert_eq!(kind_of("channel"), LiveChatKind::Channel);
+        assert_eq!(kind_of("broadcast"), LiveChatKind::Broadcast);
+        assert_eq!(kind_of("dm"), LiveChatKind::Dm);
+        assert_eq!(kind_of(""), LiveChatKind::Dm);
+        assert_eq!(kind_of("GROUP"), LiveChatKind::Dm, "stored spellings are lowercase");
+    }
+
+    #[test]
+    fn masked_identifier_masks_only_long_digit_users() {
+        assert_eq!(masked_identifier("6281234567890@s.whatsapp.net"), "+628 ••• 7890");
+        assert_eq!(masked_identifier("120363012345678@g.us"), "120 ••• 5678");
+        assert_eq!(masked_identifier("123456@s.whatsapp.net"), "123456");
+        assert_eq!(masked_identifier("1234567@s.whatsapp.net"), "+123 ••• 4567");
+        assert_eq!(masked_identifier("sarah@s.whatsapp.net"), "sarah");
+        assert_eq!(masked_identifier("6281234567890"), "628 ••• 7890");
+    }
+
+    #[test]
+    fn server_masked_candidates_cover_every_glyph_spelling() {
+        let candidates = server_masked_candidates("6281234");
+        assert_eq!(
+            candidates,
+            ["+62•••34", "+62∙∙∙34", "+62․․․34", "+62███34", "+62···34", "+62●●●34", "+62∗∗∗34",]
+        );
+        for candidate in &candidates {
+            assert!(candidate.starts_with("+62"), "{candidate}");
+            assert!(candidate.ends_with("34"), "{candidate}");
+            assert!(is_server_masked_phone(candidate), "{candidate}");
+            assert!(is_unresolved_title(candidate), "{candidate}");
+        }
+        let mut distinct = candidates.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), candidates.len(), "glyph spellings stay distinct");
+        assert!(server_masked_candidates("628123").is_empty(), "too short to mask");
+        assert!(server_masked_candidates("62812a4").is_empty(), "not all digits");
+    }
+
+    #[test]
+    fn unresolved_titles_are_exactly_the_placeholder_shapes() {
+        assert!(is_unresolved_title("628123456"), "nine raw digits");
+        assert!(!is_unresolved_title("62812345"), "eight digits can be a name");
+        assert!(is_unresolved_title("+0"));
+        assert!(is_unresolved_title("+123456"));
+        assert!(!is_unresolved_title("+1234567"), "seven digits is a real short number");
+        assert!(is_unresolved_title("+628 ••• 7890"));
+        assert!(is_unresolved_title("628 ••• 7890"));
+        assert!(!is_unresolved_title("+62 ••• 789"), "mask tail is four digits");
+        assert!(!is_unresolved_title("Sarah 628123456"));
+        assert!(!is_unresolved_title(""));
     }
 }

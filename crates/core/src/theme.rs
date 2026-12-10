@@ -493,6 +493,10 @@ impl Tokens {
     /// midpoint.
     #[must_use]
     pub fn blend(&self, other: &Self, p: f32) -> Self {
+        // A non-finite progress (a crossfade clock that has
+        // not produced a real frame yet) rests at the start
+        // scheme instead of blending every token to black.
+        let p = if p.is_nan() { 0.0 } else { p };
         let m = |a: Rgb, b: Rgb| mix(a, b, p);
         Self {
             bg_app: m(self.bg_app, other.bg_app),
@@ -583,9 +587,10 @@ impl Tokens {
     /// #06CF9C, `notice_system_text` the deemphasized white).
     /// `danger` is the WDS `--danger-rgb` value for this
     /// scheme (#F15C6D dark, #EA0038 light, from the served
-    /// WhatsApp Web stylesheet) and the text
-    /// ramp its documented family values: UNVERIFIED against
-    /// the native app until a reference measures them.
+    /// WhatsApp Web stylesheet). The muted text ramp steps
+    /// up from its documented family greys for WCAG AA (see
+    /// the field note): UNVERIFIED against the native app
+    /// until a reference measures it.
     #[must_use]
     pub fn native_dark() -> Self {
         let accent = Rgb(0x21, 0xC0, 0x63);
@@ -601,13 +606,23 @@ impl Tokens {
             nav_selected_glyph: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
-            text_secondary: Rgb(0xA3, 0xA3, 0xA3),
-            text_faint: Rgb(0x70, 0x70, 0x70),
+            // The muted ramp steps up from the documented
+            // family greys (#A3A3A3 / #707070) by the smallest
+            // neutral step that clears WCAG AA on the surfaces
+            // the text paints on: secondary reaches 4.5:1 even
+            // on the outgoing bubble, faint reaches 4.5:1 on
+            // the panel and incoming bubble and 3:1 on the
+            // outgoing bubble (see the contrast test).
+            text_secondary: Rgb(0xB0, 0xB0, 0xB0),
+            text_faint: Rgb(0x8F, 0x8F, 0x8F),
             accent,
             bubble_in: Rgb(0x24, 0x26, 0x26),
             bubble_out: Rgb(0x14, 0x4D, 0x37),
             badge_bg: accent,
-            badge_text: on_color(accent),
+            // The WDS content-on-accent tone for this scheme
+            // (#0A1014), not pure black: the badge wears the
+            // accent, so its text wears the on-accent token.
+            badge_text: Rgb(0x0A, 0x10, 0x14),
             // The divider rung is the measured tile tone, one
             // step above the app ground: the column hairlines
             // must read as deliberate lines against the panel
@@ -641,18 +656,25 @@ impl Tokens {
     /// (#F7F5F3, shared with the chat tray), `bg_panel` the
     /// white default surface, `bg_panel_alt` the composer
     /// rung (#FFFFFF), `bg_chat` the chat wallpaper (#F5F1EB),
-    /// `chip_active` the selected filter surface (#D9FDD3),
-    /// `accent` the WDS light accent (#1DAA61) and `tick_read`
-    /// the read-content color (#007BFC). Two entries are
+    /// `chip_active` the selected filter surface (#D9FDD3)
+    /// and `tick_read` the read-content color (#007BFC). The
+    /// accent steps down from the WDS light accent (#1DAA61,
+    /// 3.0:1 on white, below AA for the small link and label
+    /// text it paints) to the same hue at AA depth (#16814A,
+    /// 4.9:1 on white); the badge keeps the native bright
+    /// green. Two entries are
     /// documented composites of alpha spec values: the
     /// deemphasized content color (black at 60 percent) stands
     /// as `text_secondary` #666666, its pixel-confirmed value
     /// on the white composer pill, and the divider line (black
     /// at 10 percent over the white panel) stands as `border`
-    /// #E6E6E6. `bg_search`, `bg_tile`, `bg_tile_alt` and
-    /// `text_faint` have no WDS counterpart and no native
-    /// light measurement: they keep the family values and
-    /// stay UNVERIFIED.
+    /// #E6E6E6. `bg_search`, `bg_tile` and `bg_tile_alt`
+    /// have no WDS counterpart and no native light
+    /// measurement: they keep the family values and stay
+    /// UNVERIFIED. `text_faint` takes the family's own
+    /// secondary grey-blue (#667781) instead of the paler
+    /// step it carried (#7A8891, 3.2:1 on the chat ground),
+    /// so faint text clears 4:1 on every light surface.
     #[must_use]
     pub fn native_light() -> Self {
         let badge = Rgb(0x25, 0xD3, 0x66);
@@ -669,8 +691,8 @@ impl Tokens {
             bg_chat: Rgb(0xF5, 0xF1, 0xEB),
             text_primary: Rgb(0x0A, 0x0A, 0x0A),
             text_secondary: Rgb(0x66, 0x66, 0x66),
-            text_faint: Rgb(0x7A, 0x88, 0x91),
-            accent: Rgb(0x1D, 0xAA, 0x61),
+            text_faint: Rgb(0x66, 0x77, 0x81),
+            accent: Rgb(0x16, 0x81, 0x4A),
             bubble_in: Rgb(0xFF, 0xFF, 0xFF),
             bubble_out: Rgb(0xD9, 0xFD, 0xD3),
             badge_bg: badge,
@@ -710,6 +732,11 @@ impl Tokens {
     /// opaque RGB, so there is no alpha to preserve.
     #[must_use]
     pub fn adjust(self, saturation: f32, contrast: f32) -> Tokens {
+        // Non-finite factors read as the identity factor: a
+        // settings value that failed to parse must not grey
+        // or blacken the whole scheme.
+        let saturation = if saturation.is_nan() { 1.0 } else { saturation };
+        let contrast = if contrast.is_nan() { 1.0 } else { contrast };
         if (saturation - 1.0).abs() < f32::EPSILON && (contrast - 1.0).abs() < f32::EPSILON {
             return self;
         }
@@ -804,7 +831,7 @@ pub(crate) fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
 /// Linear mix of two colors: `t = 0` is `a`, `t = 1` is `b`.
 #[must_use]
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    let t = t.clamp(0.0, 1.0);
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
     Rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
 }
@@ -832,6 +859,28 @@ pub fn pressed_step(fill: Rgb) -> Rgb {
         mix(fill, BLACK, 0.12)
     } else {
         mix(fill, WHITE, 0.12)
+    }
+}
+
+/// The active surface step: the fill a selected list row, the
+/// selected rail disc and the search field rest on, composited
+/// over the surface under them. The reference design tokens
+/// define it as an alpha wash rather than a fixed rung: white
+/// at 10 percent on dark schemes, a warm grey (194, 189, 184)
+/// at 15 percent on light ones. Compositing the wash over the
+/// caller's own surface lands on the measured native values
+/// (the dark rail disc at #343535 over the #1D1F1F rail, one
+/// step under the sampled native disc, and the dark selected
+/// row at #2D2E2E over the #161717 panel) and
+/// follows custom themes from their own colors. The scheme
+/// side is read from the text token, the same anchor
+/// [`raised_edge`] uses.
+#[must_use]
+pub fn active_surface_step(surface: Rgb, text: Rgb) -> Rgb {
+    if relative_luminance(text) > relative_luminance(surface) {
+        mix(surface, WHITE, 0.10)
+    } else {
+        mix(surface, Rgb(194, 189, 184), 0.15)
     }
 }
 
@@ -945,7 +994,20 @@ pub const LABEL_PALETTE: [Rgb; 20] = [
 /// light, instead of returning a color known to fail.
 #[must_use]
 pub fn label_tag_color(color: Rgb, panel: Rgb, text: Rgb) -> Rgb {
-    let fill = mix(panel, color, 0.22);
+    contrast_stepped(color, mix(panel, color, 0.22), text)
+}
+
+/// A tone stepped toward the scheme's primary text token
+/// until it clears the 4.5:1 AA floor against the fill it
+/// actually sits on: the general form of
+/// [`label_tag_color`] for tinted chips whose fill is not
+/// the label tag's own mix (a warning tone on its tint is
+/// illegible in the light scheme until it steps toward the
+/// ink). The raw tone returns unchanged wherever it is
+/// already legible, so a scheme that reads keeps its exact
+/// native tone.
+#[must_use]
+pub fn contrast_stepped(color: Rgb, fill: Rgb, text: Rgb) -> Rgb {
     for step in 0..=20 {
         let candidate = mix(color, text, step as f32 / 20.0);
         if contrast_ratio(candidate, fill) >= 4.5 {
@@ -966,10 +1028,20 @@ pub fn label_tag_color(color: Rgb, panel: Rgb, text: Rgb) -> Rgb {
 
 impl Tokens {
     /// Text color for content sitting on the accent fill (the
-    /// Primary button); see [`on_color`].
+    /// Primary button). On the native dark accent this is the
+    /// exact WDS `--WDS-content-on-accent` tone (#0A1014), not
+    /// the pure black [`on_color`] computes; a custom accent
+    /// keeps the computed on-color so its contrast rule holds.
+    /// The light scheme's WDS on-accent is white, which fails
+    /// the AA floor this crate pins for the pair, so light
+    /// keeps the computed on-color as a documented deviation.
     #[must_use]
     pub fn on_accent(&self) -> Rgb {
-        on_color(self.accent)
+        if self.accent == Rgb(0x21, 0xC0, 0x63) {
+            Rgb(0x0A, 0x10, 0x14)
+        } else {
+            on_color(self.accent)
+        }
     }
 
     /// Text color for content on the danger fill; same rule as
@@ -977,6 +1049,42 @@ impl Tokens {
     #[must_use]
     pub fn on_danger(&self) -> Rgb {
         on_color(self.danger)
+    }
+
+    /// The keyboard focus ring color: the accent, stepped
+    /// toward the primary text tone only as far as it must go
+    /// to clear 3.5:1 against every resting surface a ring
+    /// lands on (panel, app ground, search pill, selected
+    /// chip). The raw light accent clears the panel at 3.01:1
+    /// but falls to 2.68:1 on the search pill, under the
+    /// 3:1 non-text floor; the dark accent already clears
+    /// every surface, so it returns unchanged and the native
+    /// ring keeps its measured color. The walk mirrors
+    /// [`label_tag_color`]: toward the text token first, then
+    /// past it to its pole, so a custom accent in the
+    /// luminance dead zone still lands on a visible ring.
+    #[must_use]
+    pub fn focus_ring(&self) -> Rgb {
+        let surfaces = [self.bg_panel, self.bg_app, self.bg_search, self.chip_active];
+        let clears = |c: Rgb| surfaces.iter().all(|bg| contrast_ratio(c, *bg) >= 3.5);
+        for step in 0..=20 {
+            let candidate = mix(self.accent, self.text_primary, step as f32 / 20.0);
+            if clears(candidate) {
+                return candidate;
+            }
+        }
+        let pole = if relative_luminance(self.text_primary) > relative_luminance(self.bg_panel) {
+            WHITE
+        } else {
+            BLACK
+        };
+        for step in 1..=20 {
+            let candidate = mix(self.text_primary, pole, step as f32 / 20.0);
+            if clears(candidate) {
+                return candidate;
+            }
+        }
+        pole
     }
 }
 

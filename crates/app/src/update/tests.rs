@@ -3,6 +3,7 @@
 //! Windows installer staging and wording rules.
 
 use super::*;
+use crate::state::NoticeKind;
 
 #[test]
 fn appimage_identity_needs_the_marker_or_the_running_file() {
@@ -78,17 +79,17 @@ fn failure_display_is_the_user_message() {
 }
 
 #[test]
-fn rail_click_checks_only_when_nothing_needs_showing() {
+fn rail_click_checks_in_background_and_dialog_only_for_decisions() {
     // Nothing standing: the click is a manual check.
-    assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckAndShow);
-    assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckAndShow);
+    assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckInBackground);
+    assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckInBackground);
     let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "x"));
-    assert_eq!(update_click(&failed), UpdateClick::CheckAndShow);
+    assert_eq!(update_click(&failed), UpdateClick::CheckInBackground);
     // A standing state speaks for itself: the dialog opens
     // on it and no second check is started.
-    assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ShowDialog);
+    assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ReportBusy);
     assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
-    assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ShowDialog);
+    assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ReportBusy);
     assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
 }
 
@@ -114,6 +115,15 @@ fn progress_counter_round_trips_and_snapshots() {
     let seeded = UpdateProgress::with(45, 100);
     assert_eq!(seeded.snapshot(), (45, 100));
     assert_eq!(seeded.fraction(), Some(0.45));
+}
+
+#[test]
+fn download_toast_carries_the_percent() {
+    // No total yet: the plain line, no invented percent.
+    assert_eq!(download_toast_text(0, 0), "Downloading the new version…");
+    assert_eq!(download_toast_text(45, 100), "Downloading the new version… 45%");
+    // An overrun clamps at full instead of passing it.
+    assert_eq!(download_toast_text(140, 100), "Downloading the new version… 100%");
 }
 
 #[test]
@@ -191,4 +201,61 @@ fn launch_failure_wording_matches_the_target() {
     let binary = PathBuf::from("whatNext");
     let message = launch_failure_message(&binary);
     assert!(message.contains("The update is installed"), "{message}");
+}
+
+/// A check worker that outlives its deadline resolves on
+/// the next poll instead of stranding the phase: the busy
+/// toast is replaced by the failure and the click rule can
+/// retry. The poll itself is the per-frame housekeeping,
+/// so it must stay far inside a frame budget.
+#[test]
+fn poll_watchdog_resolves_a_stale_check() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(crate::state::Args::from_env(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.services.update.startup_done = true;
+    app.services.update.phase = UpdatePhase::Checking;
+    app.services.update.manual = true;
+    app.services.update.worker_started = Some(std::time::Instant::now() - Duration::from_secs(41));
+    app.shell.notice = Some(Notice::busy(crate::i18n::t("about_page.status_checking")));
+    let started = std::time::Instant::now();
+    app.poll_update(&ctx);
+    assert!(started.elapsed() < Duration::from_millis(50), "one poll took {:?}", started.elapsed());
+    assert!(matches!(app.services.update.phase, UpdatePhase::Failed(_)));
+    assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(NoticeKind::Error));
+    assert_eq!(update_click(&app.services.update.phase), UpdateClick::CheckInBackground);
+}
+
+/// The download toast's percent follows the worker's
+/// counters through the poll, and only while that toast
+/// still stands: a notice another action raised meanwhile
+/// is left alone.
+#[test]
+fn poll_refreshes_the_download_toast_percent() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(crate::state::Args::from_env(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.services.update.startup_done = true;
+    app.services.update.phase = UpdatePhase::Downloading;
+    app.services.update.progress = Some(std::sync::Arc::new(UpdateProgress::with(45, 100)));
+    let plain = download_toast_text(0, 0);
+    app.services.update.download_toast = Some(plain.clone());
+    app.shell.notice = Some(Notice::busy(plain));
+    app.poll_update(&ctx);
+    assert_eq!(
+        app.shell.notice.as_ref().map(|n| n.text.as_str()),
+        Some("Downloading the new version… 45%")
+    );
+    // Another action's busy notice stands: the percent
+    // refresh must not steal it back.
+    app.shell.notice = Some(Notice::busy("Sending..."));
+    if let Some(progress) = &app.services.update.progress {
+        progress.record(80);
+    }
+    app.poll_update(&ctx);
+    assert_eq!(app.shell.notice.as_ref().map(|n| n.text.as_str()), Some("Sending..."));
 }

@@ -28,8 +28,8 @@ pub(super) fn pre_confirm_text(confirm: &UiConfirm) -> Option<(String, String, S
             String::new(),
             crate::i18n::t("channels.unfollow_confirm"),
         )),
-        UiConfirm::TransferChannelOwnership { .. } => Some((
-            crate::i18n::t("channels.transfer_title"),
+        UiConfirm::TransferChannelOwnership { name, .. } => Some((
+            crate::i18n::tf("channels.transfer_title", "name", name),
             String::new(),
             crate::i18n::t("channels.transfer_confirm"),
         )),
@@ -44,5 +44,29 @@ pub(super) fn pre_confirm_text(confirm: &UiConfirm) -> Option<(String, String, S
             crate::i18n::t("common.remove"),
         )),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pre_confirm_text;
+    use crate::state::UiConfirm;
+
+    /// The ownership transfer is the dock's most
+    /// destructive action: its confirmation names the
+    /// recipient, like the demote confirmation does,
+    /// instead of asking about an unnamed transfer.
+    #[test]
+    fn transfer_confirmation_names_the_recipient() {
+        let confirm = UiConfirm::TransferChannelOwnership {
+            chat_id: 1,
+            user_jid: "15551234567@s.whatsapp.net".to_owned(),
+            name: "15551234567@s.whatsapp.net".to_owned(),
+        };
+        let (title, _, _) = pre_confirm_text(&confirm).expect("the transfer text resolves");
+        assert!(
+            title.contains("15551234567@s.whatsapp.net"),
+            "the title names the recipient: {title}"
+        );
     }
 }

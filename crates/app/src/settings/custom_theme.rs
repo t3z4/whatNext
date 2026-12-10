@@ -10,7 +10,19 @@
 //! native. Layout and wording stay native either way.
 
 use super::*;
+use crate::tokens;
 use core::theme::{mix, AccentChoice, CustomTheme, Rgb};
+
+/// One theme card's width in the three-card row: the row
+/// width minus the two gaps between cards, shared three
+/// ways and capped at the reference card size. There is
+/// no floor: a floor wider than the row (the old 96 px
+/// minimum in a 216 px single-pane column) pushed the
+/// third card past the page edge instead of shrinking
+/// the previews to the room there is.
+fn theme_card_width(row_w: f32, gap: f32) -> f32 {
+    ((row_w - gap * 2.0) / 3.0).clamp(0.0, 240.0)
+}
 
 pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     let before = app.settings.custom_theme.clone();
@@ -29,15 +41,16 @@ pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme
     doodle_card(app, ui, t);
     customize_section(app, ui, t, candidate);
     custom_theme_preview(ui, t, candidate);
+    contrast_warnings(ui, t, &warnings);
     custom_theme_radius(app, ui, t);
-    custom_theme_advanced(app, ui, t, &warnings);
+    custom_theme_advanced(app, ui, t);
     custom_theme_reset(app, ui, t);
 
     if app.settings.custom_theme != before || app.settings.chat_doodle != doodle_before {
         // Live apply, then persist: the whole app
         // repaints in the candidate colors this frame.
         app.apply_theme_choice(ui.ctx());
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 
@@ -58,12 +71,12 @@ fn theme_cards_section(
         ui.vertical(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("custom_theme.theme"))
-                    .font(crate::theme::semibold(16.0))
+                    .font(crate::theme::semibold(tokens::TEXT_BODY))
                     .color(rgb(t.text_primary)),
             );
             ui.label(
                 RichText::new(crate::i18n::t("custom_theme.theme_sub"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -88,13 +101,15 @@ fn theme_cards_section(
         AccentChoice::ALL.iter().map(|c| Some(*c)).chain([None]).collect();
     let shown = if expanded { choices.len() } else { 3 };
     let gap = SP_3;
-    let card_w = ((ui.available_width() - gap * 2.0) / 3.0).clamp(96.0, 240.0);
+    let card_w = theme_card_width(ui.available_width(), gap);
     let card_h = card_w * 0.72;
     for row in choices[..shown].chunks(3) {
         ui.horizontal(|ui| {
-            for choice in row {
+            for (i, choice) in row.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(gap);
+                }
                 theme_card(app, ui, t, native, *choice, Vec2::new(card_w, card_h));
-                ui.add_space(gap);
             }
         });
         ui.add_space(gap);
@@ -236,6 +251,17 @@ fn theme_card(
         Some(AccentChoice::Pink) => "custom_theme.accent_pink",
         None => "custom_theme.gradient",
     });
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name.clone())
+    });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
         match choice {
             Some(c) => {
@@ -269,11 +295,17 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         rgb(t.text_secondary),
         rgb(t.bg_search),
     );
+    let doodle_label = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("custom_theme.doodle"),
+        FontId::proportional(16.0),
+        (width - 56.0 - crate::widgets::SWITCH_W - 24.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 56.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::t("custom_theme.doodle"),
-        FontId::proportional(16.0),
+        doodle_label,
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let srect = egui::Rect::from_min_size(
@@ -288,10 +320,8 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         srect,
         t,
         app.settings.chat_doodle,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
+        &response,
+        &crate::i18n::t("custom_theme.doodle"),
     );
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         app.settings.chat_doodle = !app.settings.chat_doodle;
@@ -386,11 +416,17 @@ fn customize_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        FontId::proportional(16.0),
+        (width - 48.0 - 64.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 48.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(16.0),
+        shown,
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let swatch_rect = egui::Rect::from_min_size(
@@ -416,7 +452,7 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
     group_label(ui, t, &crate::i18n::t("custom_theme.radius"));
     settings_card(ui, t, |ui| {
         let mut scale = app.settings.custom_theme.radius_scale();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label_key, preset) in [
                 ("custom_theme.radius_sharp", 0.5_f32),
                 ("custom_theme.radius_native", 1.0),
@@ -436,21 +472,101 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
             }
         });
         ui.add_space(SP_2);
-        let _ = ui.add(
-            egui::Slider::new(&mut scale, 0.25..=2.0)
-                .step_by(0.05)
-                .text(crate::i18n::t("custom_theme.radius_scale")),
-        );
+        radius_scale_slider(ui, t, &mut scale);
         app.settings.custom_theme.radius_scale_x100 = (scale * 100.0).round() as u16;
     });
 }
 
-fn custom_theme_advanced(
-    app: &mut App,
+/// The radius scale slider in the native slider anatomy:
+/// the label and the standing value on one line, a 4 pt
+/// rounded track under them filled in the accent up to a
+/// 20 pt thumb. The stock egui slider wore the toolkit
+/// rail, handle and value box. Dragging or tapping the
+/// track moves the value in the same 0.05 steps; the
+/// arrow keys step it while the track holds focus.
+fn radius_scale_slider(ui: &mut egui::Ui, t: core::theme::Tokens, scale: &mut f32) {
+    let label = crate::i18n::t("custom_theme.radius_scale");
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&label).size(tokens::settings::ROW_SIZE).color(rgb(t.text_primary)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("{scale:.2}"))
+                    .size(tokens::settings::META_SIZE)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+    });
+    let width = ui.available_width();
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*scale), &label));
+    let track = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 10.0, rect.center().y - 2.0),
+        egui::pos2(rect.right() - 10.0, rect.center().y + 2.0),
+    );
+    if resp.dragged() || resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let f = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            *scale = ((0.25 + f * 1.75) / 0.05).round() * 0.05;
+        }
+    }
+    if resp.has_focus() {
+        let step = ui.input(|i| {
+            let mut step = 0.0;
+            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+                step += 0.05;
+            }
+            if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                step -= 0.05;
+            }
+            step
+        });
+        if step != 0.0 {
+            *scale = (*scale + step).clamp(0.25, 2.0);
+        }
+    }
+    let thumb_x = track.left() + track.width() * (((*scale - 0.25) / 1.75).clamp(0.0, 1.0));
+    ui.painter().rect_filled(track, egui::CornerRadius::same(2), rgb(t.bg_search));
+    let filled = egui::Rect::from_min_max(track.min, egui::pos2(thumb_x, track.bottom()));
+    ui.painter().rect_filled(filled, egui::CornerRadius::same(2), rgb(t.accent));
+    let thumb = egui::pos2(thumb_x, rect.center().y);
+    ui.painter().circle_filled(thumb, 10.0, rgb(t.accent));
+    ui.painter().circle_stroke(thumb, 10.0, egui::Stroke::new(2.0_f32, rgb(t.bg_panel)));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(thumb, 13.0, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+}
+
+/// The contrast warnings, directly under the preview they
+/// describe: a gradient or hex choice that breaks a pair
+/// is named where the user just made the choice, not
+/// buried in the advanced section below.
+fn contrast_warnings(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     warnings: &[core::theme::ContrastWarning],
 ) {
+    for warning in warnings {
+        ui.label(
+            RichText::new(
+                crate::i18n::tf(
+                    "custom_theme.contrast_warning",
+                    "pair",
+                    &crate::i18n::t(&format!("custom_theme.pair_{}", warning.pair)),
+                )
+                .replace("{ratio}", &format!("{:.1}", f32::from(warning.ratio_x100) / 100.0)),
+            )
+            .size(tokens::settings::META_SIZE)
+            .color(rgb(t.danger)),
+        );
+    }
+    if !warnings.is_empty() {
+        ui.add_space(SP_2);
+    }
+}
+
+fn custom_theme_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     group_label(ui, t, &crate::i18n::t("custom_theme.advanced"));
     settings_card(ui, t, |ui| {
         advanced_field(
@@ -459,20 +575,6 @@ fn custom_theme_advanced(
             &crate::i18n::t("custom_theme.text_primary"),
             &mut app.settings.custom_theme.text_primary,
         );
-        for warning in warnings {
-            ui.label(
-                RichText::new(
-                    crate::i18n::tf(
-                        "custom_theme.contrast_warning",
-                        "pair",
-                        &crate::i18n::t(&format!("custom_theme.pair_{}", warning.pair)),
-                    )
-                    .replace("{ratio}", &format!("{:.1}", f32::from(warning.ratio_x100) / 100.0)),
-                )
-                .size(13.0)
-                .color(rgb(t.danger)),
-            );
-        }
     });
 }
 
@@ -489,7 +591,7 @@ fn custom_theme_reset(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("custom_theme.reset"))
-                        .size(15.0)
+                        .size(tokens::settings::ROW_SIZE)
                         .color(rgb(t.text_primary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -515,7 +617,7 @@ fn custom_theme_reset(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
 /// field and applies nothing.
 fn hex_field(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, value: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(14.0));
+        ui.label(RichText::new(label).size(tokens::TEXT_BODY2));
         ui.add_space(SP_2);
         crate::widgets::text_field(ui, t, value, "#RRGGBB", 140.0);
         if let Ok(color) = Rgb::parse_hex(value) {
@@ -525,7 +627,9 @@ fn hex_field(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, value: &mut
     });
     if !value.trim().is_empty() && Rgb::parse_hex(value).is_err() {
         ui.label(
-            RichText::new(crate::i18n::t("custom_theme.hex_error")).size(13.0).color(rgb(t.danger)),
+            RichText::new(crate::i18n::t("custom_theme.hex_error"))
+                .size(tokens::settings::META_SIZE)
+                .color(rgb(t.danger)),
         );
     }
     ui.add_space(SP_2);
@@ -584,14 +688,14 @@ fn paint_preview_rows(
             Pos2::new(row.left() + 56.0, row.center().y - 10.0),
             egui::Align2::LEFT_CENTER,
             name,
-            FontId::proportional(15.0),
+            FontId::proportional(tokens::settings::ROW_SIZE),
             rgb(c.text_primary),
         );
         painter.text(
             Pos2::new(row.left() + 56.0, row.center().y + 11.0),
             egui::Align2::LEFT_CENTER,
             preview,
-            FontId::proportional(13.0),
+            FontId::proportional(tokens::settings::META_SIZE),
             rgb(c.text_secondary),
         );
         if let Some(count) = badge {
@@ -605,7 +709,7 @@ fn paint_preview_rows(
                 center,
                 egui::Align2::CENTER_CENTER,
                 count,
-                FontId::proportional(12.0),
+                FontId::proportional(tokens::TEXT_CAPTION),
                 rgb(c.badge_text),
             );
         }
@@ -636,7 +740,7 @@ fn paint_preview_conversation(
         Pos2::new(incoming.left() + 12.0, incoming.center().y),
         egui::Align2::LEFT_CENTER,
         "How does this look?",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_primary),
     );
     // Outgoing bubble, gradient when one is set.
@@ -653,7 +757,7 @@ fn paint_preview_conversation(
         Pos2::new(outgoing.left() + 12.0, outgoing.center().y),
         egui::Align2::LEFT_CENTER,
         "Like this, live.",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_primary),
     );
 }
@@ -674,7 +778,7 @@ fn paint_preview_composer(
         Pos2::new(composer.left() + 16.0, composer.center().y),
         egui::Align2::LEFT_CENTER,
         "Message",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_secondary),
     );
     let send_center = Pos2::new(rect.right() - 32.0, rect.bottom() - 32.0);
@@ -691,4 +795,22 @@ fn paint_preview_composer(
         rgb(c.on_accent()),
         rgb(c.accent),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_card_width;
+
+    #[test]
+    fn theme_cards_fit_the_row_at_every_width() {
+        // Single-pane minimum column, panel column, and
+        // the cap: three cards plus two gaps never exceed
+        // the row they sit in.
+        for row_w in [216.0, 392.0, 680.0] {
+            let card_w = theme_card_width(row_w, 12.0);
+            assert!(card_w * 3.0 + 24.0 <= row_w + 0.01, "{row_w}: {card_w}");
+        }
+        assert!((theme_card_width(680.0, 12.0) - 218.67).abs() < 0.01);
+        assert_eq!(theme_card_width(900.0, 12.0), 240.0);
+    }
 }

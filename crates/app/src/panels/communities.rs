@@ -123,6 +123,10 @@ pub struct CommunityAdmin<'a> {
     /// management control; the member list itself is visible to
     /// members, with no menus, when this is false.
     pub own_admin: bool,
+    /// The account's own addresses, so the self row reads
+    /// "You" and carries no admin menu against itself, the
+    /// same anatomy as the group dock's member list.
+    pub own_addresses: Vec<String>,
     /// The community invite link, once fetched.
     pub invite_link: Option<&'a str>,
     /// Groups that could be linked into this community: my
@@ -135,6 +139,36 @@ pub struct CommunityAdmin<'a> {
     pub add_group_open: bool,
     /// The create-subgroup form's name draft.
     pub subgroup_name: &'a mut String,
+}
+
+impl<'a> CommunityAdmin<'a> {
+    /// Assembles the live sections' data from the resolved
+    /// stores; split out of the home draw so that function
+    /// stays inside its module fence.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        members: &'a [crate::state::MemberRow],
+        member_photos: Vec<crate::widgets::AvatarPhoto>,
+        own_admin: bool,
+        own_addresses: Vec<String>,
+        invite_link: Option<&'a str>,
+        link_candidates: Vec<&'a Chat>,
+        link_picker_open: bool,
+        add_group_open: bool,
+        subgroup_name: &'a mut String,
+    ) -> Self {
+        Self {
+            members,
+            member_photos,
+            own_admin,
+            own_addresses,
+            invite_link,
+            link_candidates,
+            link_picker_open,
+            add_group_open,
+            subgroup_name,
+        }
+    }
 }
 
 /// Characters of description shown while collapsed (about two
@@ -233,7 +267,24 @@ fn other_group_row(
         egui::Stroke::new(1.0, rgb(t.accent)),
         egui::StrokeKind::Inside,
     );
-    painter.text(pill.center(), egui::Align2::CENTER_CENTER, join_label, join_font, rgb(t.accent));
+    painter.text(
+        pill.center(),
+        egui::Align2::CENTER_CENTER,
+        join_label.clone(),
+        join_font,
+        rgb(t.accent),
+    );
+    pill_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{join_label}: {}", chat.title))
+    });
+    if pill_resp.has_focus() {
+        painter.rect_stroke(
+            pill.expand(2.0),
+            CornerRadius::same(((pill.height() / 2.0).round() as u8).saturating_add(2)),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
     pill_resp.clicked()
 }
 
@@ -315,16 +366,22 @@ fn joinable_group_row(
     );
     let members = joinable_member_line(chat);
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
-    let members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
-    if !members.is_empty() {
+    let shown_members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
+    if !shown_members.is_empty() {
         painter.text(
             Pos2::new(text_left, rect.top() + crate::chat_list::SNIPPET_DY),
             egui::Align2::LEFT_CENTER,
-            members,
+            shown_members,
             snippet_font,
             rgb(t.text_secondary),
         );
     }
+    let label = if members.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, members)
+    };
+    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -408,15 +465,40 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click())
-        .clicked()
-    {
+    let open_resp =
+        ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
+    let preview_line = crate::chat_list::chat_preview_line(chat);
+    let open_label = if preview_line.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, preview_line)
+    };
+    open_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label.clone()));
+    if open_resp.has_focus() {
+        painter.rect_stroke(
+            open_rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if open_resp.clicked() {
         action = ManagedGroupAction::Open;
     }
     let kebab = ui
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    kebab.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            format!("{}: {}", crate::i18n::t("conversation.more_options"), chat.title),
+        )
+    });
+    if kebab.has_focus() {
+        painter.circle_stroke(kebab_rect.center(), 14.25, egui::Stroke::new(1.5, rgb(t.accent)));
+    }
     crate::icons::draw(
         painter,
         crate::icons::Icon::MoreVert,
@@ -470,13 +552,19 @@ fn draw_community_admin_sections(
         const MEMBER_LIST_CAP: usize = 200;
         let shown = admin.members.len().min(MEMBER_LIST_CAP);
         for (row, photo) in admin.members.iter().take(shown).zip(admin.member_photos.iter()) {
+            let is_self = admin.own_addresses.iter().any(|j| {
+                j == &row.address
+                    || j.split(['@', ':']).next() == row.address.split(['@', ':']).next()
+            });
+            let display_name =
+                if is_self { crate::i18n::t("profile.you") } else { row.label.clone() };
             let (kebab, _) = crate::profile::dock::dock_member_row_labeled(
                 ui,
                 t,
-                &row.label,
+                &display_name,
                 row.detail.as_deref(),
                 row.admin,
-                admin.own_admin,
+                admin.own_admin && !is_self,
                 *photo,
                 row.member_label.as_deref(),
                 false,
@@ -524,9 +612,13 @@ fn draw_community_admin_sections(
         }
         if admin.members.len() > shown {
             ui.label(
-                RichText::new(format!("... and {} more", admin.members.len() - shown))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_faint)),
+                RichText::new(crate::i18n::tf(
+                    "profile.and_more",
+                    "count",
+                    &(admin.members.len() - shown).to_string(),
+                ))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
             );
         }
     }
@@ -911,6 +1003,7 @@ pub fn community_home(
                             FontId::proportional(tokens::community::BODY_SIZE),
                             rgb(t.text_secondary),
                         );
+                        archive_row_accessibility(ui, t, &resp, rect, archive_open);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             intents.toggle_archive = true;
                         }
@@ -978,6 +1071,55 @@ struct PanelChildrenIntents {
 /// read as belonging to the header above them instead of
 /// sitting as peers of it (the owner's "biar gk pusing"
 /// complaint). The rows open their chats.
+/// The lead row: New community, in the same row language
+/// as the community rows below it (a squircle where their
+/// cover thumbs sit, the same label position). The native
+/// row's squircle is solid accent carrying the white
+/// community-trio glyph, and the row carries no trailing
+/// chevron (owner's native frame, image-0d96c6ac.png:
+/// 48 pt accent squircle, trio ink 0.57 of the squircle).
+/// It opens the create form; the backend exposes a real
+/// creation command, so the row is a working entry, not a
+/// placeholder. Returns whether it was picked.
+fn draw_new_community_row(ui: &mut egui::Ui, t: Tokens) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
+        Sense::click(),
+    );
+    // The shared opaque step wash (this
+    // row's cover-thumb geometry is its own;
+    // its state wash is not).
+    crate::widgets::paint_list_row_wash(ui, t, rect, &resp, "community_new_row", false);
+    let thumb = egui::Rect::from_min_size(
+        Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
+        Vec2::splat(48.0),
+    );
+    ui.painter().rect_filled(thumb, CornerRadius::same(t.radius.small), rgb(t.accent));
+    // The trio's ink spans 0.87 of its draw
+    // size; 31 puts the ink at 0.56 of the
+    // squircle, the native frame's 0.57.
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Communities,
+        thumb.center(),
+        31.0,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    ui.painter().text(
+        Pos2::new(thumb.right() + 12.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::t("community.new"),
+        crate::theme::medium(tokens::community::TITLE_SIZE),
+        rgb(t.text_primary),
+    );
+    crate::widgets::list_nav_register(ui, &resp);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("community.new"))
+    });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 fn panel_children(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -1006,6 +1148,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(announcement.id);
                 }
@@ -1027,6 +1170,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(group.id);
                 }
@@ -1040,6 +1184,7 @@ fn panel_children(
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                 child_rects.push(rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 ui.painter().text(
                     Pos2::new(rect.left() + crate::chat_list::TEXT_X, rect.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -1047,6 +1192,13 @@ fn panel_children(
                     FontId::proportional(tokens::community::BODY_SIZE),
                     rgb(t.accent),
                 );
+                let see_all_label = crate::i18n::t("community.see_all");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, see_all_label.clone())
+                });
+                if resp.has_focus() {
+                    crate::widgets::paint_row_focus_ring(ui, t, rect);
+                }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     intents.open_home = Some(community_id);
                 }
@@ -1075,6 +1227,23 @@ fn panel_children(
         );
     }
     intents
+}
+
+/// The see-archive row's accessible state and focus ring.
+fn archive_row_accessibility(
+    ui: &egui::Ui,
+    t: Tokens,
+    resp: &egui::Response,
+    rect: egui::Rect,
+    archive_open: bool,
+) {
+    let archive_label = crate::i18n::t("community.see_archive");
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, archive_open, archive_label.clone())
+    });
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
 }
 
 impl App {
@@ -1190,20 +1359,56 @@ impl App {
         photos
     }
 
+    /// Seeds the shared demo photo slot in demo mode, the
+    /// way the other screens that read it do.
+    fn seed_demo_photo(&mut self, ctx: &egui::Context) {
+        if !self.session.live_mode && self.media.photo_texture.is_none() {
+            self.media.photo_texture = Some(crate::media::demo_photo(ctx));
+        }
+    }
+
     /// Draws the open community's home into the left panel
     /// (the shell calls this instead of the screen's own panel
     /// while `open_community` is set; the content area keeps
     /// the conversation) and applies its intents.
+    /// Resolves a community's announcement chat: the chat store
+    /// first (live mode's stand-in is a real listed group), then
+    /// the detached slot (the demo announcement once it has been
+    /// opened), then the session store (a created community's
+    /// announcement), then the demo data itself. It never
+    /// resolves by joining the chat list.
+    fn resolve_announcement_chat(&self, announcement_chat_id: u64) -> Option<Chat> {
+        self.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == announcement_chat_id)
+            .cloned()
+            .or_else(|| {
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                self.session
+                    .session_announcements
+                    .iter()
+                    .find(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                (!self.session.live_mode && announcement_chat_id == demo_announcement_chat().id)
+                    .then(demo_announcement_chat)
+            })
+    }
+
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
         let Some(open_id) = self.panels.open_community else {
             return;
         };
         let t = self.tokens();
-        // Seed the shared demo photo slot in demo mode, the
-        // way the other screens that read it do.
-        if !self.session.live_mode && self.media.photo_texture.is_none() {
-            self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
-        }
+        self.seed_demo_photo(root.ctx());
         let communities = self.communities();
         let Some(community) = communities.iter().find(|c| c.id == open_id).cloned() else {
             // The community vanished (live data changed under the
@@ -1216,49 +1421,14 @@ impl App {
                 .show(root, |_| {});
             return;
         };
-        // Resolve the announcement chat: the chat store first
-        // (live mode's stand-in is a real listed group), then the
-        // detached slot (the demo announcement once it has been
-        // opened), then the session store (a created community's
-        // announcement), then the demo data itself. It never
-        // resolves by joining the chat list.
-        let announcement: Chat = {
-            let resolved = self
-                .chatlist
-                .chats
-                .iter()
-                .find(|c| c.id == community.announcement_chat_id)
-                .cloned()
-                .or_else(|| {
-                    self.conversation
-                        .detached_chat
-                        .as_ref()
-                        .filter(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    self.session
-                        .session_announcements
-                        .iter()
-                        .find(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    (!self.session.live_mode
-                        && community.announcement_chat_id == demo_announcement_chat().id)
-                        .then(demo_announcement_chat)
-                });
-            match resolved {
-                Some(c) => c,
-                None => {
-                    self.panels.open_community = None;
-                    self.panels.community_home_from_overview = false;
-                    self.list_panel(root)
-                        .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
-                        .show(root, |_| {});
-                    return;
-                }
-            }
+        let Some(announcement) = self.resolve_announcement_chat(community.announcement_chat_id)
+        else {
+            self.panels.open_community = None;
+            self.panels.community_home_from_overview = false;
+            self.list_panel(root)
+                .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+                .show(root, |_| {});
+            return;
         };
         // Groups you're in: the community's listed groups plus
         // any other groups joined this session, all resolved
@@ -1271,7 +1441,9 @@ impl App {
         }
         let groups_owned: Vec<Chat> = your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().filter(|c| !c.archived).collect();
         let archived_groups: Vec<&Chat> = groups_owned.iter().filter(|c| c.archived).collect();
@@ -1288,7 +1460,7 @@ impl App {
                 .other_group_ids
                 .iter()
                 .filter(|id| !self.panels.joined_community_groups.contains(id))
-                .filter_map(|id| all.iter().find(|c| c.id == *id).cloned())
+                .filter_map(|id| all.iter().find(|c| c.id == *id).map(Chat::identity_clone))
                 .collect()
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
@@ -1414,17 +1586,17 @@ impl App {
                     community_photo,
                     &group_photos,
                     if self.session.live_mode {
-                        Some(CommunityAdmin {
-                            members: &members_owned,
-                            member_photos: member_photos.clone(),
+                        Some(CommunityAdmin::new(
+                            &members_owned,
+                            member_photos.clone(),
                             own_admin,
-                            invite_link: invite_owned.as_deref(),
-                            link_candidates: candidates_owned.iter().collect(),
-                            link_picker_open: self.panels.community_link_picker_open,
-                            add_group_open: self.panels.community_add_group_open
-                                == Some(community.id),
-                            subgroup_name: &mut self.panels.community_subgroup_name,
-                        })
+                            self.own_jids(),
+                            invite_owned.as_deref(),
+                            candidates_owned.iter().collect(),
+                            self.panels.community_link_picker_open,
+                            self.panels.community_add_group_open == Some(community.id),
+                            &mut self.panels.community_subgroup_name,
+                        ))
                     } else {
                         None
                     },
@@ -1449,12 +1621,11 @@ impl App {
         // Management intents. Destructive ones park
         // a confirmation; the rest send their command at once.
         if intents.fetch_invite || intents.reset_invite {
-            if let Some(jid) = self.live_jid(announcement_id) {
-                self.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                    chat_jid: jid,
-                    reset: intents.reset_invite,
-                });
-            }
+            crate::rich_ui::group_join::fetch_invite_link(
+                self,
+                announcement_id,
+                intents.reset_invite,
+            );
         }
         if intents.copy_invite {
             if let Some(link) = &invite_owned {
@@ -1548,7 +1719,9 @@ impl App {
         }
         your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect()
     }
 
@@ -1644,6 +1817,21 @@ impl App {
             y += body_line_h;
         }
         y += 16.0;
+        Self::communities_examples_link(ui, t, &painter, cx, y, link_galley);
+    }
+
+    /// The empty state's see-examples link: the accent
+    /// label, underlined on hover or keyboard focus, with
+    /// the shared focus ring. Opens the About communities
+    /// help page, as native does.
+    fn communities_examples_link(
+        ui: &mut egui::Ui,
+        t: Tokens,
+        painter: &egui::Painter,
+        cx: f32,
+        y: f32,
+        link_galley: std::sync::Arc<egui::Galley>,
+    ) {
         let link_rect = egui::Rect::from_min_size(
             Pos2::new(cx - link_galley.size().x / 2.0, y),
             link_galley.size(),
@@ -1651,10 +1839,25 @@ impl App {
         let resp =
             ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
         painter.galley(link_rect.min, link_galley, rgb(t.accent));
-        if resp.hovered() {
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Link,
+                true,
+                crate::i18n::t("communities.see_examples"),
+            )
+        });
+        if resp.hovered() || resp.has_focus() {
             painter.line_segment(
                 [link_rect.left_bottom(), link_rect.right_bottom()],
                 egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.has_focus() {
+            painter.rect_stroke(
+                link_rect.expand(3.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
             );
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1796,6 +1999,16 @@ impl App {
                     }
                 });
                 ui.add_space(SP_3);
+                // One arrow-key walk over the overview: the
+                // New community lead row, then each community
+                // header with its inline groups under it.
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "communities_panel",
+                    None,
+                    None,
+                    ui.available_height(),
+                );
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "communities_list",
@@ -1806,70 +2019,14 @@ impl App {
                         },
                     ),
                     |ui| {
-                        // The lead row: New community, in the same row
-                        // language as the community rows below it (a
-                        // squircle where their cover thumbs sit, the
-                        // same label position). The native row's
-                        // squircle is solid accent carrying the white
-                        // community-trio glyph, and the row carries no
-                        // trailing chevron (owner's native frame,
-                        // image-0d96c6ac.png: 48 pt accent squircle,
-                        // trio ink 0.57 of the squircle). It opens the
-                        // create form; the backend exposes a real
-                        // creation command, so the row is a working
-                        // entry, not a placeholder.
                         if communities.is_empty()
                             && self.session.live.as_ref().is_some_and(|s| s.syncing)
                         {
                             crate::widgets::loading_rows(ui, t, 5, 72.0, 24.0);
                         } else if communities.is_empty() {
                             Self::draw_communities_empty(ui, t);
-                        } else {
-                            let (rect, resp) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
-                                Sense::click(),
-                            );
-                            // The shared opaque step wash (this
-                            // row's cover-thumb geometry is its own;
-                            // its state wash is not).
-                            crate::widgets::paint_list_row_wash(
-                                ui,
-                                t,
-                                rect,
-                                &resp,
-                                "community_new_row",
-                                false,
-                            );
-                            let thumb = egui::Rect::from_min_size(
-                                Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
-                                Vec2::splat(48.0),
-                            );
-                            ui.painter().rect_filled(
-                                thumb,
-                                CornerRadius::same(t.radius.small),
-                                rgb(t.accent),
-                            );
-                            // The trio's ink spans 0.87 of its draw
-                            // size; 31 puts the ink at 0.56 of the
-                            // squircle, the native frame's 0.57.
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Communities,
-                                thumb.center(),
-                                31.0,
-                                rgb(t.on_accent()),
-                                rgb(t.accent),
-                            );
-                            ui.painter().text(
-                                Pos2::new(thumb.right() + 12.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                crate::i18n::t("community.new"),
-                                crate::theme::medium(tokens::community::TITLE_SIZE),
-                                rgb(t.text_primary),
-                            );
-                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                create_new = true;
-                            }
+                        } else if draw_new_community_row(ui, t) {
+                            create_new = true;
                         }
                         for (community, rows) in communities.iter().zip(inline.iter()) {
                             let (rect, resp) = ui.allocate_exact_size(
@@ -1932,6 +2089,14 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            crate::widgets::list_nav_register(ui, &resp);
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    community.name.clone(),
+                                )
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
@@ -1946,6 +2111,7 @@ impl App {
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "communities_panel");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if create_new {

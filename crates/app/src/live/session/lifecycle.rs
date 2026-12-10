@@ -374,7 +374,7 @@ impl crate::state::App {
         // run the same way: its answer can never arrive
         // now, and the saving flag gates the form's save
         // and paints its progress text, so the form would
-        // sit on "Saving the contact..." and refuse a
+        // sit on "Saving the contact…" and refuse a
         // retry. The draft itself stays so the user can
         // retry by hand; the write is not replayed, since
         // it may already have landed.
@@ -650,9 +650,7 @@ impl crate::state::App {
     pub(crate) fn request_pair_code(&mut self) -> bool {
         let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
-            self.shell.notice = Some(Notice::info(
-                "Type your phone number first (digits, with country code).".to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("connect.enter_number_first")));
             return false;
         }
         self.send_backend_outcome(BackendCommand::ConnectPairCode { phone: digits })
@@ -671,7 +669,11 @@ impl crate::state::App {
         }
         let data_dir = backend::data_dir();
         let mut slots = super::accounts::discover_accounts(&data_dir);
-        if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
+        if self.session.live_mode
+            && !slots
+                .iter()
+                .any(|slot| super::accounts::same_slot_id(&slot.id, &self.session.account_id))
+        {
             slots.push(crate::state::AccountSlot {
                 id: self.session.account_id.clone(),
                 label: String::new(),
@@ -679,7 +681,10 @@ impl crate::state::App {
         }
         if let Some(session) = &self.session.live {
             if session.status.is_linked() && !session.account.is_empty() {
-                if let Some(slot) = slots.iter_mut().find(|s| s.id == self.session.account_id) {
+                if let Some(slot) = slots
+                    .iter_mut()
+                    .find(|s| super::accounts::same_slot_id(&s.id, &self.session.account_id))
+                {
                     slot.label = session.account.clone();
                 }
             }
@@ -800,6 +805,13 @@ impl crate::state::App {
             self.session.account_id = account_id;
             let fake = self.session.live_fake;
             self.start_live(ctx, fake, false);
+            // A stored session resumes behind the same
+            // restore gate account switching uses, so
+            // leaving the demo never flashes a pairing QR
+            // for an account that is already linked.
+            if self.session.stored_session && self.session.live.is_some() {
+                self.session.restore_gate = Some(std::time::Instant::now());
+            }
         }
     }
 }

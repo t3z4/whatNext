@@ -3,6 +3,11 @@
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, Stroke};
 
+pub use crate::frames::{
+    bottom_sheet_frame, bubble_shadow, card_shadow, dialog_frame, drawer_frame, glass_frame,
+    glass_panel_frame, glass_shadow, menu_frame, modal_shadow, overlay_shadow, popup_frame,
+};
+
 /// Canonical corner radii: panels, cards, menus and popovers
 /// at the WDS card step 16 (`--card-corner-radius`), small
 /// surfaces 12, micro surfaces 8, pills and avatars fully
@@ -15,6 +20,17 @@ pub const RADIUS_PANEL: u8 = 16;
 /// round at this step, not at the panel radius the menus and
 /// popovers keep.
 pub const RADIUS_DIALOG: u8 = 32;
+/// The WDS sheet step (`--bottom-sheet-corner-radius: 24px`,
+/// also `--shape-600-corner-radius` and
+/// `--media-large-corner-radius`): bottom sheets, large media
+/// and the connect card round here, between the panel step
+/// (16) and the dialog step (32).
+pub const RADIUS_SHEET: u8 = 24;
+/// The WDS button steps (`--button-corner-radius: 22px`,
+/// `--button-corner-radius-medium: 18px`): pill buttons round
+/// at 22 (large) and 18 (medium), not at the panel radius.
+pub const RADIUS_BUTTON: u8 = 22;
+pub const RADIUS_BUTTON_MEDIUM: u8 = 18;
 pub const RADIUS_SMALL: u8 = 12;
 pub const RADIUS_MICRO: u8 = 8;
 /// The hairline radius (2 px): progress and segment tracks,
@@ -28,6 +44,26 @@ pub const RADIUS_HAIRLINE: u8 = 2;
 /// small media corners. Fixed geometry like the hairline;
 /// the runtime ladder scales panel/dialog/small/micro/bubble.
 pub const RADIUS_TINY: u8 = 4;
+/// The bottom-sheet corner radius (`--bottom-sheet-corner-radius:
+/// 24px`): sheets anchored to the bottom edge round at this
+/// step, between the card (16) and dialog (32) steps. The
+/// runtime ladder derives it as the panel/dialog midpoint, so
+/// a scaled custom theme moves it with the ladder.
+pub const RADIUS_BOTTOM_SHEET: u8 = 24;
+/// The popover padding (`--popover-padding: 16px`): the one
+/// inner inset for padded popups and bottom sheets.
+pub const POPOVER_PADDING: i8 = 16;
+/// The menu frame's vertical padding
+/// (`--options-menu-addon-padding-top: 8px`): rows carry their
+/// own horizontal insets and run edge to edge, so the frame
+/// pads only above the first row and below the last.
+pub const MENU_PAD_Y: i8 = 8;
+/// The drawer (info dock) content inset: 16 pt horizontal,
+/// 12 pt vertical, shared by the inline column and the
+/// narrow-window overlay so the two placements paint the
+/// same content box.
+pub const DRAWER_INSET_X: i8 = 16;
+pub const DRAWER_INSET_Y: i8 = 12;
 
 /// The default-avatar tint pairs, dark register: a tinted
 /// disc and the brighter glyph tone over it, one hue family
@@ -84,8 +120,8 @@ pub const AI_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 25
 
 /// The spacing scale: a 4 px ladder, the one home every gap
 /// in the app snaps to. Steps are named
-/// by their rung, and SP_SECTION is the wider gap above a
-/// section.
+/// by their rung, and SP_SECTION is the section gap, an alias
+/// of the SP_4 rung (16), not a wider step.
 ///
 /// The ladder's half steps are
 /// the tight gaps between a title and its subtitle,
@@ -103,6 +139,7 @@ pub const SP_1: f32 = 4.0;
 pub const SP_2: f32 = 8.0;
 pub const SP_3: f32 = 12.0;
 pub const SP_4: f32 = 16.0;
+pub const SP_5: f32 = 20.0;
 pub const SP_6: f32 = 24.0;
 pub const SP_SECTION: f32 = 16.0;
 /// Hairline gap inside composite controls (2 px).
@@ -113,12 +150,14 @@ pub const SP_1_5: f32 = 6.0;
 pub const SP_2_5: f32 = 10.0;
 /// Half step between SP_3 and SP_4 (14 px).
 pub const SP_3_5: f32 = 14.0;
-/// Half step between SP_4 and SP_SECTION (18 px).
+/// Half step between SP_4 and SP_5 (18 px).
 pub const SP_4_5: f32 = 18.0;
 
 /// Canonical type scale, the WDS ladder: Body3 12,
-/// Body2 14, Body1 16, Headline2 22, Headline1 24, LargeTitle
-/// 28. The off-ladder steps (10, 15, 19, 23) are gone.
+/// Body2 14, Body1 16, Headline2 22, Headline1 24, LargeTitle2
+/// 28, LargeTitle1 32. The off-ladder steps (10, 15, 19, 23)
+/// are gone from the shared ladder; surface tokens that still
+/// pin a shipped off-ladder size say so at their definition.
 /// Hand-rolled text snaps to these steps.
 pub const TEXT_CAPTION: f32 = 12.0;
 pub const TEXT_LABEL: f32 = 12.0;
@@ -127,6 +166,16 @@ pub const TEXT_BODY: f32 = 16.0;
 pub const TEXT_HEADING: f32 = 22.0;
 pub const TEXT_HEADLINE1: f32 = 24.0;
 pub const TEXT_TITLE: f32 = 28.0;
+/// The centered dialog's headline step (20 pt strong): the
+/// WDS dialog title size the confirmation modal wears, off
+/// the body ladder by design and named so dialog titles
+/// cannot drift per surface.
+pub const TEXT_DIALOG_TITLE: f32 = 20.0;
+/// The centered dialog's body step (15 pt): the WDS dialog
+/// body size, named beside its title step.
+pub const TEXT_DIALOG_BODY: f32 = 15.0;
+/// WDS LargeTitle1, the top of the ladder.
+pub const TEXT_LARGE_TITLE: f32 = 32.0;
 
 /// WDS line-heights for the ladder: 24 for Body1
 /// (16), 20 for Body2 (14), 16 for Body3 (12), and 32 for
@@ -156,6 +205,38 @@ pub fn card_soft(t: Tokens) -> Color32 {
     rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, 0.52))
 }
 
+/// A filled action shape resting on the app ground (the
+/// empty-state shortcut discs, the status share ovals, the
+/// calls tiles): the ground stepped toward the ink by
+/// `step`, then toward the ink again by the hover factor.
+/// Derived from the ground it sits on, not from the search
+/// rung: in the light scheme the search rung (#F0F2F5) and
+/// the cream ground (#F7F5F3) are the same luminance, so a
+/// disc wearing the search rung vanished into the pane and
+/// only its glyph showed. The dark steps land on the
+/// measured rungs (0.08 is the search tone, 0.045 the tile
+/// tone), so the dark scheme keeps its measured fills.
+pub fn ground_step_fill(t: Tokens, step: f32, hover: f32) -> Color32 {
+    let base = core::theme::mix(t.bg_app, t.text_primary, step);
+    rgb(core::theme::mix(base, t.text_primary, 0.07 * hover))
+}
+
+/// A filled shape resting on the panel itself (action discs,
+/// media placeholder tiles, hover discs on panel rows): the
+/// panel tone stepped halfway toward its hover tone. The alt
+/// panel rung cannot carry these in the light scheme, where
+/// it equals the panel (both #FFFFFF), so a disc or hover
+/// wearing it vanished and only its glyph showed. The dark
+/// step lands on the measured alt rung (#242626) within one
+/// unit per channel, so the dark scheme keeps its fills.
+pub fn panel_step_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), 0.5)
+}
+
+pub fn panel_step_fill(t: Tokens) -> Color32 {
+    rgb(panel_step_rgb(t))
+}
+
 /// The popup fill: floating surfaces (menus, popovers, modals)
 /// wear the rail tone (`bg_app`). The native app's measured
 /// dark palette puts every floating surface on that rung
@@ -170,6 +251,17 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     } else {
         rgb(t.bg_app)
     }
+}
+
+/// The readable hairline for floating surfaces: the border
+/// token stepped toward the ink, since the raw rung vanishes
+/// on the dark popup fill and the white light card.
+pub fn hairline_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.border, t.text_primary, 0.16)
+}
+
+pub fn hairline(t: Tokens) -> Color32 {
+    rgb(hairline_rgb(t))
 }
 
 /// The chat-row context menu's fill, measured from the owner's
@@ -199,72 +291,6 @@ pub fn context_menu_danger(t: Tokens) -> Color32 {
         rgb(t.danger)
     } else {
         rgb(Rgb(0xEA, 0x5A, 0x5A))
-    }
-}
-
-/// The floating-surface shadow: menus, popovers, modals,
-/// banners, the call card, the portrait bar. Resting surfaces
-/// carry no shadow at all (see [`card_shadow`]); floating
-/// surfaces keep this soft shadow because they sit over live
-/// content, which is also WA's split.
-pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
-    // The canonical overlay shadow: thin and neutral, offset
-    // [0, 2], blur 8, alpha at most 32 light / 64 dark.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 32),
-        }
-    } else {
-        egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(64) }
-    }
-}
-
-/// The card shadow: none. WA Web is flat: resting
-/// cards separate by the color ladder alone, with no
-/// under-shadow and no top-edge hairline.
-pub fn card_shadow(_t: Tokens) -> egui::Shadow {
-    egui::Shadow::default()
-}
-
-/// The depth under a message bubble: the native thin
-/// bottom edge, a one-point drop and blur (WA Web's
-/// 0 1px 0.5px at 13 percent in light; the same geometry
-/// at a black alpha that reads on the dark ground).
-pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 1],
-            blur: 1,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 33),
-        }
-    } else {
-        egui::Shadow { offset: [0, 1], blur: 1, spread: 0, color: Color32::from_black_alpha(72) }
-    }
-}
-
-/// The modal shadow tier: the deepest of the three shadow tiers
-/// (bubble, float, modal). A modal sits over a dimmed app, so its
-/// drop is long and soft in both schemes and never degrades to
-/// the card shadow; the dim does the separating and the shadow
-/// grounds the sheet.
-pub fn modal_shadow(t: Tokens) -> egui::Shadow {
-    // Deeper than the float tier: a modal must separate
-    // from the dimmed app at a glance, above all in the
-    // light scheme where the card and the app behind it
-    // are both near white.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 72),
-        }
-    } else {
-        egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
     }
 }
 
@@ -395,41 +421,6 @@ pub fn glass_bar_fill(t: Tokens) -> Color32 {
 /// Whole pixels: egui margins are i8 in this version.
 pub const LIST_PANEL_INSET_X: i8 = 16;
 
-/// A ready-made stacked-panel frame: the solid elevated fill
-/// with the native hairline edge and the overlay shadow. The
-/// edge is what separates a popup from a same-tone ground in
-/// the light scheme; a truly flat fill reads as unreadable
-/// (owner report). Used by every
-/// surface that floats over the message stream; centered modals
-/// keep [`glass_frame`] (a dim sits behind them).
-pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass_panel_fill(t))
-        .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
-        .shadow(glass_shadow(t))
-}
-
-/// The one popup and modal frame (UiConfirm
-/// is the exemplar): the stacked-panel fill at the panel
-/// radius with the shared overlay shadow and the (12, 10)
-/// inner margin. Every dialog, menu and modal in the app
-/// frames through here, so the family cannot drift into
-/// per-surface dialects again.
-pub fn popup_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.panel).inner_margin(egui::Margin::symmetric(12, 10))
-}
-
-/// The centered-dialog frame (the confirmation modal is the
-/// exemplar): the stacked-panel fill at the WDS dialog radius
-/// (32) with the shared overlay shadow and 24 pt inner
-/// padding on both axes, the native dialog's content inset.
-/// Menus and popovers keep [`popup_frame`]; only centered
-/// dialogs frame through here.
-pub fn dialog_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.dialog).inner_margin(egui::Margin::symmetric(24, 24))
-}
-
 /// The underlay: a solid rect of the chat background laid under
 /// a floating zone, deepening the read where messages scroll
 /// beneath the float. Together with the solid panel fill it is
@@ -445,25 +436,6 @@ pub fn glass_underlay(t: Tokens) -> Color32 {
 pub fn muted_badge(t: Tokens) -> (Color32, Color32) {
     let fill = core::theme::mix(t.badge_bg, t.text_faint, 0.58);
     (rgb(fill), rgb(core::theme::on_color(fill)))
-}
-
-/// The floating-surface shadow: deeper than a card's (menus
-/// float over live content and must separate at a glance) and
-/// stretched a little longer and softer, so floating surfaces
-/// feel suspended rather than pasted.
-pub fn glass_shadow(t: Tokens) -> egui::Shadow {
-    overlay_shadow(t)
-}
-
-/// A ready-made floating frame: solid fill, the native
-/// hairline edge, the one overlay shadow, the given corner
-/// radius.
-pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass_fill(t))
-        .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
-        .shadow(modal_shadow(t))
 }
 
 /// Paints a rounded rect filled with a left-to-right
@@ -524,19 +496,88 @@ pub fn rgb(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
 
+/// The global egui style every surface shares: scroll,
+/// spacing, and the stock-widget type scale.
+fn apply_global_style(style: &mut egui::Style) {
+    // A scroll area with a single enabled direction takes
+    // the wheel's vertical delta for that direction: a
+    // mouse wheel over the horizontal filter chip row
+    // scrolls the chips instead of doing nothing (the
+    // stock default only answers the axis the wheel
+    // physically reports).
+    style.always_scroll_the_only_direction = true;
+    // The interaction contract, pinned instead of left
+    // to egui's defaults so an egui upgrade cannot change
+    // the feel silently. Labels are not selectable: the
+    // stock default puts a text cursor and a drag
+    // selection over every plain label in the app, where
+    // native keeps the arrow and reserves selection for
+    // message text and fields. A surface that truly
+    // offers copyable text opts in per label. Tooltips
+    // wait for the pointer to rest half a second, then
+    // follow across neighbouring controls inside a short
+    // grace window, the native tooltip rhythm.
+    style.interaction.selectable_labels = false;
+    style.interaction.show_tooltips_only_when_still = true;
+    style.interaction.tooltip_delay = 0.5;
+    style.interaction.tooltip_grace_time = 0.2;
+    // Whisper-quiet floating scrollbars, everywhere. The
+    // stock floating preset paints the handle in the bright
+    // foreground (text) color at up to full opacity, which
+    // on a phone-width list reads as a thick bright rail
+    // running the height of the screen (the round-3 grading
+    // verdict). Here the bar rests as a 3 px sliver in the
+    // inactive widget fill (a panel step, not text color)
+    // at a third opacity, with no track behind it; it firms
+    // up in steps as the pointer reaches the area, then the
+    // bar, then a drag, so it stays discoverable and
+    // grabbable without ever shouting. One style for every
+    // ScrollArea in the app, desktop included.
+    style.spacing.scroll.floating = true;
+    style.spacing.scroll.floating_width = 3.0;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.handle_min_length = 32.0;
+    style.spacing.scroll.foreground_color = false;
+    style.spacing.scroll.dormant_handle_opacity = 0.35;
+    style.spacing.scroll.active_handle_opacity = 0.55;
+    style.spacing.scroll.interact_handle_opacity = 0.9;
+    style.spacing.scroll.dormant_background_opacity = 0.0;
+    style.spacing.scroll.active_background_opacity = 0.0;
+    style.spacing.scroll.interact_background_opacity = 0.3;
+    // Roomier stock controls: the (4, 1) default button padding is
+    // why any button outside the shared component looked cramped.
+    // Stock spacing follows the named ladder too: button padding
+    // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
+    // the menu margin (6) is SP_1_5.
+    style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
+    style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
+    style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
+    style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
+    // One type scale for stock widgets instead of the egui defaults
+    // (Body 13 regular everywhere): body 16 (TEXT_BODY, WDS
+    // Body1), buttons in Medium 12 (TEXT_LABEL), headings in
+    // SemiBold 22 (TEXT_HEADING, WDS Headline2), small 12
+    // (TEXT_LABEL).
+    style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(TEXT_BODY));
+    style.text_styles.insert(egui::TextStyle::Button, medium(TEXT_LABEL));
+    style.text_styles.insert(egui::TextStyle::Heading, semibold(TEXT_HEADING));
+    style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(TEXT_LABEL));
+    style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(TEXT_LABEL));
+}
+
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
-    // Base the egui visuals on the theme's own luminance: several derived
-    // colors (strong text, widget foregrounds) come from the base, so a
-    // light theme must start from Visuals::light().
+    if crate::tokens::visuals_current(ctx, t) {
+        return;
+    }
+    // Base the egui visuals on the theme's own luminance,
+    // so derived colors come from the right base.
     let mut visuals = if t.is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
-    // The field fill every input surface shares: the alt panel stepped
-    // toward the app background, so a field reads as recessed against a
-    // card and as a soft well on a panel. Derived, no new theme token.
+    // The shared field fill: the alt panel stepped toward
+    // the app background, so a field reads as recessed.
     let field = core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35);
     visuals.panel_fill = shell_fill(t);
-    // Stock egui popups (context menus, tooltips, unfitted
-    // windows) frame through window_fill: they are floating
-    // surfaces, so they wear the popup fill, not the panel.
+    // Stock egui popups frame through window_fill, so they
+    // wear the popup fill, not the panel.
     visuals.window_fill = popup_fill(t);
     visuals.extreme_bg_color = rgb(field);
     visuals.faint_bg_color = card_fill(t);
@@ -555,7 +596,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // Stock popups and tooltips wear the same native hairline
     // edge as the hand-framed popup family (glass_panel_frame),
     // so a tooltip does not read borderless beside a menu.
-    visuals.window_stroke = Stroke::new(1.0, rgb(t.border));
+    visuals.window_stroke = Stroke::new(1.0, hairline(t));
     // Full widget state table. Before this pass only two fills were set
     // and hovered equalled inactive, so no stock widget ever reacted to
     // the pointer, radii stayed at the 2 px egui default and framed
@@ -591,77 +632,20 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         t.radius.small,
     );
     visuals.widgets.open = wv(alt, field, Stroke::NONE, t.radius.small);
+    // No global pointing hand on hand-painted surfaces: the
+    // cursor stays the default arrow unless a surface has a
+    // native reason to change it; WA does not turn every
+    // clickable row into a hand. Stock egui widgets are the
+    // exception: they are buttons by construction (the emoji
+    // and sticker grids, date cells), so they wear the hand
+    // every shared button wears, through the one visuals
+    // slot egui reserves for it.
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
     ctx.set_visuals(visuals);
-    ctx.global_style_mut(|style| {
-        // A scroll area with a single enabled direction takes
-        // the wheel's vertical delta for that direction: a
-        // mouse wheel over the horizontal filter chip row
-        // scrolls the chips instead of doing nothing (the
-        // stock default only answers the axis the wheel
-        // physically reports).
-        style.always_scroll_the_only_direction = true;
-        // Whisper-quiet floating scrollbars, everywhere. The
-        // stock floating preset paints the handle in the bright
-        // foreground (text) color at up to full opacity, which
-        // on a phone-width list reads as a thick bright rail
-        // running the height of the screen (the round-3 grading
-        // verdict). Here the bar rests as a 3 px sliver in the
-        // inactive widget fill (a panel step, not text color)
-        // at a third opacity, with no track behind it; it firms
-        // up in steps as the pointer reaches the area, then the
-        // bar, then a drag, so it stays discoverable and
-        // grabbable without ever shouting. One style for every
-        // ScrollArea in the app, desktop included.
-        style.spacing.scroll.floating = true;
-        style.spacing.scroll.floating_width = 3.0;
-        style.spacing.scroll.bar_width = 6.0;
-        style.spacing.scroll.handle_min_length = 32.0;
-        style.spacing.scroll.foreground_color = false;
-        style.spacing.scroll.dormant_handle_opacity = 0.35;
-        style.spacing.scroll.active_handle_opacity = 0.55;
-        style.spacing.scroll.interact_handle_opacity = 0.9;
-        style.spacing.scroll.dormant_background_opacity = 0.0;
-        style.spacing.scroll.active_background_opacity = 0.0;
-        style.spacing.scroll.interact_background_opacity = 0.3;
-        // Roomier stock controls: the (4, 1) default button padding is
-        // why any button outside the shared component looked cramped.
-        // Stock spacing follows the named ladder too: button padding
-        // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
-        // the menu margin (6) is SP_1_5.
-        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
-        style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
-        style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
-        style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
-        // One type scale for stock widgets instead of the egui defaults
-        // (Body 13 regular everywhere): body 16 (TEXT_BODY, WDS
-        // Body1), buttons in Medium 12 (TEXT_LABEL), headings in
-        // SemiBold 22 (TEXT_HEADING, WDS Headline2), small 12
-        // (TEXT_LABEL).
-        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(TEXT_BODY));
-        style.text_styles.insert(egui::TextStyle::Button, medium(TEXT_LABEL));
-        style.text_styles.insert(egui::TextStyle::Heading, semibold(TEXT_HEADING));
-        style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(TEXT_LABEL));
-        style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(TEXT_LABEL));
-    });
+    ctx.global_style_mut(apply_global_style);
 }
 
-/// The semibold UI family for names and headings: egui has no
-/// weight axis, so weights are separate families. The native
-/// emphasis weight is the Roboto variable `wght` 545
-/// . No variable Roboto face is bundled, so this
-/// family leads with the bundled static Roboto SemiBold face
-/// (600), which brackets 545 from above, with Medium (500)
-/// second for any glyph the SemiBold subset lacks, and Inter
-/// SemiBold (600) behind it per glyph: the rendered emphasis
-/// stays Roboto first, like native, at 600 instead of 500.
-pub fn semibold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
-}
-
-/// The medium UI family (Roboto Medium) for emphasised labels.
-pub fn medium(size: f32) -> egui::FontId {
-    egui::FontId::new(size, egui::FontFamily::Name("medium".into()))
-}
+pub use crate::font_family::{bold, medium, named_family, oblique, semibold};
 
 /// Installs the bundled fonts (Roboto for the UI, Inter as its
 /// fallback, markdown bold / oblique subsets) into egui. Called once from `main`. The
@@ -862,143 +846,5 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The emphasis families are built by replacement, so
-    /// their chains must name an emoji face explicitly: a
-    /// chain of Latin faces alone has no glyph for any emoji
-    /// and egui paints the replacement character (the bug
-    /// behind a community name rendering with a trailing
-    /// replacement character where the name ends in an emoji).
-    /// Every name a chain carries must also have registered
-    /// data: epaint panics at layout time on a dangling name.
-    /// Which emoji faces are registered depends on the build
-    /// graph (epaint's bundled faces need its default-fonts
-    /// feature), so the invariant is conditional: whatever
-    /// emoji data exists, every emphasis chain carries it.
-    #[test]
-    fn emphasis_families_carry_an_emoji_fallback() {
-        let defs = font_definitions(None);
-        let emoji_faces: Vec<&str> = ["NotoEmoji-Regular", "emoji-icon-font"]
-            .into_iter()
-            .filter(|name| defs.font_data.contains_key(*name))
-            .collect();
-        for name in ["medium", "semibold", "bold", "oblique"] {
-            let chain = &defs.families[&egui::FontFamily::Name(name.into())];
-            for face in chain {
-                assert!(
-                    defs.font_data.contains_key(face),
-                    "{name} chain names {face}, which has no registered font data"
-                );
-            }
-            for face in &emoji_faces {
-                assert!(
-                    chain.iter().any(|f| f == face),
-                    "{name} chain lacks the registered emoji fallback {face}: {chain:?}"
-                );
-            }
-        }
-    }
-
-    /// The semibold family leads with the bundled Roboto
-    /// SemiBold face (600), not Medium (500): native
-    /// emphasis is the variable weight 545, and 600 brackets
-    /// it from above. Medium stays second in the chain as the
-    /// same-coverage safety net for any glyph the SemiBold
-    /// subset lacks, ahead of the Inter SemiBold fallback.
-    #[test]
-    fn semibold_family_leads_with_roboto_semibold() {
-        let defs = font_definitions(None);
-        assert!(
-            defs.font_data.contains_key("roboto-semibold"),
-            "roboto-semibold face is not registered"
-        );
-        let chain = &defs.families[&egui::FontFamily::Name("semibold".into())];
-        assert_eq!(
-            chain.first().map(String::as_str),
-            Some("roboto-semibold"),
-            "semibold chain must lead with the bundled Roboto SemiBold 600 face: {chain:?}"
-        );
-        assert!(
-            chain.iter().any(|f| f == "roboto-medium"),
-            "semibold chain lost its Medium safety net: {chain:?}"
-        );
-    }
-
-    /// End to end through the installed font set: an emoji in
-    /// emphasis text (names and headings paint in medium and
-    /// semibold) resolves to a real glyph, not the
-    /// replacement. Only meaningful in a build graph where an
-    /// emoji face is registered (the app's graph; a bare ui-kit
-    /// graph has no emoji data at all, in any family).
-    #[test]
-    fn emoji_resolves_in_emphasis_families() {
-        let defs = font_definitions(None);
-        if !defs.font_data.contains_key("NotoEmoji-Regular")
-            && !defs.font_data.contains_key(crate::emoji_font::FONT_NAME)
-        {
-            return;
-        }
-        let ctx = egui::Context::default();
-        install_fonts(&ctx);
-        // Fonts only exist once the context has run a frame.
-        let mut warm = ctx.run_ui(egui::RawInput::default(), |_| {});
-        warm.textures_delta.clear();
-        ctx.fonts_mut(|fonts| {
-            for font_id in [semibold(15.0), medium(17.0)] {
-                assert!(
-                    fonts.has_glyph(&font_id, '\u{1f525}'),
-                    "fire emoji has no glyph in {font_id:?}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
-        // Both schemes: the #111B21 tint, dark deeper than
-        // light, and the light step still a real dim over a
-        // near-white app. Color32
-        // stores premultiplied channels, so the assertions
-        // read the unmultiplied form back.
-        // (Channels are asserted within one step: the
-        // premultiplied storage rounds the smallest channel.)
-        let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
-        }
-        assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
-        let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in light[..3].iter().zip([0x11, 0x1B, 0x21]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
-        }
-        assert!(light[3] >= 110, "the light scrim actually dims");
-        assert!(light[3] < dark[3], "light stays a step under dark");
-        // The phase scales the alpha, so the scrim fades with
-        // the modal it belongs to.
-        assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
-    }
-
-    #[test]
-    fn dialog_radius_is_the_wds_dialog_step() {
-        assert_eq!(RADIUS_DIALOG, 32);
-        assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
-    }
-
-    #[test]
-    fn type_scale_is_the_wds_ladder() {
-        // + sizes and line-heights on the WDS
-        // ladder only; the off-ladder steps are gone.
-        assert_eq!(TEXT_CAPTION, 12.0);
-        assert_eq!(TEXT_BODY2, 14.0);
-        assert_eq!(TEXT_BODY, 16.0);
-        assert_eq!(TEXT_HEADING, 22.0);
-        assert_eq!(TEXT_HEADLINE1, 24.0);
-        assert_eq!(TEXT_TITLE, 28.0);
-        assert_eq!(LEADING_BODY1, 24.0);
-        assert_eq!(LEADING_BODY2, 20.0);
-        assert_eq!(LEADING_BODY3, 16.0);
-        assert_eq!(LEADING_TITLE, 32.0);
-    }
-}
+#[path = "theme_tests.rs"]
+mod tests;

@@ -25,6 +25,10 @@
 //! session), that pack, with the matched file highlighted.
 
 use super::*;
+use crate::tokens::{
+    rich::{ROW_SIZE, STICKER_RADIUS},
+    TEXT_CAPTION as CAPTION, TEXT_MICRO as MICRO,
+};
 
 /// Finds the local pack file whose decoded texture is
 /// `target`: the one honest link between a sticker bubble and
@@ -109,7 +113,14 @@ impl App {
     /// preview when the view came from a bubble, the favorite
     /// state when the sync data carries one, and the pack grid
     /// whose tiles send, scrolling inside the dialog.
-    pub(crate) fn draw_sticker_pack_view(&mut self, ctx: &egui::Context) {
+    /// The sticker pack view's modal snapshot for this frame:
+    /// consumes the QA open hook, stashes the live view so the
+    /// exit animation can keep painting it, and resolves the
+    /// modal phase. `None` when the view is fully closed.
+    fn sticker_pack_snapshot(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Option<(f32, bool, crate::state::StickerPackView)> {
         // The QA hook opens the view on the first local pack
         // once the packs are read; consuming it here keeps the
         // opening on the draw path that can refresh the list.
@@ -127,17 +138,20 @@ impl App {
                 d.insert_temp(egui::Id::unique("sticker_pack_snap"), view.clone());
             });
         }
-        let Some(p) = crate::anim::modal_phase(
+        let p = crate::anim::modal_phase(
             ctx,
             "sticker_pack_view",
             self.conversation.picker.sticker_pack_view.is_some(),
-        ) else {
-            return;
-        };
+        )?;
         let exiting = self.conversation.picker.sticker_pack_view.is_none();
-        let Some(view) = ctx.data(|d| {
+        let view = ctx.data(|d| {
             d.get_temp::<crate::state::StickerPackView>(egui::Id::unique("sticker_pack_snap"))
-        }) else {
+        })?;
+        Some((p, exiting, view))
+    }
+
+    pub(crate) fn draw_sticker_pack_view(&mut self, ctx: &egui::Context) {
+        let Some((p, exiting, view)) = self.sticker_pack_snapshot(ctx) else {
             return;
         };
         let t = self.shell.tokens;
@@ -169,11 +183,11 @@ impl App {
                     ui.set_opacity(p);
                 }
                 show_popup(self.dialog_frame(), t, ui, |ui| {
-                    // The pack grid keeps the wider 400 pt
-                    // content width gave this surface:
-                    // a sticker grid needs the columns, and
-                    // the width is content, not the shell.
-                    ui.set_width(400.0);
+                    // The pack grid keeps its wider 400 pt content, clamped narrow.
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        400.0,
+                    ));
                     ui.add_enabled_ui(!exiting, |ui| {
                         // Header: the pack's first decoded
                         // sticker as its icon beside the name,
@@ -202,7 +216,7 @@ impl App {
                                             .clone()
                                             .unwrap_or_else(|| crate::i18n::t("stickers.sticker")),
                                     )
-                                    .font(crate::theme::semibold(15.0)),
+                                    .font(crate::theme::semibold(ROW_SIZE)),
                                 );
                                 if view.pack_name.is_some() {
                                     ui.label(
@@ -211,7 +225,7 @@ impl App {
                                             "count",
                                             &view.stickers.len().to_string(),
                                         ))
-                                        .size(12.0)
+                                        .size(CAPTION)
                                         .color(rgb(t.text_secondary)),
                                     );
                                 }
@@ -268,7 +282,7 @@ impl App {
                                 );
                                 ui.label(
                                     RichText::new(crate::i18n::t("stickers.in_favorites"))
-                                        .size(12.0)
+                                        .size(CAPTION)
                                         .color(rgb(t.text_secondary)),
                                 );
                             });
@@ -334,48 +348,56 @@ impl App {
                                                     }
                                                     let highlighted =
                                                         view.highlight.as_ref() == Some(path);
-                                                    let clicked =
-                                                        tile_add(ui, t, |ui| {
-                                                            let resp = match texture_id {
-                                                    Some(id) => ui.add(egui::Button::image(
-                                                        egui::load::SizedTexture::new(
-                                                            id,
-                                                            Vec2::new(52.0, 52.0),
-                                                        ),
-                                                    )),
-                                                    None => {
-                                                        let (rect, resp) = ui.allocate_exact_size(
-                                                            Vec2::new(52.0, 52.0),
-                                                            egui::Sense::click(),
-                                                        );
-                                                        ui.painter().rect_filled(
-                                                            rect,
-                                                            CornerRadius::same(t.radius.micro),
-                                                            rgb(t.bg_panel_alt),
-                                                        );
-                                                        ui.painter().text(
-                                                            rect.center(),
-                                                            egui::Align2::CENTER_CENTER,
-                                                            crate::i18n::t("stickers.sticker"),
-                                                            egui::FontId::proportional(10.0),
-                                                            rgb(t.text_faint),
-                                                        );
-                                                        resp
-                                                    }
-                                                };
-                                                            if highlighted {
-                                                                ui.painter().rect_stroke(
-                                                                    resp.rect.expand(2.0),
-                                                                    CornerRadius::same(10),
-                                                                    egui::Stroke::new(
-                                                                        2.0,
-                                                                        rgb(t.accent),
+                                                    let clicked = tile_add(ui, t, |ui| {
+                                                        let resp = match texture_id {
+                                                            Some(id) => {
+                                                                ui.add(egui::Button::image(
+                                                                    egui::load::SizedTexture::new(
+                                                                        id,
+                                                                        Vec2::new(52.0, 52.0),
                                                                     ),
-                                                                    egui::StrokeKind::Outside,
-                                                                );
+                                                                ))
                                                             }
-                                                            resp.on_hover_text(&name).clicked()
-                                                        });
+                                                            None => {
+                                                                let (rect, resp) = ui
+                                                                    .allocate_exact_size(
+                                                                        Vec2::new(52.0, 52.0),
+                                                                        egui::Sense::click(),
+                                                                    );
+                                                                ui.painter().rect_filled(
+                                                                    rect,
+                                                                    CornerRadius::same(
+                                                                        crate::tokens::RADIUS_SMALL,
+                                                                    ),
+                                                                    rgb(t.bg_panel_alt),
+                                                                );
+                                                                ui.painter().text(
+                                                                    rect.center(),
+                                                                    egui::Align2::CENTER_CENTER,
+                                                                    crate::i18n::t(
+                                                                        "stickers.sticker",
+                                                                    ),
+                                                                    egui::FontId::proportional(
+                                                                        MICRO,
+                                                                    ),
+                                                                    rgb(t.text_faint),
+                                                                );
+                                                                resp
+                                                            }
+                                                        };
+                                                        if highlighted {
+                                                            ui.painter().rect_stroke(
+                                                                resp.rect.expand(2.0),
+                                                                CornerRadius::same(STICKER_RADIUS),
+                                                                egui::Stroke::new(
+                                                                    2.0,
+                                                                    rgb(t.accent),
+                                                                ),
+                                                                egui::StrokeKind::Outside,
+                                                            );
+                                                        }
+                                                        resp.on_hover_text(&name).clicked()
+                                                    });
                                                     if clicked {
                                                         send = Some(path.clone());
                                                     }

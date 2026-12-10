@@ -14,6 +14,7 @@ use super::dock::{
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{medium, rgb, SP_1, SP_SECTION, TEXT_BODY};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, RichText};
 
@@ -37,11 +38,14 @@ pub(super) fn dock_toggle_row(
     let hov = crate::anim::hover_factor(ui, ("dock_toggle_row", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("dock_toggle_row", label), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
@@ -54,10 +58,15 @@ pub(super) fn dock_toggle_row(
             rgb(t.bg_panel),
         );
     }
+    // The label ellipsizes before the switch: a long
+    // localized toggle name otherwise paints under it.
+    let label_budget =
+        (rect.right() - crate::widgets::SWITCH_W - 16.0 - (rect.left() + DOCK_LABEL_X)).max(0.0);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), label_budget);
     ui.painter().text(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
@@ -68,16 +77,7 @@ pub(super) fn dock_toggle_row(
         ),
         egui::vec2(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
     );
-    crate::widgets::switch_hosted(
-        ui,
-        switch_rect,
-        t,
-        on,
-        resp.id,
-        resp.hovered(),
-        resp.is_pointer_button_down_on(),
-        resp.has_focus(),
-    );
+    crate::widgets::switch_hosted(ui, switch_rect, t, on, &resp, label);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -105,7 +105,11 @@ pub(super) fn media_thumb_strip(
         ui.spacing_mut().item_spacing.x = gap;
         for tex in tiles {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(cell, cell), egui::Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.micro),
+                crate::theme::panel_step_fill(t),
+            );
             match tex {
                 Some((id, aspect)) => {
                     super::gallery::paint_cover(ui.painter(), *id, rect, *aspect, t.radius.micro);
@@ -117,9 +121,21 @@ pub(super) fn media_thumb_strip(
                         rect.center(),
                         crate::icons::SIZE_CONTROL,
                         rgb(t.text_faint),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
+            }
+            let tile_label = crate::i18n::t("profile.media");
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label.clone())
+            });
+            if resp.has_focus() {
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(t.radius.micro),
+                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    egui::StrokeKind::Inside,
+                );
             }
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 intents.gallery = Some(crate::state::GallerySection::Media);
@@ -147,7 +163,7 @@ pub(super) fn member_header(ui: &mut egui::Ui, t: Tokens, count: usize) -> bool 
                     "count",
                     &count.to_string(),
                 ))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .strong()
                 .color(rgb(t.text_primary)),
             );
@@ -199,6 +215,11 @@ pub(super) fn add_member_row(ui: &mut egui::Ui, t: Tokens) -> egui::Response {
         crate::theme::medium(TEXT_BODY),
         rgb(t.accent),
     );
+    let row_label = crate::i18n::t("profile.add_member");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -277,7 +298,7 @@ pub(crate) fn dock_member_row_labeled(
                 ui.ctx().fonts_mut(|f| {
                     f.layout_no_wrap(
                         crate::i18n::t("profile.group_admin"),
-                        medium(10.0),
+                        medium(tokens::TEXT_MICRO),
                         egui::Color32::WHITE,
                     )
                     .size()
@@ -393,7 +414,7 @@ pub(crate) fn dock_member_row_labeled(
                     let resp = ui.add(
                         egui::Label::new(
                             RichText::new(crate::i18n::t("profile.add_member_tag"))
-                                .size(12.0)
+                                .size(tokens::TEXT_CAPTION)
                                 .color(rgb(t.accent)),
                         )
                         .sense(egui::Sense::click()),
@@ -432,14 +453,14 @@ pub(crate) fn dock_member_row_labeled(
                                 );
                                 ui.painter().rect_filled(
                                     pill,
-                                    CornerRadius::same(9),
+                                    CornerRadius::same(tokens::profile::CHIP_RADIUS),
                                     rgb(t.accent),
                                 );
                                 ui.painter().text(
                                     pill.center(),
                                     egui::Align2::CENTER_CENTER,
                                     crate::i18n::t("profile.group_admin"),
-                                    medium(10.0),
+                                    medium(tokens::TEXT_MICRO),
                                     rgb(t.on_accent()),
                                 );
                                 ui.add_space(2.0);

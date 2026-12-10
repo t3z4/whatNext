@@ -249,3 +249,22 @@ fn voice_wave_rect_inverts_when_the_pane_starves_it() {
     assert_eq!(voice_seek_fraction(healthy, healthy.left()), 0.0);
     assert_eq!(voice_seek_fraction(healthy, healthy.right()), 1.0);
 }
+
+/// A raised render scale can leave a pane narrower than a
+/// sticker's longest side or a carousel's two native cards:
+/// both yield proportionally instead of painting past the
+/// bubble edge, and desktop widths keep the native sizes.
+#[test]
+fn sticker_and_carousel_yield_to_a_scaled_pane() {
+    use super::{carousel_card_w, sticker_dims_capped};
+    assert_eq!(sticker_dims_capped(Some(1.0), 400.0), (160.0, 160.0));
+    assert_eq!(sticker_dims_capped(Some(2.0), 100.0), (100.0, 50.0));
+    assert_eq!(sticker_dims_capped(None, 70.0), (70.0, 70.0));
+    assert_eq!(sticker_dims_capped(Some(1.0), 0.0), (0.0, 0.0));
+    assert_eq!(carousel_card_w(400.0), 150.0);
+    assert_eq!(carousel_card_w(308.0), 150.0);
+    let card = carousel_card_w(200.0);
+    assert_eq!(card, 96.0);
+    assert!(2.0 * card + 8.0 <= 200.0);
+    assert_eq!(carousel_card_w(0.0), 0.0);
+}

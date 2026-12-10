@@ -7,6 +7,51 @@ ever opened. The debug inspector and the dev-agent flags
 compile into debug and test builds only; in a release build
 they are inert, and `--debug` writes structured logs alone.
 
+## Headless test runner (no window)
+
+The fastest check needs no display and no clicking. The
+`agent_test` example drives the backend contract against the
+deterministic fake backend only: offline, reproducible, and
+unable to address any chat except the scripted `dm` and `group`
+fixtures. It is an example, so it is not part of the shipped
+binary, and it opens no listener.
+
+```bash
+cargo run -p backend --example agent_test -- list
+cargo run -p backend --example agent_test -- scenario smoke --out /tmp/whatnext-agent
+cargo run -p backend --example agent_test -- scenario send-archive --out /tmp/whatnext-agent
+cargo run -p backend --example agent_test -- scenario search --out /tmp/whatnext-agent
+```
+
+Each scenario prints one JSON report (`ok`, `checks_passed`,
+`checks_failed`, `error`, counts-only `state`) and, with
+`--out`, writes `report.json`, `state.json`, and
+`events.jsonl` (event kinds only) there. Exit codes: 0 pass,
+1 a check failed, 2 bad usage, 3 timeout or backend error.
+Reports never carry message bodies, titles, or JIDs.
+
+For step-by-step control, `repl` reads one JSON command per
+line on stdin and answers one JSON object per line:
+
+```bash
+cargo run -p backend --example agent_test -- repl
+{"cmd":"wait_connected"}
+{"cmd":"send_text","chat":"dm","text":"hello"}
+{"cmd":"archive","chat":"dm","archived":true}
+{"cmd":"search","query":"hello"}
+{"cmd":"state"}
+{"cmd":"quit"}
+```
+
+Ready-made prompts for an agent session:
+
+- "Test send and archive headlessly" means run the
+  `send-archive` scenario above and report `ok`, the check
+  lists, and the exit code.
+- "Test search headlessly" means run the `search` scenario.
+- "Is the backend contract healthy" means run `smoke` first,
+  then the scenario closest to the change.
+
 ## Run modes
 
 ```bash
@@ -78,22 +123,72 @@ The app polls `<data dir>/dev-protocol/request.json` (implies
 {"id": "4", "action": "surfaces"}
 {"id": "5", "action": "export_bundle"}
 {"id": "6", "action": "screenshot"}
+{"id": "7", "action": "search", "query": "hello"}
+{"id": "8", "action": "archive", "chat_id": 6, "archived": true}
+{"id": "9", "action": "send_text", "chat_id": 6, "text": "hello"}
+{"id": "10", "action": "assert_state", "field": "screen", "equals": "chats"}
 ```
 
 Responses are `{"id": ..., "ok": true, "result": {...}}` or
 `{"id": ..., "ok": false, "error": "..."}`. The request file
 is consumed after handling; ids are deduplicated. `screenshot`
 writes `dev-protocol/screenshot.png` on the next frame.
-`export_bundle` never includes message bodies. The channel is
+`export_bundle` never includes message bodies. `search`
+returns a match count only. The mutating actions (`archive`,
+`send_text`) run only in demo mode or on the fake backend and
+are refused on a real linked account; `send_text` additionally
+needs the fake-backend live session. `assert_state` compares
+one state-dump field and answers `ok` plus the actual value, so
+an agent can assert without parsing the whole dump. The
+channel is
 a local file in the owner-only data directory; it exists only
 while `--dev-protocol` is passed.
 
-## Verify your change
+## Live test (owner present, opt-in)
+
+Real-device pairing is never a default. The `pair_harness`
+example dry-runs unless `--live` is passed, and a live run
+refuses to start unless every number it can touch is in the
+owner-set `WHATNEXT_LIVE_ALLOWLIST`. It uses the isolated
+`pairtest` account slot, exports no session credentials, and
+its plan, event summaries, and final `REPORT` JSON carry case
+results only: no numbers, names, JIDs, or message bodies. The
+pairing code is printed once for the owner at the terminal.
 
 ```bash
-scripts/box-gate.sh   # full test suite on a build machine
+# Dry run: validate arguments, print the plan, touch nothing.
+cargo run -p backend --example pair_harness -- <pairing-number>
+
+# Live, owner present to enter the pairing code. Sending one
+# test message to the owner's second number is a separate
+# opt-in and the target must also be allowlisted.
+WHATNEXT_LIVE_ALLOWLIST=<pairing-number>,<second-number> \
+  cargo run --release -p backend --example pair_harness -- \
+  <pairing-number> --live --allow-send --send-to <second-number>
 ```
 
-Gate legs, baseline failures, and how to read a red run:
+Cases are `pair`, `connect`, and, when sending, `send_text`;
+the report lists each case with `ok` true or false and the
+exit code is 0 only when every case passed. Ready-made prompt:
+"Live-test pairing and one send to my second number" means run
+the dry run first, show the plan, and run the live command only
+with the owner present to enter the code.
+
+## Verify your change
+
+Run the public checks from section 4 of `CONTRIBUTING.md`
+locally; CI runs the same checks, scoped to the packages a
+pull request affects:
+
+```bash
+scripts/check-change.sh --base "$(git merge-base HEAD origin/staging)"
+scripts/check-modules.sh   # boundaries, locales, icons, docs
+scripts/check-docs.sh      # documentation consistency
+scripts/ci/gate.sh --with-check --skip-release
+                           # format, check, clippy, tests
+scripts/test-app.sh        # full test suite via the repo runner
+```
+
+Check legs, baseline failures, and how to read a red run:
 `docs/TESTING.md`. Module map: `MODULES.md`. Feature status:
 `docs/FEATURE-MATRIX.md`.

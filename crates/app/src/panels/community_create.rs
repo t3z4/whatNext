@@ -16,6 +16,7 @@
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
+use crate::tokens;
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
@@ -87,13 +88,29 @@ pub(crate) fn register_created_community(app: &mut App, jid: &str, name: &str) {
     // the description is filed on it, and a picked picture
     // is set through the group picture command (creation
     // itself carries no picture in whatsapp-rust).
-    let pending = app.panels.pending_community_create.take().unwrap_or_default();
-    if app.session.session_communities.iter().any(|c| c.name == name) {
-        return;
-    }
-    add_session_community(app, name.to_owned(), chat_id, pending.description);
-    if let Some(picture) = pending.picture {
-        app.set_group_picture(chat_id, Some(picture));
+    // The pending payload belongs to the create that
+    // dispatched it, named in the payload: an event for a
+    // different community (an earlier create landing after
+    // a second was dispatched) registers without claiming
+    // the second create's description or picture.
+    let pending = match &app.panels.pending_community_create {
+        Some(pending) if pending.name.is_empty() || pending.name == name => {
+            app.panels.pending_community_create.take().unwrap_or_default()
+        }
+        _ => Default::default(),
+    };
+    // Identity is the community JID, never the name: two
+    // communities may share a name, and the second one's
+    // creation must still register with its description
+    // and picture. Only the same community reported twice
+    // (its announcement chat already registered) is a
+    // duplicate, and even then the Busy card clears.
+    let already = app.session.session_communities.iter().any(|c| c.announcement_chat_id == chat_id);
+    if !already {
+        add_session_community(app, name.to_owned(), chat_id, pending.description);
+        if let Some(picture) = pending.picture {
+            app.set_group_picture(chat_id, Some(picture));
+        }
     }
     // No success toast: the new community is itself the
     // visible result in the panel. The Busy card the create
@@ -129,8 +146,20 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         }
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("community.add_photo")).size(12.5).color(rgb(t.accent)),
+            RichText::new(crate::i18n::t("community.add_photo"))
+                .size(tokens::community::CAPTION_SIZE)
+                .color(rgb(t.accent)),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("community.add_photo"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(rect.center(), 35.25, egui::Stroke::new(1.5, rgb(t.accent)));
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
         }
@@ -159,7 +188,9 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)),
+                    RichText::new(crate::i18n::t(key))
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(t.text_secondary)),
                 )
                 .wrap(),
             );
@@ -199,6 +230,7 @@ pub(crate) fn do_create_community(app: &mut App) -> bool {
         // the CommunityCreated event registers the community
         // (register_created_community consumes this).
         app.panels.pending_community_create = Some(crate::state::PendingCommunityCreate {
+            name: name.clone(),
             description,
             picture: app.panels.community_create_picture.take().map(|(bytes, _)| bytes),
         });
@@ -240,7 +272,7 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -255,7 +287,11 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {
@@ -285,7 +321,7 @@ fn create_community_form(
     }
     ui.label(
         RichText::new(crate::i18n::t("community.name_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field(
@@ -298,7 +334,7 @@ fn create_community_form(
     ui.add_space(SP_1_5);
     ui.label(
         RichText::new(crate::i18n::t("community.description_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field_multiline(
@@ -313,7 +349,7 @@ fn create_community_form(
     create_community_notes(ui, t);
     if let Some(error) = app.panels.community_create_error.clone() {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
     ui.add_space(SP_6);
     ui.horizontal(|ui| {

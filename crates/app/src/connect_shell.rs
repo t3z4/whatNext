@@ -30,8 +30,13 @@ pub(crate) const CARD: Rgb = Rgb(0xFF, 0xFF, 0xFF);
 pub(crate) const INK: Rgb = Rgb(0x1C, 0x1E, 0x21);
 /// Secondary ink (captions, the footer lock line).
 pub(crate) const INK_SECONDARY: Rgb = Rgb(0x54, 0x65, 0x6F);
-/// Faint ink (the terms line, the lock glyph).
-pub(crate) const INK_FAINT: Rgb = Rgb(0x86, 0x96, 0xA0);
+/// Faint ink (the terms and disclaimer lines under the
+/// card): the family secondary grey-blue stepped down one
+/// notch. Those lines paint on the cream wash (#FCF5EB),
+/// where the family step (#667781) is 4.29:1, below AA
+/// for small text; this step is 4.53:1 on the wash and
+/// 4.91:1 on the card.
+pub(crate) const INK_FAINT: Rgb = Rgb(0x63, 0x73, 0x7D);
 /// Hairlines on the shell: field borders, step discs, the
 /// step connector.
 pub(crate) const HAIRLINE: Rgb = Rgb(0xD1, 0xD7, 0xDB);
@@ -78,8 +83,8 @@ pub(crate) const DARK: Palette = Palette {
     wash: Rgb(0x16, 0x17, 0x17),
     card: Rgb(0x24, 0x26, 0x26),
     ink: Rgb(0xED, 0xED, 0xED),
-    ink_secondary: Rgb(0xA3, 0xA3, 0xA3),
-    ink_faint: Rgb(0x70, 0x70, 0x70),
+    ink_secondary: Rgb(0xB0, 0xB0, 0xB0),
+    ink_faint: Rgb(0x8F, 0x8F, 0x8F),
     hairline: Rgb(0x34, 0x36, 0x36),
     button_green: Rgb(0x21, 0xC0, 0x63),
     link_green: Rgb(0x21, 0xC0, 0x63),
@@ -98,8 +103,9 @@ pub(crate) fn palette(dark: bool) -> Palette {
 /// the native page's card is a fixed-max sheet centred on the
 /// wash.
 pub(crate) const CARD_MAX_W: f32 = 1060.0;
-/// The card's corner radius on the native page.
-pub(crate) const CARD_RADIUS: u8 = 24;
+/// The card's corner radius on the native page: the WDS
+/// sheet step (24).
+pub(crate) const CARD_RADIUS: u8 = tokens::RADIUS_SHEET;
 /// Card padding: the native page's generous inset.
 pub(crate) const CARD_PAD_X: f32 = 52.0;
 /// Card vertical padding.
@@ -196,6 +202,16 @@ fn link_impl(
         draw_icon(painter, icon, center, 15.0, ink, bg);
     }
     if interactive {
+        let link_label = text.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label.clone()));
+        if resp.has_focus() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(tokens::RADIUS_HAIRLINE),
+                Stroke::new(1.5_f32, rgb(pal.link_green)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
@@ -221,6 +237,16 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> eg
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
+    let button_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -314,42 +340,59 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
     // row is allocated at its measured content width (the
     // column's centre alignment then centres the row), and
     // the parts are laid out inside it.
+    let avail = ui.available_width();
     let no_account = crate::i18n::t("connect.no_account");
     let get_started = format!("{} \u{2197}", crate::i18n::t("connect.get_started"));
     let w1 = text_width(ui, &no_account, 15.0) + 6.0 + text_width(ui, &get_started, 15.0);
-    let (row1, _) = ui.allocate_exact_size(Vec2::new(w1, 23.0), Sense::hover());
-    let mut line1 = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row1)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    line1.label(
-        RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
-    );
-    line1.add_space(6.0);
-    if link(&mut line1, pal, &get_started, None).clicked() {
-        let _ = open::that("https://www.whatsapp.com/download");
+    if w1 <= avail {
+        let (row1, _) = ui.allocate_exact_size(Vec2::new(w1, 23.0), Sense::hover());
+        let mut line1 = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row1)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        line1.label(
+            RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+        );
+        line1.add_space(6.0);
+        if link(&mut line1, pal, &get_started, None).clicked() {
+            let _ = open::that("https://www.whatsapp.com/download");
+        }
+    } else {
+        // Narrow window: the line stacks instead of painting
+        // past both edges of the column.
+        ui.label(
+            RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+        );
+        if link(ui, pal, &get_started, None).clicked() {
+            let _ = open::that("https://www.whatsapp.com/download");
+        }
     }
     ui.add_space(16.0);
     let encrypted = crate::i18n::t("connect.footer_encrypted");
     let w2 = 16.0 + 6.0 + text_width(ui, &encrypted, 14.0);
-    let (row2, _) = ui.allocate_exact_size(Vec2::new(w2, 16.0), Sense::hover());
-    let mut line2 = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row2)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(
-        line2.painter(),
-        Icon::Lock,
-        icon_rect.center(),
-        15.0,
-        rgb(pal.ink_secondary),
-        rgb(pal.wash),
-    );
-    line2.add_space(6.0);
-    line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    if w2 <= avail {
+        let (row2, _) = ui.allocate_exact_size(Vec2::new(w2, 16.0), Sense::hover());
+        let mut line2 = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row2)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        draw_icon(
+            line2.painter(),
+            Icon::Lock,
+            icon_rect.center(),
+            15.0,
+            rgb(pal.ink_secondary),
+            rgb(pal.wash),
+        );
+        line2.add_space(6.0);
+        line2
+            .label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    } else {
+        ui.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    }
     ui.add_space(12.0);
     if ui
         .add(
@@ -410,6 +453,16 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
         font,
         rgb(color),
     );
+    let entry_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry_label.clone()));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, rgb(pal.button_green)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -472,9 +525,30 @@ pub(crate) fn account_popup_rect(
     egui::Rect::from_min_size(min, size)
 }
 
+/// The account popup's height: one row per other stored
+/// account plus the session rows, capped at the window so
+/// the rows scroll inside it instead of running off the
+/// bottom edge.
+pub(crate) fn account_menu_height(
+    can_log_out: bool,
+    other_slots: usize,
+    demo_active: bool,
+    app_lock_enabled: bool,
+    area_h: f32,
+) -> f32 {
+    ((if can_log_out { 384.0 } else { 334.0 })
+        + other_slots as f32 * 50.0
+        + if demo_active { 50.0 } else { 0.0 }
+        + if app_lock_enabled { 50.0 } else { 0.0 })
+    .min((area_h - 16.0).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{card_width, paint_qr_center, step_marks, two_column, StepMark, CARD_MAX_W};
+    use super::{
+        account_menu_height, account_popup_rect, card_width, paint_qr_center, step_marks,
+        two_column, StepMark, CARD_MAX_W,
+    };
 
     #[test]
     fn qr_center_paints_the_whatnext_mark_not_the_whatsapp_logo() {
@@ -528,6 +602,23 @@ mod tests {
         assert_eq!(card_width(1280.0), CARD_MAX_W);
         assert_eq!(card_width(800.0), 752.0);
         assert_eq!(card_width(390.0), 342.0);
+    }
+
+    #[test]
+    fn account_menu_caps_at_the_minimum_window() {
+        // Many stored accounts at the 480pt minimum height:
+        // the popup fits the window and its rows scroll.
+        let h = account_menu_height(true, 12, true, true, 480.0);
+        assert_eq!(h, 464.0);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 480.0));
+        let rect = account_popup_rect(None, egui::vec2(296.0, h), screen);
+        assert!(screen.contains_rect(rect), "popup {rect:?} inside {screen:?}");
+        // A roomy window keeps the natural height.
+        assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+        // A point height under the old 160 pt floor (a
+        // raised render scale) keeps yielding instead of
+        // running off the bottom edge.
+        assert_eq!(account_menu_height(true, 12, true, true, 150.0), 134.0);
     }
 
     #[test]

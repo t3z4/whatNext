@@ -70,6 +70,46 @@ settings, and menus feel like the app you already know.
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/assets/showcase-new-chat.webp" alt="New chat">
+      <p align="center">New chat</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-search.webp" alt="Search">
+      <p align="center">Search chats and messages</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-group-info.webp" alt="Group info">
+      <p align="center">Group info</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-media-gallery.webp" alt="Media gallery">
+      <p align="center">Media, links, and docs</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-emoji-picker.webp" alt="Emoji picker">
+      <p align="center">Emoji picker</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-privacy.webp" alt="Privacy settings">
+      <p align="center">Privacy settings</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-archived.webp" alt="Archived chats">
+      <p align="center">Archived chats</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-about.webp" alt="About whatNext">
+      <p align="center">About</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <img src="docs/assets/showcase-lock.webp" alt="App lock">
       <p align="center">App lock</p>
     </td>
@@ -82,12 +122,19 @@ whatNext runs on Windows, macOS, and Linux. Pick your platform:
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows | `Setup.exe` installer | Per-user install, no administrator rights |
-| macOS | `.dmg` | Apple silicon |
-| Debian, Ubuntu | `.deb` | Install with your package manager |
-| Fedora, RHEL | `.rpm` | Or the one-line installer below |
-| Any Linux | `.AppImage` | No installation, no administrator rights |
+| Windows (x86_64) | `whatNext-Setup.exe` | Per-user install, no administrator rights |
+| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` | Drag whatNext into Applications; no Intel build |
+| Debian, Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` | Install with your package manager |
+| Fedora, RHEL (x86_64) | `whatNext-linux-x86_64.rpm` | Or the one-line installer below |
+| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` | No installation, no administrator rights |
 | Arch Linux | `PKGBUILD` | In `packaging/arch`, build with `makepkg -si` |
+
+Linux and macOS releases also include a bare binary
+(`whatNext-linux-x86_64` and `whatNext-macos-arm64`) for
+people who prefer to manage the file themselves. Every
+release includes `SHA256SUMS` and its signature
+`SHA256SUMS.sig` so downloads can be verified before
+installing.
 
 Download the package for your platform from the
 [latest release](https://github.com/t3z4/whatNext/releases/latest).
@@ -120,9 +167,21 @@ makepkg -si
 
 ## Getting started
 
-Install whatNext, run it, then link your phone with the QR code or
-a pairing code, the same way as WhatsApp Web. Your chats, groups,
-status, and calls are there, native on your desktop.
+1. Install whatNext for your platform and open it.
+2. On your phone, open WhatsApp, then Settings, then Linked
+   devices, then Link a device.
+3. Scan the QR code whatNext shows, or choose the pairing
+   code option and enter the code on your phone.
+4. Wait for the first sync to finish. Chats, groups,
+   communities, channels, status, and calls then appear in
+   the left panel.
+
+whatNext links as a companion device, the same way WhatsApp
+Web does, so your phone stays the primary device. You can
+add another account later from the profile menu without
+unlinking the first one, and the link screen also offers a
+demo session with sample data if you want to look around
+before pairing.
 
 
 ## Usage
@@ -134,9 +193,23 @@ and wallpaper choices are there. Search finds chats and
 messages, and the attach menu sends photos, videos, documents,
 voice notes, stickers, polls, and locations.
 
-whatNext is an unofficial client. It links as a companion
-device, the same way WhatsApp Web does, and it is not affiliated
-with WhatsApp or Meta.
+whatNext is an unofficial client and is not affiliated
+with WhatsApp or Meta. Feature coverage and known limits
+are listed in [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md),
+and technical details are in
+[docs/TECHNICAL.md](docs/TECHNICAL.md).
+
+## For developers and agents
+
+whatNext can be driven and verified without clicking through
+the window. A headless test runner exercises the backend
+contract against a deterministic fake backend, a demo mode and
+surface flags open any screen for screenshots, and a local dev
+protocol can navigate, search, and assert state in debug
+builds. Real-device live testing is opt-in, owner-present,
+and allowlist-gated. The full guide is in
+[FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from
+source is covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## License
 
@@ -145,5 +218,4 @@ whatNext is released under the [MIT License](LICENSE).
 Inspired by [ZapZap](https://github.com/rafatosta/zapzap),
 powered by
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
-Technical details are in
-[docs/TECHNICAL.md](docs/TECHNICAL.md).
+See [CREDITS.md](CREDITS.md) for the full credit list.

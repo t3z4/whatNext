@@ -1,7 +1,5 @@
 //! The chat-row context menu: a hand-drawn anchored popup at
-//! the native menu's measured metrics (owner frame S7; audit in
-//! the internal program evidence:
-//! ~/workspace/zaprust-scratch/whatnext-program/evidence/rif-49-row-menu/AUDIT.md).
+//! the native menu's measured metrics (owner frame S7).
 //! The stock egui context
 //! popup cannot carry these numbers: its width falls back to
 //! egui's default area size (~600 pt) and its fill is the
@@ -43,6 +41,7 @@ fn row_menu_width(ctx: &egui::Context, chat: &core::model::Chat, blocked: bool) 
             "profile.add_favorite"
         }),
         crate::i18n::t("lists.change_list"),
+        crate::i18n::t("lists.add_to_list"),
         crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" }),
         crate::i18n::t("chat.clear_menu"),
         crate::i18n::t("chat.delete_menu"),
@@ -159,7 +158,30 @@ pub(super) fn draw_row_menu_popup(
     let fly_rect = Rect::from_min_size(Pos2::new(fly_x, fly_y), Vec2::new(fly_w, fly_h));
     let frame_nr = ctx.cumulative_frame_nr();
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Escape steps out one layer at a time: with focus
+        // in the Mute flyout it closes the flyout and
+        // returns focus to the Mute row, and only a bare
+        // menu closes outright.
+        let flyout_focused = ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("chat_row_mute_flyout_focused")))
+            .unwrap_or(false);
+        if open.mute_submenu && flyout_focused {
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
+            if let Some(state) = menu {
+                state.mute_submenu = false;
+            }
+            if let Some(mute_row) =
+                ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")))
+            {
+                ctx.memory_mut(|m| m.request_focus(mute_row));
+            }
+            return;
+        }
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
         return;
     }
     if open.opened_frame != frame_nr
@@ -169,12 +191,17 @@ pub(super) fn draw_row_menu_popup(
             .is_some_and(|p| !rect.contains(p) && !(open.mute_submenu && fly_rect.contains(p)))
     {
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
         return;
     }
     let Some(phase) = crate::anim::popup_phase(ctx, "chat_row_menu", true) else {
         return;
     };
     let mute_open = std::cell::Cell::new(open.mute_submenu);
+    let menu_anchor =
+        ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_menu_anchor_id")));
+    crate::widgets::menu_scope_begin(ctx, "chat_row_menu", menu_anchor);
     egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
@@ -182,11 +209,8 @@ pub(super) fn draw_row_menu_popup(
             if phase < 0.999 {
                 ui.set_opacity(phase);
             }
-            egui::Frame::new()
+            crate::theme::menu_frame(t)
                 .fill(crate::theme::context_menu_fill(t))
-                .corner_radius(egui::CornerRadius::same(t.radius.panel))
-                .stroke(egui::Stroke::new(1.0_f32, crate::theme::rgb(t.border)))
-                .shadow(crate::theme::overlay_shadow(t))
                 .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                 .show(ui, |ui| {
                     ui.set_width(size.x);
@@ -194,21 +218,22 @@ pub(super) fn draw_row_menu_popup(
                     row_context_menu(ui, chat, blocked, has_list, rect, &mute_open, row_action, t);
                 });
         });
+    crate::widgets::menu_scope_end(ctx, "chat_row_menu");
     crate::anim::menu_transform(ctx, egui::Id::unique("chat_row_menu"), open.anchor, phase);
     if mute_open.get() && !chat.muted {
+        let mute_row = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")));
+        crate::widgets::menu_scope_begin(ctx, "chat_row_mute_submenu", mute_row);
         egui::Area::new(egui::Id::unique("chat_row_mute_submenu"))
             .order(egui::Order::Foreground)
             .fixed_pos(fly_rect.min)
             .show(ctx, |ui| {
-                egui::Frame::new()
+                crate::theme::menu_frame(t)
                     .fill(crate::theme::context_menu_fill(t))
-                    .corner_radius(egui::CornerRadius::same(t.radius.panel))
-                    .stroke(egui::Stroke::new(1.0_f32, crate::theme::rgb(t.border)))
-                    .shadow(crate::theme::overlay_shadow(t))
                     .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                     .show(ui, |ui| {
                         ui.set_width(fly_w);
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut flyout_focused = false;
                         for (label, choice) in [
                             (
                                 crate::i18n::t("conversation.mute_8_hours"),
@@ -223,26 +248,95 @@ pub(super) fn draw_row_menu_popup(
                                 crate::live::MuteChoice::Always,
                             ),
                         ] {
-                            if crate::widgets::menu_item_context(
+                            let resp = crate::widgets::menu_item_context(
                                 ui,
                                 t,
                                 crate::icons::Icon::BellOff,
                                 &label,
                                 false,
-                            )
-                            .clicked()
-                            {
+                            );
+                            // ArrowRight on the Mute row asked
+                            // to enter the flyout: its first
+                            // row takes focus as it paints.
+                            let enter = ui.ctx().data_mut(|d| {
+                                let id = egui::Id::unique("chat_row_mute_enter");
+                                let enter = d.get_temp::<bool>(id).unwrap_or(false);
+                                if enter {
+                                    d.insert_temp(id, false);
+                                }
+                                enter
+                            });
+                            if enter {
+                                resp.request_focus();
+                            }
+                            if resp.has_focus() {
+                                flyout_focused = true;
+                                // ArrowLeft steps back to the
+                                // Mute row and drops the flyout,
+                                // the native submenu exit.
+                                if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                                    ui.ctx().input_mut(|i| {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
+                                    });
+                                    mute_open.set(false);
+                                    if let Some(mute_row) = ui.ctx().data(|d| {
+                                        d.get_temp::<egui::Id>(egui::Id::unique(
+                                            "chat_row_mute_row",
+                                        ))
+                                    }) {
+                                        ui.ctx().memory_mut(|m| m.request_focus(mute_row));
+                                    }
+                                }
+                            }
+                            if resp.clicked() {
                                 row_action.set(Some((chat.id, RowPick::Mute(choice))));
                             }
                         }
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::unique("chat_row_mute_flyout_focused"),
+                                flyout_focused,
+                            );
+                        });
                     });
             });
+    }
+    if mute_open.get() && !chat.muted {
+        crate::widgets::menu_scope_end(ctx, "chat_row_mute_submenu");
     }
     if let Some(state) = menu {
         state.mute_submenu = mute_open.get();
     }
     if row_action.get().is_some() {
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
+    }
+}
+
+/// One plain menu row: hovering it closes the Mute flyout,
+/// the way the native menu drops a submenu once the pointer
+/// moves to a sibling row, and a click records the pick.
+/// The Mute row itself is drawn by the caller, because
+/// hovering it opens the flyout instead.
+#[allow(clippy::too_many_arguments)]
+fn menu_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    danger: bool,
+    mute_open: &std::cell::Cell<bool>,
+    row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
+    chat_id: u64,
+    pick: RowPick,
+) {
+    let resp = crate::widgets::menu_item_context(ui, t, icon, label, danger);
+    if resp.hovered() {
+        mute_open.set(false);
+    }
+    if resp.clicked() {
+        row_action.set(Some((chat_id, pick)));
     }
 }
 
@@ -265,26 +359,14 @@ fn row_context_menu(
     t: Tokens,
 ) {
     use crate::icons::Icon;
-    let pick = |row_action: &std::cell::Cell<Option<(u64, RowPick)>>, p: RowPick| {
-        row_action.set(Some((chat.id, p)));
+    let row = |ui: &mut egui::Ui, icon: Icon, label: &str, danger: bool, pick: RowPick| {
+        menu_row(ui, t, icon, label, danger, mute_open, row_action, chat.id, pick);
     };
     let archive_label =
         crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" });
-    if crate::widgets::menu_item_context(ui, t, Icon::Archive, &archive_label, false).clicked() {
-        pick(row_action, RowPick::SetArchived(!chat.archived));
-    }
+    row(ui, Icon::Archive, &archive_label, false, RowPick::SetArchived(!chat.archived));
     if chat.muted {
-        if crate::widgets::menu_item_context(
-            ui,
-            t,
-            Icon::Bell,
-            &crate::i18n::t("chats.unmute_chat"),
-            false,
-        )
-        .clicked()
-        {
-            pick(row_action, RowPick::Unmute);
-        }
+        row(ui, Icon::Bell, &crate::i18n::t("chats.unmute_chat"), false, RowPick::Unmute);
     } else {
         let resp = crate::widgets::menu_item_context_submenu(
             ui,
@@ -292,85 +374,66 @@ fn row_context_menu(
             Icon::BellOff,
             &crate::i18n::t("chats.mute_chat"),
         );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::unique("chat_row_mute_row"), resp.id);
+        });
         if resp.hovered() || resp.clicked() {
             mute_open.set(true);
+        }
+        // ArrowRight on the focused submenu row opens the
+        // flyout and enters it, the native submenu step;
+        // the flyout's first row takes focus as it paints.
+        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+            mute_open.set(true);
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("chat_row_mute_enter"), true);
+            });
         }
     }
     let pin_label =
         crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" });
-    if crate::widgets::menu_item_context(ui, t, Icon::Pin, &pin_label, false).clicked() {
-        pick(row_action, RowPick::SetPinned(!chat.pinned));
-    }
+    row(ui, Icon::Pin, &pin_label, false, RowPick::SetPinned(!chat.pinned));
     if chat.unread == 0 {
-        if crate::widgets::menu_item_context(
+        row(
             ui,
-            t,
             Icon::Chat,
             &crate::i18n::t("conversation.mark_unread"),
             false,
-        )
-        .clicked()
-        {
-            pick(row_action, RowPick::MarkUnread);
-        }
-    } else if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Chat,
-        &crate::i18n::t("chats.mark_read"),
-        false,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::MarkRead);
+            RowPick::MarkUnread,
+        );
+    } else {
+        row(ui, Icon::Chat, &crate::i18n::t("chats.mark_read"), false, RowPick::MarkRead);
     }
     let favorite_label = crate::i18n::t(if chat.favorite {
         "profile.remove_favorite"
     } else {
         "profile.add_favorite"
     });
-    if crate::widgets::menu_item_context(ui, t, Icon::Heart, &favorite_label, false).clicked() {
-        pick(row_action, RowPick::SetFavorite(!chat.favorite));
-    }
+    row(ui, Icon::Heart, &favorite_label, false, RowPick::SetFavorite(!chat.favorite));
     let list_label =
         crate::i18n::t(if has_list { "lists.change_list" } else { "lists.add_to_list" });
     let list_resp =
         crate::widgets::menu_item_context_submenu(ui, t, Icon::ListBulleted, &list_label);
-    if list_resp.clicked() {
-        pick(
-            row_action,
+    if list_resp.hovered() {
+        mute_open.set(false);
+    }
+    // ArrowRight steps into the list submenu the same way
+    // a click opens it.
+    let list_step =
+        list_resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight));
+    if list_resp.clicked() || list_step {
+        row_action.set(Some((
+            chat.id,
             RowPick::LabelPicker(Pos2::new(menu_rect.right() + 4.0, list_resp.rect.top())),
-        );
+        )));
     }
     if chat.kind == core::model::ChatKind::Dm {
         let block_label =
             crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" });
-        if crate::widgets::menu_item_context(ui, t, Icon::Block, &block_label, true).clicked() {
-            pick(row_action, RowPick::ToggleBlock);
-        }
+        row(ui, Icon::Block, &block_label, true, RowPick::ToggleBlock);
     }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Delete,
-        &crate::i18n::t("chat.clear_menu"),
-        true,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::ClearChat);
-    }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Delete,
-        &crate::i18n::t("chat.delete_menu"),
-        true,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::DeleteChat);
-    }
+    row(ui, Icon::Delete, &crate::i18n::t("chat.clear_menu"), true, RowPick::ClearChat);
+    row(ui, Icon::Delete, &crate::i18n::t("chat.delete_menu"), true, RowPick::DeleteChat);
 }
 
 #[cfg(test)]

@@ -19,7 +19,18 @@ impl App {
                 }
                 None => crate::i18n::t("about_page.status_available_generic"),
             },
-            UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
+            UpdatePhase::Downloading => {
+                // The status line carries the same live
+                // percent as the background toast.
+                let (received, total) = self
+                    .services
+                    .update
+                    .progress
+                    .as_ref()
+                    .map(|progress| progress.snapshot())
+                    .unwrap_or((0, 0));
+                crate::update::download_toast_text(received, total)
+            }
             UpdatePhase::Ready => crate::i18n::t(ready_status_key(
                 crate::update::target_is_installer(self.services.update.target.as_deref()),
             )),
@@ -32,7 +43,7 @@ impl App {
     /// package installs get a link to the release page instead of a
     /// swap button, because the app cannot (and must not) overwrite
     /// files owned by the system package manager.
-    fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    pub(super) fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         use crate::update::UpdatePhase;
         let ctx = ui.ctx().clone();
         let (_, install_kind) = crate::update::install_location();
@@ -133,7 +144,7 @@ impl App {
             switch_row_with(ui, t, &crate::i18n::t("about_page.auto_check"), "", &mut auto);
             if auto != self.services.update.auto_check {
                 self.services.update.auto_check = auto;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             self.update_offer_rows(ui, t, install_kind, &ctx);
         });
@@ -170,11 +181,11 @@ impl App {
                     // label column's cap, the widest a wrapped
                     // line can be.
                     let link_w = text_w(ui, &crate::i18n::t("about_page.release_page"), 15.0);
+                    let mut open_release_page = false;
                     let control = |ui: &mut egui::Ui| {
-                        ui.hyperlink_to(
-                            crate::i18n::t("about_page.release_page"),
-                            crate::update::release_page_url(),
-                        );
+                        if super::link_action(ui, t, &crate::i18n::t("about_page.release_page")) {
+                            open_release_page = true;
+                        }
                     };
                     if super::single_control_row_stacks(ui.available_width(), 120.0, link_w) {
                         row_with_stacked(
@@ -192,6 +203,10 @@ impl App {
                             &crate::i18n::t("about_page.system_package_body"),
                             control,
                         );
+                    }
+                    if open_release_page {
+                        let url = crate::update::release_page_url();
+                        crate::crash_ui::open_or_copy(self, ui, &url);
                     }
                 } else {
                     row_with(ui, t, &crate::i18n::t("about_page.update"), "", |ui| {
@@ -249,7 +264,7 @@ impl App {
     /// to match on the next frame with no further wiring.
     pub(crate) fn apply_tray_residence(&mut self, v: bool) {
         self.services.tray_residence = v;
-        let _ = self.persist_settings();
+        self.persist_settings_or_notice();
     }
 
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -257,6 +272,7 @@ impl App {
         let repo = core::crash::GITHUB_REPO;
         let repo_url = format!("https://github.com/{repo}");
         let mut report_bug = false;
+        let mut open_repo = false;
         group_label(ui, t, &crate::i18n::t("about_page.app"));
         settings_card(ui, t, |ui| {
             // The mode label paints at natural width from
@@ -304,7 +320,9 @@ impl App {
             let title_w = text_w(ui, &crate::i18n::t("about_page.repository"), 15.0);
             let link_w = text_w(ui, &link_text, 15.0);
             let control = |ui: &mut egui::Ui| {
-                ui.hyperlink_to(link_text.clone(), &repo_url);
+                if super::link_action(ui, t, &link_text) {
+                    open_repo = true;
+                }
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
                 super::row_stacked(ui, t, &crate::i18n::t("about_page.repository"), "", control);
@@ -375,6 +393,9 @@ impl App {
             });
         });
         built_with_and_legal(ui, t);
+        if open_repo {
+            crate::crash_ui::open_or_copy(self, ui, &repo_url);
+        }
         if report_bug {
             let url = core::crash::bug_issue_url();
             crate::crash_ui::open_or_copy(self, ui, &url);

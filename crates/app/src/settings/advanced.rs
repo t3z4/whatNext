@@ -15,6 +15,7 @@
 //! their captions say; the rest apply live.
 
 use super::*;
+use crate::tokens;
 
 /// One choice group: the section label with the current
 /// value read out at its right edge, then one segmented
@@ -60,12 +61,16 @@ fn segmented_track(
     let title = crate::i18n::t(label_key);
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(&title).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)),
+            RichText::new(&title)
+                .font(crate::theme::semibold(tokens::TEXT_BODY2))
+                .color(rgb(t.text_secondary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(current) = labels.get(current_idx) {
                 ui.label(
-                    RichText::new(current).font(crate::theme::semibold(13.0)).color(rgb(t.accent)),
+                    RichText::new(current)
+                        .font(crate::theme::semibold(tokens::settings::META_SIZE))
+                        .color(rgb(t.accent)),
                 );
             }
         });
@@ -84,14 +89,18 @@ fn segmented_track(
         }
         let seg_w = width / labels.len() as f32;
         // The seat glides as one object between detents.
-        let seat_pos =
-            crate::anim::scalar(ui, ("advanced_seat", label_key), current_idx as f32, 0.28);
+        let seat_pos = crate::anim::scalar(
+            ui,
+            ("advanced_seat", label_key),
+            current_idx as f32,
+            (crate::motion::dur::SEAT / 1000.0) as f32,
+        );
         let seat = egui::Rect::from_min_size(
             Pos2::new(
                 rect.left() + seat_offset(seat_pos, seg_w, labels.len()) + 4.0,
                 rect.top() + 4.0,
             ),
-            Vec2::new((seg_w - 8.0).max(24.0), height - 8.0),
+            Vec2::new((seg_w - 8.0).max(0.0), height - 8.0),
         );
         painter.rect_filled(seat, CornerRadius::same(t.radius.small), rgb(t.chip_active));
         for (idx, label) in labels.iter().enumerate() {
@@ -107,8 +116,11 @@ fn segmented_track(
                 painter.rect_filled(seg.shrink(4.0), CornerRadius::same(t.radius.small), rgb(wash));
             }
             let selected = idx == current_idx;
-            let font =
-                if selected { crate::theme::semibold(13.5) } else { FontId::proportional(13.5) };
+            let font = if selected {
+                crate::theme::semibold(tokens::settings::OPTION_SIZE)
+            } else {
+                FontId::proportional(tokens::settings::OPTION_SIZE)
+            };
             let shown = crate::widgets::ellipsize(ui, label, font.clone(), seg_w - 16.0);
             painter.text(
                 Pos2::new(seg.center().x, seg.center().y - 3.0),
@@ -124,6 +136,15 @@ fn segmented_track(
                 if selected { 2.5 } else { 1.8 },
                 rgb(if selected { t.accent } else { t.text_faint }),
             );
+            let info_label = format!("{title}, {label}");
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::RadioButton,
+                    true,
+                    selected,
+                    info_label.clone(),
+                )
+            });
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label)
@@ -140,7 +161,7 @@ pub(super) fn page_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     page_header(ui, &crate::i18n::t("advanced_page.title"));
     ui.label(
         RichText::new(crate::i18n::t("advanced_page.intro"))
-            .size(14.0)
+            .size(tokens::TEXT_BODY2)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_4);
@@ -242,7 +263,7 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             Pos2::new(rect.left() + 16.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             &current_label,
-            FontId::proportional(15.0),
+            FontId::proportional(tokens::settings::ROW_SIZE),
             rgb(t.text_primary),
         );
         crate::icons::draw(
@@ -253,6 +274,10 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             rgb(t.text_secondary),
             rgb(fill),
         );
+        let info_label = format!("{}, {}", crate::i18n::t("advanced_page.language"), current_label);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, info_label.clone())
+        });
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         crate::widgets::stock_menu_popup_forced(
             &response,
@@ -276,7 +301,7 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     if let Some(choice) = pick {
         if choice != current {
             crate::i18n::apply_language_choice(choice);
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     }
 }
@@ -297,7 +322,7 @@ fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     if let Some(pick) = segmented_track(ui, t, "advanced_page.renderer", &labels, current_idx) {
         if options[pick].0 != app.settings.advanced_renderer {
             app.settings.advanced_renderer = options[pick].0.to_owned();
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     }
     // The caption sits under the track, inside the same
@@ -305,7 +330,7 @@ fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     // the choice applies on restart.
     ui.label(
         RichText::new(crate::i18n::t("advanced_page.renderer_note"))
-            .size(13.0)
+            .size(tokens::settings::META_SIZE)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_4);
@@ -322,7 +347,7 @@ fn advanced_scale_and_frame(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
         &[75, 90, 100, 110, 125, 150].map(|v| (v, pct(v))),
     ) {
         app.settings.advanced_render_scale = v;
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 
     let fps = |v: u32| {
@@ -341,7 +366,7 @@ fn advanced_scale_and_frame(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_frame_cap = v;
         app.settings.advanced_last_frame = None;
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 
@@ -358,7 +383,7 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         );
         if v != app.settings.advanced_animations {
             app.settings.advanced_animations = v;
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
         divider(ui, t);
         let mut d = app.settings.advanced_debug;
@@ -370,11 +395,13 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             &mut d,
         );
         if d != app.settings.advanced_debug {
+            // Applies on the next launch, as the caption
+            // says: turning it on used to raise debug
+            // mode live while turning it off waited for
+            // the restart, so the switch and the banner
+            // disagreed for the rest of the session.
             app.settings.advanced_debug = d;
-            if d {
-                app.shell.debug.mode = true;
-            }
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     });
 }
@@ -394,7 +421,7 @@ fn advanced_media_and_cache(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_media_cap = v;
         crate::media::set_display_photo_cap(v);
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 
     if let Some(v) = advanced_choices(
@@ -406,7 +433,7 @@ fn advanced_media_and_cache(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_cache_scale = v;
         app.apply_cache_scale();
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 

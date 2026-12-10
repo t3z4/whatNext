@@ -6,6 +6,22 @@
 //! these reducers to local state immediately (optimistic UI) and
 //! the backend echoes authoritative state back as upserts.
 
+/// A selection as a set: in-range indices, sorted, each once.
+/// Stored selections can carry duplicates or stale indices
+/// after an archive or wire hiccup; counting must treat a
+/// selection as the set it is, never decrement twice for one
+/// vote.
+mod url;
+
+pub use url::first_url;
+
+fn normalize_selection(selection: &[usize], option_count: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = selection.iter().copied().filter(|i| *i < option_count).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Applies my vote for option `idx` to a poll.
 ///
 /// Returns the new `(options, my_votes)`. Rules:
@@ -25,7 +41,7 @@ pub fn apply_vote(
     idx: usize,
 ) -> (Vec<(String, u32)>, Vec<usize>) {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
     if idx >= options.len() {
         return (options, mine);
     }
@@ -76,18 +92,26 @@ pub struct PollTally {
 pub fn apply_poll_ballot(
     options: &[(String, u32)],
     my_votes: &[usize],
-    ballots: &[(String, Vec<usize>)],
+    ballots_in: &[(String, Vec<usize>)],
     voter: &str,
     from_me: bool,
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
-    let mut ballots: Vec<(String, Vec<usize>)> = ballots.to_vec();
-    let mut selected: Vec<usize> =
-        selected.iter().copied().filter(|i| *i < options.len()).collect();
-    selected.sort_unstable();
-    selected.dedup();
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
+    // One ballot per voter, last one wins: a duplicated voter
+    // entry must not leave a stale ballot behind to count or
+    // retract a second time.
+    let mut ballots: Vec<(String, Vec<usize>)> = Vec::new();
+    for (voter_name, selection) in ballots_in {
+        let selection = normalize_selection(selection, options.len());
+        if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == voter_name) {
+            entry.1 = selection;
+        } else {
+            ballots.push((voter_name.clone(), selection));
+        }
+    }
+    let selected: Vec<usize> = normalize_selection(selected, options.len());
     let old: Vec<usize> = if from_me {
         mine.clone()
     } else {
@@ -131,6 +155,22 @@ pub struct EventTally {
     pub ballots: Vec<(String, crate::model::EventRsvp)>,
 }
 
+/// One ballot per responder, last answer wins, in first-seen
+/// responder order.
+fn normalize_event_ballots(
+    ballots: &[(String, crate::model::EventRsvp)],
+) -> Vec<(String, crate::model::EventRsvp)> {
+    let mut out: Vec<(String, crate::model::EventRsvp)> = Vec::new();
+    for (responder, response) in ballots {
+        if let Some(entry) = out.iter_mut().find(|(v, _)| v == responder) {
+            entry.1 = *response;
+        } else {
+            out.push((responder.clone(), *response));
+        }
+    }
+    out
+}
+
 /// Applies one responder's answer to an event's tallies,
 /// replacing that responder's previous answer (last-response-
 /// wins, the protocol's rule: a response message carries the
@@ -149,7 +189,7 @@ pub fn apply_event_response(
     response: crate::model::EventRsvp,
 ) -> EventTally {
     let mut mine = my_rsvp;
-    let mut ballots: Vec<(String, crate::model::EventRsvp)> = ballots.to_vec();
+    let mut ballots = normalize_event_ballots(ballots);
     if from_me {
         mine = Some(response);
     } else if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == responder) {
@@ -176,16 +216,17 @@ pub fn apply_event_response(
 /// [`apply_event_response`]): my answer is cleared and the
 /// tallies are recomputed from the remaining ballots.
 #[must_use]
-pub fn retract_event_response(ballots: &[(String, crate::model::EventRsvp)]) -> EventTally {
+pub fn retract_event_response(ballots_in: &[(String, crate::model::EventRsvp)]) -> EventTally {
+    let ballots = normalize_event_ballots(ballots_in);
     let (mut going, mut maybe, mut not_going) = (0_u32, 0_u32, 0_u32);
-    for (_, r) in ballots {
+    for (_, r) in &ballots {
         match r {
             crate::model::EventRsvp::Going => going += 1,
             crate::model::EventRsvp::Maybe => maybe += 1,
             crate::model::EventRsvp::NotGoing => not_going += 1,
         }
     }
-    EventTally { going, maybe, not_going, my_rsvp: None, ballots: ballots.to_vec() }
+    EventTally { going, maybe, not_going, my_rsvp: None, ballots }
 }
 
 /// Days since the unix epoch for a civil date (Howard
@@ -284,19 +325,24 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
     if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
         return None;
     }
-    let total = year * 12 + i64::from(month) - 1 + months;
+    let total = (year * 12 + i64::from(month) - 1).checked_add(months)?;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
     (1..=9999).contains(&year).then_some((year, month))
 }
 
 /// Shifts a strict `YYYY-MM-DD` date by whole days for the
 /// event form's date stepper; None when the text is not a
-/// real date, so the stepper never invents one.
+/// real date or the shifted date leaves the years the parser
+/// accepts (1 to 9999), so the stepper never invents one.
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400) + days);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
+    let shifted = secs.div_euclid(86_400).checked_add(days)?;
+    let (y, m, d) = civil_from_days(shifted);
+    // The result must stay a date the parser itself accepts;
+    // a step past either end is no date, not a five-digit
+    // or negative year the form would then reject.
+    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -305,7 +351,9 @@ pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
 #[must_use]
 pub fn shift_event_time(time: &str, minutes: i64) -> Option<String> {
     let secs = parse_event_datetime("2026-01-01", time)?;
-    let total = (secs.rem_euclid(86_400) / 60 + minutes).rem_euclid(24 * 60);
+    // Reduce the step first so an extreme minute count
+    // cannot overflow the addition.
+    let total = (secs.rem_euclid(86_400) / 60 + minutes.rem_euclid(24 * 60)).rem_euclid(24 * 60);
     Some(format!("{:02}:{:02}", total / 60, total % 60))
 }
 
@@ -351,19 +399,6 @@ pub fn apply_my_reaction(
     adjust(tapped, 1, &mut out);
     out.retain(|(_, n)| *n > 0);
     (out, Some(tapped.to_string()))
-}
-
-/// The first `http(s)` URL in a text, if any (used for link
-/// previews). Trailing punctuation is trimmed.
-#[must_use]
-pub fn first_url(text: &str) -> Option<String> {
-    for word in text.split_whitespace() {
-        if word.starts_with("https://") || word.starts_with("http://") {
-            let trimmed = word.trim_end_matches(['.', ',', ')', ']', '!', '?']);
-            return Some(trimmed.to_string());
-        }
-    }
-    None
 }
 
 /// A parsed OpenGraph preview (title + optional description).
@@ -453,237 +488,5 @@ fn decode_entities(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A vote on a wire-supplied u32::MAX tally saturates
-    /// instead of overflowing.
-    #[test]
-    fn a_vote_on_a_wire_max_poll_tally_saturates() {
-        let (options, mine) = apply_vote(&[("A".to_owned(), u32::MAX)], &[], false, 0);
-        assert_eq!(options[0].1, u32::MAX);
-        assert_eq!(mine, vec![0]);
-    }
-
-    /// A reaction on a wire-supplied u32::MAX count stays
-    /// at the maximum instead of wrapping to 0 and losing
-    /// the row.
-    #[test]
-    fn a_reaction_on_a_wire_max_count_saturates() {
-        let (out, mine) =
-            apply_my_reaction(&[("\u{1f44d}".to_owned(), u32::MAX)], None, "\u{1f44d}");
-        assert_eq!(out, vec![("\u{1f44d}".to_owned(), u32::MAX)]);
-        assert_eq!(mine.as_deref(), Some("\u{1f44d}"));
-    }
-
-    fn options() -> Vec<(String, u32)> {
-        vec![("A".to_string(), 3), ("B".to_string(), 5), ("C".to_string(), 0)]
-    }
-
-    #[test]
-    fn single_choice_vote_moves_exactly_one_vote() {
-        let (opts, mine) = apply_vote(&options(), &[], false, 1);
-        assert_eq!(opts[1].1, 6);
-        assert_eq!(mine, vec![1]);
-        // Switch: B loses one, C gains one, total conserved.
-        let (opts, mine) = apply_vote(&opts, &mine, false, 2);
-        assert_eq!(opts[1].1, 5);
-        assert_eq!(opts[2].1, 1);
-        assert_eq!(opts.iter().map(|(_, v)| v).sum::<u32>(), 9);
-        assert_eq!(mine, vec![2]);
-        // Retract by voting the same option again.
-        let (opts, mine) = apply_vote(&opts, &mine, false, 2);
-        assert_eq!(opts[2].1, 0);
-        assert!(mine.is_empty());
-    }
-
-    #[test]
-    fn multiple_choice_toggles_independently() {
-        let (opts, mine) = apply_vote(&options(), &[], true, 0);
-        let (opts, mine) = apply_vote(&opts, &mine, true, 2);
-        assert_eq!(mine, vec![0, 2]);
-        assert_eq!(opts[0].1, 4);
-        assert_eq!(opts[2].1, 1);
-        let (opts, mine) = apply_vote(&opts, &mine, true, 0);
-        assert_eq!(mine, vec![2]);
-        assert_eq!(opts[0].1, 3);
-    }
-
-    #[test]
-    fn poll_ballot_replaces_the_voters_previous_selection() {
-        let ballots: Vec<(String, Vec<usize>)> = Vec::new();
-        // A voter's first ballot adds to the baseline counts.
-        let PollTally { options: opts, my_votes: mine, ballots } =
-            apply_poll_ballot(&options(), &[], &ballots, "voter@s.whatsapp.net", false, &[1]);
-        assert_eq!(opts[1].1, 6);
-        assert!(mine.is_empty());
-        // The same voter changing their mind moves the vote, it
-        // never counts twice.
-        let PollTally { options: opts, ballots, .. } =
-            apply_poll_ballot(&opts, &mine, &ballots, "voter@s.whatsapp.net", false, &[2]);
-        assert_eq!(opts[1].1, 5);
-        assert_eq!(opts[2].1, 1);
-        assert_eq!(opts.iter().map(|(_, v)| v).sum::<u32>(), 9);
-        // Re-applying the identical ballot is a no-op.
-        let PollTally { options: opts, ballots, .. } =
-            apply_poll_ballot(&opts, &[], &ballots, "voter@s.whatsapp.net", false, &[2]);
-        assert_eq!(opts.iter().map(|(_, v)| v).sum::<u32>(), 9);
-        // An empty selection clears the ballot and its count.
-        let PollTally { options: opts, ballots, .. } =
-            apply_poll_ballot(&opts, &[], &ballots, "voter@s.whatsapp.net", false, &[]);
-        assert_eq!(opts[2].1, 0);
-        assert!(ballots.is_empty());
-    }
-
-    #[test]
-    fn poll_ballot_from_me_replaces_my_votes_not_a_ballot() {
-        let PollTally { options: opts, my_votes: mine, ballots } =
-            apply_poll_ballot(&options(), &[0], &[], "10000000001@s.whatsapp.net", true, &[2]);
-        assert_eq!(opts[0].1, 2);
-        assert_eq!(opts[2].1, 1);
-        assert_eq!(mine, vec![2]);
-        assert!(ballots.is_empty());
-        // Out-of-range selections are dropped, never counted; the
-        // ballot they replace is still retracted.
-        let PollTally { options: opts, my_votes: mine, .. } =
-            apply_poll_ballot(&opts, &mine, &ballots, "x", true, &[9]);
-        assert!(mine.is_empty());
-        assert_eq!(opts.iter().map(|(_, v)| v).sum::<u32>(), 7);
-    }
-
-    #[test]
-    fn poll_percents_round_and_handle_zero() {
-        assert_eq!(poll_percents(&options()), vec![38, 63, 0]);
-        assert_eq!(poll_percents(&[("X".into(), 0)]), vec![0]);
-    }
-
-    #[test]
-    fn poll_percents_survive_wire_maximum_counts() {
-        let maxed = [("A".to_owned(), u32::MAX), ("B".to_owned(), u32::MAX)];
-        assert_eq!(poll_percents(&maxed), vec![50, 50]);
-    }
-
-    #[test]
-    fn reaction_toggle_adds_moves_and_removes() {
-        let base = vec![("👍".to_string(), 2u32)];
-        let (out, mine) = apply_my_reaction(&base, None, "❤️");
-        assert_eq!(mine.as_deref(), Some("❤️"));
-        assert!(out.contains(&("❤️".to_string(), 1)));
-        // Move mine from ❤️ to 👍.
-        let (out, mine) = apply_my_reaction(&out, mine.as_deref(), "👍");
-        assert_eq!(mine.as_deref(), Some("👍"));
-        assert!(!out.iter().any(|(e, _)| e == "❤️"), "old reaction removed at zero");
-        assert!(out.contains(&("👍".to_string(), 3)));
-        // Tap again to remove.
-        let (out, mine) = apply_my_reaction(&out, mine.as_deref(), "👍");
-        assert_eq!(mine, None);
-        assert!(out.contains(&("👍".to_string(), 2)));
-    }
-
-    #[test]
-    fn first_url_trims_trailing_punctuation() {
-        assert_eq!(
-            first_url("cek https://example.com/a?b=1, bagus").as_deref(),
-            Some("https://example.com/a?b=1")
-        );
-        assert_eq!(first_url("no link in this text"), None);
-    }
-
-    #[test]
-    fn open_graph_survives_unicode_before_the_meta_tags() {
-        // U+0130 lowercases to two chars; a lowercase-then-slice parser
-        // panics or misreads here. The parser must keep original offsets.
-        let html = "<html><head><title>\u{130}stanbul Guide</title><meta property=\"og:description\" content=\"A City Guide\"></head></html>";
-        let og = parse_open_graph(html).expect("og data");
-        assert_eq!(og.description, "A City Guide");
-        assert!(og.title.contains("stanbul Guide"));
-    }
-
-    #[test]
-    fn event_responses_aggregate_last_response_wins() {
-        use crate::model::EventRsvp::{Going, Maybe, NotGoing};
-        // Two responders answer; tallies derive from ballots.
-        let t = apply_event_response(None, &[], "a@s.whatsapp.net", false, Going);
-        assert_eq!((t.going, t.maybe, t.not_going), (1, 0, 0));
-        let t = apply_event_response(None, &t.ballots, "b@s.whatsapp.net", false, Maybe);
-        assert_eq!((t.going, t.maybe, t.not_going), (1, 1, 0));
-        // A changed mind moves the count, never doubles it.
-        let t = apply_event_response(None, &t.ballots, "a@s.whatsapp.net", false, NotGoing);
-        assert_eq!((t.going, t.maybe, t.not_going), (0, 1, 1));
-        // Re-applying the same answer is a no-op.
-        let t2 = apply_event_response(None, &t.ballots, "a@s.whatsapp.net", false, NotGoing);
-        assert_eq!(t, t2);
-        // My own answer lives outside the ballots and counts.
-        let t = apply_event_response(t.my_rsvp, &t.ballots, "", true, Going);
-        assert_eq!((t.going, t.maybe, t.not_going), (1, 1, 1));
-        assert_eq!(t.my_rsvp, Some(Going));
-        assert_eq!(t.ballots.len(), 2, "my ballot never enters the responder list");
-        // Retraction clears mine and recounts from the ballots.
-        let t = retract_event_response(&t.ballots);
-        assert_eq!((t.going, t.maybe, t.not_going), (0, 1, 1));
-        assert_eq!(t.my_rsvp, None);
-    }
-
-    #[test]
-    fn event_datetime_parser_is_strict() {
-        // 2026-11-29 19:00 UTC.
-        assert_eq!(parse_event_datetime("2026-11-29", "19:00"), Some(1_795_978_800));
-        assert_eq!(parse_event_datetime("2026-02-29", "10:00"), None, "2026 is not a leap year");
-        assert!(parse_event_datetime("2024-02-29", "10:00").is_some(), "2024 is a leap year");
-        assert_eq!(parse_event_datetime("2026-13-01", "10:00"), None);
-        assert_eq!(parse_event_datetime("2026-11-31", "10:00"), None);
-        assert_eq!(parse_event_datetime("2026-11-29", "24:00"), None);
-        assert_eq!(parse_event_datetime("2026-11-29", "19:60"), None);
-        assert_eq!(parse_event_datetime("29-11-2026", "19:00"), None);
-        assert_eq!(parse_event_datetime("2026-11-29", "7pm"), None);
-        assert_eq!(parse_event_datetime("", "19:00"), None);
-    }
-
-    #[test]
-    fn event_datetime_rejects_a_year_whose_seconds_overflow() {
-        assert_eq!(parse_event_datetime("999999999999-01-01", "00:00"), None);
-        assert_eq!(parse_event_datetime("300000000000-06-15", "12:30"), None);
-        assert_eq!(shift_event_date("2026-12-31", 1).as_deref(), Some("2027-01-01"));
-        assert_eq!(shift_event_date("2024-02-28", 1).as_deref(), Some("2024-02-29"));
-        assert_eq!(shift_event_date("2026-03-01", -1).as_deref(), Some("2026-02-28"));
-        assert_eq!(shift_event_date("not-a-date", 1), None);
-        assert_eq!(shift_event_time("23:45", 15).as_deref(), Some("00:00"));
-        assert_eq!(shift_event_time("00:00", -15).as_deref(), Some("23:45"));
-        assert_eq!(shift_event_time("7pm", 15), None);
-    }
-
-    #[test]
-    fn month_calendar_shapes_the_picker_grid() {
-        // 1 Dec 2026 is a Tuesday: one Monday-first blank.
-        assert_eq!(month_calendar(2026, 12), Some((1, 31)));
-        // February follows the leap rule.
-        assert_eq!(month_calendar(2024, 2).map(|(_, days)| days), Some(29));
-        assert_eq!(month_calendar(2026, 2).map(|(_, days)| days), Some(28));
-        assert_eq!(month_calendar(2026, 13), None);
-        assert_eq!(month_calendar(0, 1), None);
-        assert_eq!(event_date_parts("2026-12-08"), Some((2026, 12, 8)));
-        assert_eq!(event_date_parts("2026-02-29"), None);
-        assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
-        assert_eq!(shift_calendar_month(2026, 1, -1), Some((2025, 12)));
-        assert_eq!(shift_calendar_month(9999, 12, 1), None);
-    }
-
-    #[test]
-    fn open_graph_parses_fixture_variants() {
-        let html = r#"<html><head>
-            <meta property="og:title" content="Judul &amp; Berita">
-            <meta name="description" content="Ringkasan singkat">
-            <meta property="og:description" content="Deskripsi OG">
-        </head></html>"#;
-        let og = parse_open_graph(html).expect("og");
-        assert_eq!(og.title, "Judul & Berita");
-        assert_eq!(og.description, "Deskripsi OG");
-        // Attribute order flipped + single quotes.
-        let html2 = "<meta content='Judul Lain' property='og:title'>";
-        assert_eq!(parse_open_graph(html2).expect("og2").title, "Judul Lain");
-        // Title-tag fallback.
-        let html3 = "<html><head><title>  Hanya Title  </title></head></html>";
-        assert_eq!(parse_open_graph(html3).expect("og3").title, "Hanya Title");
-        assert_eq!(parse_open_graph("<p>kosong</p>"), None);
-    }
-}
+#[path = "rich_tests.rs"]
+mod tests;

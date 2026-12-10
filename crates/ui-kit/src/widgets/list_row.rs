@@ -10,14 +10,16 @@
 //! supplies its own content for those slots.
 //!
 //! State washes are one uniform OPAQUE step wash (owner vote C
-//! for rows): hover is the hover step of the panel surface,
-//! pressed is its pressed step, and selected/active is the
-//! pressed step held steady. No translucent wash remains on
+//! for rows): hover is the hover step of the row's resting
+//! surface, pressed is its pressed step, and the selected
+//! row rests on the ladder's top rung with the same two
+//! steps running from there. No translucent wash remains on
 //! any row this component paints.
 
 use crate::theme::rgb;
+use crate::tokens::{TEXT_BODY, TEXT_CAPTION};
 use core::theme::Tokens;
-use egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
+use egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
 /// Shared list-row metrics: the one geometry every row built on
 /// the chat row's anatomy uses, so the rows can never drift
@@ -71,28 +73,35 @@ pub fn paint_list_row_wash_with_press(
     hovered: bool,
     pressed: bool,
 ) -> egui::Color32 {
-    if selected {
-        // The selected row rests on the ladder's top rung, the
-        // pinned `bg_search` token: measured on the native app,
-        // the open conversation's row is the LIGHTEST panel-side
-        // step (#2E2F2F on dark), not a pressed step down.
-        let fill = rgb(t.bg_search);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), fill);
-        return fill;
-    }
-    let mut surface = rgb(t.bg_panel);
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the row lost selection under a
+    // parked pointer, and the selected row itself gave no
+    // hover or press answer at all.
     let hov = crate::anim::hover_factor(ui, ("list_row", key.clone()), hovered);
-    if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
-        surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
-    }
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
-    if press > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, core::theme::pressed_step(t.bg_panel), press);
-        surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
+    // The selected row rests on the active surface wash over
+    // the panel, the lightest panel-side step, not a pressed
+    // step down. Hover and press step from that resting fill
+    // like every other control, so the open row still
+    // answers the pointer.
+    let rest = if selected {
+        core::theme::active_surface_step(t.bg_panel, t.text_primary)
+    } else {
+        t.bg_panel
+    };
+    if !selected && hov <= 0.001 && press <= 0.001 {
+        return rgb(rest);
     }
+    let fill = super::wash_fill(
+        rest,
+        core::theme::hover_step(rest),
+        core::theme::pressed_step(rest),
+        hov,
+        press,
+    );
+    let surface = rgb(fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
     surface
 }
 
@@ -106,7 +115,7 @@ pub fn paint_list_row_wash(
     key: impl std::hash::Hash + std::fmt::Debug + Clone,
     selected: bool,
 ) -> egui::Color32 {
-    paint_list_row_wash_with_press(
+    let surface = paint_list_row_wash_with_press(
         ui,
         t,
         rect,
@@ -114,7 +123,26 @@ pub fn paint_list_row_wash(
         selected,
         resp.hovered(),
         resp.is_pointer_button_down_on(),
-    )
+    );
+    if resp.has_focus() {
+        paint_row_focus_ring(ui, t, rect);
+    }
+    surface
+}
+
+/// Paints the shared keyboard focus ring inside a row rect:
+/// 1.5 px accent, reading apart from selection and hover.
+/// Rows whose click targets are sub-rects of the row (the
+/// managed-group row's open area and kebab) paint it on the
+/// focused sub-rect through this same entry point, so every
+/// row's focus reads in one language.
+pub fn paint_row_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(t.radius.small),
+        Stroke::new(1.5_f32, rgb(t.accent)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// One allocated list row: its rect and response plus the
@@ -164,6 +192,17 @@ pub fn list_row(
 ) -> ListRow {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     let surface = paint_list_row_wash(ui, t, rect, &response, key, selected);
+    if response.has_focus() {
+        // Keyboard focus on a row: the shared 1.5 px accent
+        // ring inside the wash, the menu rows' idiom, so
+        // tabbing through a list is visible.
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ListRow { rect, response, surface }
 }
 
@@ -236,20 +275,39 @@ pub fn entry_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // The label ellipsizes before the count: unbounded, a
+    // long localized entry name painted under the count
+    // in a narrow panel.
+    let count_w = ui
+        .ctx()
+        .fonts_mut(|f| {
+            f.layout_no_wrap(
+                count.to_owned(),
+                FontId::proportional(TEXT_CAPTION),
+                rgb(t.text_faint),
+            )
+        })
+        .size()
+        .x;
+    let budget = (row.rect.right() - 6.0 - count_w - 8.0 - row.text_left()).max(0.0);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
-        crate::theme::medium(16.0),
+        shown,
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(row.rect.right() - 6.0, row.rect.center().y),
         egui::Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(12.0),
+        FontId::proportional(TEXT_CAPTION),
         rgb(t.text_faint),
     );
+    let row_label = if count.is_empty() { label.to_owned() } else { format!("{label}, {count}") };
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     // List rows keep the default arrow cursor, like native
     // no pointing hand on rows.
     row.response

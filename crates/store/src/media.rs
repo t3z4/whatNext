@@ -20,12 +20,14 @@ impl Store {
         bytes: Option<&[u8]>,
         fetched_at: i64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO avatars (jid, picture_id, bytes, fetched_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(jid) DO UPDATE SET picture_id = excluded.picture_id,
-                bytes = excluded.bytes, fetched_at = excluded.fetched_at",
-            params![jid, picture_id, bytes, fetched_at],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO avatars (jid, picture_id, bytes, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(jid) DO UPDATE SET picture_id = excluded.picture_id,
+                    bytes = excluded.bytes, fetched_at = excluded.fetched_at",
+            )?
+            .execute(params![jid, picture_id, bytes, fetched_at])?;
         Ok(())
     }
 
@@ -39,17 +41,14 @@ impl Store {
         use rusqlite::OptionalExtension;
         let row = self
             .conn
-            .query_row(
-                "SELECT picture_id, bytes, fetched_at FROM avatars WHERE jid = ?1",
-                params![jid],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, Option<Vec<u8>>>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                },
-            )
+            .prepare_cached("SELECT picture_id, bytes, fetched_at FROM avatars WHERE jid = ?1")?
+            .query_row(params![jid], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
             .optional()?;
         Ok(row)
     }
@@ -83,7 +82,7 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn delete_avatar(&self, jid: &str) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM avatars WHERE jid = ?1", params![jid])?;
+        self.conn.prepare_cached("DELETE FROM avatars WHERE jid = ?1")?.execute(params![jid])?;
         Ok(())
     }
 
@@ -104,19 +103,28 @@ impl Store {
     pub fn sticker_refs_by_filehash(
         &self,
     ) -> Result<Vec<(String, backend::StickerRef, i64)>, StoreError> {
+        // Only the reference object crosses into Rust, not
+        // the whole payload: a sticker row's data also
+        // carries thumbnails and reaction state this scan
+        // never reads, and decoding all of it per row was
+        // the scan's main cost. The json_valid guard keeps
+        // a malformed payload a skipped row instead of a
+        // query error (json_extract raises on bad JSON).
         let mut stmt = self.conn.prepare(
-            "SELECT data, timestamp FROM messages \
-             WHERE data LIKE '%\"sticker_ref\"%' ORDER BY timestamp DESC",
+            "SELECT json_extract(data, '$.sticker_ref'), timestamp FROM messages \
+             WHERE data LIKE '%\"sticker_ref\"%' AND json_valid(data) \
+             ORDER BY timestamp DESC",
         )?;
         let rows = stmt
             .query_map([], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?)))?;
         let mut out: Vec<(String, backend::StickerRef, i64)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for row in rows {
-            let (data_text, timestamp) = row?;
-            let Some(data_text) = data_text else { continue };
-            let Ok(data) = serde_json::from_str::<MessageData>(&data_text) else { continue };
-            let Some(reference) = data.sticker_ref else { continue };
+            let (reference_text, timestamp) = row?;
+            let Some(reference_text) = reference_text else { continue };
+            let Ok(reference) = serde_json::from_str::<backend::StickerRef>(&reference_text) else {
+                continue;
+            };
             let filehash = core::model::sticker_filehash(&reference.file_sha256);
             if seen.insert(filehash.clone()) {
                 out.push((filehash, reference, timestamp));

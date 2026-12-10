@@ -613,6 +613,22 @@ impl App {
 /// (typing still works in every field), location, link, the
 /// two switches, and the validation error when one is parked
 /// on the draft.
+/// One date or time stepper: the native icon button (a
+/// circular hover wash around the WDS minus or plus glyph)
+/// in place of a raw egui text button, which read as a
+/// foreign toolkit control inside the form.
+fn event_stepper(ui: &mut egui::Ui, t: core::theme::Tokens, plus: bool, hint: &str) -> bool {
+    crate::widgets::icon_button(
+        ui,
+        t,
+        if plus { crate::icons::Icon::Plus } else { crate::icons::Icon::Minus },
+        36.0,
+        hint,
+        None,
+    )
+    .clicked()
+}
+
 fn event_form_fields(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -629,7 +645,7 @@ fn event_form_fields(
         field_w,
     );
     ui.horizontal(|ui| {
-        if ui.button("-").clicked() {
+        if event_stepper(ui, t, false, &crate::i18n::t("event.pick_date")) {
             if let Some(d) = core::rich::shift_event_date(&draft.date, -1) {
                 draft.date = d;
             }
@@ -639,14 +655,14 @@ fn event_form_fields(
             t,
             &mut draft.date,
             "YYYY-MM-DD",
-            (field_w * 0.42).max(90.0),
+            (field_w * 0.34).max(90.0),
         );
-        if ui.button("+").clicked() {
+        if event_stepper(ui, t, true, &crate::i18n::t("event.pick_date")) {
             if let Some(d) = core::rich::shift_event_date(&draft.date, 1) {
                 draft.date = d;
             }
         }
-        if ui.button("-").clicked() {
+        if event_stepper(ui, t, false, &crate::i18n::t("event.start_hint")) {
             if let Some(v) = core::rich::shift_event_time(&draft.start_time, -15) {
                 draft.start_time = v;
             }
@@ -656,9 +672,9 @@ fn event_form_fields(
             t,
             &mut draft.start_time,
             &crate::i18n::t("event.start_hint"),
-            (field_w * 0.28).max(70.0),
+            (field_w * 0.22).max(70.0),
         );
-        if ui.button("+").clicked() {
+        if event_stepper(ui, t, true, &crate::i18n::t("event.start_hint")) {
             if let Some(v) = core::rich::shift_event_time(&draft.start_time, 15) {
                 draft.start_time = v;
             }
@@ -666,7 +682,7 @@ fn event_form_fields(
     });
     event_calendar_picker(ui, t, &mut draft.date, edit, false);
     ui.horizontal(|ui| {
-        if ui.button("-").clicked() {
+        if event_stepper(ui, t, false, &crate::i18n::t("event.pick_end_date")) {
             if let Some(d) = core::rich::shift_event_date(&draft.end_date, -1) {
                 draft.end_date = d;
             }
@@ -676,14 +692,14 @@ fn event_form_fields(
             t,
             &mut draft.end_date,
             "YYYY-MM-DD",
-            (field_w * 0.42).max(90.0),
+            (field_w * 0.34).max(90.0),
         );
-        if ui.button("+").clicked() {
+        if event_stepper(ui, t, true, &crate::i18n::t("event.pick_end_date")) {
             if let Some(d) = core::rich::shift_event_date(&draft.end_date, 1) {
                 draft.end_date = d;
             }
         }
-        if ui.button("-").clicked() {
+        if event_stepper(ui, t, false, &crate::i18n::t("event.end_hint")) {
             if let Some(v) = core::rich::shift_event_time(&draft.end_time, -15) {
                 draft.end_time = v;
             }
@@ -693,9 +709,9 @@ fn event_form_fields(
             t,
             &mut draft.end_time,
             &crate::i18n::t("event.end_hint"),
-            (field_w * 0.28).max(70.0),
+            (field_w * 0.22).max(70.0),
         );
-        if ui.button("+").clicked() {
+        if event_stepper(ui, t, true, &crate::i18n::t("event.end_hint")) {
             if let Some(v) = core::rich::shift_event_time(&draft.end_time, 15) {
                 draft.end_time = v;
             }
@@ -723,10 +739,20 @@ fn event_form_fields(
             rgb(t.bg_panel),
         );
         ui.label(crate::i18n::t("event.join_call"));
-        crate::widgets::switch(ui, &mut draft.scheduled_call, t);
+        crate::widgets::switch(
+            ui,
+            &mut draft.scheduled_call,
+            t,
+            &crate::i18n::t("event.join_call"),
+        );
     });
     ui.horizontal(|ui| {
-        crate::widgets::switch(ui, &mut draft.extra_guests, t);
+        crate::widgets::switch(
+            ui,
+            &mut draft.extra_guests,
+            t,
+            &crate::i18n::t("event.extra_guests"),
+        );
         ui.label(crate::i18n::t("event.extra_guests"));
     });
     if let Some(error) = &draft.error {
@@ -757,7 +783,49 @@ fn event_calendar_picker(
     let mut shown: Option<(i64, u32)> =
         ui.data(|d| d.get_temp::<Option<(i64, u32)>>(key)).flatten();
     let label = crate::i18n::t(if end { "event.pick_end_date" } else { "event.pick_date" });
-    if ui.button(label).clicked() {
+    // The native date row: calendar glyph, label, and the
+    // chevron that says the month grid opens under it, on
+    // the shared row wash. A raw egui button wore the
+    // toolkit frame instead.
+    let row_w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_w, 44.0), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let hov = crate::anim::hover_factor(ui, ("event_pick_date", edit, end), resp.hovered());
+    if hov > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(t.radius.small),
+            rgb(core::theme::mix(t.bg_panel, t.bg_search, hov)),
+        );
+    }
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::CalendarMonth,
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        crate::icons::SIZE_MENU,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 40.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        &label,
+        egui::FontId::proportional(crate::tokens::TEXT_BODY2),
+        rgb(t.text_primary),
+    );
+    crate::icons::draw(
+        ui.painter(),
+        if shown.is_some() {
+            crate::icons::Icon::ChevronUp
+        } else {
+            crate::icons::Icon::ChevronDown
+        },
+        egui::pos2(rect.right() - 16.0, rect.center().y),
+        16.0,
+        rgb(t.text_faint),
+        rgb(t.bg_panel),
+    );
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         shown = if shown.is_some() {
             None
         } else {
@@ -769,11 +837,29 @@ fn event_calendar_picker(
     if let Some((year, month)) = shown {
         if let Some((leading, days)) = core::rich::month_calendar(year, month) {
             ui.horizontal(|ui| {
-                if ui.button("<").clicked() {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::ChevronLeft,
+                    36.0,
+                    &label,
+                    None,
+                )
+                .clicked()
+                {
                     shown = core::rich::shift_calendar_month(year, month, -1).or(shown);
                 }
                 ui.label(format!("{} {year}", crate::i18n::month_name(month)));
-                if ui.button(">").clicked() {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::ChevronRight,
+                    36.0,
+                    &label,
+                    None,
+                )
+                .clicked()
+                {
                     shown = core::rich::shift_calendar_month(year, month, 1).or(shown);
                 }
             });
@@ -797,16 +883,51 @@ fn event_calendar_picker(
                     for col in 0..7u32 {
                         let index = row * 7 + col;
                         if index < leading || index >= cells {
-                            ui.add_sized([cell_w, 32.0], egui::Label::new(""));
+                            ui.add_sized([cell_w, 36.0], egui::Label::new(""));
                             continue;
                         }
                         let day = index - leading + 1;
                         let is_selected = selected == Some((year, month, day));
-                        let text = RichText::new(day.to_string())
-                            .size(13.0)
-                            .color(rgb(if is_selected { t.accent } else { t.text_primary }));
-                        let text = if is_selected { text.strong() } else { text };
-                        if ui.add_sized([cell_w, 32.0], egui::Button::new(text)).clicked() {
+                        // The native calendar cell: the
+                        // selected day is a filled accent
+                        // disc with white numerals, an
+                        // unselected day rests bare and
+                        // takes a circular hover wash. The
+                        // raw egui button framed every day
+                        // in the toolkit box.
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(cell_w, 36.0), egui::Sense::click());
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                format!("{year:04}-{month:02}-{day:02}"),
+                            )
+                        });
+                        if is_selected {
+                            ui.painter().circle_filled(rect.center(), 16.0, rgb(t.accent));
+                        } else if resp.hovered() {
+                            ui.painter().circle_filled(rect.center(), 16.0, rgb(t.bg_search));
+                        }
+                        if resp.has_focus() {
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                16.0,
+                                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                            );
+                        }
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            day.to_string(),
+                            if is_selected {
+                                crate::theme::medium(13.0)
+                            } else {
+                                egui::FontId::proportional(13.0)
+                            },
+                            if is_selected { egui::Color32::WHITE } else { rgb(t.text_primary) },
+                        );
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             *date = format!("{year:04}-{month:02}-{day:02}");
                             shown = None;
                         }

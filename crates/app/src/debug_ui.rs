@@ -18,22 +18,6 @@ use core::debug;
 use eframe::egui::{self, RichText};
 
 #[cfg(any(debug_assertions, test))]
-/// The trace summary for one upserted message: chat and
-/// sender by JID only, the body attached for the local
-/// inspector (see `trace_event`).
-fn trace_message_upsert(message: &backend::LiveMessage) -> (&'static str, String, Option<String>) {
-    (
-        "message",
-        format!(
-            "MessageUpsert in {} from {}",
-            message.chat_jid,
-            message.sender_jid.as_deref().unwrap_or(if message.from_me { "me" } else { "unknown" })
-        ),
-        Some(message.body.clone()),
-    )
-}
-
-#[cfg(any(debug_assertions, test))]
 impl App {
     /// Records one trace entry (no-op unless debug mode is on)
     /// and mirrors it to the tracing log file.
@@ -52,8 +36,8 @@ impl App {
     /// Summaries identify chats and senders by JID only, never by
     /// display name or chat title: the ring is mirrored to the
     /// debug log file and exported in bundles, and
-    /// `debug::redact` masks the phone digits inside JIDs but
-    /// cannot mask a name.
+    /// `debug::redact` removes JIDs whole but cannot mask a
+    /// name, a title, or a local file path.
     pub(crate) fn trace_event(&mut self, event: &BackendEvent) {
         if !self.shell.debug.mode {
             return;
@@ -211,9 +195,11 @@ impl App {
             BackendEvent::GroupPermissionsState { chat_jid, .. } => {
                 ("backend", format!("GroupPermissionsState {chat_jid}"), None)
             }
-            BackendEvent::GroupInviteInfo { title, member_count, .. } => {
-                ("backend", format!("GroupInviteInfo {title}: {member_count} members"), None)
-            }
+            BackendEvent::GroupInviteInfo { member_count, .. } => (
+                "backend",
+                format!("GroupInviteInfo (title redacted): {member_count} members"),
+                None,
+            ),
             BackendEvent::GroupInviteInfoFailed { message, .. } => {
                 ("backend", format!("GroupInviteInfoFailed: {message}"), None)
             }
@@ -297,7 +283,7 @@ impl App {
                     );
                     ui.label(
                         RichText::new("Debug mode")
-                            .size(12.0)
+                            .size(crate::tokens::TEXT_CAPTION)
                             .strong()
                             .color(crate::tokens::debug::ACCENT),
                     );
@@ -305,7 +291,7 @@ impl App {
                         RichText::new(
                             "tracing to data dir debug/ · bodies stay local unless exported with opt-in",
                         )
-                        .size(10.0),
+                        .size(crate::tokens::TEXT_MICRO),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::widgets::button(ui, t, "Export bundle…", crate::widgets::Btn::Primary).clicked() {
@@ -386,7 +372,9 @@ impl App {
             .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
             .show(root.ctx(), |ui| {
                 ui.set_width(240.0);
-                ui.label(RichText::new("Performance (F9)").size(12.0).strong());
+                ui.label(
+                    RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong(),
+                );
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
                 let painter = ui.painter_at(rect);
@@ -411,8 +399,15 @@ impl App {
                     ));
                 }
                 ui.label(
-                    RichText::new(format!("frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"))
-                        .size(11.0),
+                    RichText::new(if frames.is_empty() {
+                        "frame: no frames measured yet".to_owned()
+                    } else {
+                        format!(
+                            "frame p95 {p95:.1} ms · {fps:.0} fps over {} frames · budget 16.7 ms",
+                            frames.len()
+                        )
+                    })
+                    .size(crate::tokens::debug::STAT_SIZE),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -420,11 +415,11 @@ impl App {
                         rss.map_or_else(|| "n/a".to_owned(), format_bytes),
                         store.map_or_else(|| "n/a".to_owned(), format_bytes),
                     ))
-                    .size(11.0),
+                    .size(crate::tokens::debug::STAT_SIZE),
                 );
                 ui.label(
                     RichText::new(format!("backend events {event_rate:.1}/s · queued {queued}"))
-                        .size(11.0),
+                        .size(crate::tokens::debug::STAT_SIZE),
                 );
             });
     }
@@ -448,7 +443,10 @@ impl App {
                     } else {
                         "demo mode".to_owned()
                     };
-                    ui.label(RichText::new(format!("Connection: {status}")).size(12.0));
+                    ui.label(
+                        RichText::new(format!("Connection: {status}"))
+                            .size(crate::tokens::TEXT_CAPTION),
+                    );
                     let animating = usize::from(self.shell.anim.picker.is_some());
                     ui.label(
                         RichText::new(format!(
@@ -456,10 +454,13 @@ impl App {
                          Idle frames request no repaints.",
                             self.shell.anim.started
                         ))
-                        .size(12.0),
+                        .size(crate::tokens::TEXT_CAPTION),
                     );
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Reveal message bodies (local only)").size(12.0));
+                        ui.label(
+                            RichText::new("Reveal message bodies (local only)")
+                                .size(crate::tokens::TEXT_CAPTION),
+                        );
                         let mut v = self.shell.debug.reveal_bodies;
                         if ui.checkbox(&mut v, "").changed() {
                             self.shell.debug.reveal_bodies = v;
@@ -483,7 +484,24 @@ impl App {
     /// Newest first, capped, monospace; empty state says so.
     fn draw_log_viewer(&mut self, ui: &mut egui::Ui) {
         ui.add_space(SP_2_5);
-        ui.label(RichText::new("Live logs").size(12.0).strong());
+        // Every match in the ring, so the heading can say how
+        // much of it the capped list below actually shows.
+        let matching = core::debug::log_ring()
+            .lock()
+            .map(|ring| {
+                ring.filtered(
+                    self.shell.debug.log_max_rank,
+                    &self.shell.debug.log_filter,
+                    usize::MAX,
+                )
+            })
+            .unwrap_or_default();
+        let shown = matching.len().min(100);
+        ui.label(
+            RichText::new(count_heading("Live logs", shown, matching.len()))
+                .size(crate::tokens::TEXT_CAPTION)
+                .strong(),
+        );
         ui.horizontal(|ui| {
             for (label, rank) in [
                 ("All", None),
@@ -503,31 +521,31 @@ impl App {
                     .desired_width(180.0),
             );
         });
-        let entries = core::debug::log_ring()
-            .lock()
-            .map(|ring| {
-                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, 100)
-            })
-            .unwrap_or_default();
-        if entries.is_empty() {
-            ui.label(RichText::new("(no log entries match)").size(10.0));
+        if matching.is_empty() {
+            ui.label(RichText::new("(no log entries match)").size(crate::tokens::TEXT_MICRO));
         }
-        for entry in entries.iter().rev() {
+        for entry in matching.iter().rev().take(shown) {
             ui.label(
                 RichText::new(format!(
                     "#{} {:<5} {} {}",
                     entry.seq, entry.level, entry.target, entry.message
                 ))
-                .size(10.0)
+                .size(crate::tokens::TEXT_MICRO)
                 .monospace(),
             );
         }
     }
 
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
-        ui.label(RichText::new(title).size(12.0).strong());
+        let entries = self.shell.debug.trace.entries();
+        let total = entries.iter().filter(|e| stages.contains(&e.stage.as_str())).count();
+        ui.label(
+            RichText::new(count_heading(title, total.min(30), total))
+                .size(crate::tokens::TEXT_CAPTION)
+                .strong(),
+        );
         let mut shown = 0;
-        for entry in self.shell.debug.trace.entries().iter().rev() {
+        for entry in entries.iter().rev() {
             if stages.contains(&entry.stage.as_str()) {
                 shown += 1;
                 if shown > 30 {
@@ -540,16 +558,19 @@ impl App {
                 if let Some(d) = entry.duration_ms {
                     line.push_str(&format!(" ({d}ms)"));
                 }
-                ui.label(RichText::new(line).size(10.0));
+                ui.label(RichText::new(line).size(crate::tokens::TEXT_MICRO));
                 if self.shell.debug.reveal_bodies {
                     if let Some(body) = &entry.body {
-                        ui.label(RichText::new(format!("    body: {body}")).size(10.0));
+                        ui.label(
+                            RichText::new(format!("    body: {body}"))
+                                .size(crate::tokens::TEXT_MICRO),
+                        );
                     }
                 }
             }
         }
         if shown == 0 {
-            ui.label(RichText::new("(no entries yet)").size(10.0));
+            ui.label(RichText::new("(no entries yet)").size(crate::tokens::TEXT_MICRO));
         }
         ui.add_space(SP_2);
     }
@@ -561,6 +582,9 @@ impl App {
         let t = self.shell.tokens;
         let mut close = false;
         let mut do_export = false;
+        let trace_entries = self.shell.debug.trace.entries();
+        let trace_total = trace_entries.len();
+        let trace_bodies = trace_entries.iter().filter(|e| e.body.is_some()).count();
         egui::Window::new("Export debug bundle")
             .collapsible(false)
             .resizable(false)
@@ -576,6 +600,14 @@ impl App {
                      it to a GitHub issue yourself if you want to share it.",
                 );
                 ui.add_space(SP_1_5);
+                ui.label(
+                    RichText::new(format!(
+                        "Timeline right now: {trace_total} entries, {trace_bodies} carrying a \
+                         message body. Bodies are left out unless you opt in below."
+                    ))
+                    .size(crate::tokens::TEXT_CAPTION),
+                );
+                ui.add_space(SP_1_5);
                 let mut include = self.shell.debug.include_bodies;
                 if ui.checkbox(&mut include, "Include message bodies in the timeline").changed() {
                     self.shell.debug.include_bodies = include;
@@ -586,7 +618,7 @@ impl App {
                             "Warning: bodies are your private conversations. \
                              Only include them for your own debugging.",
                         )
-                        .size(12.0)
+                        .size(crate::tokens::TEXT_CAPTION)
                         .color(crate::tokens::debug::ACCENT),
                     );
                 }
@@ -680,7 +712,12 @@ impl App {
     /// (`{"id": "...", "action": "...", ...}`); the app
     /// answers in `response.json` and consumes the request.
     /// Actions: state, surfaces, navigate (screen),
-    /// select_chat (chat_id), export_bundle, screenshot.
+    /// select_chat (chat_id), search (query), archive
+    /// (chat_id, archived), send_text (chat_id, text),
+    /// assert_state (field, equals), export_bundle,
+    /// screenshot. Mutating actions (archive, send_text) run
+    /// only in demo mode or on the fake backend, never against
+    /// a real linked account.
     /// See FOR_YOUR_AGENT.md for the full contract.
     pub(crate) fn poll_dev_protocol(&mut self, ctx: &egui::Context) {
         if !self.shell.debug.dev_protocol {
@@ -725,6 +762,20 @@ impl App {
         let _ = std::fs::remove_file(&request_path);
     }
 
+    /// Mutating dev-protocol actions are a test surface, not a
+    /// remote control for a real account: demo mode and the fake
+    /// backend only. A real linked session refuses them.
+    fn require_demo_or_fake(&self, action: &str) -> Result<(), String> {
+        let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
+        if fake || !self.session.live_mode {
+            Ok(())
+        } else {
+            Err(format!(
+                "{action} is refused on a real linked account; use --demo or --fake-backend"
+            ))
+        }
+    }
+
     fn dev_action(
         &mut self,
         ctx: &egui::Context,
@@ -751,6 +802,77 @@ impl App {
                 self.shell.conversation_open = true;
                 Ok(serde_json::json!({"selected_chat": chat_id}))
             }
+            "search" => {
+                let query = req["query"].as_str().ok_or("search needs a query")?;
+                if query.is_empty() || query.len() > 256 {
+                    return Err("query must be 1 to 256 bytes".to_owned());
+                }
+                let needle = query.to_lowercase();
+                // Counts only: matching bodies never leave the app.
+                let matches = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .flat_map(|chat| chat.messages.iter())
+                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .count();
+                Ok(serde_json::json!({"matches": matches}))
+            }
+            "archive" => {
+                self.require_demo_or_fake("archive")?;
+                let chat_id = req["chat_id"].as_u64().ok_or("archive needs a chat_id")?;
+                let archived =
+                    req["archived"].as_bool().ok_or("archive needs an archived bool")?;
+                let chat = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| c.id == chat_id)
+                    .ok_or_else(|| format!("no chat with id {chat_id} in the list"))?;
+                let (pinned, muted) = (chat.pinned, chat.muted);
+                self.apply_chat_action(chat_id, archived, pinned, muted);
+                Ok(serde_json::json!({"chat_id": chat_id, "archived": archived}))
+            }
+            "send_text" => {
+                self.require_demo_or_fake("send_text")?;
+                let chat_id = req["chat_id"].as_u64().ok_or("send_text needs a chat_id")?;
+                let text = req["text"].as_str().ok_or("send_text needs text")?;
+                if text.is_empty() || text.len() > 4096 {
+                    return Err("text must be 1 to 4096 bytes".to_owned());
+                }
+                // Fake-backend live mode only: demo mode has no
+                // backend to answer, and a real account is refused
+                // by the gate above.
+                let jid = self
+                    .live_jid(chat_id)
+                    .ok_or("send_text needs a fake-backend live session")?;
+                let dispatched = self.send_backend_outcome(backend::BackendCommand::SendText {
+                    chat_jid: jid,
+                    send_id: None,
+                    body: text.to_owned(),
+                    mentions: Vec::new(),
+                    quoted: None,
+                    ephemeral_secs: 0,
+                });
+                if !dispatched {
+                    return Err("backend command channel closed".to_owned());
+                }
+                Ok(serde_json::json!({"chat_id": chat_id, "sent": true}))
+            }
+            "assert_state" => {
+                let field = req["field"].as_str().ok_or("assert_state needs a field")?;
+                let expected = req.get("equals").ok_or("assert_state needs equals")?;
+                let state: serde_json::Value = serde_json::from_str(&self.state_dump_json())
+                    .map_err(|e| format!("state dump did not round-trip: {e}"))?;
+                let actual = state
+                    .get(field)
+                    .ok_or_else(|| format!("unknown state field {field}"))?;
+                Ok(serde_json::json!({
+                    "field": field,
+                    "ok": actual == expected,
+                    "actual": actual,
+                }))
+            }
             "export_bundle" => {
                 self.shell.debug.include_bodies = false;
                 self.export_debug_bundle();
@@ -773,7 +895,7 @@ impl App {
                 }))
             }
             other => Err(format!(
-                "unknown action {other}; actions: state, surfaces, navigate, select_chat, export_bundle, screenshot"
+                "unknown action {other}; actions: state, surfaces, navigate, select_chat, search, archive, send_text, assert_state, export_bundle, screenshot"
             )),
         }
     }

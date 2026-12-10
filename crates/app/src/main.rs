@@ -81,6 +81,7 @@ mod desktop_install;
 mod doc_preview;
 mod doodle;
 mod emoji_font;
+mod empty_shortcuts;
 mod empty_states;
 mod extras;
 mod i18n;
@@ -131,6 +132,8 @@ mod state;
 mod status_composer;
 #[path = "panels/status_composer_sheets.rs"]
 mod status_composer_sheets;
+#[path = "panels/status_row.rs"]
+mod status_row;
 #[cfg(test)]
 mod stream_profile;
 #[cfg(test)]

@@ -24,44 +24,68 @@ pub(crate) enum RowKey {
     Row(u64),
 }
 
-/// The height table: `None` is an unmeasured row, read as
-/// `estimate`.
+/// The height table, stored as prefix sums: `prefix[i]` is
+/// the content offset of row `i`'s top edge and
+/// `prefix[len]` is the total. The stream rebuilds this
+/// table every frame and then asks for offsets, totals, the
+/// anchor at an offset and the visible range; with the sums
+/// folded in at construction each of those is O(1) or a
+/// binary search, where the row list it replaces re-summed
+/// prefixes on every query. `None` rows read as `estimate`.
 pub(crate) struct Heights {
-    pub(crate) items: Vec<Option<f32>>,
-    pub(crate) estimate: f32,
+    prefix: Vec<f32>,
 }
 
 impl Heights {
+    #[cfg(test)]
     pub(crate) fn new(items: Vec<Option<f32>>, estimate: f32) -> Self {
-        Self { items, estimate }
+        let mut prefix = Vec::with_capacity(items.len() + 1);
+        let mut y = 0.0;
+        prefix.push(y);
+        for item in items {
+            y += item.unwrap_or(estimate);
+            prefix.push(y);
+        }
+        Self { prefix }
+    }
+
+    /// The table over already-resolved heights (measured or
+    /// estimated by the caller), consumed in place: the
+    /// stream's per-frame table costs this one allocation
+    /// instead of a resolved vector, an option vector and a
+    /// prefix vector.
+    pub(crate) fn from_resolved(mut heights: Vec<f32>) -> Self {
+        let mut y = 0.0;
+        for height in &mut heights {
+            let row = *height;
+            *height = y;
+            y += row;
+        }
+        heights.push(y);
+        Self { prefix: heights }
+    }
+
+    fn len(&self) -> usize {
+        self.prefix.len() - 1
     }
 
     pub(crate) fn height(&self, index: usize) -> f32 {
-        self.items[index].unwrap_or(self.estimate)
+        self.prefix[index + 1] - self.prefix[index]
     }
 
     /// Content offset of a row's top edge.
     pub(crate) fn offset_of(&self, index: usize) -> f32 {
-        (0..index).map(|i| self.height(i)).sum()
+        self.prefix[index]
     }
 
     /// Prefix sums of the whole table: `prefix[i]` is
-    /// `offset_of(i)` and `prefix[len]` is the total, computed
-    /// once per frame so the stream's spacer math stays O(1)
-    /// per row instead of re-summing prefixes.
-    pub(crate) fn prefix_sums(&self) -> Vec<f32> {
-        let mut prefix = Vec::with_capacity(self.items.len() + 1);
-        let mut y = 0.0;
-        prefix.push(y);
-        for i in 0..self.items.len() {
-            y += self.height(i);
-            prefix.push(y);
-        }
-        prefix
+    /// `offset_of(i)` and `prefix[len]` is the total.
+    pub(crate) fn prefix_sums(&self) -> &[f32] {
+        &self.prefix
     }
 
     pub(crate) fn total(&self) -> f32 {
-        self.offset_of(self.items.len())
+        *self.prefix.last().expect("prefix always holds the zero origin")
     }
 
     /// The anchor at a scroll offset: the first row whose
@@ -69,16 +93,14 @@ impl Heights {
     /// its top edge to the offset. An offset past the end
     /// anchors the last row at its bottom.
     pub(crate) fn anchor_at(&self, offset: f32) -> (usize, f32) {
-        let mut y = 0.0;
-        for (i, _) in self.items.iter().enumerate() {
-            let h = self.height(i);
-            if offset < y + h {
-                return (i, offset - y);
-            }
-            y += h;
+        // The first row whose bottom edge passes the offset:
+        // every row before it ends at or above the offset.
+        let index = self.prefix[1..].partition_point(|bottom| *bottom <= offset);
+        if index >= self.len() {
+            let last = self.len().saturating_sub(1);
+            return (last, if self.len() == 0 { 0.0 } else { self.height(last) });
         }
-        let last = self.items.len().saturating_sub(1);
-        (last, if self.items.is_empty() { 0.0 } else { self.height(last) })
+        (index, offset - self.prefix[index])
     }
 
     /// The scroll offset that puts an anchor at the viewport
@@ -100,18 +122,16 @@ impl Heights {
         viewport: f32,
         overscan: usize,
     ) -> (usize, usize, f32, f32) {
-        if self.items.is_empty() {
+        if self.len() == 0 {
             return (0, 0, 0.0, 0.0);
         }
         let (first, _) = self.anchor_at(offset);
-        let mut end = first;
-        let mut y = self.offset_of(first);
-        while end < self.items.len() && y < offset + viewport {
-            y += self.height(end);
-            end += 1;
-        }
+        // The first row starting at or past the viewport's
+        // bottom edge ends the intersecting range.
+        let mut end = self.prefix[..self.len()].partition_point(|top| *top < offset + viewport);
+        end = end.max(first);
         let start = first.saturating_sub(overscan);
-        let end = (end + overscan).min(self.items.len());
+        let end = (end + overscan).min(self.len());
         let top_spacer = self.offset_of(start);
         let bottom_spacer = self.total() - self.offset_of(end);
         (start, end, top_spacer, bottom_spacer)
@@ -150,7 +170,7 @@ mod tests {
         let pos_before = before.offset_of(anchor.0) - offset;
 
         let mut items: Vec<Option<f32>> = vec![Some(25.0), Some(35.0)];
-        items.extend(before.items.iter().copied());
+        items.extend((0..before.len()).map(|i| Some(before.height(i))));
         let after = Heights::new(items, 50.0);
         let shifted = offset + 60.0;
         let anchor_after = after.anchor_at(shifted);
@@ -165,10 +185,10 @@ mod tests {
     /// the newest bottom stays at the viewport bottom.
     #[test]
     fn append_with_stick_keeps_the_newest_bottom_pinned() {
-        let mut table = heights(&[40.0, 60.0, 30.0]);
+        let table = heights(&[40.0, 60.0, 30.0]);
         let viewport = 100.0;
         assert!(approx(table.offset_stuck_to_bottom(viewport), 30.0));
-        table.items.push(Some(70.0));
+        let table = heights(&[40.0, 60.0, 30.0, 70.0]);
         let stuck = table.offset_stuck_to_bottom(viewport);
         assert!(approx(stuck, 100.0), "the offset follows the growth");
         assert!(
@@ -215,7 +235,7 @@ mod tests {
                 assert!(start <= first && first < end, "the top row is rendered");
                 let mut last = first;
                 let mut y = table.offset_of(first);
-                while last + 1 < table.items.len() && y + table.height(last) < offset + viewport {
+                while last + 1 < table.len() && y + table.height(last) < offset + viewport {
                     y += table.height(last);
                     last += 1;
                 }

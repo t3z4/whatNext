@@ -39,7 +39,7 @@ pub(super) fn paint_media(
             let g = layout_text(
                 ui,
                 &crate::i18n::t("message.undecryptable"),
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_w,
             );
@@ -62,7 +62,7 @@ pub(super) fn paint_media(
             let g = layout_text(
                 ui,
                 body_text,
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_w - 24.0,
             );
@@ -116,6 +116,13 @@ pub(super) fn paint_media(
                 // Cross-message selection: the
                 // highlight paints under the text, and the
                 // galley registers for the stream's hit tests.
+                crate::conversation::search_panel::paint_search_highlights(
+                    ui,
+                    painter,
+                    &g,
+                    Pos2::new(x, y),
+                    t,
+                );
                 let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
                 if !highlights.is_empty() {
                     crate::conversation::selection::paint_highlight(
@@ -192,7 +199,7 @@ pub(super) fn paint_media(
                 // The thumbnail's own aspect, or the demo
                 // fixture's when the row paints that .
                 media.photo_aspect.or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)),
-                if opened { "Opened" } else { "Photo" },
+                &crate::i18n::t(if opened { "message.opened" } else { "message.photo" }),
                 opened,
             );
         }
@@ -273,7 +280,7 @@ pub(super) fn paint_media(
                     rgb(t.bg_panel_alt),
                     mention_color,
                     inner_w,
-                    None,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
                 );
                 paint_caption_galley(
                     ui,
@@ -294,7 +301,7 @@ pub(super) fn paint_media(
             // A sticker paints at sticker size (its longest
             // side capped, its own aspect kept), never as a
             // photo card: no frame, no caption, no label.
-            let (w, h) = sticker_dims(media.photo_aspect);
+            let (w, h) = sticker_dims_capped(media.photo_aspect, frame.inner_max.max(0.0));
             let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
             if media.sticker_tile == crate::media::PhotoTile::Real {
                 if let Some(tex) = media.own_photo {
@@ -368,7 +375,7 @@ pub(super) fn paint_media(
                     mine,
                     tex,
                     media.video_aspect,
-                    if opened { "Opened" } else { "Video" },
+                    &crate::i18n::t(if opened { "message.opened" } else { "message.video" }),
                     opened,
                 );
             } else {
@@ -479,7 +486,7 @@ pub(super) fn paint_media(
                         rgb(t.bg_panel_alt),
                         mention_color,
                         inner_w,
-                        None,
+                        Some(crate::theme::TEXT_BODY * BODY_LEADING),
                     );
                     paint_caption_galley(
                         ui,
@@ -653,7 +660,7 @@ pub(super) fn paint_media(
             // while no playback session occupies it (the speed
             // pill parks there when one is).
             let shown_secs = match snap {
-                Some(s) => s.elapsed_secs.round() as u32,
+                Some(s) => voice_shown_secs(s.elapsed_secs, *secs),
                 None => *secs,
             };
             let dur = format!("{}:{:02}", shown_secs / 60, shown_secs % 60);
@@ -722,11 +729,43 @@ pub(super) fn paint_media(
             }
             if let Some(s) = snap {
                 let prect = voice_pill_rect(x, y, inner_w);
+                // The pill is a button (a click cycles the
+                // rate), so it answers the pointer like the
+                // download chip beside it: hover and pressed
+                // fills crossfade through the shared factors
+                // and the cursor says it is pressable. Hover
+                // sense only: the click itself stays with
+                // the bubble's dispatch above.
+                let resp = ui
+                    .interact(
+                        prect,
+                        egui::Id::unique(("voice_speed", msg.id)),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let pill_base =
+                    core::theme::pressed_step(if mine { t.bubble_out } else { t.bubble_in });
+                let hov = crate::anim::hover_factor(ui, ("voice_speed", msg.id), resp.hovered());
+                let press = crate::anim::press_factor(
+                    ui,
+                    ("voice_speed", msg.id),
+                    resp.is_pointer_button_down_on(),
+                );
+                let fill = rgb(core::theme::mix(
+                    core::theme::mix(pill_base, core::theme::hover_step(pill_base), hov),
+                    core::theme::pressed_step(pill_base),
+                    press,
+                ));
                 painter.rect_filled(
                     prect,
                     CornerRadius::same((prect.height() / 2.0).round() as u8),
-                    inner_card_fill(t, mine),
+                    fill,
                 );
+                let speed_name =
+                    format!("{}: {}", crate::i18n::t("voice.speed_label"), speed_label(s.speed));
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, speed_name.clone())
+                });
                 let label = speed_label(s.speed);
                 let g =
                     layout_text(ui, label, FontId::proportional(12.0), text_color, VOICE_PILL_W);

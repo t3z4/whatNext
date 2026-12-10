@@ -34,7 +34,10 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+        .fixed_size(Vec2::new(
+            crate::widgets::dialog_content_width(ctx) + 48.0,
+            crate::widgets::dialog_height_for(ctx.content_rect().height(), 428.0),
+        ))
         .frame(crate::widgets::dialog_frame(t))
         .show(ctx, |ui| {
             ui.set_width(crate::widgets::dialog_content_width(ctx));
@@ -148,7 +151,7 @@ fn link_send_rows(
                     painter.rect_filled(
                         rect,
                         CornerRadius::same(t.radius.micro),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);

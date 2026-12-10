@@ -20,6 +20,7 @@ pub(crate) use crate::widgets::{
     SNIPPET_DY, TEXT_X, TITLE_DY,
 };
 
+mod badge_stack;
 mod filters;
 mod header;
 mod kebab;
@@ -28,19 +29,23 @@ mod list_body_rows;
 mod row_hover;
 mod row_menu;
 mod rows;
+mod rows_preview;
 mod search_highlight;
 mod select;
 
-use filters::{filter_label_key, VerifiedBadgeMemo};
-pub(crate) use filters::{roster_counts, FilterMemo};
 #[cfg(test)]
-use rows::preview_adds_beyond_label;
+pub(crate) use filters::roster_counts;
+pub(crate) use filters::ChatListMemos;
+use filters::{filter_label_key, VerifiedBadgeMemo};
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
     chat_has_parent_line, chat_preview_display, chat_preview_line, is_self_chat,
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
+#[cfg(test)]
+use rows_preview::preview_adds_beyond_label;
 
+use badge_stack::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
 pub(crate) use row_hover::chat_row;
 use row_hover::{hover_menu_rect, ChatRowOutcome};
 use rows::{chat_row_impl, RowPick};
@@ -125,7 +130,7 @@ impl App {
         // One pass over the roster for every count
         // the header, the entry rows and the chips
         // below paint (see `roster_counts`).
-        let counts = roster_counts(&self.chatlist.chats);
+        let counts = self.roster_counts_cached();
         draw_chat_list_filter_chips(self, ui, t, &counts, filtered);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);
@@ -211,7 +216,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favourites"),
+            painted.iter().any(|text| text == "No chats in Favorites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(
@@ -341,9 +346,11 @@ mod counts_tests {
 
     #[test]
     fn roster_counts_fold_every_count_in_one_pass() {
-        // The counted chip filters exclude archived and locked
-        // chats; the archived and locked counts cover every
-        // chat in their state, including one that is both.
+        // Each count is the size of the list it labels: the
+        // chip filters exclude archived, locked and channel
+        // chats exactly as their lists do, and a chat that is
+        // both archived and locked counts for the locked
+        // folder only, never for the Archived entry row.
         let mut dm_unread = chat(ChatKind::Dm);
         dm_unread.unread = 2;
         let mut dm_archived = chat(ChatKind::Dm);
@@ -358,12 +365,15 @@ mod counts_tests {
         let mut group_both = chat(ChatKind::Group);
         group_both.archived = true;
         group_both.locked = true;
-        let chats = vec![dm_unread, dm_archived, dm_locked, group_favorite, group_both];
+        let mut channel = chat(ChatKind::Channel);
+        channel.unread = 9;
+        channel.favorite = true;
+        let chats = vec![dm_unread, dm_archived, dm_locked, group_favorite, group_both, channel];
         let counts = roster_counts(&chats);
         assert_eq!(counts.unread, 1, "only the plain DM counts as unread");
         assert_eq!(counts.groups, 1, "only the plain group counts as a group");
-        assert_eq!(counts.favorites, 1, "the locked favorite does not count");
-        assert_eq!(counts.archived, 2);
+        assert_eq!(counts.favorites, 1, "the locked and channel favorites do not count");
+        assert_eq!(counts.archived, 1, "the archived-and-locked chat is the folder's");
         assert_eq!(counts.locked, 2);
         let empty = roster_counts(&[]);
         assert_eq!(

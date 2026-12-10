@@ -18,6 +18,7 @@
 //! through `pin_keyboard`.
 
 use crate::theme::rgb;
+use crate::tokens;
 use eframe::egui::{self, Align2, Vec2};
 
 /// The reserved error line under the dial (or the password
@@ -31,7 +32,7 @@ pub(crate) fn lock_error_slot(ui: &mut egui::Ui, t: core::theme::Tokens, message
             slot.center(),
             Align2::CENTER_CENTER,
             message,
-            egui::FontId::proportional(12.5),
+            egui::FontId::proportional(tokens::lock::CAPTION_SIZE),
             rgb(t.danger),
         );
     }
@@ -242,7 +243,7 @@ pub(crate) fn draw_pin_dial(
             key_center,
             Align2::CENTER_CENTER,
             digit,
-            crate::theme::medium(24.0),
+            crate::theme::medium(tokens::TEXT_HEADLINE1),
             rgb(if pressed { t.accent } else { t.text_primary }),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -259,7 +260,7 @@ pub(crate) fn draw_pin_dial(
     let clear_label = crate::i18n::t("app_lock.clear");
     let clear_galley = painter.layout_no_wrap(
         clear_label.clone(),
-        crate::theme::medium(13.5),
+        crate::theme::medium(tokens::lock::OPTION_SIZE),
         rgb(t.text_secondary),
     );
     let clear_rect = egui::Rect::from_min_size(
@@ -274,14 +275,14 @@ pub(crate) fn draw_pin_dial(
     if hov > 0.001 {
         painter.rect_filled(
             clear_rect,
-            egui::CornerRadius::same(20),
+            egui::CornerRadius::same(tokens::lock::ACTION_RADIUS),
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
         );
     }
     if clear_resp.has_focus() {
         painter.rect_stroke(
             clear_rect,
-            egui::CornerRadius::same(20),
+            egui::CornerRadius::same(tokens::lock::ACTION_RADIUS),
             egui::Stroke::new(2.0_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -308,14 +309,14 @@ pub(crate) fn draw_pin_dial(
     if hov > 0.001 {
         painter.rect_filled(
             back_rect,
-            egui::CornerRadius::same(20),
+            egui::CornerRadius::same(tokens::lock::ACTION_RADIUS),
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
         );
     }
     if back_resp.has_focus() {
         painter.rect_stroke(
             back_rect,
-            egui::CornerRadius::same(20),
+            egui::CornerRadius::same(tokens::lock::ACTION_RADIUS),
             egui::Stroke::new(2.0_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -348,7 +349,7 @@ pub(crate) fn lock_primary_button(
     width: f32,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(width, 44.0),
+        Vec2::new(width.min(ui.available_width()).max(0.0), 44.0),
         if enabled { egui::Sense::click() } else { egui::Sense::hover() },
     );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned()));
@@ -364,15 +365,15 @@ pub(crate) fn lock_primary_button(
             rgb(t.on_accent()),
         )
     } else if t.is_light() {
-        (rgb(t.bg_tile), rgb(t.text_faint))
+        (rgb(t.bg_tile), rgb(t.text_secondary))
     } else {
-        (rgb(t.bg_panel_alt), rgb(t.text_faint))
+        (rgb(t.bg_panel_alt), rgb(t.text_secondary))
     };
-    painter.rect_filled(rect, egui::CornerRadius::same(22), fill);
+    painter.rect_filled(rect, egui::CornerRadius::same(tokens::lock::SUBMIT_RADIUS), fill);
     if !enabled {
         painter.rect_stroke(
             rect,
-            egui::CornerRadius::same(22),
+            egui::CornerRadius::same(tokens::lock::SUBMIT_RADIUS),
             egui::Stroke::new(1.0_f32, rgb(core::theme::mix(t.border, t.text_faint, 0.4))),
             egui::StrokeKind::Inside,
         );
@@ -380,12 +381,24 @@ pub(crate) fn lock_primary_button(
     if enabled && resp.has_focus() {
         painter.rect_stroke(
             rect,
-            egui::CornerRadius::same(22),
-            egui::Stroke::new(2.0_f32, rgb(t.on_accent())),
+            egui::CornerRadius::same(tokens::lock::SUBMIT_RADIUS),
+            egui::Stroke::new(1.5_f32, rgb(t.on_accent())),
             egui::StrokeKind::Inside,
         );
     }
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, crate::theme::medium(14.0), ink);
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        crate::theme::medium(tokens::TEXT_BODY2),
+        (rect.width() - 32.0).max(0.0),
+    );
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        shown,
+        crate::theme::medium(tokens::TEXT_BODY2),
+        ink,
+    );
     enabled && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -395,29 +408,48 @@ pub(crate) fn lock_primary_button(
 pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) -> bool {
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
-        crate::theme::medium(13.0),
+        crate::theme::medium(tokens::lock::META_SIZE),
         rgb(t.text_secondary),
     );
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 30.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new((galley.size().x + 24.0).min(ui.available_width()).max(0.0), 30.0),
+        egui::Sense::click(),
+    );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     let hov = crate::anim::hover_factor(ui, ("mode_toggle", label.to_owned()), resp.hovered());
     if hov > 0.001 {
+        // The search rung stepped in from the surface:
+        // panel-alt at partial alpha is white on white in
+        // the light scheme, on the dialog and lock screen
+        // alike.
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(15),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
+            egui::CornerRadius::same(tokens::lock::KEY_RADIUS),
+            rgb(fill),
         );
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(15),
-            egui::Stroke::new(2.0_f32, rgb(t.accent)),
+            egui::CornerRadius::same(tokens::lock::KEY_RADIUS),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
     }
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, rgb(t.text_secondary));
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        crate::theme::medium(tokens::lock::META_SIZE),
+        (rect.width() - 24.0).max(0.0),
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        shown,
+        crate::theme::medium(tokens::lock::META_SIZE),
+        rgb(t.text_secondary),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -437,7 +469,9 @@ pub(crate) fn shake_offset(ctx: &egui::Context, id_salt: &'static str, nonce: u3
         start
     };
     let elapsed = now - start;
-    if start == 0.0 || elapsed > 0.45 {
+    // Animations off: no shake. The wrong-code state is
+    // already carried by the cleared dots and the message.
+    if start == 0.0 || elapsed > 0.45 || !crate::motion::enabled(ctx) {
         return 0.0;
     }
     ctx.request_repaint();

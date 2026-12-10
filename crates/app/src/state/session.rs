@@ -230,7 +230,13 @@ pub(crate) struct SessionState {
     pub(crate) protocol_ids: std::collections::HashMap<u64, String>,
     /// App message ID → author JID (live mode): the participant a
     /// reply quotes. Same lifecycle as `protocol_ids`.
-    pub(crate) sender_jids: std::collections::HashMap<u64, String>,
+    /// Shared behind an `Arc`: the stream paint loop holds a
+    /// snapshot of this map across its mutable borrow of the
+    /// app, and a plain map was deep-cloned (every author
+    /// JID string) on every frame to make that snapshot.
+    /// Writers go through `Arc::make_mut`, which copies only
+    /// while a frame actually holds the snapshot.
+    pub(crate) sender_jids: std::sync::Arc<std::collections::HashMap<u64, String>>,
     /// Echo app message ID → the wire spec of the interactive
     /// answer the echo stands for (live mode). An answer echoes
     /// locally as a plain text message, so without this record
@@ -260,7 +266,7 @@ pub(crate) struct SessionState {
     pub(crate) receipt_log_order: std::collections::VecDeque<u64>,
     /// Live mode: chats whose peer is currently typing, mapped to
     /// the local time the last typing event arrived (the header
-    /// shows "typing..." for a few seconds after it).
+    /// shows "typing…" for a few seconds after it).
     pub(crate) live_typing: std::collections::HashMap<u64, std::time::Instant>,
     /// Live mode: the watched DM contact's presence, as last
     /// reported by the backend. The presence watch subscribes to

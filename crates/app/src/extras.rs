@@ -179,14 +179,20 @@ impl App {
         let media = MAX_MEDIA_TEXTURES * scale / 100;
         let avatar = MAX_AVATAR_TEXTURES * scale / 100;
         let sticker = MAX_STICKER_TEXTURES * scale / 100;
-        self.media.textures.set_cap(media);
-        self.media.photo_thumb_textures.set_cap(media);
-        self.media.video_textures.set_cap(media);
-        self.media.embedded_textures.set_cap(media);
-        self.media.avatar_textures.set_cap(avatar);
-        self.media.live_avatar_textures.set_cap(avatar);
-        self.conversation.picker.sticker_textures.set_cap(sticker);
-        self.conversation.picker.synced_sticker_textures.set_cap(sticker);
+        self.media.textures.set_budgets(media, MAX_MEDIA_TEXTURE_BYTES * scale / 100);
+        self.media.photo_thumb_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.video_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.embedded_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.avatar_textures.set_budgets(avatar, MAX_AVATAR_TEXTURE_BYTES * scale / 100);
+        self.media.live_avatar_textures.set_budgets(avatar, MAX_AVATAR_TEXTURE_BYTES * scale / 100);
+        self.conversation
+            .picker
+            .sticker_textures
+            .set_budgets(sticker, MAX_STICKER_TEXTURE_BYTES * scale / 100);
+        self.conversation
+            .picker
+            .synced_sticker_textures
+            .set_budgets(sticker, MAX_STICKER_TEXTURE_BYTES * scale / 100);
     }
 
     /// The media picker's feature tabs (Stickers). The host
@@ -884,6 +890,20 @@ pub(crate) const MAX_MEDIA_TEXTURES: usize = 128;
 pub(crate) const MAX_AVATAR_TEXTURES: usize = 256;
 pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 
+/// Byte budgets for the same caches, in decoded RGBA bytes.
+/// Entry caps alone do not bound memory: a display photo
+/// decodes at up to 1024 px on its longest side (4 MiB of
+/// RGBA), so 128 media textures could hold about 512 MiB, and
+/// profile pictures decode through the same path into a
+/// 256-entry avatar cache. The budgets below keep the whole
+/// set near 320 MiB at the default cache scale while holding
+/// far more than any one screen paints; the Advanced cache
+/// scale multiplies them with the entry caps.
+pub(crate) const MAX_MEDIA_TEXTURE_BYTES: usize = 96 * 1024 * 1024;
+pub(crate) const MAX_THUMB_TEXTURE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_AVATAR_TEXTURE_BYTES: usize = 48 * 1024 * 1024;
+pub(crate) const MAX_STICKER_TEXTURE_BYTES: usize = 16 * 1024 * 1024;
+
 /// A bounded GPU texture cache with least-recently-used
 /// eviction: a read stamps its entry with the cache's logical
 /// clock, and once the cache grows past its cap the entry with
@@ -899,12 +919,29 @@ pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 pub(crate) struct TextureCache<K> {
     entries: Vec<(K, egui::TextureHandle, std::cell::Cell<u64>)>,
     cap: usize,
+    /// Decoded-byte budget; `usize::MAX` means unbounded.
+    byte_cap: usize,
+    /// Sum of the entries' decoded RGBA sizes.
+    bytes: usize,
     clock: std::cell::Cell<u64>,
 }
 
+/// The decoded RGBA size of one texture.
+fn texture_bytes(handle: &egui::TextureHandle) -> usize {
+    let [width, height] = handle.size();
+    width.saturating_mul(height).saturating_mul(4)
+}
+
 impl<K: PartialEq> TextureCache<K> {
+    /// Entry-capped only, for tests: production caches all
+    /// carry a byte budget through `with_budgets`.
+    #[cfg(test)]
     pub(crate) fn new(cap: usize) -> Self {
-        Self { entries: Vec::new(), cap, clock: std::cell::Cell::new(0) }
+        Self::with_budgets(cap, usize::MAX)
+    }
+
+    pub(crate) fn with_budgets(cap: usize, byte_cap: usize) -> Self {
+        Self { entries: Vec::new(), cap, byte_cap, bytes: 0, clock: std::cell::Cell::new(0) }
     }
 
     /// The next recency stamp. Stamps are unique per use, so
@@ -937,15 +974,30 @@ impl<K: PartialEq> TextureCache<K> {
 
     pub(crate) fn insert(&mut self, key: K, handle: egui::TextureHandle) {
         let stamp = self.tick();
+        let size = texture_bytes(&handle);
         if let Some(slot) = self.entries.iter_mut().find(|(k, _, _)| *k == key) {
+            self.bytes = self.bytes.saturating_sub(texture_bytes(&slot.1)).saturating_add(size);
             slot.1 = handle;
             // A reinsert is a use too: the refreshed entry is
             // the most recently used one.
             slot.2.set(stamp);
+            self.evict();
             return;
         }
+        self.bytes = self.bytes.saturating_add(size);
         self.entries.push((key, handle, std::cell::Cell::new(stamp)));
-        while self.entries.len() > self.cap {
+        self.evict();
+    }
+
+    /// Evicts least-recently-used entries until both budgets
+    /// hold. The last entry always stays, even when it alone
+    /// passes the byte budget: evicting the texture a surface
+    /// just decoded would only make it decode again next
+    /// frame.
+    fn evict(&mut self) {
+        while self.entries.len() > self.cap
+            || (self.entries.len() > 1 && self.bytes > self.byte_cap)
+        {
             // Dropping the evicted handle frees its texture.
             let lru = self
                 .entries
@@ -954,24 +1006,17 @@ impl<K: PartialEq> TextureCache<K> {
                 .min_by_key(|(_, (_, _, stamp))| stamp.get())
                 .map(|(idx, _)| idx)
                 .expect("a cache over its cap is not empty");
-            let _ = self.entries.remove(lru);
+            let (_, handle, _) = self.entries.remove(lru);
+            self.bytes = self.bytes.saturating_sub(texture_bytes(&handle));
         }
     }
 
-    /// Resizes the cap (Settings > Advanced cache size),
-    /// evicting least-recently-used entries past the new cap.
-    pub(crate) fn set_cap(&mut self, cap: usize) {
+    /// Resizes the budgets (Settings > Advanced cache size),
+    /// evicting least-recently-used entries past the new caps.
+    pub(crate) fn set_budgets(&mut self, cap: usize, byte_cap: usize) {
         self.cap = cap.max(1);
-        while self.entries.len() > self.cap {
-            let lru = self
-                .entries
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, (_, _, stamp))| stamp.get())
-                .map(|(idx, _)| idx)
-                .expect("a cache over its cap is not empty");
-            let _ = self.entries.remove(lru);
-        }
+        self.byte_cap = byte_cap.max(1);
+        self.evict();
     }
 
     /// Removes one entry, freeing its texture. Returns whether an
@@ -982,210 +1027,20 @@ impl<K: PartialEq> TextureCache<K> {
         Q: PartialEq + ?Sized,
     {
         let before = self.entries.len();
-        self.entries.retain(|(k, _, _)| k.borrow() != key);
+        let mut removed_bytes = 0usize;
+        self.entries.retain(|(k, handle, _)| {
+            if k.borrow() == key {
+                removed_bytes = removed_bytes.saturating_add(texture_bytes(handle));
+                false
+            } else {
+                true
+            }
+        });
+        self.bytes = self.bytes.saturating_sub(removed_bytes);
         self.entries.len() != before
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn guarded_clock_throttles_a_forward_jump() {
-        // Anchor at 1_000_000, ten real seconds pass, and the
-        // wall jumps a day ahead: effective time advances by
-        // the elapsed time plus at most the slack, so nothing
-        // expiring inside the jump is deleted by it.
-        let eff = guarded_expiry_now(1_000_000, 10, 1_000_000 + 86_400);
-        assert_eq!(eff, 1_000_000 + 10 + 300);
-        // A sane wall (elapsed matches) is followed exactly.
-        assert_eq!(guarded_expiry_now(1_000_000, 60, 1_000_060), 1_000_060);
-        // A wall behind the anchor never runs time backwards.
-        assert_eq!(guarded_expiry_now(1_000_000, 5, 999_000), 1_000_005);
-    }
-
-    use super::*;
-
-    fn test_texture(ctx: &egui::Context, name: &str) -> egui::TextureHandle {
-        ctx.load_texture(
-            name,
-            egui::ColorImage::new([1, 1], vec![egui::Color32::RED]),
-            egui::TextureOptions::NEAREST,
-        )
-    }
-
-    #[test]
-    fn texture_cache_evicts_the_oldest_entries_past_the_cap() {
-        // The texture caches must stay
-        // bounded. With no reads in between, the least recently
-        // used entry is the earliest insert.
-        let ctx = egui::Context::default();
-        let mut cache = TextureCache::new(2);
-        cache.insert(1u64, test_texture(&ctx, "a"));
-        cache.insert(2u64, test_texture(&ctx, "b"));
-        cache.insert(3u64, test_texture(&ctx, "c"));
-        assert!(cache.get(&1).is_none(), "the oldest entry is evicted");
-        assert!(cache.get(&2).is_some());
-        assert!(cache.get(&3).is_some());
-    }
-
-    #[test]
-    fn texture_cache_read_makes_an_entry_the_most_recently_used() {
-        // A read must protect its entry from the next
-        // eviction, so the avatars actually on screen survive a
-        // full cache while untouched ones cycle out.
-        let ctx = egui::Context::default();
-        let mut cache = TextureCache::new(2);
-        cache.insert(1u64, test_texture(&ctx, "a"));
-        cache.insert(2u64, test_texture(&ctx, "b"));
-        assert!(cache.get(&1).is_some(), "the read that touches entry 1");
-        cache.insert(3u64, test_texture(&ctx, "c"));
-        assert!(cache.get(&2).is_none(), "the untouched entry is evicted");
-        assert!(cache.get(&1).is_some(), "the read entry survives");
-        assert!(cache.get(&3).is_some());
-    }
-
-    #[test]
-    fn texture_cache_reinsert_refreshes_recency() {
-        // A replaced texture counts as used: it must not be
-        // the next eviction just because its first insert was
-        // the oldest.
-        let ctx = egui::Context::default();
-        let mut cache = TextureCache::new(2);
-        cache.insert(1u64, test_texture(&ctx, "a"));
-        cache.insert(2u64, test_texture(&ctx, "b"));
-        cache.insert(1u64, test_texture(&ctx, "a2"));
-        cache.insert(3u64, test_texture(&ctx, "c"));
-        assert!(cache.get(&2).is_none(), "the stale entry is evicted");
-        assert!(cache.get(&1).is_some(), "the refreshed entry survives");
-        assert!(cache.get(&3).is_some());
-    }
-
-    #[test]
-    fn texture_cache_reinsert_replaces() {
-        let ctx = egui::Context::default();
-        let mut cache = TextureCache::new(2);
-        cache.insert("key".to_owned(), test_texture(&ctx, "a"));
-        let second = test_texture(&ctx, "b");
-        let second_id = second.id();
-        cache.insert("key".to_owned(), second);
-        assert_eq!(cache.get("key").map(|h| h.id()), Some(second_id));
-        assert!(cache.contains_key("key"));
-    }
-
-    #[test]
-    fn clamp_choice_holds_stored_values_to_the_offered_set() {
-        assert_eq!(clamp_choice(Some(125), &[75, 100, 125], 100), 125);
-        assert_eq!(clamp_choice(Some(999), &[75, 100, 125], 100), 100);
-        assert_eq!(clamp_choice(None, &[75, 100, 125], 100), 100);
-    }
-
-    #[test]
-    fn texture_cache_set_cap_evicts_past_the_new_cap() {
-        let ctx = egui::Context::default();
-        let mut cache = TextureCache::new(4);
-        for i in 1..=4u64 {
-            cache.insert(i, test_texture(&ctx, "t"));
-        }
-        cache.set_cap(2);
-        assert!(cache.get(&1).is_none());
-        assert!(cache.get(&2).is_none());
-        assert!(cache.get(&3).is_some());
-        assert!(cache.get(&4).is_some());
-    }
-
-    #[test]
-    fn sticker_preview_decode_downscales_to_the_tile_bound() {
-        // A source far larger than the 52 px tile: the preview
-        // request must come back bounded, not at source size.
-        let img = image::RgbaImage::from_pixel(512, 300, image::Rgba([30, 200, 30, 255]));
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut png, image::ImageFormat::Png)
-            .expect("png encode");
-        let (rgba, size) = decode_sticker_preview(&png.into_inner()).expect("preview decodes");
-        assert_eq!(size[0], STICKER_PREVIEW_PX as usize);
-        assert!(size[1] <= STICKER_PREVIEW_PX as usize, "height {} over the bound", size[1]);
-        assert!(size[1] < size[0], "aspect ratio preserved");
-        assert_eq!(rgba.len(), size[0] * size[1] * 4);
-    }
-
-    #[test]
-    fn sticker_preview_decode_rejects_non_image_bytes() {
-        assert!(decode_sticker_preview(b"not an image").is_none());
-    }
-
-    /// A fresh temp path for one failure-cache test (parallel
-    /// tests use distinct names).
-    fn sticker_test_path(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join("whatNext-sticker-failure-test");
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let path = dir.join(name);
-        let _ = std::fs::remove_file(&path);
-        path
-    }
-
-    #[test]
-    fn sticker_failure_cache_does_not_retry_an_unchanged_file() {
-        let path = sticker_test_path("unchanged.png");
-        std::fs::write(&path, b"corrupt").expect("write bad sticker");
-        let mut cache = StickerFailureCache::default();
-        assert!(!cache.still_failed(&path), "nothing recorded yet");
-        cache.record(&path, StickerFileStamp::of(&path));
-        // The picker queues a decode only when this is false, so
-        // staying true across draws is what stops the per-frame
-        // retry.
-        assert!(cache.still_failed(&path));
-        assert!(cache.still_failed(&path));
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn sticker_failure_cache_retries_once_the_file_changes() {
-        let path = sticker_test_path("replaced.png");
-        std::fs::write(&path, b"corrupt").expect("write bad sticker");
-        let mut cache = StickerFailureCache::default();
-        cache.record(&path, StickerFileStamp::of(&path));
-        assert!(cache.still_failed(&path));
-        // Replacing the file (different length, new mtime) moves
-        // its stamp: the failure no longer applies and a fresh
-        // decode is due without an app restart.
-        std::fs::write(&path, b"a longer, still not valid, sticker body").expect("replace sticker");
-        assert!(!cache.still_failed(&path));
-        assert!(!cache.still_failed(&path), "the stale entry stays dropped");
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn sticker_failure_cache_forget_clears_the_entry() {
-        let path = sticker_test_path("forgotten.png");
-        std::fs::write(&path, b"corrupt").expect("write bad sticker");
-        let mut cache = StickerFailureCache::default();
-        cache.record(&path, StickerFileStamp::of(&path));
-        assert!(cache.still_failed(&path));
-        cache.forget(&path);
-        assert!(!cache.still_failed(&path));
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// The atomic save reports its error instead of dropping
-    /// it: a plain path lands on disk as before, and writing
-    /// over a directory fails the rename, with the error
-    /// reaching the caller and the temp file cleaned up.
-    #[test]
-    fn write_file_atomic_reports_a_failed_save() {
-        let dir = std::env::temp_dir().join(format!("whatNext-atomic-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let target = dir.join("settings.json");
-        write_file_atomic(&target, b"{\"a\":1}").expect("a plain save lands");
-        assert_eq!(std::fs::read(&target).expect("read back"), b"{\"a\":1}");
-        let _ = std::fs::remove_file(&target);
-        std::fs::create_dir(&target).expect("block the target with a directory");
-        assert!(
-            write_file_atomic(&target, b"{\"a\":2}").is_err(),
-            "a blocked save reports its error"
-        );
-        assert!(!dir.join("settings.tmp").exists(), "the temp file is cleaned up");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "extras_tests.rs"]
+mod tests;

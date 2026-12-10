@@ -67,13 +67,13 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(2.0);
                             for (emoji, _) in group.emoji {
-                                let cell = ui.add(
-                                    egui::Button::new(
-                                        egui::RichText::new(*emoji)
-                                            .size(tokens::channels::EMOJI_SIZE),
-                                    )
-                                    .frame(false)
-                                    .min_size(Vec2::splat(33.0)),
+                                let cell = crate::widgets::emoji_cell(
+                                    ui,
+                                    t,
+                                    emoji,
+                                    tokens::channels::EMOJI_SIZE,
+                                    33.0,
+                                    ("channel_emoji", group.label_key, *emoji),
                                 );
                                 if cell.clicked() {
                                     picked = Some((*emoji).to_owned());
@@ -109,7 +109,7 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -124,12 +124,44 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.channel_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {
             app.shell.notice = Some(Notice::error(e));
         }
+    }
+}
+
+/// The channels panel's empty answer: the composed
+/// empty state when the account has no channels, and
+/// the plain no-results line when a search matches
+/// none of its own. Never a directory suggestion.
+fn channels_panel_empty(ui: &mut egui::Ui, t: Tokens, query_empty: bool) {
+    if query_empty {
+        crate::empty_states::composed(
+            ui,
+            t,
+            crate::icons::Icon::Channel,
+            "channels.empty_title",
+            "channels.empty_caption",
+        );
+    } else {
+        // A search that matches none of the
+        // account's own channels says so plainly:
+        // the blank panel this replaces read as a
+        // loading or broken list, and the answer
+        // is never a directory suggestion.
+        crate::empty_states::inline(
+            ui,
+            t,
+            crate::empty_states::Pictogram::Search,
+            &crate::i18n::t("search.no_results"),
+        );
     }
 }
 
@@ -244,16 +276,13 @@ impl App {
                     .iter()
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
                     .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-                    .cloned()
+                    // Identity clones like the portrait
+                    // section: a full clone copies every
+                    // channel's message history per frame.
+                    .map(Chat::identity_clone)
                     .collect();
-                if rows.is_empty() && query.is_empty() {
-                    crate::empty_states::composed(
-                        ui,
-                        t,
-                        crate::icons::Icon::Channel,
-                        "channels.empty_title",
-                        "channels.empty_caption",
-                    );
+                if rows.is_empty() {
+                    channels_panel_empty(ui, t, query.is_empty());
                 }
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
@@ -313,6 +342,17 @@ impl App {
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
+        if rows.is_empty() && !query.is_empty() {
+            // The section search matched none of the
+            // account's own channels: say so instead of
+            // leaving a bare heading over nothing.
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("search.no_results"),
+            );
+        }
         if query.is_empty() {
             ui.add_space(SP_4);
             if Self::channel_outline_button(
@@ -515,7 +555,7 @@ impl App {
             ui.painter().rect_filled(
                 rect,
                 egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
-                rgb(t.bg_panel_alt),
+                crate::theme::panel_step_fill(t),
             );
         }
         ui.painter().rect_stroke(
@@ -545,6 +585,15 @@ impl App {
             galley,
             rgb(t.accent),
         );
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
@@ -604,42 +653,9 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.create"));
                 });
                 ui.add_space(SP_6);
-                ui.vertical_centered(|ui| {
-                    let d = 120.0;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
-                    match &self.panels.channel_create_picture {
-                        Some((_, tex)) => {
-                            crate::widgets::paint_photo_avatar(
-                                ui.painter(),
-                                rect.center(),
-                                d * 0.5,
-                                tex.id(),
-                            );
-                        }
-                        None => {
-                            ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::PhotoCamera,
-                                rect.center(),
-                                44.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Plus,
-                                rect.center() + Vec2::new(16.0, -16.0),
-                                16.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                        }
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        pick_photo = true;
-                    }
-                });
+                if self.channel_create_photo_disc(ui, t) {
+                    pick_photo = true;
+                }
                 ui.add_space(SP_6);
                 self.draw_channel_create_name_field(ui, t);
                 ui.add_space(SP_4);
@@ -782,6 +798,68 @@ impl App {
         }
     }
 
+    /// The create page's photo disc: the picked picture
+    /// previewed, or the camera glyph with its plus badge.
+    /// The whole disc is the picker; returns the click.
+    fn channel_create_photo_disc(&self, ui: &mut egui::Ui, t: Tokens) -> bool {
+        let mut pick = false;
+        ui.vertical_centered(|ui| {
+            let d = 120.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
+            match &self.panels.channel_create_picture {
+                Some((_, tex)) => {
+                    crate::widgets::paint_photo_avatar(
+                        ui.painter(),
+                        rect.center(),
+                        d * 0.5,
+                        tex.id(),
+                    );
+                }
+                None => {
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        d * 0.5,
+                        crate::theme::panel_step_fill(t),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::PhotoCamera,
+                        rect.center(),
+                        44.0,
+                        rgb(t.text_secondary),
+                        crate::theme::panel_step_fill(t),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Plus,
+                        rect.center() + Vec2::new(16.0, -16.0),
+                        16.0,
+                        rgb(t.text_secondary),
+                        crate::theme::panel_step_fill(t),
+                    );
+                }
+            }
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("channels.add_photo"),
+                )
+            });
+            if resp.has_focus() {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    d * 0.5 - 0.75,
+                    egui::Stroke::new(1.5, rgb(t.accent)),
+                );
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                pick = true;
+            }
+        });
+        pick
+    }
+
     /// The create page's name field: a borderless editor
     /// over a full-width underline (the border tone at rest,
     /// the accent while the field has focus) with the emoji
@@ -861,14 +939,36 @@ impl App {
 pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.contains('@') {
+        // Only a user or LID address names a person who can
+        // administer a channel; a group, newsletter or foreign
+        // domain is not an admin target, and the local part is
+        // digits (with an optional device suffix).
         let (local, domain) = trimmed.split_once('@')?;
-        if local.is_empty() || domain.is_empty() {
+        if !matches!(domain, "s.whatsapp.net" | "lid") {
+            return None;
+        }
+        let (number, device) = match local.split_once(':') {
+            Some((number, device)) => (number, Some(device)),
+            None => (local, None),
+        };
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(number) || device.is_some_and(|d| !digits(d)) {
             return None;
         }
         return Some(trimmed.to_owned());
     }
+    // A bare number may carry the usual phone punctuation,
+    // but no letters: extracting digits out of prose would
+    // silently aim the admin action at a number the user
+    // never typed as an address.
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')' | '.'))
+    {
+        return None;
+    }
     let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
-    if (7..=15).contains(&digits.len()) {
+    if (7..=15).contains(&digits.len()) && !digits.starts_with('0') {
         Some(format!("{digits}@s.whatsapp.net"))
     } else {
         None
@@ -1042,6 +1142,16 @@ mod tests {
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
+        // Foreign and group domains are not admin targets,
+        // and digits buried in prose are not an address.
+        assert_eq!(channel_admin_jid("15551234567@example.com"), None);
+        assert_eq!(channel_admin_jid("120207123456789012@g.us"), None);
+        assert_eq!(channel_admin_jid("call 15551234567 now"), None);
+        assert_eq!(channel_admin_jid("081234567890"), None, "a trunk zero is not a country code");
+        assert_eq!(
+            channel_admin_jid("15551234567:2@s.whatsapp.net").as_deref(),
+            Some("15551234567:2@s.whatsapp.net")
+        );
     }
 
     /// The row context menu carries no Open row (the row
@@ -1406,6 +1516,10 @@ mod tests {
                 "a no-match search offers no directory surface: {painted:?}"
             );
         }
+        assert!(
+            painted.iter().any(|text| text.contains("No results")),
+            "a no-match search says so instead of leaving a blank panel: {painted:?}"
+        );
     }
 
     /// While a channel create is in flight the Create

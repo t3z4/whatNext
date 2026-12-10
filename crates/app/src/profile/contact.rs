@@ -8,6 +8,7 @@ use super::dock::{dock_separator, DOCK_LABEL_X};
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_SECTION, TEXT_BODY};
+use crate::tokens;
 use crate::widgets::paint_chat_avatar_state;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -42,20 +43,38 @@ pub(super) fn search_action_row(ui: &mut egui::Ui, t: Tokens, intents: &mut Prof
             egui::pos2(rect.center().x, rect.top() + 26.0),
             egui::vec2(52.0, 52.0),
         );
-        ui.painter().circle_filled(disc.center(), 26.0, rgb(t.bg_panel_alt));
+        // The disc carries the same hover and press states
+        // as the business identity circles beside it in the
+        // native anatomy, so the action reads as tappable
+        // before the click lands.
+        let base = crate::theme::panel_step_rgb(t);
+        let hov = crate::anim::hover_factor(ui, ("contact_search_circle",), resp.hovered());
+        let press = crate::anim::press_factor(
+            ui,
+            ("contact_search_circle",),
+            resp.is_pointer_button_down_on(),
+        );
+        let fill = if press > 0.001 {
+            core::theme::mix(base, core::theme::pressed_step(base), press)
+        } else if hov > 0.001 {
+            core::theme::mix(base, core::theme::hover_step(base), hov)
+        } else {
+            base
+        };
+        ui.painter().circle_filled(disc.center(), 26.0, rgb(fill));
         crate::icons::draw(
             ui.painter(),
             Icon::Search,
             disc.center(),
             22.0,
             rgb(t.text_primary),
-            rgb(t.bg_panel_alt),
+            rgb(fill),
         );
         ui.painter().text(
             egui::pos2(rect.center().x, rect.bottom() - 6.0),
             egui::Align2::CENTER_CENTER,
             crate::i18n::t("profile.search"),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_primary),
         );
         if resp.clicked() {
@@ -87,7 +106,7 @@ pub(super) fn common_groups_section(
                 "count",
                 &groups.len().to_string(),
             ))
-            .size(13.0)
+            .size(tokens::profile::BODY_SIZE)
             .color(rgb(t.text_secondary)),
         );
     });
@@ -116,24 +135,27 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
         ("common_group", group.chat.id),
         resp.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     let center = egui::pos2(rect.left() + 26.0, rect.center().y);
     paint_chat_avatar_state(ui.painter(), center, 22.0, &group.chat, group.photo);
     let text_x = rect.left() + 58.0;
-    let text_max = (rect.right() - text_x).max(0.0);
+    let text_max = (rect.right() - 16.0 - text_x).max(0.0);
     let mut y = rect.top() + if group.caption.is_some() { 6.0 } else { 10.0 };
     if let Some(caption) = &group.caption {
         paint_truncated(
             ui,
             egui::pos2(text_x, y),
             caption,
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(tokens::profile::META_SIZE),
             t.text_faint,
             text_max,
         );
@@ -152,7 +174,7 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
         ui,
         egui::pos2(text_x, y),
         &group.members_line,
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(tokens::TEXT_CAPTION),
         t.text_secondary,
         text_max,
     );

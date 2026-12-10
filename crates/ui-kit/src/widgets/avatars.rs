@@ -127,7 +127,14 @@ fn painter_pair(painter: &egui::Painter, seed: u8) -> AvatarPair {
 /// carry; where a surface's name is that number, the
 /// silhouette is what the data honestly supports.
 pub fn avatar_initial(name: &str) -> Option<char> {
-    let first = name.trim_start().chars().next()?;
+    // A leading "~" is the push-name marker the backend
+    // composes onto a non-contact sender's label, not part
+    // of the name: the initial is the letter after it, the
+    // same letter the unmarked name would paint. A bare
+    // number keeps its silhouette either way.
+    let name = name.trim_start();
+    let name = name.strip_prefix('~').map_or(name, str::trim_start);
+    let first = name.chars().next()?;
     first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
 }
 
@@ -147,17 +154,19 @@ fn paint_identity_mark(
     painter.circle_filled(center, radius, pair.disc);
     match avatar_initial(name) {
         Some(initial) => {
-            // Optical centre: CENTER_CENTER centres the
-            // line box, whose descender space sits below the
-            // cap, so a bare initial reads high in the disc.
-            // A small downward shift centres the cap itself.
-            painter.text(
-                center + egui::Vec2::new(0.0, radius * 0.04),
-                egui::Align2::CENTER_CENTER,
-                initial.to_string(),
-                crate::theme::medium(radius * 0.85),
-                pair.glyph,
-            );
+            // Center the letter's ink, not its line box:
+            // the line box carries descender space below
+            // the cap, so a bare initial centered on the box
+            // reads high in the disc, and letters whose ink
+            // sits off the advance center read sideways.
+            // The tight ink bounds place every initial on
+            // the disc center at any radius.
+            let font = crate::theme::medium(radius * 0.85);
+            let galley = painter
+                .ctx()
+                .fonts_mut(|f| f.layout_no_wrap(initial.to_string(), font, pair.glyph));
+            let origin = center - crate::icons::ink_center(&galley).to_vec2();
+            painter.galley(origin, galley, pair.glyph);
         }
         None => {
             crate::icons::draw_centered_ink(
@@ -189,7 +198,7 @@ pub fn avatar_color(seed: u8) -> Color32 {
     rgb(crate::theme::AVATAR_DISC_COLORS[(seed as usize) % 8])
 }
 
-/// Paints the default avatar centred at `center`: the
+/// Paints the default avatar centered at `center`: the
 /// identity's initial letter (or the person silhouette for a
 /// name with no leading letter) in the identity's themed tint
 /// pair, or the group treatment for a group.
@@ -521,7 +530,7 @@ fn paint_chat_avatar_photo_as(
 }
 
 /// A profile photo clipped to a disc: a textured circle fan with
-/// the image's centre mapped to the disc's centre.
+/// the image's center mapped to the disc's center.
 pub fn paint_photo_avatar(
     painter: &egui::Painter,
     center: Pos2,
@@ -594,6 +603,21 @@ pub fn paint_photo_avatar_cropped(
 /// the photo's own aspect. A square target always gets the
 /// centered square of the source.
 pub fn center_crop_uv_for(source: Vec2, target: Vec2) -> egui::Rect {
+    // A degenerate size (a texture whose metadata has not
+    // landed, a zero-sized slot, a NaN from layout) has no
+    // aspect to match: sample the full frame instead of
+    // producing a NaN or zero-area uv rect.
+    if !source.x.is_finite()
+        || !source.y.is_finite()
+        || !target.x.is_finite()
+        || !target.y.is_finite()
+        || source.x <= 0.0
+        || source.y <= 0.0
+        || target.x <= 0.0
+        || target.y <= 0.0
+    {
+        return egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    }
     let src_aspect = source.x / source.y.max(1.0);
     let target_aspect = target.x / target.y.max(1.0);
     if target_aspect >= src_aspect {
@@ -642,9 +666,9 @@ fn texture_size(ui: &egui::Ui, tex: egui::TextureId) -> Option<Vec2> {
 /// community home; in live mode that seed is currently
 /// derived from the community name in community.rs because
 /// real community metadata does not exist yet.
-/// The community glyph does not sit at the square's centre:
+/// The community glyph does not sit at the square's center:
 /// the group circle inscribed at the bottom right covers
-/// that centre almost entirely. It sits in the square's
+/// that center almost entirely. It sits in the square's
 /// exposed upper-left area, sized to read fully there, with
 /// the circle overlapping only its bottom-right edge (the
 /// native crops, image-5632bfe4, show the same arrangement).
@@ -694,7 +718,7 @@ pub fn paint_community_composite_state(
 ) {
     let painter = ui.painter();
     // The community square: the standalone group tile's side
-    // and corner, centred on the slot like every other tile.
+    // and corner, centered on the slot like every other tile.
     let side = radius * 1.9;
     let corner = side * 0.22;
     let square = egui::Rect::from_center_size(center, Vec2::splat(side));
@@ -717,9 +741,9 @@ pub fn paint_community_composite_state(
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
             // The glyph in the square's exposed upper-left
             // area: offset up and left from the square's
-            // centre by 0.17 of the side and sized 0.46 of
+            // center by 0.17 of the side and sized 0.46 of
             // the side, so its body clears the group circle
-            // (centre offset 0.16, radius 0.34 of the side)
+            // (center offset 0.16, radius 0.34 of the side)
             // and only its bottom-right edge meets it.
             let glyph_center = center + Vec2::new(-side * 0.17, -side * 0.17);
             crate::icons::draw_centered_ink(

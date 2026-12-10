@@ -51,10 +51,13 @@ pub(super) fn filter_empty_name(filter: ChatFilter, label_name: Option<&str>) ->
 /// groups), the archived entry row (archived), and the locked
 /// folder's entry row (locked). These were five separate
 /// full-roster passes per frame, each re-walking the roster
-/// with its own filter closure. The counted chip filters
-/// exclude archived and locked chats, like the lists they
-/// label do; the archived and locked counts cover every chat
-/// in their state, matching the entry rows that carry them.
+/// with its own filter closure. Each count is the size of
+/// the list it labels, decided by that list's own filter:
+/// a channel with unread posts or a favorite flag belongs
+/// to the Channels list, so it never inflates the Unread or
+/// Favourites chip, and a chat that is both archived and
+/// locked belongs to the locked folder, so the Archived
+/// entry row does not count it either.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RosterCounts {
     pub(super) unread: usize,
@@ -70,9 +73,12 @@ pub(crate) struct RosterCounts {
 /// on every frame before: a cloned JID list for every DM, a
 /// rebuilt hash set, and a full roster scan, all producing the
 /// same answer until the roster actually changes. The memo is
-/// kept in egui's temp data, the way the filter chip row keeps
-/// its drag state, and is rebuilt only when its key moves.
-#[derive(Clone, Default)]
+/// kept in egui's temp data behind an `Arc`, the way the
+/// filter chip row keeps its drag state, and is rebuilt only
+/// when its key moves: temp data clones what it hands out,
+/// so a plain struct deep-cloned the whole JID list on every
+/// frame the memo hit.
+#[derive(Default)]
 pub(super) struct VerifiedBadgeMemo {
     /// The session's roster generation, verified-name count,
     /// and asserted-tier fold when the memo was built. The
@@ -89,28 +95,84 @@ pub(super) struct VerifiedBadgeMemo {
     pub(super) applied: std::collections::HashSet<u64>,
 }
 
+#[cfg(test)]
 pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
+    roster_counts_and_unread(chats).0
+}
+
+/// The roster counts and the badge unread total from one
+/// pass: the rail, the bottom bar, the tray and the chat
+/// list header each asked for one of the two every frame,
+/// and each ask walked the whole roster.
+fn roster_counts_and_unread(chats: &[Chat]) -> (RosterCounts, u32) {
     let mut counts = RosterCounts::default();
+    let mut total_unread = 0u32;
     for c in chats {
-        if c.archived {
+        if ChatFilter::Archived.matches(c) {
             counts.archived += 1;
         }
-        if c.locked {
+        if ChatFilter::Locked.matches(c) {
             counts.locked += 1;
         }
-        if !c.archived && !c.locked {
-            if c.unread > 0 {
-                counts.unread += 1;
-            }
-            if c.favorite {
-                counts.favorites += 1;
-            }
-            if c.kind == ChatKind::Group {
-                counts.groups += 1;
-            }
+        if !c.locked && c.kind != ChatKind::Channel {
+            total_unread = total_unread.saturating_add(c.unread);
+        }
+        if ChatFilter::Unread.matches(c) {
+            counts.unread += 1;
+        }
+        if ChatFilter::Favorites.matches(c) {
+            counts.favorites += 1;
+        }
+        if ChatFilter::Groups.matches(c) {
+            counts.groups += 1;
         }
     }
-    counts
+    (counts, total_unread)
+}
+
+/// The memoized roster counts and unread total, keyed on
+/// the live session's roster generation and the roster
+/// length. Every field either answer reads (unread,
+/// archived, locked, favorite, kind) is a filter input, so
+/// a standing generation proves both answers still stand,
+/// the same witness the filter memo keys on. Demo mode has
+/// no generation and its rosters are small: it computes
+/// directly and stores nothing.
+#[derive(Clone, Copy)]
+pub(crate) struct CountsMemo {
+    key: (u64, usize),
+    counts: RosterCounts,
+    total_unread: u32,
+}
+
+impl App {
+    fn counts_memo(&self) -> (RosterCounts, u32) {
+        let Some(session) = &self.session.live else {
+            return roster_counts_and_unread(&self.chatlist.chats);
+        };
+        let key = (session.roster_generation, self.chatlist.chats.len());
+        if let Some(memo) = self.chatlist.filter_memo.borrow().counts {
+            if memo.key == key {
+                return (memo.counts, memo.total_unread);
+            }
+        }
+        let (counts, total_unread) = roster_counts_and_unread(&self.chatlist.chats);
+        self.chatlist.filter_memo.borrow_mut().counts =
+            Some(CountsMemo { key, counts, total_unread });
+        (counts, total_unread)
+    }
+
+    /// The header and chip counts, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn roster_counts_cached(&self) -> RosterCounts {
+        self.counts_memo().0
+    }
+
+    /// The badge unread total, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn total_unread_cached(&self) -> u32 {
+        self.counts_memo().1
+    }
 }
 
 /// What the filter row's labels button produced this
@@ -211,22 +273,41 @@ pub(super) fn filter_labels_button(
     force_open: bool,
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
-    ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
+    let hov = crate::anim::hover_factor(ui, "filter_labels_button", resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, "filter_labels_button", resp.is_pointer_button_down_on());
+    let disc = if press > 0.001 {
+        core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press)
+    } else {
+        core::theme::mix(t.bg_panel_alt, core::theme::hover_step(t.bg_panel_alt), hov)
+    };
+    ui.painter().circle_filled(rect.center(), 14.0, rgb(disc));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::ChevronDown,
         rect.center(),
         crate::icons::SIZE_ROW,
         rgb(t.text_secondary),
-        rgb(t.bg_panel_alt),
+        rgb(disc),
     );
+    let label = crate::i18n::t("lists.filter_by_list");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     // The dropdown is the Lists door: custom lists only.
     // Built-in kinds already have their chips in the row,
     // and predefined business labels belong to the Labels
     // panel, not mixed into this menu.
     let mut labels: Vec<&backend::LiveLabel> =
         business.labels.iter().filter(|label| is_custom_list(label)).collect();
-    labels.sort_by(|a, b| a.name.cmp(&b.name));
+    labels.sort_by(|a, b| {
+        a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+    });
     let counts = label_chat_counts(&business.chat_labels);
     let mut pick = FilterLabelPick::None;
     stock_menu_popup_forced(&resp, t, Some(220.0), StockMenuFrame::Menu, force_open, |ui| {
@@ -283,12 +364,13 @@ fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::Vec2::splat(2.0);
                     for (emoji, _) in group.emoji {
-                        let cell = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(*emoji).size(tokens::chatlist::EMOJI_SIZE),
-                            )
-                            .frame(false)
-                            .min_size(egui::Vec2::splat(33.0)),
+                        let cell = crate::widgets::emoji_cell(
+                            ui,
+                            t,
+                            emoji,
+                            tokens::chatlist::EMOJI_SIZE,
+                            33.0,
+                            ("list_emoji", group.label_key, *emoji),
                         );
                         if cell.clicked() {
                             picked = Some((*emoji).to_owned());
@@ -390,6 +472,174 @@ pub(crate) fn lists_create_roster(chats: &[Chat]) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
+/// The member picker's rows: avatar, ellipsized name and the
+/// check disc, on the shared list-row wash. Returns the chat
+/// a click toggled.
+fn draw_lists_picker_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    roster: &[(u64, String, bool)],
+    roster_photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
+    needle: &str,
+    picked: &[u64],
+) -> Option<u64> {
+    let mut toggle = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for (id, title, group) in roster {
+            if !needle.is_empty() && !title.to_lowercase().contains(needle) {
+                continue;
+            }
+            let is_in = picked.contains(id);
+            let (rect, resp) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::click());
+            crate::widgets::paint_list_row_wash(
+                ui,
+                t,
+                rect,
+                &resp,
+                ("lists_picker_row", *id),
+                false,
+            );
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_in, title.clone())
+            });
+            if resp.has_focus() {
+                crate::widgets::paint_row_focus_ring(ui, t, rect);
+            }
+            let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
+            crate::widgets::paint_avatar_state(
+                ui.painter(),
+                center,
+                20.0,
+                title,
+                *group,
+                (*id % 251) as u8,
+                roster_photos.get(id).copied().unwrap_or_default(),
+            );
+            let title_text = core::bidi::display(&crate::widgets::ellipsize(
+                ui,
+                title,
+                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                (rect.width() - 56.0 - 40.0).max(0.0),
+            ));
+            ui.painter().text(
+                egui::Pos2::new(rect.left() + 56.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                title_text,
+                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                rgb(t.text_primary),
+            );
+            let c = egui::Pos2::new(rect.right() - 16.0, rect.center().y);
+            if is_in {
+                ui.painter().circle_filled(c, 11.0, rgb(t.accent));
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::Check,
+                    c,
+                    14.0,
+                    egui::Color32::WHITE,
+                    rgb(t.accent),
+                );
+            } else {
+                ui.painter().circle_stroke(c, 11.0, egui::Stroke::new(1.5, rgb(t.text_secondary)));
+            }
+            if resp.clicked() {
+                toggle = Some(*id);
+            }
+        }
+    });
+    toggle
+}
+
+/// The create page's picked-member rows: avatar, ellipsized
+/// name and the remove button. Returns the chat a remove
+/// click named.
+fn draw_lists_picked_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    roster: &[(u64, String, bool)],
+    roster_photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
+    picked: &[u64],
+) -> Option<u64> {
+    let mut remove = None;
+    for id in picked {
+        let Some((_, title, group)) = roster.iter().find(|(rid, _, _)| rid == id) else {
+            continue;
+        };
+        ui.horizontal(|ui| {
+            let (arect, _) = ui.allocate_exact_size(egui::Vec2::splat(40.0), egui::Sense::hover());
+            crate::widgets::paint_avatar_state(
+                ui.painter(),
+                arect.center(),
+                20.0,
+                title,
+                *group,
+                (*id % 251) as u8,
+                roster_photos.get(id).copied().unwrap_or_default(),
+            );
+            // The picked name ellipsizes before
+            // the remove seat instead of pushing
+            // it off the panel edge.
+            let title_w = (ui.available_width() - 36.0).max(0.0);
+            let (trect, _) =
+                ui.allocate_exact_size(egui::Vec2::new(title_w, 40.0), egui::Sense::hover());
+            let title_text = core::bidi::display(&crate::widgets::ellipsize(
+                ui,
+                title,
+                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                title_w,
+            ));
+            ui.painter().text(
+                egui::Pos2::new(trect.left(), trect.center().y),
+                egui::Align2::LEFT_CENTER,
+                title_text,
+                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                rgb(t.text_primary),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (xrect, xresp) =
+                    ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+                let x_hov =
+                    crate::anim::hover_factor(ui, ("lists_picked_remove", *id), xresp.hovered());
+                if x_hov > 0.001 {
+                    ui.painter().circle_filled(
+                        xrect.center(),
+                        14.0,
+                        rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, x_hov)),
+                    );
+                }
+                if xresp.has_focus() {
+                    ui.painter().circle_stroke(
+                        xrect.center(),
+                        13.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::X,
+                    xrect.center(),
+                    crate::icons::SIZE_ROW,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel),
+                );
+                let remove_label = format!("{}, {}", crate::i18n::t("common.remove"), title);
+                xresp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if xresp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(crate::i18n::t("common.remove"))
+                    .clicked()
+                {
+                    remove = Some(*id);
+                }
+            });
+        });
+    }
+    remove
+}
+
 impl App {
     /// The lists create page (and the member picker over
     /// it): replaces the chat list while the draft is open,
@@ -449,7 +699,7 @@ impl App {
                 if picker_open {
                     ui.add_space(crate::theme::SP_3);
                     if let Some(draft) = &mut self.panels.business.lists_create {
-                        crate::widgets::search_pill(
+                        let resp = crate::widgets::search_pill(
                             ui,
                             t,
                             egui::Id::unique("lists_picker_search"),
@@ -457,6 +707,16 @@ impl App {
                             &crate::i18n::t("search.clear"),
                             &mut draft.picker_search,
                         );
+                        // Escape clears the picker query first,
+                        // then steps back to the create page.
+                        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+                        {
+                            if draft.picker_search.is_empty() {
+                                back = true;
+                            } else {
+                                draft.picker_search.clear();
+                            }
+                        }
                     }
                     ui.add_space(crate::theme::SP_2);
                     let needle = self
@@ -471,56 +731,20 @@ impl App {
                         .lists_create
                         .as_ref()
                         .map_or_else(Vec::new, |d| d.picked.clone());
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                        for (id, title, group) in &roster {
-                            if !needle.is_empty() && !title.to_lowercase().contains(&needle) {
-                                continue;
-                            }
-                            let is_in = picked.contains(id);
-                            let (rect, resp) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 56.0),
-                                egui::Sense::click(),
-                            );
-                            let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
-                            crate::widgets::paint_avatar_state(
-                                ui.painter(),
-                                center,
-                                20.0,
-                                title,
-                                *group,
-                                (*id % 251) as u8,
-                                roster_photos.get(id).copied().unwrap_or_default(),
-                            );
-                            ui.painter().text(
-                                egui::Pos2::new(rect.left() + 56.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                title,
-                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
-                                rgb(t.text_primary),
-                            );
-                            let c = egui::Pos2::new(rect.right() - 16.0, rect.center().y);
-                            if is_in {
-                                ui.painter().circle_filled(c, 11.0, rgb(t.accent));
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::Check,
-                                    c,
-                                    14.0,
-                                    egui::Color32::WHITE,
-                                    rgb(t.accent),
-                                );
-                            } else {
-                                ui.painter().circle_stroke(
-                                    c,
-                                    11.0,
-                                    egui::Stroke::new(1.5, rgb(t.text_secondary)),
-                                );
-                            }
-                            if resp.clicked() {
-                                toggle = Some(*id);
-                            }
-                        }
+                    let any_visible = roster.iter().any(|(_, title, _)| {
+                        needle.is_empty() || title.to_lowercase().contains(&needle)
                     });
+                    if !any_visible {
+                        crate::empty_states::composed_icon(
+                            ui,
+                            t,
+                            crate::icons::Icon::Search,
+                            &crate::i18n::t("chats.no_match"),
+                            &crate::i18n::t("chats.no_match_caption"),
+                        );
+                    }
+                    toggle =
+                        draw_lists_picker_rows(ui, t, &roster, &roster_photos, &needle, &picked);
                 } else {
                     ui.add_space(crate::theme::SP_4);
                     ui.label(
@@ -541,6 +765,21 @@ impl App {
                         egui::vec2(ui.available_width(), 48.0),
                         egui::Sense::click(),
                     );
+                    crate::widgets::paint_list_row_wash(
+                        ui,
+                        t,
+                        rect,
+                        &resp,
+                        "lists_add_people_row",
+                        false,
+                    );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            crate::i18n::t("lists.add_people"),
+                        )
+                    });
                     let c = egui::Pos2::new(rect.left() + 20.0, rect.center().y);
                     ui.painter().circle_filled(c, 20.0, rgb(t.accent));
                     crate::icons::draw(
@@ -558,6 +797,9 @@ impl App {
                         egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
                         rgb(t.text_primary),
                     );
+                    if resp.has_focus() {
+                        crate::widgets::paint_row_focus_ring(ui, t, rect);
+                    }
                     if resp.clicked() {
                         open_picker = true;
                     }
@@ -567,50 +809,7 @@ impl App {
                         .lists_create
                         .as_ref()
                         .map_or_else(Vec::new, |d| d.picked.clone());
-                    for id in &picked {
-                        let Some((_, title, group)) = roster.iter().find(|(rid, _, _)| rid == id)
-                        else {
-                            continue;
-                        };
-                        ui.horizontal(|ui| {
-                            let (arect, _) = ui
-                                .allocate_exact_size(egui::Vec2::splat(40.0), egui::Sense::hover());
-                            crate::widgets::paint_avatar_state(
-                                ui.painter(),
-                                arect.center(),
-                                20.0,
-                                title,
-                                *group,
-                                (*id % 251) as u8,
-                                roster_photos.get(id).copied().unwrap_or_default(),
-                            );
-                            ui.label(
-                                egui::RichText::new(title)
-                                    .size(tokens::chatlist::ROW_SIZE)
-                                    .color(rgb(t.text_primary)),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let (xrect, xresp) = ui.allocate_exact_size(
-                                        egui::Vec2::splat(28.0),
-                                        egui::Sense::click(),
-                                    );
-                                    crate::icons::draw(
-                                        ui.painter(),
-                                        crate::icons::Icon::X,
-                                        xrect.center(),
-                                        crate::icons::SIZE_ROW,
-                                        rgb(t.text_secondary),
-                                        rgb(t.bg_panel),
-                                    );
-                                    if xresp.clicked() {
-                                        remove = Some(*id);
-                                    }
-                                },
-                            );
-                        });
-                    }
+                    remove = draw_lists_picked_rows(ui, t, &roster, &roster_photos, &picked);
                     // The create action is pinned to the
                     // panel's foot, the channel create
                     // page's construction.
@@ -764,24 +963,19 @@ impl App {
         let t = self.tokens();
         let mut close = false;
         let mut proceed = false;
-        egui::Area::new(egui::Id::unique("lists_intro_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "lists_intro", t, 1.0) {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("lists_intro"))
             .pivot(egui::Align2::CENTER_CENTER)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(400.0);
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        400.0,
+                    ));
                     ui.add_space(crate::theme::SP_4);
                     Self::draw_lists_intro_header(ui, t);
                     ui.add_space(crate::theme::SP_6);
@@ -903,33 +1097,136 @@ pub(crate) struct VisibleChatsKey {
 
 /// The chat list's filter memo: the key the visible ordering
 /// was computed under, and the ordering itself as indices
-/// into `App::chats`. Indices, not references, so the memo
-/// can live inside the app it indexes.
+/// into `App::chats`, with the per-row heights beside it.
+/// Indices, not references, so the memo can live inside the
+/// app it indexes; both vectors ride in `Arc`s so the row
+/// strip can hold them across its mutable borrow of the app
+/// without cloning two roster-sized vectors every frame.
+/// `parent_fold` is the fold of the visible rows'
+/// parent-line flags the heights were built from: the
+/// community tag behind that flag is not a filter input, so
+/// it can move without the key moving, and the fold is what
+/// catches it.
+/// The chat list's memo cell: the filter ordering memo and
+/// the roster counts memo share the one state field, each
+/// keyed on the roster generation it answers for.
+#[derive(Default)]
+pub(crate) struct ChatListMemos {
+    pub(crate) filter: Option<FilterMemo>,
+    pub(crate) counts: Option<CountsMemo>,
+}
+
 #[derive(Clone)]
 pub(crate) struct FilterMemo {
     key: VisibleChatsKey,
-    pub(crate) indices: Vec<usize>,
+    pub(crate) indices: std::sync::Arc<Vec<usize>>,
+    heights: std::sync::Arc<Vec<f32>>,
+    parent_fold: u64,
 }
 
 impl App {
     /// The visible chats for the current filter and query, as
     /// indices into `chats`, memoized on [`VisibleChatsKey`]:
     /// on a
-    /// key hit the cached ordering is returned by reference,
-    /// with no fold over the roster's text and no fresh Vec;
+    /// key hit the cached ordering is returned shared, with
+    /// no fold over the roster's text and no fresh Vec;
     /// the full filter (with its per-chat lowercase
     /// allocations) runs only when the key moves. The label
     /// selection rides in the key as the filtered label's ID
     /// plus a fold of its member set: any membership change
     /// re-runs the filter, definition-only changes do not need
     /// to.
-    pub(crate) fn visible_chats(&self) -> std::cell::Ref<'_, Vec<usize>> {
-        let key = self.visible_chats_key();
-        if self.chatlist.filter_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
-            return std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
-                &memo.as_ref().expect("the memo was just checked").indices
-            });
+    pub(crate) fn visible_chats(&self) -> std::sync::Arc<Vec<usize>> {
+        self.visible_memo().0
+    }
+
+    /// The visible ordering with its per-row heights, for
+    /// the row strip: both shared from the memo, so a frame
+    /// whose key and parent-line fold stand allocates
+    /// neither vector.
+    pub(crate) fn visible_rows(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+        let (indices, heights) = self.visible_memo();
+        let fold = self.parent_line_fold(&indices);
+        let memo = self.chatlist.filter_memo.borrow();
+        if memo
+            .filter
+            .as_ref()
+            .is_some_and(|memo| memo.parent_fold == fold && memo.heights.len() == indices.len())
+        {
+            return (indices, heights);
         }
+        drop(memo);
+        let heights: Vec<f32> = indices
+            .iter()
+            .map(|&i| {
+                if self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line) {
+                    super::PARENT_ROW_H
+                } else {
+                    super::ROW_H
+                }
+            })
+            .collect();
+        let heights = std::sync::Arc::new(heights);
+        if let Some(memo) = self.chatlist.filter_memo.borrow_mut().filter.as_mut() {
+            memo.heights = heights.clone();
+            memo.parent_fold = fold;
+        }
+        (indices, heights)
+    }
+
+    /// The fold of the visible rows' parent-line flags, in
+    /// row order. Allocation-free; the community tag trim
+    /// inside `chat_has_parent_line` is the same check the
+    /// height table itself makes.
+    fn parent_line_fold(&self, indices: &[usize]) -> u64 {
+        let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
+        for &i in indices {
+            let parent = self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line);
+            fp ^= u64::from(parent);
+            fp = fp.wrapping_mul(0x0100_0000_01b3);
+        }
+        fp
+    }
+
+    /// The memo's shared ordering and heights, rebuilding
+    /// the ordering when the key moved. The hit check
+    /// compares the key's fields in place: building the key
+    /// first cloned the search query and the label ID on
+    /// every call, hit or miss.
+    fn visible_memo(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+        let label_members =
+            self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
+                label_members_fold(&self.panels.business.chat_labels, label_id)
+            });
+        let (roster_generation, demo_fingerprint) = match &self.session.live {
+            Some(session) => (Some(session.roster_generation), 0),
+            None => (None, self.roster_fingerprint()),
+        };
+        {
+            let memo = self.chatlist.filter_memo.borrow();
+            if let Some(memo) = memo.filter.as_ref() {
+                let key = &memo.key;
+                if key.roster_generation == roster_generation
+                    && key.demo_fingerprint == demo_fingerprint
+                    && key.filter == self.chatlist.filter as u8
+                    && key.search == self.chatlist.search
+                    && key.label.as_deref() == self.panels.business.label_filter.as_deref()
+                    && key.label_members == label_members
+                    && key.chats_len == self.chatlist.chats.len()
+                {
+                    return (memo.indices.clone(), memo.heights.clone());
+                }
+            }
+        }
+        let key = VisibleChatsKey {
+            roster_generation,
+            demo_fingerprint,
+            filter: self.chatlist.filter as u8,
+            search: self.chatlist.search.clone(),
+            label: self.panels.business.label_filter.clone(),
+            label_members,
+            chats_len: self.chatlist.chats.len(),
+        };
         let mut filtered =
             filter_chats(&self.chatlist.chats, self.chatlist.filter, &self.chatlist.search);
         if let Some(label_id) = &self.panels.business.label_filter {
@@ -957,35 +1254,19 @@ impl App {
             .iter()
             .map(|c| ((*c as *const Chat) as usize - base) / std::mem::size_of::<Chat>())
             .collect();
-        *self.chatlist.filter_memo.borrow_mut() = Some(FilterMemo { key, indices });
-        std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
-            &memo.as_ref().expect("the memo was just stored").indices
-        })
-    }
-}
-
-impl App {
-    /// The current [`VisibleChatsKey`]: the roster generation
-    /// in live mode, the fingerprint fold in demo mode (see
-    /// the key's doc comment for why the two modes differ).
-    fn visible_chats_key(&self) -> VisibleChatsKey {
-        let label_members =
-            self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
-                label_members_fold(&self.panels.business.chat_labels, label_id)
-            });
-        let (roster_generation, demo_fingerprint) = match &self.session.live {
-            Some(session) => (Some(session.roster_generation), 0),
-            None => (None, self.roster_fingerprint()),
-        };
-        VisibleChatsKey {
-            roster_generation,
-            demo_fingerprint,
-            filter: self.chatlist.filter as u8,
-            search: self.chatlist.search.clone(),
-            label: self.panels.business.label_filter.clone(),
-            label_members,
-            chats_len: self.chatlist.chats.len(),
-        }
+        let indices = std::sync::Arc::new(indices);
+        // Heights start empty; `visible_rows` fills them on
+        // its first call (the length check there refuses the
+        // empty table) and the fold check keeps them honest
+        // from there.
+        let heights = std::sync::Arc::new(Vec::new());
+        self.chatlist.filter_memo.borrow_mut().filter = Some(FilterMemo {
+            key,
+            indices: indices.clone(),
+            heights: heights.clone(),
+            parent_fold: u64::MAX,
+        });
+        (indices, heights)
     }
 }
 

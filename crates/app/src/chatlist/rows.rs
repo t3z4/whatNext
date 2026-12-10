@@ -1,3 +1,5 @@
+use super::rows_preview::chat_row_accessible_label;
+pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
 use super::*;
 use crate::state::App;
 use crate::theme::rgb;
@@ -49,42 +51,6 @@ pub(super) enum RowPick {
     ClearChat,
     /// Open the delete-chat confirmation for the chat.
     DeleteChat,
-}
-
-pub(crate) fn chat_preview_line(chat: &Chat) -> String {
-    match (&chat.preview_sender, chat.kind) {
-        (Some(s), ChatKind::Group) => format!("{s}: {}", chat.preview),
-        _ => chat.preview.clone(),
-    }
-}
-
-/// Whether a chat's preview text says anything beyond the
-/// media label that stands beside it: a captioned photo's
-/// preview is its caption (it adds), an uncaptioned photo's
-/// preview is the bare word "Photo" (it adds nothing, and
-/// painting both produced the duplicated "Photo Photo").
-pub(super) fn preview_adds_beyond_label(preview: &str, label: &str) -> bool {
-    !(preview.is_empty() || preview == label || label.starts_with(preview))
-}
-
-/// The full preview segment a chat row paints, media label
-/// included: the media word appears exactly once. When the
-/// preview adds a caption, the label leads it as before; when
-/// it does not, the composed line is the sender prefix (for
-/// groups) plus the label, whose form also carries what the
-/// bare preview lacks (a voice note's duration).
-pub(crate) fn chat_preview_display(chat: &Chat) -> String {
-    let line = chat_preview_line(chat);
-    let Some(media) = chat.preview_media else { return line };
-    let label = media.label();
-    if preview_adds_beyond_label(&chat.preview, &label) {
-        format!("{label} {line}")
-    } else {
-        match (&chat.preview_sender, chat.kind) {
-            (Some(s), ChatKind::Group) => format!("{s}: {label}"),
-            _ => label.to_owned(),
-        }
-    }
 }
 
 /// The preview sender a group row keeps when its preview is
@@ -245,21 +211,27 @@ impl App {
     /// the demo account's name in demo mode. No fetch is made
     /// for display purposes. Empty when nothing is known.
     pub(crate) fn own_display_name(&self) -> String {
+        self.own_display_name_ref().to_owned()
+    }
+
+    /// [`Self::own_display_name`] borrowed, for the row
+    /// painter's per-row identity check.
+    pub(crate) fn own_display_name_ref(&self) -> &str {
         if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
-                return account.name.trim().to_owned();
+                return account.name.trim();
             }
         }
         if !self.panels.my_profile.name.trim().is_empty() {
-            return self.panels.my_profile.name.trim().to_owned();
+            return self.panels.my_profile.name.trim();
         }
         // Demo mode has no read-back and no persisted name yet:
         // the demo dataset's own account is the identity, so the
         // account surfaces still have a self to show.
         if self.demo_account().is_some() {
-            return core::model::demo_account().name.to_owned();
+            return core::model::demo_account().name;
         }
-        String::new()
+        ""
     }
 }
 
@@ -308,30 +280,39 @@ impl App {
     /// constants; a real session knows nothing yet and the set
     /// is empty.
     pub(crate) fn own_jids(&self) -> Vec<String> {
-        let mut jids = Vec::new();
+        let (jids, len) = self.own_jid_refs();
+        jids[..len].iter().map(|jid| (*jid).to_owned()).collect()
+    }
+
+    /// [`Self::own_jids`] borrowed: the two address slots
+    /// and how many are filled, packed at the front.
+    pub(crate) fn own_jid_refs(&self) -> ([&str; 2], usize) {
+        let mut jids = ["", ""];
+        let mut len = 0;
         if let Some(account) = &self.panels.my_profile.account {
             for candidate in [&account.jid, &account.lid] {
                 let candidate = candidate.trim();
                 if !candidate.is_empty() {
-                    jids.push(candidate.to_owned());
+                    jids[len] = candidate;
+                    len += 1;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(session) = &self.session.live {
                 if session.fake {
-                    jids.push(backend::fake::FAKE_OWN_JID.to_owned());
-                    jids.push(backend::fake::FAKE_OWN_LID.to_owned());
+                    jids = [backend::fake::FAKE_OWN_JID, backend::fake::FAKE_OWN_LID];
+                    len = 2;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(demo) = self.demo_account() {
-                jids.push(demo.jid.to_owned());
-                jids.push(demo.lid.to_owned());
+                jids = [demo.jid, demo.lid];
+                len = 2;
             }
         }
-        jids
+        (jids, len)
     }
 }
 
@@ -343,16 +324,19 @@ impl App {
     /// conversation header, the global search results and the
     /// forward picker all share, so the self chat reads the
     /// same everywhere and no surface renames the stored data.
-    pub(crate) fn display_chat_title(&self, chat: &Chat) -> String {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+    pub(crate) fn display_chat_title<'a>(&'a self, chat: &'a Chat) -> std::borrow::Cow<'a, str> {
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        if is_self_chat(chat, &own_jids, chat_jid, &own_name) {
-            self_chat_title(&chat.title, &own_name, &crate::i18n::t("chat.you_suffix"))
+        if is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name) {
+            std::borrow::Cow::Owned(self_chat_title(
+                &chat.title,
+                own_name,
+                crate::i18n::ts("chat.you_suffix"),
+            ))
         } else {
-            chat.title.clone()
+            std::borrow::Cow::Borrowed(chat.title.as_str())
         }
     }
 }
@@ -364,12 +348,11 @@ impl App {
     /// chat wears the own account's neutral gray default avatar
     /// rather than a contact tint pair.
     pub(crate) fn is_own_chat(&self, chat: &Chat) -> bool {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        is_self_chat(chat, &own_jids, chat_jid, &own_name)
+        is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name)
     }
 }
 
@@ -381,17 +364,6 @@ impl App {
 pub(crate) fn chat_has_parent_line(chat: &Chat) -> bool {
     chat.kind == ChatKind::Group
         && chat.community.as_deref().is_some_and(|name| !name.trim().is_empty())
-}
-
-/// The y offset of the line the unread and mention badges
-/// sit on: the title line on a parent-line row (the native
-/// three-line arrangement), the snippet line otherwise.
-pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
-    if has_parent {
-        PARENT_TITLE_DY
-    } else {
-        SNIPPET_DY
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -424,6 +396,7 @@ pub(crate) fn chat_row_impl(
     // parent-line slots; the chat list's height table reads
     // the same condition through `chat_has_parent_line`, so
     // the two cannot disagree about a row's height.
+    let display_title = title.to_owned();
     let parent =
         if parent_line && chat_has_parent_line(chat) { chat.community.as_deref() } else { None };
     let (parent_dy, title_dy, snippet_dy) = if parent.is_some() {
@@ -512,18 +485,24 @@ pub(crate) fn chat_row_impl(
     let badges_w = if chat.verified { 20.0 } else { 0.0 };
     // The badge stack's width on the line it sits on: the
     // mention badge's reserve plus the unread count's.
-    let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
-        + if chat.unread > 0 {
-            let count_label = core::filter::format_count(u64::from(chat.unread));
-            crate::widgets::badge_size(ui, &count_label, 1.0).x + 6.0
-        } else {
-            0.0
-        };
+    let unread_w = if chat.unread > 0 {
+        let count_label = core::filter::format_count(u64::from(chat.unread));
+        crate::widgets::badge_size(ui, &count_label, 1.0).x
+    } else {
+        0.0
+    };
+    let stack = badge_stack(unread_w, chat.mentions > 0);
+    let stack_w = if stack.width > 0.0 { stack.width + BADGE_GAP } else { 0.0 };
     let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
+    // A muted row's bell sits between the timestamp and the
+    // right edge, so the title budget gives up its slot
+    // too: without it the title ellipsized into the width
+    // the timestamp and bell already paint in.
+    let bell_w = if chat.muted { 16.0 } else { 0.0 };
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
     } else {
-        (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0)
+        (rect.right() - 6.0 - bell_w - time_w - 8.0 - badges_w - text_left).max(0.0)
     };
     // The line the timestamp (and the muted bell beside it)
     // sits on: the parent line on a parent-line row, the
@@ -617,14 +596,19 @@ pub(crate) fn chat_row_impl(
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let line_y = rect.top() + snippet_dy;
     let badge_y = rect.top() + badge_dy;
-    let mut right_limit = rect.right() - 6.0;
-    if parent.is_none() && chat.mentions > 0 {
-        right_limit = right_limit.min(rect.right() - 56.0);
+    let mut right_limit = rect.right() - BADGE_RIGHT_INSET;
+    if parent.is_none() && stack.width > 0.0 {
+        right_limit = right_limit.min(rect.right() - BADGE_RIGHT_INSET - stack.width - BADGE_GAP);
     }
-    if parent.is_none() && chat.unread > 0 {
-        let count_label = core::filter::format_count(u64::from(chat.unread));
-        let count_w = crate::widgets::badge_size(ui, &count_label, 1.0).x;
-        right_limit = right_limit.min(rect.right() - 6.0 - count_w - 6.0);
+    // The hover chevron stands at the snippet line's right
+    // end: while it stands, the snippet ellipsizes short of
+    // it instead of running under its filled square and
+    // losing a glyph mid-stroke. The badges and pin under
+    // the chevron rest covered, as in the reference; only
+    // the text keeps clear.
+    let chevron_standing = menu_chevron && (force_hover || row.response.hovered());
+    if chevron_standing {
+        right_limit = right_limit.min(hover_menu_rect(rect, snippet_dy).left() - BADGE_GAP);
     }
     // A transient row state replaces the snippet outright:
     // typing and draft lines carry no ticks or media labels.
@@ -688,8 +672,17 @@ pub(crate) fn chat_row_impl(
     if row_state.is_none() && chat.preview_mine {
         match chat.preview_delivery {
             Some(core::model::Delivery::Sending) => {
-                crate::bubble::paint_clock(painter, Pos2::new(x + 5.0, line_y), rgb(t.text_faint));
-                x += 15.0;
+                // The clock centres in its span and advances
+                // by it, the bubble meta row's own geometry:
+                // a narrower advance let the glyph spill left
+                // of the text column and made the snippet jump
+                // when the clock gave way to the sent tick.
+                crate::bubble::paint_clock(
+                    painter,
+                    Pos2::new(x + crate::bubble::clock_span() / 2.0, line_y),
+                    rgb(t.text_faint),
+                );
+                x += crate::bubble::clock_span() + 5.0;
             }
             Some(delivery) => {
                 let ticks = crate::bubble::tick_count(Some(delivery));
@@ -741,9 +734,6 @@ pub(crate) fn chat_row_impl(
             search_query,
         );
     }
-    // The unread badge's width, kept for the pin indicator
-    // below, which steps left past it.
-    let mut unread_w = 0.0;
     if chat.unread > 0 {
         // The unread badge, painted by the shared badge
         // component. Muted chats wear the component's grey variant:
@@ -753,14 +743,14 @@ pub(crate) fn chat_row_impl(
         let scale = 1.0;
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
-        unread_w = size.x;
-        let center = Pos2::new(rect.right() - 6.0 - size.x / 2.0, badge_y);
+        let center = Pos2::new(rect.right() - BADGE_RIGHT_INSET - size.x / 2.0, badge_y);
         crate::widgets::paint_badge(painter, center, &label, size, t, chat.muted, scale);
     }
-    if chat.mentions > 0 {
-        // The mention badge beside it, the badge component's
-        // circle form at the same diameter.
-        let mcenter = Pos2::new(rect.right() - 40.0, badge_y);
+    if let Some(from_right) = stack.mention_center_from_right {
+        // The mention badge beside the count pill, the badge
+        // component's circle form at the same diameter,
+        // stepped left past the pill by the shared layout.
+        let mcenter = Pos2::new(rect.right() - from_right, badge_y);
         crate::widgets::paint_mention_badge(painter, mcenter, t);
     }
     if chat.pinned {
@@ -771,12 +761,9 @@ pub(crate) fn chat_row_impl(
         // moved to the top, but nothing on it said why. On a
         // parent-line row the badges sit on the title line, so
         // the pin keeps the snippet line's right end.
-        let mut pin_right = rect.right() - 6.0;
-        if parent.is_none() && chat.unread > 0 {
-            pin_right -= unread_w + 6.0;
-        }
-        if parent.is_none() && chat.mentions > 0 {
-            pin_right -= 50.0;
+        let mut pin_right = rect.right() - BADGE_RIGHT_INSET;
+        if parent.is_none() && stack.width > 0.0 {
+            pin_right -= stack.width + BADGE_GAP;
         }
         crate::icons::draw(
             painter,
@@ -795,7 +782,7 @@ pub(crate) fn chat_row_impl(
     // badges under it rest covered while hovered, as in the
     // reference. Only the hovered row paints it.
     let mut menu_anchor = None;
-    if menu_chevron && (force_hover || row.response.hovered()) {
+    if chevron_standing {
         let chevron_rect = hover_menu_rect(rect, snippet_dy);
         let chevron = ui.interact(
             chevron_rect,
@@ -811,25 +798,42 @@ pub(crate) fn chat_row_impl(
             rgb(t.text_secondary),
             row.surface,
         );
+        let chevron_label = crate::i18n::t("conversation.more_options");
+        chevron.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label.clone())
+        });
+        if chevron.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, chevron_rect);
+        }
         if chevron.clicked() {
             menu_anchor = Some(chevron_rect.left_bottom());
         }
     }
+    // The accessible name carries what the row paints: the
+    // resolved display title (not its ellipsized form), the
+    // snippet line in its current state, and the unread
+    // count, with the selection state beside it.
+    let snippet_label = match &row_state {
+        Some(RowState::Typing(name)) => match (name, chat.kind) {
+            (Some(n), ChatKind::Group) => crate::i18n::tf("chats.typing_named", "name", n),
+            _ => crate::i18n::t("chats.typing"),
+        },
+        Some(RowState::Draft(draft)) => {
+            format!("{} {}", crate::i18n::t("chats.draft"), draft.trim())
+        }
+        None => chat_preview_display(chat),
+    };
+    let unread_label = (chat.unread > 0).then(|| {
+        crate::i18n::tf("conversation.unread_messages", "count", &chat.unread.to_string())
+    });
+    let row_label =
+        chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.
     ChatRowOutcome { response: row.response, menu_anchor }
-}
-
-#[cfg(test)]
-mod badge_line_tests {
-    use super::badge_line_dy;
-    use crate::widgets::{PARENT_TITLE_DY, SNIPPET_DY};
-
-    #[test]
-    fn badge_line_rises_to_title_on_parent_rows() {
-        assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
-        assert_eq!(badge_line_dy(false), SNIPPET_DY);
-    }
 }
 
 #[cfg(test)]

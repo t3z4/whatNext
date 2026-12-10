@@ -7,10 +7,9 @@
 
 use crate::state::{App, MemberRow, Notice};
 use crate::theme::{rgb, SP_1};
-use crate::tokens;
 use core::model::{Chat, Community};
 use core::theme::Tokens;
-use eframe::egui::{self, FontId, RichText};
+use eframe::egui;
 
 /// The communities derived from the server's participating
 /// set, once that answer has landed: a community the fetch did
@@ -92,7 +91,9 @@ pub(crate) fn live_other_groups(app: &App, community: &Community) -> Vec<Chat> {
         .other_group_ids
         .iter()
         .filter(|id| !app.panels.joined_community_groups.contains(id))
-        .filter_map(|id| app.session.community_other_chats.iter().find(|c| c.id == *id).cloned())
+        .filter_map(|id| {
+            app.session.community_other_chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+        })
         .collect()
 }
 
@@ -189,11 +190,7 @@ pub(crate) fn ensure_demo_cover(app: &mut App, ctx: &egui::Context) {
 /// "Groups you're in"). Moved unchanged from
 /// `panels/communities.rs`.
 pub(crate) fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(FontId::proportional(tokens::TEXT_BODY2))
-            .color(rgb(t.text_secondary)),
-    );
+    crate::widgets::section_label_body(ui, t, text);
     ui.add_space(SP_1);
 }
 

@@ -17,6 +17,7 @@
 use crate::icons::Icon;
 use crate::state::GallerySection;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
+use crate::tokens;
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -75,32 +76,80 @@ pub(crate) fn gallery_menu_rows(view_once: bool, mine: bool, in_channel: bool) -
 /// panel applies them after the draw.
 fn item_context_menu(
     ui: &mut egui::Ui,
+    t: Tokens,
     msg: &Message,
     in_channel: bool,
     actions: &mut GalleryActions,
 ) {
+    // The native context menu anatomy, the same rows the
+    // chat list menu wears: a 41 pt row, a 20 pt icon
+    // centred 30 pt from the menu edge, the label at 52 pt,
+    // and the destructive tail in the danger ink. Raw egui
+    // buttons read as a foreign toolkit menu beside it.
+    ui.set_width(220.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
     let rows = gallery_menu_rows(msg.is_view_once(), msg.sender.is_none(), in_channel);
-    if rows.forward && ui.button(crate::i18n::t("menu.forward")).clicked() {
+    if rows.forward
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Forward,
+            &crate::i18n::t("menu.forward"),
+            false,
+        )
+        .clicked()
+    {
         actions.forward = Some(msg.id);
         ui.close();
     }
     if rows.star
-        && ui
-            .button(crate::i18n::t(if msg.starred { "menu.unstar" } else { "menu.star" }))
-            .clicked()
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Star,
+            &crate::i18n::t(if msg.starred { "menu.unstar" } else { "menu.star" }),
+            false,
+        )
+        .clicked()
     {
         actions.star = Some(msg.id);
         ui.close();
     }
-    if rows.download && ui.button(crate::i18n::t("viewer.download")).clicked() {
+    if rows.download
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Download,
+            &crate::i18n::t("viewer.download"),
+            false,
+        )
+        .clicked()
+    {
         actions.download = Some(msg.id);
         ui.close();
     }
-    if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
+    if crate::widgets::menu_item_context(
+        ui,
+        t,
+        Icon::Chat,
+        &crate::i18n::t("profile.gallery_show_in_chat"),
+        false,
+    )
+    .clicked()
+    {
         actions.locate = Some(msg.id);
         ui.close();
     }
-    if rows.delete && ui.button(crate::i18n::t("common.delete")).clicked() {
+    if rows.delete
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Delete,
+            &crate::i18n::t("common.delete"),
+            true,
+        )
+        .clicked()
+    {
         actions.delete = Some(msg.id);
         ui.close();
     }
@@ -136,6 +185,16 @@ pub(super) fn paint_cover(
     );
 }
 
+/// Whether a gallery cell is inside the painted window:
+/// the clip rect grown by one cell on each side, so the
+/// row about to scroll in is ready but a long gallery
+/// never decodes or fetches media far off screen. Opening
+/// a chat with hundreds of photos used to resolve every
+/// thumbnail and start every display fetch in one frame.
+pub(super) fn in_painted_window(rect: Rect, clip: Rect) -> bool {
+    rect.intersects(clip.expand(rect.height()))
+}
+
 /// The URL's host for a link row's title line: the scheme and
 /// path fall away, leaving the site the link leads to.
 fn link_host(url: &str) -> String {
@@ -169,9 +228,9 @@ const EMPTY_STATE_BLOCK_H: f32 = 44.0;
 pub(crate) fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
     ui.add_space(((ui.available_height() - EMPTY_STATE_BLOCK_H) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(title).size(20.0).color(rgb(t.text_primary)));
+        ui.label(RichText::new(title).size(tokens::profile::TITLE_SIZE).color(rgb(t.text_primary)));
         ui.add_space(SP_1);
-        ui.label(RichText::new(body).size(13.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(body).size(tokens::profile::BODY_SIZE).color(rgb(t.text_secondary)));
     });
 }
 
@@ -231,11 +290,28 @@ pub(crate) fn profile_gallery_body(
         );
         let resp = ui.interact(cell, ui.scope_id().with(("gallery_tab", i)), Sense::click());
         let active = section == *sec;
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, active, label.clone())
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                cell.shrink(0.75),
+                CornerRadius::same(t.radius.micro),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let shown = crate::widgets::ellipsize(
+            ui,
+            label,
+            egui::FontId::proportional(tokens::TEXT_BODY2),
+            (cell.width() - 16.0).max(0.0),
+        );
         ui.painter().text(
             cell.center(),
             egui::Align2::CENTER_CENTER,
-            label,
-            egui::FontId::proportional(14.0),
+            shown,
+            egui::FontId::proportional(tokens::TEXT_BODY2),
             rgb(if active { t.text_primary } else { t.text_secondary }),
         );
         if active {
@@ -243,6 +319,18 @@ pub(crate) fn profile_gallery_body(
                 cell.x_range(),
                 cell.bottom() - 1.0,
                 Stroke::new(2.0_f32, rgb(t.accent)),
+            );
+        }
+        let tab_label = label.clone();
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, active, tab_label.clone())
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                cell,
+                CornerRadius::same(t.radius.micro),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
             );
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -323,7 +411,7 @@ pub(crate) fn media_section(
                 .show(ui.ctx(), |ui| {
                     crate::theme::glass_panel_frame(t, t.radius.panel).show(ui, |ui| {
                         ui.set_width(220.0);
-                        item_context_menu(ui, msg, in_channel, actions);
+                        item_context_menu(ui, t, msg, in_channel, actions);
                     });
                 });
         }
@@ -346,6 +434,21 @@ pub(crate) fn media_cell(
     actions: &mut GalleryActions,
 ) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(cell), Sense::click());
+    if !in_painted_window(rect, ui.clip_rect()) {
+        // Off the painted window: keep the layout slot so
+        // the scroll height stays honest, but resolve no
+        // thumbnail and start no fetch for this cell.
+        return;
+    }
+    let cell_label = crate::i18n::t(match &msg.kind {
+        MessageKind::Video { .. } => "profile.gallery_video",
+        MessageKind::Sticker => "profile.gallery_sticker",
+        _ => "profile.gallery_photo",
+    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
+    // Captured before the match arms move the response into
+    // their cursor calls; the focus ring paints after them.
+    let cell_focused = resp.has_focus();
     // Pointer factors are read here, before the match arms move
     // the response into their cursor calls; the wash itself is
     // painted after the match so it lies over the cell content.
@@ -355,9 +458,10 @@ pub(crate) fn media_cell(
     let painter = ui.painter();
     // Cell base: the panel-alt surface every placeholder and
     // not-yet-loaded tile stands on.
-    painter.rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+    painter.rect_filled(rect, CornerRadius::same(t.radius.micro), crate::theme::panel_step_fill(t));
     let view_once = msg.is_view_once();
-    resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
+    let info_resp = resp.clone();
+    resp.clone().context_menu(|ui| item_context_menu(ui, t, msg, in_channel, actions));
     match &msg.kind {
         MessageKind::Image { .. } if !view_once => {
             let tex = crate::state::App::photo_thumb_texture(media, live, ctx, msg.id)
@@ -421,21 +525,30 @@ pub(crate) fn media_cell(
                 );
             }
             // Play marker and duration: the cell leads to the
-            // stream's player, and says so.
+            // stream's player, and says so. Both ride the
+            // media scrim with a white glyph, the stream video
+            // tile's treatment: theme ink over a thumbnail
+            // inverted with the scheme and vanished on bright
+            // frames in the light scheme.
+            painter.circle_filled(
+                rect.center(),
+                crate::icons::SIZE_CONTROL * 0.75,
+                crate::tokens::media::DISC_SCRIM,
+            );
             crate::icons::draw(
                 painter,
                 Icon::Play,
                 rect.center(),
                 crate::icons::SIZE_CONTROL,
-                rgb(t.text_primary),
-                rgb(t.bg_panel_alt),
+                Color32::WHITE,
+                crate::tokens::media::DISC_SCRIM,
             );
             painter.text(
                 Pos2::new(rect.right() - 5.0, rect.bottom() - 5.0),
                 egui::Align2::RIGHT_BOTTOM,
                 format!("{}:{:02}", secs / 60, secs % 60),
-                egui::FontId::proportional(10.0),
-                rgb(t.text_primary),
+                egui::FontId::proportional(tokens::TEXT_MICRO),
+                Color32::WHITE,
             );
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 actions.locate = Some(msg.id);
@@ -496,19 +609,39 @@ pub(crate) fn media_cell(
     // the cell holds. The wash is
     // lighter than a list row's (it lies over imagery) and
     // crossfades on the shared factors.
+    let cell_label = match core::model::PreviewMedia::of(&msg.kind) {
+        Some(media) => format!("{}, {}", media.label(), msg.time),
+        None => msg.time.clone(),
+    };
+    info_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
+    if info_resp.has_focus() {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(t.radius.micro),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     let hov = cell_hov;
     let press = cell_press;
-    if press > 0.001 {
-        painter.rect_filled(
-            rect,
+    if cell_focused {
+        painter.rect_stroke(
+            rect.expand(2.0),
             CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 115.0) as u8),
+            Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
         );
-    } else if hov > 0.001 {
+    }
+    // One wash at the stronger of the two alphas, so a
+    // release crossfades back to the hover wash instead of
+    // snapping it in after the press decays.
+    let wash_a = (hov * 70.0).max(press * 115.0);
+    if wash_a > 0.5 {
         painter.rect_filled(
             rect,
             CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 70.0) as u8),
+            crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
         );
     }
 }
@@ -541,6 +674,10 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
         let url = url.as_str();
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        if !in_painted_window(rect, ui.clip_rect()) {
+            ui.add_space(SP_HALF);
+            continue;
+        }
         let hov = crate::anim::hover_factor(ui, ("gallery_link_row", msg.id), resp.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
@@ -570,24 +707,44 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             .map_or_else(|| link_host(url), str::to_owned);
         let left = rect.left() + 10.0;
         let budget = (rect.width() - 20.0).max(0.0);
-        let title = crate::widgets::ellipsize(ui, &title, crate::theme::medium(15.0), budget);
+        let raw_title = title.clone();
+        let title = crate::widgets::ellipsize(
+            ui,
+            &title,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,
             title,
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::profile::ROW_SIZE),
             rgb(t.text_primary),
         );
-        let url_text = crate::widgets::ellipsize(ui, url, egui::FontId::proportional(12.0), budget);
+        let url_text = crate::widgets::ellipsize(
+            ui,
+            url,
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
             url_text,
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.accent),
         );
+        let row_label = format!("{}, {}", raw_title, url);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, row_label.clone()));
+        if resp.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            let _ = open::that(url);
+            // The URL is sender-controlled (a link preview or
+            // message text), so it takes the same scheme
+            // allowlist as every other chat link instead of
+            // going straight to the system opener.
+            crate::bubble::open_external_target(url);
         }
         ui.add_space(SP_HALF);
     }
@@ -632,6 +789,10 @@ fn docs_rows(
         };
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        if !in_painted_window(rect, ui.clip_rect()) {
+            ui.add_space(SP_HALF);
+            continue;
+        }
         let hov = crate::anim::hover_factor(ui, ("gallery_doc_row", msg.id), resp.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
@@ -663,12 +824,25 @@ fn docs_rows(
         );
         let left = rect.left() + 38.0;
         let budget = (rect.width() - 48.0).max(0.0);
-        let name = crate::widgets::ellipsize(ui, name, crate::theme::medium(15.0), budget);
+        let fallback;
+        let name = if name.is_empty() {
+            fallback = crate::i18n::t("message.document");
+            &fallback
+        } else {
+            name
+        };
+        let raw_name = name.to_owned();
+        let name = crate::widgets::ellipsize(
+            ui,
+            name,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,
             name,
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::profile::ROW_SIZE),
             rgb(t.text_primary),
         );
         let day = msg.day_label();
@@ -685,11 +859,16 @@ fn docs_rows(
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
-            meta,
-            egui::FontId::proportional(12.0),
+            meta.clone(),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_secondary),
         );
-        resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
+        resp.clone().context_menu(|ui| item_context_menu(ui, t, msg, in_channel, actions));
+        let row_label = format!("{}, {}", raw_name, meta);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+        if resp.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.download = Some(msg.id);
         }
@@ -699,7 +878,18 @@ fn docs_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::gallery_menu_rows;
+    use super::{gallery_menu_rows, in_painted_window};
+    use eframe::egui::{Pos2, Rect, Vec2};
+
+    #[test]
+    fn painted_window_covers_one_cell_past_the_clip() {
+        let clip = Rect::from_min_size(Pos2::new(0.0, 100.0), Vec2::new(300.0, 400.0));
+        let cell = |y: f32| Rect::from_min_size(Pos2::new(0.0, y), Vec2::splat(90.0));
+        assert!(in_painted_window(cell(200.0), clip), "visible cell paints");
+        assert!(in_painted_window(cell(500.0), clip), "next row down is ready");
+        assert!(!in_painted_window(cell(700.0), clip), "far cells stay unresolved");
+        assert!(!in_painted_window(cell(-300.0), clip), "far cells above stay unresolved");
+    }
 
     #[test]
     fn gallery_menu_offers_message_actions_outside_channels() {

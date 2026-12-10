@@ -127,7 +127,11 @@ fn native_light_table_is_the_wds_palette() {
     assert_eq!(t.bg_chat, Rgb(0xF5, 0xF1, 0xEB));
     assert_eq!(t.text_primary, Rgb(0x0A, 0x0A, 0x0A));
     assert_eq!(t.text_secondary, Rgb(0x66, 0x66, 0x66));
-    assert_eq!(t.accent, Rgb(0x1D, 0xAA, 0x61));
+    // The accent is the WDS light accent stepped to AA
+    // depth for small text (see the constructor note);
+    // faint text is the family secondary grey-blue.
+    assert_eq!(t.accent, Rgb(0x16, 0x81, 0x4A));
+    assert_eq!(t.text_faint, Rgb(0x66, 0x77, 0x81));
     assert_eq!(t.chip_active, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_in, t.bg_panel);
@@ -190,23 +194,52 @@ fn retired_theme_names_degrade_to_dark() {
     assert_eq!(ThemeId::ALL, [ThemeId::Dark, ThemeId::Light, ThemeId::Auto]);
 }
 
-/// WCAG AA contract for every shipped theme: body text
-/// ≥ 4.5:1 on app/panel/bubble surfaces, secondary text
-/// ≥ 4.5:1, faint text ≥ 3:1 (large/secondary use), badge and
-/// system-chip text ≥ 4.5:1, accent ≥ 3:1 as a UI color.
+/// Contrast floors for every shipped theme. This is not a
+/// blanket WCAG AA pass: primary and secondary text hold
+/// ≥ 4.5:1 (AA for small text) on every surface they paint
+/// on (app, panel, chat, search, tiles, chip and both
+/// bubbles), badge and system-chip text hold ≥ 4.5:1,
+/// faint text holds ≥ 4.5:1 on the panel and incoming
+/// bubble, and the accent holds ≥ 4.5:1 on the panel, app
+/// ground and incoming bubble. The exceptions, pinned
+/// below AA rather than hidden by the test name, are faint
+/// text on the remaining tinted surfaces at a ≥ 3:1 floor
+/// and the accent on the chat ground, search, chip and
+/// outgoing bubble at a ≥ 4:1 floor; the accent on-color
+/// holds ≥ 4.5:1.
 #[test]
-fn shipped_themes_meet_wcag_aa() {
+fn shipped_themes_meet_contrast_floors() {
     for (name, t) in all_shipped_tokens() {
         let name = &name;
         let t = &t;
         for (label, fg, bg, min) in [
             ("text_primary on bg_app", t.text_primary, t.bg_app, 4.5),
             ("text_primary on bg_panel", t.text_primary, t.bg_panel, 4.5),
+            ("text_primary on bg_chat", t.text_primary, t.bg_chat, 4.5),
+            ("text_primary on bg_search", t.text_primary, t.bg_search, 4.5),
+            ("text_primary on chip_active", t.text_primary, t.chip_active, 4.5),
             ("text_primary on bubble_in", t.text_primary, t.bubble_in, 4.5),
             ("text_primary on bubble_out", t.text_primary, t.bubble_out, 4.5),
             ("text_secondary on bg_panel", t.text_secondary, t.bg_panel, 4.5),
             ("text_secondary on bg_app", t.text_secondary, t.bg_app, 4.5),
+            ("text_secondary on bg_chat", t.text_secondary, t.bg_chat, 4.5),
+            ("text_secondary on bg_panel_alt", t.text_secondary, t.bg_panel_alt, 4.5),
+            ("text_secondary on bg_search", t.text_secondary, t.bg_search, 4.5),
+            ("text_secondary on bg_tile", t.text_secondary, t.bg_tile, 4.5),
+            ("text_secondary on bg_tile_alt", t.text_secondary, t.bg_tile_alt, 4.5),
+            ("text_secondary on chip_active", t.text_secondary, t.chip_active, 4.5),
+            ("text_secondary on bubble_in", t.text_secondary, t.bubble_in, 4.5),
+            ("text_secondary on bubble_out", t.text_secondary, t.bubble_out, 4.5),
+            ("text_faint on bg_panel", t.text_faint, t.bg_panel, 4.5),
+            ("text_faint on bubble_in", t.text_faint, t.bubble_in, 4.5),
             ("text_faint on bg_app", t.text_faint, t.bg_app, 3.0),
+            ("text_faint on bg_chat", t.text_faint, t.bg_chat, 3.0),
+            ("text_faint on bg_panel_alt", t.text_faint, t.bg_panel_alt, 3.0),
+            ("text_faint on bg_search", t.text_faint, t.bg_search, 3.0),
+            ("text_faint on bg_tile", t.text_faint, t.bg_tile, 3.0),
+            ("text_faint on bg_tile_alt", t.text_faint, t.bg_tile_alt, 3.0),
+            ("text_faint on chip_active", t.text_faint, t.chip_active, 3.0),
+            ("text_faint on bubble_out", t.text_faint, t.bubble_out, 3.0),
             ("badge_text on badge_bg", t.badge_text, t.badge_bg, 4.5),
             ("system_text on system_chip", t.system_text, t.system_chip, 4.5),
             (
@@ -216,7 +249,27 @@ fn shipped_themes_meet_wcag_aa() {
                 4.5,
             ),
             ("notice_system_text on notice_system", t.notice_system_text, t.notice_system, 4.5),
-            ("accent on bg_panel", t.accent, t.bg_panel, 3.0),
+            ("accent on bg_panel", t.accent, t.bg_panel, 4.5),
+            ("accent on bg_app", t.accent, t.bg_app, 4.5),
+            ("accent on bubble_in", t.accent, t.bubble_in, 4.5),
+            ("accent on bg_chat", t.accent, t.bg_chat, 4.0),
+            ("accent on bg_search", t.accent, t.bg_search, 4.0),
+            ("accent on chip_active", t.accent, t.chip_active, 4.0),
+            ("accent on bubble_out", t.accent, t.bubble_out, 4.0),
+            // Measured 9 Dec 2026 (dark / light): danger
+            // on panel 5.55 / 4.61; the selected nav glyph
+            // on its chip pill 12.12 / 4.53. The read tick
+            // is a UI glyph, held to the 3:1 floor:
+            // 4.59 / 3.62 on the outgoing bubble.
+            ("danger on bg_panel", t.danger, t.bg_panel, 4.5),
+            ("on_accent on accent", t.on_accent(), t.accent, 4.5),
+            ("on_danger on danger", t.on_danger(), t.danger, 4.5),
+            ("nav_selected_glyph on chip_active", t.nav_selected_glyph, t.chip_active, 4.5),
+            ("tick_read on bubble_out", t.tick_read, t.bubble_out, 3.0),
+            ("focus_ring on bg_panel", t.focus_ring(), t.bg_panel, 3.5),
+            ("focus_ring on bg_app", t.focus_ring(), t.bg_app, 3.5),
+            ("focus_ring on bg_search", t.focus_ring(), t.bg_search, 3.5),
+            ("focus_ring on chip_active", t.focus_ring(), t.chip_active, 3.5),
         ] {
             let ratio = contrast_ratio(fg, bg);
             assert!(ratio >= min, "{name}: {label} is {ratio:.2}:1, needs {min}:1");
@@ -281,10 +334,47 @@ fn state_steps_and_raised_edge_move_visibly() {
     }
 }
 
+/// The active surface wash composites to the measured native
+/// values on the shipped schemes: the dark rail disc and the
+/// dark selected row, and the light wash over the white panel
+/// and the warm rail rung.
+#[test]
+fn active_surface_step_lands_on_the_native_values() {
+    let dark = Tokens::dark();
+    assert_eq!(
+        active_surface_step(dark.bg_app, dark.text_primary),
+        Rgb(0x34, 0x35, 0x35),
+        "dark rail disc over the rail rung"
+    );
+    assert_eq!(
+        active_surface_step(dark.bg_panel, dark.text_primary),
+        Rgb(0x2D, 0x2E, 0x2E),
+        "dark selected row over the panel"
+    );
+    let light = Tokens::light();
+    assert_eq!(
+        active_surface_step(light.bg_panel, light.text_primary),
+        Rgb(0xF6, 0xF5, 0xF4),
+        "light selected row over the white panel"
+    );
+    assert_eq!(
+        active_surface_step(light.bg_app, light.text_primary),
+        Rgb(0xEF, 0xED, 0xEA),
+        "light rail disc over the warm rail rung"
+    );
+}
+
 #[test]
 fn adjust_is_identity_at_defaults() {
     let t = Tokens::dark();
     assert_eq!(t.adjust(1.0, 1.0), t);
+}
+
+#[test]
+fn adjust_ignores_nan_control_values() {
+    let t = Tokens::dark();
+    assert_eq!(t.adjust(f32::NAN, f32::NAN), t);
+    assert_eq!(mix(Rgb(10, 20, 30), Rgb(200, 210, 220), f32::NAN), Rgb(10, 20, 30));
 }
 
 #[test]
@@ -393,5 +483,175 @@ fn dark_floor_is_a_soft_gray() {
         relative_luminance(t.bg_chat) > 0.0031,
         "dark chat floor luminance too close to black: {}",
         relative_luminance(t.bg_chat)
+    );
+}
+
+/// The shipped schemes' text pairs clear their floors in
+/// both schemes: primary and secondary text and the danger
+/// tone at the AA 4.5:1 floor on every resting surface,
+/// the on-fill inks at 4.5:1 on their fills, and the
+/// deemphasized family (faint text, the accent as a glyph
+/// tone, the read tick on the outgoing bubble) at the
+/// 3:1 floor native itself paints them at. A palette edit
+/// that drops any pair under its floor fails here instead
+/// of shipping an illegible scheme.
+#[test]
+fn shipped_text_pairs_clear_their_contrast_floors() {
+    for t in [Tokens::dark(), Tokens::light()] {
+        for surface in [t.bg_panel, t.bg_app, t.bg_chat, t.bg_panel_alt] {
+            for ink in [t.text_primary, t.text_secondary] {
+                assert!(
+                    contrast_ratio(ink, surface) >= 4.5,
+                    "ink {ink:?} on {surface:?}: {:.2}",
+                    contrast_ratio(ink, surface)
+                );
+            }
+        }
+        assert!(contrast_ratio(t.danger, t.bg_panel) >= 4.5);
+        assert!(contrast_ratio(t.on_accent(), t.accent) >= 4.5);
+        assert!(contrast_ratio(t.on_danger(), t.danger) >= 4.5);
+        assert!(contrast_ratio(t.badge_text, t.badge_bg) >= 4.5);
+        assert!(contrast_ratio(t.text_faint, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.accent, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.tick_read, t.bubble_out) >= 3.0);
+        // The tinted severity inks clear AA on their tints
+        // in both schemes once stepped.
+        for (tone, share) in [(t.warning, 0.28), (t.danger, 0.24)] {
+            let fill = mix(t.bg_panel_alt, tone, share);
+            let ink = contrast_stepped(tone, fill, t.text_primary);
+            assert!(
+                contrast_ratio(ink, fill) >= 4.5,
+                "stepped {tone:?} on {fill:?}: {:.2}",
+                contrast_ratio(ink, fill)
+            );
+        }
+    }
+}
+
+#[test]
+fn dark_on_accent_is_the_wds_content_on_accent_tone() {
+    // --WDS-content-on-accent on the dark scheme is #0A1014,
+    // not pure black; the badge wears the accent, so its text
+    // carries the same tone.
+    let dark = Tokens::native_dark();
+    assert_eq!(dark.on_accent(), Rgb(0x0A, 0x10, 0x14));
+    assert_eq!(dark.badge_text, Rgb(0x0A, 0x10, 0x14));
+    // A custom accent keeps the computed on-color.
+    let mut custom = dark;
+    custom.accent = Rgb(0x53, 0xBD, 0xEB);
+    assert_eq!(custom.on_accent(), on_color(custom.accent));
+}
+
+#[test]
+fn blend_endpoints_are_exact_and_the_midpoint_switches() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(dark.blend(&light, 0.0), dark);
+    assert_eq!(dark.blend(&light, 1.0), light);
+    // Out-of-range progress clamps to the endpoints.
+    assert_eq!(dark.blend(&light, -3.0), dark);
+    assert_eq!(dark.blend(&light, 7.0), light);
+    // Blending a scheme with itself is the identity at any
+    // progress, and the non-color fields switch halfway.
+    assert_eq!(dark.blend(&dark, 0.37), dark);
+    let dark_glow = dark.with_glow(true);
+    let light_no_glow = light.with_glow(false);
+    assert!(dark_glow.blend(&light_no_glow, 0.49).glow);
+    assert!(!dark_glow.blend(&light_no_glow, 0.5).glow);
+}
+
+#[test]
+fn non_finite_theme_inputs_rest_at_the_start_scheme() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(mix(dark.accent, light.accent, f32::NAN), dark.accent);
+    assert_eq!(mix(dark.accent, light.accent, f32::INFINITY), light.accent);
+    assert_eq!(mix(dark.accent, light.accent, f32::NEG_INFINITY), dark.accent);
+    assert_eq!(dark.blend(&light, f32::NAN), dark);
+    assert_eq!(dark.adjust(f32::NAN, f32::NAN), dark);
+    assert_eq!(dark.adjust(f32::NAN, 1.0), dark);
+    assert_eq!(dark.adjust(1.0, f32::NAN), dark);
+    // Infinite factors clamp like any out-of-range factor.
+    assert_eq!(dark.adjust(f32::INFINITY, f32::INFINITY), dark.adjust(1.5, 1.2));
+    assert_eq!(dark.adjust(f32::NEG_INFINITY, f32::NEG_INFINITY), dark.adjust(0.0, 0.8));
+}
+
+#[test]
+fn mix_is_monotonic_and_symmetric() {
+    let a = Rgb(10, 200, 30);
+    let b = Rgb(250, 20, 90);
+    let mut prev = mix(a, b, 0.0);
+    for step in 1..=20 {
+        let t = step as f32 / 20.0;
+        let current = mix(a, b, t);
+        // Each channel moves toward its target, never past
+        // it and never backwards.
+        assert!(prev.0 <= current.0 && current.0 <= b.0, "red at {t}");
+        assert!(prev.1 >= current.1 && current.1 >= b.1, "green at {t}");
+        assert!(prev.2 <= current.2 && current.2 <= b.2, "blue at {t}");
+        assert_eq!(mix(a, b, t), mix(b, a, 1.0 - t), "symmetry at {t}");
+        prev = current;
+    }
+    assert_eq!(prev, b);
+}
+
+#[test]
+fn on_color_always_clears_aa_against_any_fill() {
+    // The documented guarantee: the better of black and
+    // white clears 4.5:1 against every possible fill.
+    for r in (0..=255).step_by(17) {
+        for g in (0..=255).step_by(17) {
+            for b in (0..=255).step_by(17) {
+                let fill = Rgb(r, g, b);
+                let ratio = contrast_ratio(on_color(fill), fill);
+                assert!(ratio >= 4.5, "{fill:?} ratio {ratio}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mix_clamps_and_tolerates_non_finite_proportions() {
+    let a = Rgb(10, 20, 30);
+    let b = Rgb(110, 120, 130);
+    assert_eq!(mix(a, b, 0.0), a);
+    assert_eq!(mix(a, b, 1.0), b);
+    assert_eq!(mix(a, b, 0.5), Rgb(60, 70, 80));
+    assert_eq!(mix(a, b, -1.0), a, "below range clamps to the start");
+    assert_eq!(mix(a, b, 2.0), b, "above range clamps to the end");
+    assert_eq!(mix(a, b, f32::NAN), a, "NaN is no movement, not black");
+    assert_eq!(mix(a, b, f32::INFINITY), b);
+    assert_eq!(mix(a, b, f32::NEG_INFINITY), a);
+}
+
+#[test]
+fn blend_endpoints_and_midpoint_switch() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(dark.blend(&light, 0.0).bg_app, dark.bg_app);
+    assert_eq!(dark.blend(&light, 1.0).bg_app, light.bg_app);
+    assert_eq!(dark.blend(&light, f32::NAN).bg_app, dark.bg_app);
+    // The non-color fields switch at the midpoint.
+    let mut a = Tokens::dark();
+    a.glow = false;
+    let mut b = Tokens::dark();
+    b.glow = true;
+    assert!(!a.blend(&b, 0.49).glow);
+    assert!(a.blend(&b, 0.5).glow);
+}
+
+/// The dark accent already clears every ring surface, so
+/// the focus ring is the accent itself there; the light
+/// ring rests at its accent or steps darker toward the
+/// ink, never toward the paper (the contrast table above
+/// pins the 3.5:1 floor itself).
+#[test]
+fn focus_ring_keeps_the_dark_accent_and_never_lightens_the_light_one() {
+    let dark = Tokens::dark();
+    assert_eq!(dark.focus_ring(), dark.accent);
+    let light = Tokens::light();
+    assert!(
+        relative_luminance(light.focus_ring()) <= relative_luminance(light.accent),
+        "the light ring must not step toward the paper"
     );
 }

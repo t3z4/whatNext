@@ -73,6 +73,39 @@ fn channel_chats_live_only_in_the_channels_filter() {
 }
 
 #[test]
+fn channels_have_unread_answers_only_for_live_unread_channels() {
+    let mut chats = demo_chats();
+    for chat in &mut chats {
+        chat.unread = 0;
+    }
+    assert!(!channels_have_unread(&chats));
+    // An unread direct chat never lights the channel signal.
+    let dm = chats.iter_mut().find(|c| c.kind == ChatKind::Dm).unwrap();
+    dm.unread = 3;
+    assert!(!channels_have_unread(&chats));
+    // A live channel with unread posts does.
+    let channel = chats.iter_mut().find(|c| c.kind != ChatKind::Dm).unwrap();
+    channel.kind = ChatKind::Channel;
+    channel.unread = 2;
+    channel.muted = false;
+    channel.archived = false;
+    channel.locked = false;
+    assert!(channels_have_unread(&chats));
+    // Muted, archived and locked channels stay quiet: the
+    // user has already put each of those out of the way.
+    for quiet in ["muted", "archived", "locked"] {
+        let mut chats = chats.clone();
+        let channel = chats.iter_mut().find(|c| c.kind == ChatKind::Channel).unwrap();
+        match quiet {
+            "muted" => channel.muted = true,
+            "archived" => channel.archived = true,
+            _ => channel.locked = true,
+        }
+        assert!(!channels_have_unread(&chats), "{quiet} channel must stay quiet");
+    }
+}
+
+#[test]
 fn locked_chats_live_only_in_the_locked_filter() {
     let mut chats = demo_chats();
     let target = chats.iter_mut().find(|c| !c.archived).unwrap();
@@ -215,6 +248,24 @@ fn search_matches_title_preview_and_sender() {
     assert!(filter_chats(&chats, ChatFilter::All, "no-such-chat").is_empty());
 }
 
+#[test]
+fn search_matches_words_in_any_order_across_fields() {
+    let chats = demo_chats();
+    // Word order does not matter inside the title.
+    let found = filter_chats(&chats, ChatFilter::All, "johnson mike");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Mike Johnson");
+    // One word from the title, one from the preview.
+    let found = filter_chats(&chats, ChatFilter::All, "handover sarah");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Sarah Miller");
+    // Every word must land somewhere: a word no field
+    // carries keeps the chat out.
+    assert!(filter_chats(&chats, ChatFilter::All, "mike yoga").is_empty());
+    // Extra spacing between words changes nothing.
+    assert_eq!(filter_chats(&chats, ChatFilter::All, "  mike   johnson ").len(), 1);
+}
+
 /// A title query on the plain list finds archived chats
 /// (PR #233 follow-up, CodeRabbit 6203168273): the Archived
 /// panel carries no search control, matching native, so the
@@ -323,6 +374,44 @@ fn archived_unread_count_only_counts_archived_with_unread() {
         }
     }
     assert_eq!(archived_unread_count(&chats), 1);
+}
+
+#[test]
+fn archived_unread_count_hides_locked_chats() {
+    let mut chats = demo_chats();
+    for c in &mut chats {
+        c.archived = false;
+        c.locked = false;
+        c.unread = 0;
+    }
+    chats[0].archived = true;
+    chats[0].unread = 3;
+    chats[1].archived = true;
+    chats[1].locked = true;
+    chats[1].unread = 5;
+    assert_eq!(archived_unread_count(&chats), 1);
+}
+
+#[test]
+fn starred_sort_ignores_impossible_day_and_clock_labels() {
+    let mut chats = demo_chats();
+    chats.truncate(1);
+    let mut impossible = crate::model::Message::theirs(1, "Ana", "x", "99:99");
+    impossible.starred = true;
+    impossible.day = "31 February 2026".to_owned();
+    let mut leap = crate::model::Message::theirs(2, "Ana", "y", "00:01");
+    leap.starred = true;
+    leap.day = "29 February 2024".to_owned();
+    let mut not_leap = crate::model::Message::theirs(3, "Ana", "z", "23:59");
+    not_leap.starred = true;
+    not_leap.day = "29 February 2026".to_owned();
+    chats[0].messages = vec![impossible, not_leap, leap];
+    let starred = starred_messages(&chats);
+    // The one real date ranks first; impossible labels sort
+    // as the oldest day instead of a neighbouring real date.
+    assert_eq!(starred[0].2.id, 2);
+    assert_eq!(message_day_ordinal(&chats[0].messages[0], 20_000), None);
+    assert!(message_day_ordinal(&chats[0].messages[2], 20_000).is_some());
 }
 
 #[test]
@@ -501,4 +590,161 @@ fn phantom_dm_rows_are_hidden_from_the_list() {
     group.kind = ChatKind::Group;
     assert!(ChatFilter::All.matches(&group));
     assert!(ChatFilter::Groups.matches(&group));
+}
+
+/// The whole filter matrix at once: every combination of
+/// kind, archived, locked, pinned, favorite, and unread
+/// must land in exactly the folders the rules state, with
+/// no combination leaking into a list it does not belong
+/// to or vanishing from its state folder.
+#[test]
+fn every_chat_state_lands_in_exactly_its_folders() {
+    let base = demo_chats().into_iter().find(|c| c.kind == ChatKind::Dm).unwrap();
+    let mut chats = Vec::new();
+    let mut id = 0u64;
+    for kind in [ChatKind::Dm, ChatKind::Group, ChatKind::Channel] {
+        for archived in [false, true] {
+            for locked in [false, true] {
+                for pinned in [false, true] {
+                    for favorite in [false, true] {
+                        for unread in [0u32, 3] {
+                            id += 1;
+                            let mut chat = base.clone();
+                            chat.id = id;
+                            chat.kind = kind;
+                            chat.archived = archived;
+                            chat.locked = locked;
+                            chat.pinned = pinned;
+                            chat.favorite = favorite;
+                            chat.unread = unread;
+                            chat.preview = "halo".to_owned();
+                            chat.meta_ai = false;
+                            chats.push(chat);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(chats.len(), 96);
+    for chat in &chats {
+        let state = format!(
+            "{:?} archived={} locked={} pinned={} favorite={} unread={}",
+            chat.kind, chat.archived, chat.locked, chat.pinned, chat.favorite, chat.unread
+        );
+        // The state folders are exact.
+        assert_eq!(ChatFilter::Locked.matches(chat), chat.locked, "{state}");
+        assert_eq!(ChatFilter::Archived.matches(chat), chat.archived && !chat.locked, "{state}");
+        // No ordinary list ever shows a locked or archived
+        // chat, whatever its other fields say.
+        for filter in [
+            ChatFilter::All,
+            ChatFilter::Unread,
+            ChatFilter::Private,
+            ChatFilter::Favorites,
+            ChatFilter::Groups,
+            ChatFilter::Channels,
+        ] {
+            if chat.locked || chat.archived {
+                assert!(!filter.matches(chat), "{filter:?} leaked {state}");
+            }
+        }
+        if !chat.locked && !chat.archived {
+            assert_eq!(
+                ChatFilter::Channels.matches(chat),
+                chat.kind == ChatKind::Channel,
+                "{state}"
+            );
+            if chat.kind != ChatKind::Channel {
+                assert!(ChatFilter::All.matches(chat), "{state}");
+                assert_eq!(ChatFilter::Unread.matches(chat), chat.unread > 0, "{state}");
+                assert_eq!(ChatFilter::Private.matches(chat), chat.kind == ChatKind::Dm, "{state}");
+                assert_eq!(
+                    ChatFilter::Groups.matches(chat),
+                    chat.kind == ChatKind::Group,
+                    "{state}"
+                );
+                assert_eq!(ChatFilter::Favorites.matches(chat), chat.favorite, "{state}");
+            }
+        }
+    }
+    // The badge counts agree with the same matrix.
+    assert_eq!(locked_count(&chats), 48);
+    // Archived and locked belongs to the locked folder, so
+    // its unread state stays out of the archived badge.
+    assert_eq!(archived_unread_count(&chats), 12);
+    let expected_unread: u32 =
+        chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
+    assert_eq!(total_unread(&chats), expected_unread);
+    // A plain-list search over the matrix finds archived
+    // chats by title but never locked chats or channels.
+    let found = filter_chats(&chats, ChatFilter::All, "halo");
+    assert!(found.iter().all(|c| !c.locked && c.kind != ChatKind::Channel));
+    assert!(found.iter().any(|c| c.archived), "archived chats are findable");
+    let unsearched = filter_chats(&chats, ChatFilter::All, "");
+    assert!(unsearched.iter().all(|c| !c.archived && !c.locked));
+    // Pinned chats lead, in their original relative order.
+    let pinned_ids: Vec<u64> = found.iter().filter(|c| c.pinned).map(|c| c.id).collect();
+    let lead_ids: Vec<u64> = found.iter().take(pinned_ids.len()).map(|c| c.id).collect();
+    assert_eq!(lead_ids, pinned_ids);
+}
+
+#[test]
+fn count_formatting_holds_at_every_boundary() {
+    for (count, expected) in [
+        (0u64, "0"),
+        (9, "9"),
+        (999, "999"),
+        (1_000, "1K+"),
+        (1_999, "1K+"),
+        (999_999, "999K+"),
+        (1_000_000, "1M+"),
+        (12_345_678, "12M+"),
+    ] {
+        assert_eq!(format_count(count), expected, "{count}");
+    }
+    assert!(format_count(u64::MAX).ends_with("M+"));
+}
+
+#[test]
+fn day_labels_must_name_a_real_day() {
+    use crate::model::Message;
+    let today = civil_day_ordinal(2026, 11, 23);
+    let ordinal = |day: &str| {
+        let mut m = Message::theirs(1, "Ana", "x", "10:00");
+        m.day = day.to_owned();
+        message_day_ordinal(&m, today)
+    };
+    assert_eq!(ordinal("20 November 2026"), Some(civil_day_ordinal(2026, 11, 20)));
+    assert_eq!(ordinal("Yesterday"), Some(today - 1));
+    // An empty label is the model's spelling of today.
+    assert_eq!(ordinal(""), Some(today));
+    for bad in [
+        "32 November 2026",
+        "0 November 2026",
+        "20 November 0",
+        "20 November 10000",
+        "20 November 2026 extra",
+        "20 Nov 2026",
+        "November 20 2026",
+    ] {
+        assert_eq!(ordinal(bad), None, "{bad:?} names no day");
+    }
+}
+
+#[test]
+fn starred_sort_ignores_impossible_clocks() {
+    use crate::model::Message;
+    // A malformed clock sorts as minute zero of its day, so
+    // it can never outrank a real late-evening message.
+    let mut bad = Message::theirs(1, "Ana", "bad clock", "99:99");
+    bad.day = "Today".to_owned();
+    bad.starred = true;
+    let mut late = Message::theirs(2, "Ana", "late", "23:59");
+    late.day = "Today".to_owned();
+    late.starred = true;
+    let messages = [bad, late];
+    let out = starred_in_messages(&messages);
+    assert_eq!(out[0].body, "late");
+    assert_eq!(out[1].body, "bad clock");
 }

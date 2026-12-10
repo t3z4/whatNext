@@ -3,9 +3,10 @@
 
 use super::*;
 use crate::theme::rgb;
+use crate::tokens::{bubble, TEXT_CAPTION, TEXT_MICRO};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Vec2};
 
 /// The most carousel cards a bubble paints, and the most
 /// buttons one card paints: every card and button the payload
@@ -16,8 +17,17 @@ pub(super) const CAROUSEL_MAX_CARDS: usize = 10;
 pub(super) const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
 pub(super) const CAROUSEL_CARDS_PER_ROW: usize = 2;
 
+/// One carousel card's width inside a bubble inner width:
+/// the native 150 pt card while two of them plus their gap
+/// fit, yielding together when a raised render scale leaves
+/// a narrower pane, so the second card never paints past
+/// the bubble's edge.
+pub(super) fn carousel_card_w(inner_w: f32) -> f32 {
+    ((inner_w - 8.0) / 2.0).clamp(0.0, 150.0)
+}
+
 /// The carousel cards' uniform height: the tallest card's
-/// content at the cards' fixed text width (title, body and
+/// content at the cards' text width (title, body and
 /// the button block), floored at the 118 px the cards have
 /// always taken so short content keeps its exact geometry.
 /// The heights come from real galleys: the fixed height let
@@ -28,6 +38,7 @@ pub(super) fn carousel_card_h(
     cards: &[core::model::CarouselCard],
     text_color: Color32,
     secondary: Color32,
+    text_w: f32,
 ) -> f32 {
     let mut block_max = 0.0_f32;
     for card in cards.iter().take(CAROUSEL_MAX_CARDS) {
@@ -39,12 +50,16 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(12.0), text_color, 134.0).size().y
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, text_w)
+                .size()
+                .y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(12.0), secondary, 134.0).size().y
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, text_w)
+                .size()
+                .y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -160,6 +175,23 @@ pub(crate) fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
             }
         }
         _ => (140.0, 140.0),
+    }
+}
+
+/// [`sticker_dims`] capped to the bubble's inner width: a
+/// raised render scale can leave a pane narrower than the
+/// sticker's 160 pt longest side, and the artwork scales
+/// down with its aspect kept instead of painting past the
+/// stream edge. Measure and paint share this so the
+/// reserved height is the painted height.
+pub(crate) fn sticker_dims_capped(aspect: Option<f32>, max_w: f32) -> (f32, f32) {
+    let (w, h) = sticker_dims(aspect);
+    if w <= max_w {
+        (w, h)
+    } else if max_w <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        (max_w, h * max_w / w)
     }
 }
 
@@ -420,12 +452,23 @@ pub(super) fn doc_sub_line(
     view_once: bool,
     opened: bool,
 ) -> String {
-    let mut line = if size_bytes > 0 { human_size(size_bytes) } else { "Document".to_owned() };
+    let mut line =
+        if size_bytes > 0 { human_size(size_bytes) } else { crate::i18n::t("attach.document") };
     if let Some(pages) = page_count {
-        line.push_str(&format!(" · {pages} pages"));
+        if pages == 1 {
+            line.push_str(&format!(" · {}", crate::i18n::t("message.page_one")));
+        } else {
+            line.push_str(&format!(
+                " · {}",
+                crate::i18n::tf("message.pages", "count", &pages.to_string())
+            ));
+        }
     }
     if view_once {
-        line.push_str(if opened { " · Opened" } else { " · View once" });
+        line.push_str(&format!(
+            " · {}",
+            crate::i18n::t(if opened { "message.opened" } else { "view_once.label" })
+        ));
     }
     line
 }
@@ -440,7 +483,8 @@ pub(super) fn paint_tile_badge(
     label: &str,
     t: Tokens,
 ) {
-    let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
+    let _ = t;
+    let g = layout_text(ui, label, FontId::proportional(TEXT_MICRO), Color32::WHITE, 80.0);
     // Clamp the chip inside the tile it rides: on an
     // ultra-wide video's short strip the fixed 20 px anchor
     // put the badge's bottom past the tile .
@@ -451,11 +495,15 @@ pub(super) fn paint_tile_badge(
         Pos2::new(tile.left() + 6.0, tile.top() + offset),
         Vec2::new(g.size().x + 10.0, chip_h),
     );
-    painter.rect_filled(chip, CornerRadius::same(crate::theme::RADIUS_TINY), rgb(t.bg_panel_alt));
+    painter.rect_filled(
+        chip,
+        CornerRadius::same(crate::theme::RADIUS_TINY),
+        crate::tokens::media::DISC_SCRIM_STRONG,
+    );
     painter.galley(
         Pos2::new(chip.left() + 5.0, chip.top() + (chip_h - g.size().y) / 2.0),
         g,
-        rgb(t.text_primary),
+        Color32::WHITE,
     );
 }
 
@@ -494,7 +542,12 @@ pub(super) fn paint_view_once_row(
     label: &str,
     opened: bool,
 ) {
-    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
+    // The thumbnail yields to a bubble narrower than
+    // itself (a raised render scale on the minimum
+    // window); the label column only stands while it has
+    // room beside the thumbnail.
+    let thumb_side = VIEW_ONCE_THUMB.min(inner_w.max(0.0));
+    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(thumb_side));
     painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
     if let Some(tex) = tex {
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
@@ -515,8 +568,11 @@ pub(super) fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
+    if inner_w <= thumb_side + 30.0 {
+        return;
+    }
     let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
-    let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
+    let center = Pos2::new(x + thumb_side + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
         crate::icons::Icon::LooksOne,
@@ -526,14 +582,20 @@ pub(super) fn paint_view_once_row(
         icon_color,
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
-    let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
+    let text_x = x + thumb_side + 30.0;
+    let g = layout_text(
+        ui,
+        label,
+        FontId::proportional(bubble::BODY_SIZE),
+        label_color,
+        (inner_w - (text_x - x)).max(0.0),
+    );
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
             ui,
-            "View once",
-            FontId::proportional(10.0),
+            &crate::i18n::t("view_once.label"),
+            FontId::proportional(TEXT_MICRO),
             rgb(t.text_faint),
             inner_w - (text_x - x),
         );
@@ -552,7 +614,7 @@ pub(super) fn view_once_special_size(ui: &egui::Ui, sentence: &str, wrap: f32) -
     let g = layout_text(
         ui,
         sentence,
-        FontId::proportional(15.0),
+        FontId::proportional(bubble::BODY_SIZE),
         Color32::WHITE,
         (wrap - 34.0).max(40.0),
     );
@@ -582,8 +644,13 @@ pub(super) fn paint_view_once_special_row(
         accent,
     );
     let color = rgb(t.text_primary);
-    let g =
-        layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
+    let g = layout_text(
+        ui,
+        sentence,
+        FontId::proportional(bubble::BODY_SIZE),
+        color,
+        (inner_w - 34.0).max(40.0),
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
@@ -608,8 +675,27 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("message.opened"),
+        FontId::proportional(bubble::BODY_SIZE),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
+}
+
+/// A document or audio card's display name: the file's own
+/// name when the payload carried one, else the localized
+/// kind label (`fallback_key`). The model keeps an unnamed
+/// file's name empty so the label follows the interface
+/// language instead of the language at conversion time.
+pub(super) fn card_display_name(name: &str, fallback_key: &str) -> String {
+    if name.is_empty() {
+        crate::i18n::t(fallback_key)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// An audio file card's sub-line: its duration and honest
@@ -624,7 +710,7 @@ pub(super) fn audio_sub_line(secs: u32, size_bytes: u64) -> String {
         parts.push(human_size(size_bytes));
     }
     if parts.is_empty() {
-        "Audio file".to_owned()
+        crate::i18n::t("message.audio_file")
     } else {
         parts.join(" · ")
     }
@@ -654,14 +740,16 @@ pub(super) fn doc_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// ("1.2 MB").
 /// A byte count the way file cards state it: bytes under
 /// 1 KiB (a small file is never "0 KB"), KiB below 1 MiB,
-/// then MiB with one decimal.
+/// then MiB and GiB with one decimal.
 pub(super) fn human_size(size_bytes: u64) -> String {
     if size_bytes < 1024 {
         format!("{size_bytes} B")
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", size_bytes / 1024)
-    } else {
+    } else if size_bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -700,213 +788,4 @@ pub(super) fn album_grid_capped(avail_w: f32, cap: f32) -> (Vec2, f32) {
     let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
     let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
     (Vec2::new(tile_w, tile_h), grid_w)
-}
-
-/// Paints an album: consecutive photos/videos from one sender as a
-/// single grid card, WhatsApp-style. Every shown tile opens its own
-/// photo in the viewer; the first caption rides under the grid.
-/// Reactions stay per message: the stream still draws the strips
-/// for each item after the card.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn message_album(
-    ui: &mut egui::Ui,
-    items: &[Message],
-    t: Tokens,
-    textures: &crate::extras::TextureCache<u64>,
-    video_textures: &crate::extras::TextureCache<u64>,
-    demo: Option<egui::TextureId>,
-    group_first: bool,
-    channel_post: bool,
-) -> Vec<BubbleAction> {
-    let mut actions = Vec::new();
-    let mine = items.first().is_some_and(|m| m.is_mine());
-    let shown = items.len().min(ALBUM_MAX_TILES);
-    let rows = shown.div_ceil(2);
-    // The grid is capped like any other bubble and hangs on
-    // the sender's side of the stream: an outgoing album hugs
-    // the right, an incoming one the left, the same two-sided
-    // shape the bubbles keep (see message_bubble's layout).
-    let stream_w = ui.available_width();
-    let (tile, grid_w) = if channel_post {
-        album_grid_capped(stream_w, super::CHANNEL_POST_MAX_W)
-    } else {
-        album_grid(stream_w)
-    };
-    let grid_h = rows as f32 * tile.y + (rows.saturating_sub(1)) as f32 * ALBUM_GAP;
-    let caption = items.iter().find_map(|m| match &m.kind {
-        MessageKind::Image { caption, .. } if !caption.is_empty() => Some((m.id, caption.clone())),
-        _ => None,
-    });
-    let caption_galley = caption.as_ref().map(|(_, c)| {
-        layout_text(
-            ui,
-            c,
-            eframe::egui::FontId::proportional(15.0),
-            rgb(t.text_primary),
-            grid_w - ALBUM_CAPTION_INSET * 2.0,
-        )
-    });
-    let card_h = grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0);
-    let align_layout = if channel_post {
-        Layout::left_to_right(Align::Min)
-    } else if mine {
-        Layout::right_to_left(Align::Min)
-    } else {
-        Layout::left_to_right(Align::Min)
-    };
-    let mut card = Rect::NOTHING;
-    ui.with_layout(align_layout, |ui| {
-        if channel_post {
-            ui.add_space(((stream_w - grid_w) / 2.0).max(0.0));
-        }
-        let (alloc, _) = ui.allocate_exact_size(Vec2::new(grid_w, card_h), egui::Sense::hover());
-        card = alloc;
-    });
-    let painter = ui.painter();
-    let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
-    let bubble_color = rgb(bubble_fill);
-    // An album card is a bubble, so it wears the same thin
-    // bottom edge as every other bubble, under its fill.
-    painter.add(
-        crate::theme::bubble_shadow(t)
-            .as_shape(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS)),
-    );
-    painter.rect_filled(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS), bubble_color);
-    // An album card is a bubble: when it opens its sender run
-    // it carries the same tail, at the same corner, as a
-    // single-message bubble.
-    if group_first && !channel_post {
-        paint_bubble_tail(painter, card, mine, bubble_color);
-    }
-    for (i, item) in items.iter().take(shown).enumerate() {
-        let row = (i / 2) as f32;
-        let col = (i % 2) as f32;
-        let rect = eframe::egui::Rect::from_min_size(
-            Pos2::new(
-                card.left() + col * (tile.x + ALBUM_GAP),
-                card.top() + row * (tile.y + ALBUM_GAP),
-            ),
-            tile,
-        );
-        // The tile's outer corners follow the bubble radius
-        // where the tile meets the card's own corner; inner
-        // corners take the micro step. A caption below the
-        // grid means the bottom tiles meet no card corner.
-        let last_row = (shown - 1) / 2;
-        let outer = BUBBLE_RADIUS;
-        let inner = t.radius.micro;
-        let tile_radius = CornerRadius {
-            nw: if i == 0 { outer } else { inner },
-            ne: if col == 1.0 || shown == 1 { outer } else { inner },
-            se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
-                outer
-            } else {
-                inner
-            },
-            sw: if caption.is_none() && i / 2 == last_row && col == 0.0 { outer } else { inner },
-        };
-        // A video cell paints its own thumbnail or the neutral
-        // placeholder: the demo photo and the photo texture cache
-        // belong to photos, and a video must never borrow them.
-        // A real texture paints cover-cropped from its own
-        // aspect, never stretched into the cell's shape.
-        let tex = if matches!(item.kind, MessageKind::Video { .. }) {
-            video_textures.get(&item.id).map(|h| (h.id(), h.size_vec2()))
-        } else {
-            textures
-                .get(&item.id)
-                .map(|h| (h.id(), h.size_vec2()))
-                .or_else(|| demo.map(|id| (id, Vec2::splat(1.0))))
-        };
-        if let Some((tex, tex_size)) = tex {
-            let uv = if tex_size.x == tex_size.y {
-                Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
-            } else {
-                cover_uv(rect.size(), tex_size)
-            };
-            crate::widgets::paint_rounded_image(
-                painter,
-                tex,
-                rect,
-                uv,
-                tile_radius,
-                Color32::WHITE,
-            );
-        } else {
-            painter.rect_filled(rect, tile_radius, rgb(t.bg_panel_alt));
-        }
-        // Videos wear the play disc; the "+N" overlay caps the grid.
-        if let MessageKind::Video { .. } = &item.kind {
-            let c = rect.center();
-            let disc_fill = crate::tokens::media::DISC_SCRIM;
-            painter.circle_filled(c, 14.0, disc_fill);
-            crate::icons::draw(
-                painter,
-                crate::icons::Icon::Play,
-                c,
-                crate::icons::SIZE_ROW,
-                Color32::WHITE,
-                disc_fill,
-            );
-        }
-        if i == shown - 1 && items.len() > shown {
-            painter.rect_filled(rect, tile_radius, crate::tokens::media::TIME_SCRIM);
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                format!("+{}", items.len() - shown),
-                eframe::egui::FontId::proportional(19.0),
-                Color32::WHITE,
-            );
-        }
-        // No hairline between tiles: resting surfaces carry no
-        // frame stroke; the 2 px grid gap separates
-        // the tiles on its own.
-        let resp = ui
-            .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // The tile wears the same hover chevron as a bubble,
-        // in its own top-right corner: the corner fade and
-        // glyph a single photo gets, anchored on the tile (the
-        // grid's top-right tile shares the card's rounded
-        // corner, the rest are square). The chevron opens this
-        // item's context menu, as a secondary click on the
-        // tile does too; a primary click anywhere else on the
-        // tile opens the photo.
-        let chev = crate::anim::hover_factor(ui, ("album_chevron", item.id), resp.hovered());
-        if chev > 0.01 {
-            let corner = if i == 1 || shown == 1 { f32::from(BUBBLE_RADIUS) } else { 0.0 };
-            paint_chevron_fade(painter, rect, bubble_color, corner, chev);
-            crate::icons::draw(
-                painter,
-                crate::icons::Icon::ChevronDown,
-                chevron_rect(rect).center(),
-                crate::icons::SIZE_ROW,
-                faded(rgb(t.text_primary), chev),
-                bubble_color,
-            );
-        }
-        if resp.clicked() {
-            if resp.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p)) {
-                actions.push(BubbleAction::ContextMenu(item.id));
-            } else {
-                actions.push(BubbleAction::OpenPhoto(item.id));
-            }
-        } else if resp.secondary_clicked() {
-            actions.push(BubbleAction::ContextMenu(item.id));
-        }
-    }
-    if let (Some((caption_id, caption_text)), Some(g)) = (&caption, &caption_galley) {
-        paint_caption_galley(
-            ui,
-            painter,
-            *caption_id,
-            g,
-            Pos2::new(card.left() + ALBUM_CAPTION_INSET, card.top() + grid_h + 4.0),
-            caption_text,
-            rgb(t.text_primary),
-            &t,
-        );
-    }
-    actions
 }

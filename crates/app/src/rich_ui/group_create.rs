@@ -13,6 +13,7 @@
 //! 3; the panel in `menus` and the entry points elsewhere
 //! call in here.
 
+use crate::tokens;
 use eframe::egui::{self, RichText, Vec2};
 
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -131,10 +132,8 @@ pub(crate) fn apply_panel_actions(
             }
             _ => {
                 app.panels.new_chat.step = crate::state::NewChatStep::Picker;
-                app.panels.new_chat.checking = None;
+                app.panels.new_chat.clear_lookup_state();
                 app.panels.new_chat.saving = None;
-                app.panels.new_chat.not_found = None;
-                app.panels.new_chat.error = None;
                 app.panels.new_chat.save_error = None;
             }
         }
@@ -234,7 +233,11 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
             if section != Some(key) {
                 section = Some(key);
                 ui.add_space(SP_2);
-                ui.label(RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)));
+                ui.label(
+                    RichText::new(key.to_string())
+                        .size(tokens::rich::BODY_SIZE)
+                        .color(rgb(t.text_secondary)),
+                );
                 ui.add_space(SP_1);
             }
             let selected =
@@ -315,7 +318,7 @@ fn contact_row(
         ui,
         &row,
         &contact.name,
-        crate::theme::medium(17.0),
+        crate::theme::medium(tokens::rich::TITLE_SIZE),
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
@@ -324,7 +327,7 @@ fn contact_row(
             ui,
             &row,
             &contact.about,
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
             row.rect.right() - 52.0,
         );
@@ -341,6 +344,14 @@ fn contact_row(
             rgb(t.accent),
         );
     }
+    let row_label = if contact.about.is_empty() {
+        contact.name.clone()
+    } else {
+        format!("{}, {}", contact.name, contact.about)
+    };
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -357,7 +368,7 @@ fn participant_chip(
     let mut remove = false;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(14))
+        .corner_radius(egui::CornerRadius::same(tokens::rich::CHIP_RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -371,8 +382,33 @@ fn participant_chip(
                     super::menus::new_chat_seed(&contact.name, &contact.phone),
                     photo,
                 );
-                ui.label(RichText::new(&contact.name).size(13.0).color(rgb(t.text_primary)));
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                // A long name truncates inside the chip
+                // instead of pushing the remove target past
+                // the dialog edge; the full name stays on
+                // hover and in the remove label below.
+                ui.scope(|ui| {
+                    ui.set_max_width(180.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&contact.name)
+                                .size(tokens::rich::BODY_SIZE)
+                                .color(rgb(t.text_primary)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(&contact.name);
+                });
+                // 24 pt hit target, the WCAG 2.5.8 AA floor;
+                // the glyph keeps its native size and the
+                // chip keeps its native height.
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        11.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::X,
@@ -381,7 +417,15 @@ fn participant_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let remove_label = crate::i18n::tf("common.remove_named", "name", &contact.name);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(remove_label)
+                    .clicked()
+                {
                     remove = true;
                 }
             });
@@ -443,7 +487,7 @@ fn subject_field(ui: &mut egui::Ui, t: core::theme::Tokens, value: &mut String, 
             egui::pos2(rect.right() - 2.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             subject_remaining(value).to_string(),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_secondary),
         );
     }
@@ -523,7 +567,7 @@ fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::th
     subject_field(ui, t, &mut app.panels.groups.create_name, &crate::i18n::t("groups.name_label"));
     if let Some(error) = &app.panels.groups.create_error {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
 }
 

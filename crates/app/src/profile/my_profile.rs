@@ -22,6 +22,9 @@ use eframe::egui::{self, RichText, Stroke, Vec2};
 
 mod about_dialog;
 mod editor;
+mod status;
+
+use status::status_lines;
 
 use about_dialog::{about_duration_line, draw_about_dialog, open_about_dialog};
 use editor::{
@@ -256,7 +259,9 @@ impl MyProfileState {
 /// original would upload megabytes the server discards.
 pub fn prepare_profile_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let err = || crate::i18n::t("profile.my_photo_error");
-    let img = image::load_from_memory(bytes).map_err(|_| err())?;
+    // Limited decode: a picked file is still untrusted bytes,
+    // and the crop below only needs a bounded bitmap.
+    let img = crate::extras::decode_image_limited(bytes).ok_or_else(err)?;
     let (w, h) = (img.width(), img.height());
     let side = w.min(h);
     let cropped = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
@@ -339,11 +344,14 @@ pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mo
         return;
     };
     let decoded = match &data {
-        PhotoData::Path(path) => image::open(path),
-        PhotoData::Bytes(bytes) => image::load_from_memory(bytes),
+        PhotoData::Path(path) => image::open(path).ok(),
+        // Account picture bytes arrive from the server, so
+        // they decode under the same limits as other remote
+        // media instead of the unbounded loader.
+        PhotoData::Bytes(bytes) => crate::extras::decode_image_limited(bytes),
     };
     match decoded {
-        Ok(img) => {
+        Some(img) => {
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
             let color =
@@ -351,7 +359,7 @@ pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mo
             state.photo_texture =
                 Some(ctx.load_texture("my-profile-photo", color, egui::TextureOptions::LINEAR));
         }
-        Err(_) => {
+        None => {
             state.photo_error = true;
         }
     }
@@ -436,6 +444,9 @@ pub struct MyProfileIntents {
     /// The own business category picker was opened while
     /// the directory had not landed: the shell fetches it.
     pub own_business_fetch_categories: bool,
+    /// The own business section's retry was clicked after
+    /// its profile fetch failed: the shell re-asks.
+    pub own_business_retry_profile: bool,
     /// The About dialog's visibility row was clicked: the
     /// shell opens Privacy settings on the About audience
     /// page, where the audience actually lives.
@@ -568,6 +579,7 @@ pub fn draw_my_profile_body(
                     intents.own_business_commit = business_intents.commit_field;
                     intents.own_business_cancel = business_intents.cancel_field;
                     intents.own_business_fetch_categories = business_intents.fetch_categories;
+                    intents.own_business_retry_profile = business_intents.retry_profile;
                 }
             }
         },
@@ -761,7 +773,7 @@ fn avatar_block(
 /// voice: small, secondary, with a short gap before its
 /// content row.
 fn section_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
-    ui.label(RichText::new(label).size(14.0).color(rgb(t.text_secondary)));
+    crate::widgets::section_label_body(ui, t, label);
     ui.add_space(SP_1_5);
 }
 
@@ -972,38 +984,6 @@ fn profile_row(
         _ => response.clicked(),
     };
     action || (trailing == RowTrailing::Pencil && row_clicked)
-}
-
-/// The form's tail: the photo error and the live save's
-/// status line. There is no save button: field editors
-/// commit per field and photo changes save as they are
-/// made, so all that remains to show is progress and
-/// failure.
-fn status_lines(ui: &mut egui::Ui, t: Tokens, state: &mut MyProfileState, mode: MyProfileMode) {
-    if state.photo_error {
-        ui.add_space(SP_1_5);
-        ui.label(
-            RichText::new(crate::i18n::t("profile.my_photo_error")).size(10.0).color(rgb(t.danger)),
-        );
-    }
-    if mode == MyProfileMode::Live {
-        match &state.save_phase {
-            SavePhase::Saving => {
-                ui.add_space(SP_2_5);
-                crate::widgets::loading_row(
-                    ui,
-                    &crate::i18n::t("profile.my_saving"),
-                    14.0,
-                    t.text_secondary,
-                );
-            }
-            SavePhase::Failed(message) => {
-                ui.add_space(SP_2_5);
-                ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
-            }
-            SavePhase::Idle => {}
-        }
-    }
 }
 
 #[cfg(test)]

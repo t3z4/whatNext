@@ -98,6 +98,12 @@ pub(crate) struct GroupsState {
     /// the official client, and only the preview's own link
     /// can be joined from it.
     pub(crate) join_preview: Option<JoinPreview>,
+    /// The link whose invite preview fetch is in flight, as
+    /// sent: a second press for the same link dispatches
+    /// nothing, and only the outcome naming this link moves
+    /// the dialog, so a stale answer for a replaced link
+    /// cannot clear or overwrite the current one.
+    pub(crate) join_preview_pending: Option<String>,
     /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
@@ -215,13 +221,11 @@ pub(crate) struct NewChatContact {
     pub(crate) name: String,
     /// The person's phone number digits, when known.
     pub(crate) phone: String,
-    /// The person's @username, when the model carries one.
-    /// No source exists in the backend model today: a saved
-    /// contact is carried as JID, name and alternate JIDs
-    /// only (`backend::SavedContact`), and the session keeps
-    /// them as a JID-to-name map, so every constructor leaves
-    /// this empty; the picker search matches it whenever a
-    /// future source fills it.
+    /// The person's @username, when a fetched contact
+    /// identity has named one (the session's contact-info
+    /// cache; a saved contact itself carries no username).
+    /// Empty until then; the picker search matches it
+    /// whenever it is known.
     pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,

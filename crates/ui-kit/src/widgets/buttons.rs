@@ -1,7 +1,7 @@
 //! Buttons and button-like controls: the app button, rail buttons,
 //! icon buttons and chips.
 
-use crate::theme::rgb;
+use crate::theme::{rgb, semibold, TEXT_HEADING};
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -11,9 +11,17 @@ use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 /// Starred, Labels) leads with this so the headers can never
 /// drift apart.
 pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(
-        egui::RichText::new(text).font(crate::theme::semibold(22.0)).color(rgb(t.text_primary)),
-    );
+    ui.label(egui::RichText::new(text).font(semibold(TEXT_HEADING)).color(rgb(t.text_primary)));
+}
+
+/// The WDS press dip as a scale factor for the shared
+/// round and pill controls, on the same press-scale spring
+/// the app button uses: 1 at rest, PRESS_SCALE fully
+/// pressed, velocity-continuous on a flip, and exactly 1
+/// with animation off.
+fn press_dip(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, pressed: bool) -> f32 {
+    let f = crate::anim::press_scale_factor(ui, key, pressed);
+    1.0 - (1.0 - crate::motion::PRESS_SCALE) * f
 }
 
 /// The panel header's full green circle action (Chats' new
@@ -23,18 +31,27 @@ pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
 pub fn green_circle_button(
     ui: &mut egui::Ui,
     t: Tokens,
-    key: &'static str,
+    _key: &'static str,
     icon: crate::icons::Icon,
     tooltip: &str,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("green_circle", key), resp.hovered());
+    let hov = crate::anim::hover_factor(ui, ("green_circle", resp.id), resp.hovered());
     let press =
-        crate::anim::press_factor(ui, ("green_circle", key), resp.is_pointer_button_down_on());
+        crate::anim::press_factor(ui, ("green_circle", resp.id), resp.is_pointer_button_down_on());
     let hovered = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
     let fill = rgb(core::theme::mix(hovered, core::theme::pressed_step(t.accent), press));
-    ui.painter().circle_filled(rect.center(), 20.0, fill);
-    crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, rgb(t.on_accent()), fill);
+    let dip = press_dip(ui, ("green_circle", resp.id), resp.is_pointer_button_down_on());
+    ui.painter().circle_filled(rect.center(), 20.0 * dip, fill);
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            19.25 * dip,
+            Stroke::new(1.5_f32, rgb(t.on_accent())),
+        );
+    }
+    crate::icons::draw(ui.painter(), icon, rect.center(), 22.0 * dip, rgb(t.on_accent()), fill);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
 
@@ -42,8 +59,13 @@ pub fn green_circle_button(
 /// Communities, Labels): a 40 pt disc on the ladder's top rung with a
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
-pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tooltip: &str) -> bool {
-    outline_plus_circle_response(ui, t, key, tooltip).clicked()
+pub fn outline_plus_circle(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    _key: &'static str,
+    tooltip: &str,
+) -> bool {
+    outline_plus_circle_response(ui, t, _key, tooltip).clicked()
 }
 
 /// The outline plus circle with its response exposed, for
@@ -52,22 +74,34 @@ pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tool
 pub fn outline_plus_circle_response(
     ui: &mut egui::Ui,
     t: Tokens,
-    key: &'static str,
+    _key: &'static str,
     tooltip: &str,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
-    let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
-    ui.painter().circle_filled(rect.center(), 20.0, rgb(base));
-    ui.painter().circle_stroke(rect.center(), 20.0, Stroke::new(1.0, rgb(t.border)));
+    let hov = crate::anim::hover_factor(ui, ("outline_plus", resp.id), resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("outline_plus", resp.id), resp.is_pointer_button_down_on());
+    let hovered = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
+    let base = core::theme::mix(hovered, core::theme::pressed_step(t.bg_search), press);
+    let dip = press_dip(ui, ("outline_plus", resp.id), resp.is_pointer_button_down_on());
+    ui.painter().circle_filled(rect.center(), 20.0 * dip, rgb(base));
+    ui.painter().circle_stroke(
+        rect.center(),
+        20.0 * dip,
+        Stroke::new(1.0, crate::theme::hairline(t)),
+    );
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::Plus,
         rect.center(),
-        20.0,
+        20.0 * dip,
         rgb(t.text_primary),
         rgb(base),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
@@ -95,6 +129,15 @@ pub enum Btn {
     Quiet,
 }
 
+/// Button height: the native dialog button's 40 pt pill.
+pub const BUTTON_HEIGHT: f32 = 40.0;
+/// Button label size: 14 pt medium, the native button label.
+/// (The old 12 pt read smaller than the 14 pt filter chips,
+/// inverting the control hierarchy on every dialog.)
+pub const BUTTON_FONT: f32 = 14.0;
+/// Button horizontal padding, per side.
+pub const BUTTON_PAD_X: f32 = 16.0;
+
 /// The app's button: token-driven fill/stroke, full pill shape
 /// (Material 3 button geometry), Inter Medium, consistent height.
 /// All screens use this instead of raw `egui::Button` so buttons
@@ -108,8 +151,9 @@ pub fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Res
 /// decide whether a button control fits beside their label
 /// measure with this instead of guessing.
 pub fn button_width(ui: &egui::Ui, label: &str) -> f32 {
-    let font = crate::theme::medium(12.0);
-    ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x) + 28.0
+    let font = crate::theme::medium(BUTTON_FONT);
+    ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x)
+        + 2.0 * BUTTON_PAD_X
 }
 
 /// A button that can be disabled (with the reason as hover text
@@ -152,6 +196,90 @@ pub fn button_loading(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> e
     button_impl(ui, t, label, kind, false, None, true)
 }
 
+/// One quiet text action: a plain coloured label with a
+/// real hit area, the pointing hand, a hover wash and the
+/// shared focus ring. The snackbar's Retry, the error
+/// surfaces' Copy details / Report pair and the bug
+/// center's entry actions all speak in this voice; each
+/// hand-rolled a bare clickable label before, with a
+/// text-height hit target and no keyboard focus state.
+pub fn text_action(ui: &mut egui::Ui, t: Tokens, label: &str, color: Rgb, size: f32) -> bool {
+    let font = crate::theme::medium(size);
+    let text_w = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), rgb(color)).size().x);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 16.0, 28.0), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("text_action", resp.id), resp.hovered());
+    if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(fill));
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.micro),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(color));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The resting, hover and pressed fills, the stroke, the
+/// label ink and the focus ring for one button kind.
+///
+/// The quiet outline rests on the dialog surface itself
+/// (the popup rung: the app tone in the dark scheme, white
+/// in the light), so the pill reads as unfilled against
+/// the card it sits on and its hairline carries the shape;
+/// resting on the panel rung painted a dark inset pill on
+/// dark dialogs. The secondary rests on the search rung,
+/// the one grey step that separates from both the white
+/// light surfaces and the dark panel and popup rungs;
+/// the panel-alt rung is white in the light scheme, where
+/// a secondary pill vanished into its card.
+fn button_palette(t: Tokens, kind: Btn) -> (Rgb, Rgb, Rgb, Stroke, Rgb, Rgb) {
+    match kind {
+        Btn::Primary => (
+            t.accent,
+            core::theme::hover_step(t.accent),
+            core::theme::pressed_step(t.accent),
+            Stroke::NONE,
+            t.on_accent(),
+            t.on_accent(),
+        ),
+        Btn::Secondary => (
+            t.bg_search,
+            core::theme::hover_step(t.bg_search),
+            core::theme::pressed_step(t.bg_search),
+            Stroke::NONE,
+            t.text_primary,
+            t.accent,
+        ),
+        Btn::Danger => (
+            t.danger,
+            core::theme::hover_step(t.danger),
+            core::theme::pressed_step(t.danger),
+            Stroke::NONE,
+            t.on_danger(),
+            t.on_danger(),
+        ),
+        Btn::Quiet => {
+            let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+            (
+                surface,
+                core::theme::hover_step(t.bg_search),
+                core::theme::pressed_step(t.bg_search),
+                Stroke::new(1.0_f32, rgb(crate::theme::hairline_rgb(t))),
+                t.text_primary,
+                t.accent,
+            )
+        }
+    }
+}
+
 fn button_impl(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -166,44 +294,7 @@ fn button_impl(
     // the resting fill, pressed one step the other way, on every
     // theme. Text on filled variants is the computed on-color
     // (WCAG-checked in core's theme tests).
-    let (fill, hovered, active, stroke, text, focus_ring) = match kind {
-        Btn::Primary => (
-            t.accent,
-            core::theme::hover_step(t.accent),
-            core::theme::pressed_step(t.accent),
-            Stroke::NONE,
-            t.on_accent(),
-            t.on_accent(),
-        ),
-        Btn::Secondary => (
-            t.bg_panel_alt,
-            core::theme::hover_step(t.bg_panel_alt),
-            core::theme::pressed_step(t.bg_panel_alt),
-            Stroke::NONE,
-            t.text_primary,
-            t.accent,
-        ),
-        Btn::Danger => (
-            t.danger,
-            core::theme::hover_step(t.danger),
-            core::theme::pressed_step(t.danger),
-            Stroke::NONE,
-            t.on_danger(),
-            t.on_danger(),
-        ),
-        Btn::Quiet => (
-            // The resting fill is the dialog surface itself
-            // (the panel rung in dark, white in light), so the
-            // pill reads as unfilled against the card it sits
-            // on; the hairline border token carries the shape.
-            t.bg_panel,
-            core::theme::hover_step(t.bg_panel_alt),
-            core::theme::pressed_step(t.bg_panel_alt),
-            Stroke::new(1.0_f32, rgb(t.border)),
-            t.text_primary,
-            t.accent,
-        ),
-    };
+    let (fill, hovered, active, stroke, text, focus_ring) = button_palette(t, kind);
     let (fill, text) = if enabled {
         (fill, text)
     } else {
@@ -215,33 +306,29 @@ fn button_impl(
     // press crossfade through the animation helpers instead of
     // snapping, and a press dips the pill to 0.97 scale around
     // its center, the tactile dip native buttons have. Geometry
-    // on the spacing scale: 40 px tall (the old 36 read cramped
-    // next to other chat apps), 14 px of horizontal padding.
-    let kind_key = match kind {
-        Btn::Primary => "primary",
-        Btn::Secondary => "secondary",
-        Btn::Danger => "danger",
-        Btn::Quiet => "quiet",
-    };
-    let font = crate::theme::medium(12.0);
+    // on the spacing scale: BUTTON_HEIGHT tall with
+    // BUTTON_PAD_X of horizontal padding per side.
+    let font = crate::theme::medium(BUTTON_FONT);
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
+    // The pill never allocates past the row it stands in:
+    // a long localized label (or a caller width from a
+    // wider form) clamps to the available width and the
+    // label truncates inside the padding instead of
+    // painting over the neighbouring control.
+    let desired_w = width.unwrap_or(text_w + 2.0 * BUTTON_PAD_X + if loading { 22.0 } else { 0.0 });
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(width.unwrap_or(text_w + 28.0 + if loading { 22.0 } else { 0.0 }), 40.0),
+        Vec2::new(desired_w.min(ui.available_width()).max(0.0), BUTTON_HEIGHT),
         if enabled { Sense::click() } else { Sense::hover() },
     );
     let hov = if enabled {
-        crate::anim::hover_factor(ui, ("button", label, kind_key), response.hovered())
+        crate::anim::hover_factor(ui, ("button", response.id), response.hovered())
     } else {
         0.0
     };
     let press = if enabled {
-        crate::anim::press_factor(
-            ui,
-            ("button", label, kind_key),
-            response.is_pointer_button_down_on(),
-        )
+        crate::anim::press_factor(ui, ("button", response.id), response.is_pointer_button_down_on())
     } else {
         0.0
     };
@@ -253,7 +340,7 @@ fn button_impl(
     let press_scale = if enabled {
         crate::anim::press_scale_factor(
             ui,
-            ("button", label, kind_key),
+            ("button", response.id),
             response.is_pointer_button_down_on(),
         )
     } else {
@@ -283,25 +370,39 @@ fn button_impl(
     // Loading: spinner and label centre as one group, the
     // label shifted right by half the spinner slot.
     let label_center = if loading { prect.center() + Vec2::new(11.0, 0.0) } else { prect.center() };
-    painter.text(
-        label_center,
-        egui::Align2::CENTER_CENTER,
-        label,
-        crate::theme::medium(12.0 * scale),
-        rgb(text),
+    let label_budget =
+        (prect.width() - 2.0 * BUTTON_PAD_X - if loading { 22.0 } else { 0.0 }).max(0.0) / scale;
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(BUTTON_FONT * scale),
+            color: rgb(text),
+            ..Default::default()
+        },
     );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
+    let galley = painter.layout_job(job);
+    let shown_w = galley.size().x;
+    painter.galley(label_center - galley.size() / 2.0, galley, rgb(text));
     if loading {
         let spinner_rect = egui::Rect::from_center_size(
-            Pos2::new(label_center.x - text_w / 2.0 - 11.0, prect.center().y),
+            Pos2::new(label_center.x - shown_w / 2.0 - 11.0, prect.center().y),
             Vec2::splat(14.0),
         );
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
         super::spinner(&mut slot, 14.0);
     }
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned()));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
+    } else if loading {
         response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::NotAllowed)
     }
 }
 
@@ -333,7 +434,7 @@ pub fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
     let font = FontId::proportional(BADGE_FONT * scale);
     let text_w =
         ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x);
-    Vec2::new((text_w + 2.0 * BADGE_PAD_X).max(BADGE_HEIGHT) * scale, BADGE_HEIGHT * scale)
+    Vec2::new((text_w + 2.0 * BADGE_PAD_X * scale).max(BADGE_HEIGHT * scale), BADGE_HEIGHT * scale)
 }
 
 /// Paints one count badge centred at `center`, in the badge
@@ -378,170 +479,73 @@ pub fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
     );
 }
 
-/// The center of a rail button's count badge. The pill is
-/// anchored 7 px in from the button's top-right corner, then
-/// pulled left by however much its width overflows the rail,
-/// so its right edge stops 2 px short of the rail's right edge
-/// instead of painting past it. A one-digit pill (20 px wide)
-/// never moves; a "2K+" pill is about 33 px wide and ends
-/// about half a px inside the limit in the 64 px rail; a
-/// wider pill still crosses it and is pulled in. Before the
-/// pull existed the overflow painted past the edge, where
-/// the list panel painted over it and the count read as
-/// cropped.
-pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
-    let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
-    let max_x = rail_right - 2.0 - size.x / 2.0;
-    Pos2::new(anchored.x.min(max_x), anchored.y)
+pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, false)
 }
 
-/// A navigation rail button: icon in a 40 px square with the
-/// reference client's selected treatment (a filled circle
-/// behind the icon: the native client's selected disc,
-/// measured at 40 points in its 64 point rail), plus the one
-/// badge language every surface shares: a numeric count pill
-/// at the top-right anchor when `badge_count > 0`, a plain
-/// accent dot at the same anchor when `dot` is set, and no
-/// marker at all otherwise.
-pub fn rail_button(
+/// [`chip`] bounded to the row it stands in: for a
+/// non-scrolling surface where a long label must truncate
+/// inside the panel instead of painting past its edge.
+/// The plain [`chip`] keeps its measured width, which
+/// scroll strips and flowing rows rely on: clamping there
+/// shrinks later chips in the strip instead of letting
+/// them scroll or wrap into view.
+pub fn chip_bounded(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, true)
+}
+
+fn chip_impl(
     ui: &mut egui::Ui,
-    icon: crate::icons::Icon,
     label: &str,
     selected: bool,
-    badge_count: u32,
-    dot: bool,
     t: Tokens,
-) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 40.0), Sense::click());
-    let accent = rgb(t.accent);
-    // The background actually behind the glyph, handed to the
-    // icon painter so knocked-out details (the chats bubble's
-    // lines) open onto the surface the user sees: the selected
-    // circle's fill when selected, the rail's own fill at rest,
-    // the hover or pressed wash while those run.
-    let mut glyph_bg = rgb(t.bg_app);
-    // The selection disc morphs: the seat springs in with a
-    // small overshoot on the button gaining selection and
-    // shrinks out on the one losing it, so the disc reads as
-    // travelling between icons instead of teleporting. Hover
-    // and press washes paint under it and crossfade on their
-    // own springs.
-    let seat = crate::anim::selection_factor(ui, ("rail_button", label), selected);
-    let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("rail_button", label), response.is_pointer_button_down_on());
-    if !selected && press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if !selected && hov > 0.001 {
-        let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
-        glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    }
-    if seat > 0.001 {
-        // The selected circle rests on the ladder's top rung
-        // (the `bg_search` token) stepped a touch toward the
-        // ink: on the dark scheme that lands at #343535, within
-        // a step of the native circle sampled from the owner's
-        // screenshots (#343636).
-        let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
-        if seat > 0.5 {
-            glyph_bg = rgb(fill);
-        }
-        let base = rgb(fill);
-        let disc = Color32::from_rgba_unmultiplied(
-            base.r(),
-            base.g(),
-            base.b(),
-            (seat.clamp(0.0, 1.0) * 255.0) as u8,
-        );
-        ui.painter().circle_filled(rect.center(), 20.0 * (0.55 + 0.45 * seat), disc);
-    }
-    let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
-    // The two-style language: the resting glyph is the outline
-    // construction, the selected glyph is filled. Hover alone
-    // never fills the glyph (the native rule, REPORT section
-    // 2.1): an unselected item under the pointer keeps the
-    // outline construction, with only the hover wash behind it.
-    if seat > 0.5 {
-        crate::icons::draw_filled(
-            ui.painter(),
-            icon,
-            rect.center(),
-            crate::icons::SIZE_TAB,
-            color,
-            glyph_bg,
-        );
-    } else {
-        crate::icons::draw(
-            ui.painter(),
-            icon,
-            rect.center(),
-            crate::icons::SIZE_TAB,
-            color,
-            glyph_bg,
-        );
-    }
-    if badge_count > 0 {
-        // A count badge at the button's top-right, painted by
-        // the shared badge component, anchored to sit on the
-        // 40 px rail button.
-        let label = core::filter::format_count(u64::from(badge_count));
-        let size = badge_size(ui, &label, 1.0);
-        let center = rail_badge_center(rect, size, ui.max_rect().right());
-        paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
-    } else if dot {
-        // The plain presence dot (Status with an unviewed
-        // update): the accent disc at the same top-right
-        // anchor the count pill uses.
-        let size = Vec2::splat(10.0);
-        let center = rail_badge_center(rect, size, ui.max_rect().right());
-        ui.painter().circle_filled(center, 5.0, accent);
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
-}
-
-pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    bounded: bool,
+) -> egui::Response {
     // Hand-painted (like the shared menu rows) so hover and press
     // run through the animation helpers and crossfade smoothly
     // instead of snapping between widget states. Geometry is the
     // pill family's Chip size: the label plus the chip padding,
     // at the fixed chip height. The global button padding made
     // the filter row wide enough to wrap a label mid-word.
-    // State fills are solid: a selected chip rests on the
-    // pinned `chip_active` token (measured on the native dark
-    // scheme at #103529; the light value is the family pale
-    // green), hover is one step from the resting fill and
-    // pressed one step the other way; unselected chips step
-    // their panel-alt fill the same way.
-    let font = FontId::proportional(CHIP_FONT);
+    // Unselected chips are transparent over the panel and
+    // read through their inset ring; selected chips rest on
+    // `chip_active`. The label wears the emphasized weight.
+    let font = crate::theme::medium(CHIP_FONT);
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(text_size.x + 2.0 * CHIP_PAD_X, CHIP_HEIGHT),
-        Sense::click(),
-    );
-    let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
-    let press = crate::anim::press_factor(
-        ui,
-        ("chip", label, selected),
-        response.is_pointer_button_down_on(),
-    );
+    let natural_w = text_size.x + 2.0 * CHIP_PAD_X;
+    let chip_w = if bounded { natural_w.min(ui.available_width()).max(0.0) } else { natural_w };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(chip_w, CHIP_HEIGHT), Sense::click());
+    // The factor keys name the chip instance, not its label
+    // or selection state: keying on `selected` seeded a fresh
+    // resting factor on every toggle, and keying on the label
+    // made same-labelled chips animate in lockstep.
+    let hov = crate::anim::hover_factor(ui, ("chip", response.id), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("chip", response.id), response.is_pointer_button_down_on());
     let fill = if selected {
         let rest = t.chip_active;
         let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(rest), press))
     } else {
-        let base = core::theme::mix(t.bg_panel_alt, core::theme::hover_step(t.bg_panel_alt), hov);
+        let base = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press))
     };
     // True pill geometry: the radius derives from the chip
-    // height, like every pill in the family.
-    let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
-    ui.painter().rect_filled(rect, radius, fill);
+    // height, like every pill in the family. The pill dips
+    // on the shared press scale around its center.
+    let dip = press_dip(ui, ("chip", response.id), response.is_pointer_button_down_on());
+    let prect = egui::Rect::from_center_size(rect.center(), rect.size() * dip);
+    let radius = CornerRadius::same((prect.height() / 2.0).round() as u8);
+    ui.painter().rect_filled(prect, radius, fill);
+    // The inset outline ring every reference chip carries,
+    // composited through the text token as the scheme pole.
+    let dark_scheme =
+        u32::from(t.text_primary.0) + u32::from(t.text_primary.1) + u32::from(t.text_primary.2)
+            > u32::from(t.bg_panel.0) + u32::from(t.bg_panel.1) + u32::from(t.bg_panel.2);
+    let ring = core::theme::mix(t.bg_panel, t.text_primary, if dark_scheme { 0.10 } else { 0.20 });
+    ui.painter().rect_stroke(prect, radius, Stroke::new(1.0, rgb(ring)), egui::StrokeKind::Inside);
     if response.has_focus() {
         // The keyboard focus ring, the text fields' idiom
         // (1.5 px, inside the rect): the accent in both states,
@@ -549,15 +553,34 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         // accent ring visible against it.
         let ring = t.accent;
         ui.painter().rect_stroke(
-            rect,
+            prect,
             radius,
             Stroke::new(1.5_f32, rgb(ring)),
             egui::StrokeKind::Inside,
         );
     }
-    let text =
-        if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
+    // Selected chip text is the accent itself, the native
+    // filter chip's green label on its tinted fill; mixing it
+    // toward the primary tone washed it to a pale gray-green
+    // no native surface uses.
+    let text = if selected { t.accent } else { t.text_secondary };
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(CHIP_FONT * dip),
+            color: rgb(text),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (rect.width() - 2.0 * CHIP_PAD_X).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, rgb(text));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -595,6 +618,9 @@ pub fn icon_button(
     tooltip: &str,
     fg: Option<Rgb>,
 ) -> egui::Response {
+    // The search rung: panel-alt is white in the light
+    // scheme, where the hover wash painted white on white
+    // and the button gave no pointer feedback at all.
     icon_button_on(
         ui,
         t,
@@ -602,8 +628,8 @@ pub fn icon_button(
         size,
         tooltip,
         fg,
-        t.bg_panel_alt,
-        core::theme::pressed_step(t.bg_panel_alt),
+        t.bg_search,
+        core::theme::pressed_step(t.bg_search),
     )
 }
 
@@ -629,21 +655,31 @@ pub fn icon_button_on(
     // between hard fills. The resting surface under the button
     // is the caller's hover fill stepped back toward the panel;
     // mixing from the panel keeps the wash's endpoints exact.
-    let hov = crate::anim::hover_factor(ui, ("icon_button", tooltip), resp.hovered());
+    let hov = crate::anim::hover_factor(ui, ("icon_button", resp.id), resp.hovered());
     let press =
-        crate::anim::press_factor(ui, ("icon_button", tooltip), resp.is_pointer_button_down_on());
+        crate::anim::press_factor(ui, ("icon_button", resp.id), resp.is_pointer_button_down_on());
+    // The wash disc dips on the press scale; the glyph keeps
+    // its snapped grid size, which a continuous scale would
+    // step between grid stops. The surface actually behind
+    // the glyph is handed to the icon painter so knocked-out
+    // details open onto it: the panel at rest, the exact wash
+    // fill while hover or press runs.
+    let dip = press_dip(ui, ("icon_button", resp.id), resp.is_pointer_button_down_on());
+    let mut glyph_bg = t.bg_panel;
     if press > 0.001 {
         let base = core::theme::mix(t.bg_panel, hover, hov);
-        let fill = core::theme::mix(base, pressed, press);
-        ui.painter().circle_filled(rect.center(), size / 2.0, rgb(fill));
+        glyph_bg = core::theme::mix(base, pressed, press);
+        ui.painter().circle_filled(rect.center(), size / 2.0 * dip, rgb(glyph_bg));
     } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, hover, hov);
-        ui.painter().circle_filled(rect.center(), size / 2.0, rgb(fill));
+        glyph_bg = core::theme::mix(t.bg_panel, hover, hov);
+        ui.painter().circle_filled(rect.center(), size / 2.0 * dip, rgb(glyph_bg));
     }
+    // The glyph tone crossfades on the same hover factor as
+    // the wash; snapping it on the hover edge while the wash
+    // eased read as two different controls.
     let color = match fg {
         Some(c) => rgb(c),
-        None if resp.hovered() => rgb(t.text_primary),
-        None => rgb(t.text_secondary),
+        None => rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
     };
     if resp.has_focus() {
         // The keyboard focus ring: the text fields' 1.5 px accent
@@ -661,91 +697,12 @@ pub fn icon_button_on(
         rect.center(),
         crate::icons::snap_size(size * 0.58),
         color,
-        rgb(t.bg_panel),
+        rgb(glyph_bg),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Mirror of the app shell's rail width (`state::RAIL_WIDTH` in
-    /// the app crate): the badge geometry takes the width as a
-    /// parameter, and this test pins the fit against the production
-    /// rail. Kept as a literal so ui-kit never reaches into app state.
-    const RAIL_WIDTH: f32 = 64.0;
-    use std::cell::RefCell;
-
-    /// The rail geometry the badge math is stated against: a
-    /// 40 px button centred in the 64 px rail, so its rect
-    /// starts 12 px in from the rail's left edge.
-    fn rail_button_rect() -> egui::Rect {
-        egui::Rect::from_min_size(Pos2::new(12.0, 14.0), Vec2::splat(40.0))
-    }
-
-    #[test]
-    fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
-        // The historical anchor: 7 px in from the button's
-        // top-right corner. A 20 px pill ends at 55, inside the
-        // rail, so the clamp must not move it at all.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 64.0);
-        assert_eq!(center, Pos2::new(45.0, 21.0));
-    }
-
-    #[test]
-    fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
-        for width in [25.0, 33.0, 40.0, 52.0] {
-            let size = Vec2::new(width, BADGE_HEIGHT);
-            let center = rail_badge_center(rail_button_rect(), size, 64.0);
-            assert!(
-                center.x + size.x / 2.0 <= 62.0 + f32::EPSILON,
-                "a {width} px pill ends at {}",
-                center.x + size.x / 2.0
-            );
-        }
-        // The "2K+" case at its measured width, against a
-        // narrower 60 px rail: pulled left from the 45 px
-        // anchor so the pill ends exactly at the 2 px inset.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
-        assert!((center.x - 41.5).abs() < f32::EPSILON);
-    }
-
-    /// With the production fonts installed, the widest
-    /// realistic badge labels must end inside the rail, and
-    /// the one-digit control must sit exactly on the
-    /// historical anchor (the clamp is a no-op for it).
-    #[test]
-    fn rail_badge_fits_the_rail_at_real_font_metrics() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let measured: RefCell<Vec<(String, Vec2, Pos2)>> = RefCell::new(Vec::new());
-        let mut frame_out = ctx.run_ui(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = rail_button_rect();
-                for label in ["9", "19", "99+", "999", "2K+", "12K+"] {
-                    let size = badge_size(ui, label, 1.0);
-                    let center = rail_badge_center(rect, size, RAIL_WIDTH);
-                    measured.borrow_mut().push((label.to_owned(), size, center));
-                }
-            });
-        });
-        // No renderer will ever apply this frame's texture
-        // deltas; clear them so dropping the output is quiet.
-        frame_out.textures_delta.clear();
-        let measured = measured.borrow();
-        assert_eq!(measured.len(), 6);
-        for (label, size, center) in measured.iter() {
-            println!("rail badge {label}: size {size:?}, center {center:?}");
-            assert!(
-                center.x + size.x / 2.0 <= RAIL_WIDTH - 2.0 + 0.01,
-                "badge {label} ends at {} with the rail edge at {}",
-                center.x + size.x / 2.0,
-                RAIL_WIDTH
-            );
-        }
-        // The one-digit control never moved.
-        let (_, _, center) = &measured[0];
-        assert_eq!(*center, rail_button_rect().right_top() + Vec2::new(-7.0, 7.0));
-    }
-}
+#[path = "buttons_tests.rs"]
+mod tests;

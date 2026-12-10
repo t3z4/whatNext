@@ -10,7 +10,9 @@
 //! sub-page drills in inside the same area (the native
 //! settings drill-in, the Privacy page's pattern). The
 //! About sub-page carries the app facts (version, license,
-//! creator, built with, the unofficial-client note); the
+//! creator, built with, the unofficial-client note) and the
+//! Updates group, so the update dot on the Help row lands on
+//! the status and the action it points at; the
 //! project sub-page carries this project's own doors (the
 //! GitHub repository, its releases, the bug report); the
 //! WhatsApp help sub-page carries WhatsApp's own help (the
@@ -18,16 +20,25 @@
 //! Meta's pages, for the WhatsApp service and the reader's
 //! WhatsApp account, not this app's support). Two owners
 //! stay apart: no sub-page mixes them. The About page
-//! still exists behind the launch screen argument (its
-//! update rows live there); the About sub-page's version,
-//! license and creator rows are the same rows.
+//! still exists behind the launch screen argument; the
+//! About sub-page's version, license and creator rows and
+//! its Updates group are the same rows that page paints.
 
 use super::*;
+use crate::tokens;
 
 /// The WhatsApp Help Center the WhatsApp group's row opens.
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the WhatsApp group's row opens.
 const PRIVACY_POLICY_URL: &str = "https://www.whatsapp.com/legal/privacy-policy";
+
+/// Whether a stored Help sub-page name is one the page
+/// can paint. Anything else is stale state and clears
+/// back to the index instead of falling through to the
+/// WhatsApp sub-page under a wrong title.
+fn help_sub_valid(sub: &str) -> bool {
+    matches!(sub, "about" | "github" | "whatsapp")
+}
 
 /// A Help sub-page's title: the same wording the index
 /// row that opens it carries.
@@ -40,6 +51,19 @@ fn help_sub_title(sub: &str) -> String {
 }
 
 impl App {
+    /// The open Help sub-page when it names a real
+    /// sub-page; stale names clear to the index.
+    fn valid_help_subpage(&mut self) -> Option<&'static str> {
+        match self.panels.help_subpage {
+            Some(name) if help_sub_valid(name) => Some(name),
+            Some(_) => {
+                self.panels.help_subpage = None;
+                None
+            }
+            None => None,
+        }
+    }
+
     /// The page body, painted by the settings dispatch where
     /// the shared header already carries the title (the
     /// single-pane layout). The two-pane layout presents the
@@ -47,7 +71,7 @@ impl App {
     /// sub-page slides in over the index, the Privacy page's
     /// drill treatment.
     pub(crate) fn page_help(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let sub = self.panels.help_subpage;
+        let sub = self.valid_help_subpage();
         let (key, depth) = match sub {
             Some(name) => (crate::shell::panel_key_str(name), 1),
             None => (0, 0),
@@ -68,7 +92,7 @@ impl App {
     /// back step and title; the body below is the index or
     /// the sub-page, in the same column.
     pub(crate) fn draw_help_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let sub = self.panels.help_subpage;
+        let sub = self.valid_help_subpage();
         ui.add_space(SP_4);
         ui.horizontal(|ui| {
             ui.add_space(28.0);
@@ -86,17 +110,20 @@ impl App {
                     self.panels.help_subpage = None;
                 }
                 ui.add_space(SP_1);
-                ui.label(RichText::new(help_sub_title(sub)).font(crate::theme::semibold(19.0)));
+                ui.label(
+                    RichText::new(help_sub_title(sub))
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
+                );
             } else {
                 ui.label(
                     RichText::new(crate::i18n::t("settings.panel_help"))
-                        .font(crate::theme::semibold(19.0)),
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                 );
             }
         });
         ui.add_space(SP_4);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let width = (ui.available_width() - 32.0).clamp(220.0, 720.0);
+            let width = (ui.available_width() - 32.0).clamp(0.0, 720.0);
             let offset = ((ui.available_width() - width) / 2.0).max(0.0);
             ui.horizontal(|ui| {
                 ui.add_space(offset);
@@ -166,10 +193,13 @@ impl App {
             }
             ui.add_space(SP_2);
             ui.vertical(|ui| {
-                ui.label(RichText::new("whatNext").font(crate::theme::semibold(20.0)));
+                ui.label(
+                    RichText::new("whatNext")
+                        .font(crate::theme::semibold(tokens::settings::WORDMARK_SIZE)),
+                );
                 ui.label(
                     RichText::new(crate::i18n::t("help_page.tagline"))
-                        .font(FontId::proportional(14.0))
+                        .font(FontId::proportional(tokens::TEXT_BODY2))
                         .color(rgb(t.text_secondary)),
                 );
             });
@@ -211,7 +241,12 @@ impl App {
     }
 
     /// The About sub-page: the app facts, the same rows
-    /// the About page paints.
+    /// the About page paints, then its Updates group. The
+    /// Help row carries the update dot, so this sub-page is
+    /// where that dot's status, check and offer must answer;
+    /// the rail entry alone left portrait layouts (no rail)
+    /// and dot followers with a version number and no way
+    /// to act on it.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
@@ -242,6 +277,7 @@ impl App {
                 |_| {},
             );
         });
+        self.updates_section(ui, t);
     }
 
     /// The project sub-page: this project's own doors. The
@@ -251,10 +287,15 @@ impl App {
     /// nothing is submitted from inside the app.
     fn help_github_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut report_bug = false;
+        let mut open: Option<String> = None;
         settings_card(ui, t, |ui| {
-            self.github_row(ui, t);
+            if let Some(url) = self.github_row(ui, t) {
+                open = Some(url);
+            }
             divider(ui, t);
-            self.releases_row(ui, t);
+            if let Some(url) = self.releases_row(ui, t) {
+                open = Some(url);
+            }
             divider(ui, t);
             row_with(ui, t, &crate::i18n::t("help_page.contact_us"), "", |ui| {
                 let label = crate::i18n::t("about_page.report_bug");
@@ -263,6 +304,9 @@ impl App {
                 }
             });
         });
+        if let Some(url) = open {
+            crate::crash_ui::open_or_copy(self, ui, &url);
+        }
         if report_bug {
             let url = core::crash::bug_issue_url();
             crate::crash_ui::open_or_copy(self, ui, &url);
@@ -276,27 +320,67 @@ impl App {
     fn help_whatsapp_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         ui.label(
             RichText::new(crate::i18n::t("help_page.whatsapp_note"))
-                .font(FontId::proportional(14.0))
+                .font(FontId::proportional(tokens::TEXT_BODY2))
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_2);
+        // Every external link on this page opens through the
+        // shared open-or-copy helper, like the bug report: a
+        // machine with no browser opener gets the address on
+        // the clipboard and a notice, never a silent dead
+        // click from a raw hyperlink.
+        let mut open: Option<&'static str> = None;
         settings_card(ui, t, |ui| {
-            row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
-                ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
-            });
+            if link_row(ui, t, &crate::i18n::t("help_page.help_center"), "faq.whatsapp.com") {
+                open = Some(HELP_CENTER_URL);
+            }
             divider(ui, t);
-            row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
-                ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
-            });
+            if link_row(
+                ui,
+                t,
+                &crate::i18n::t("help_page.privacy_policy"),
+                "whatsapp.com/legal/privacy-policy",
+            ) {
+                open = Some(PRIVACY_POLICY_URL);
+            }
         });
+        if let Some(url) = open {
+            crate::crash_ui::open_or_copy(self, ui, url);
+        }
     }
+}
 
+/// One external-link row: the title with the address as
+/// its link, stacked under the title where the two would
+/// meet, the GitHub and Releases rows' rule. The privacy
+/// policy address is wider than its title at the minimum
+/// window, so there the link takes its own line instead
+/// of painting over the title. Returns whether the link
+/// was clicked; the caller opens it.
+fn link_row(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, link_text: &str) -> bool {
+    let title_w = text_w(ui, title, 15.0);
+    let link_w = text_w(ui, link_text, 15.0);
+    let mut clicked = false;
+    let control = |ui: &mut egui::Ui| {
+        if super::link_action(ui, t, link_text) {
+            clicked = true;
+        }
+    };
+    if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
+        super::row_stacked(ui, t, title, "", control);
+    } else {
+        row_with(ui, t, title, "", control);
+    }
+    clicked
+}
+
+impl App {
     /// The GitHub row: the GitHub mark beside the repository
     /// link. The mark and the link together are wider than
     /// the title at narrow widths, so there the control
     /// stacks under the label, the About page's rule for its
     /// wide rows.
-    fn github_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    fn github_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) -> Option<String> {
         let repo = core::crash::GITHUB_REPO;
         let repo_url = format!("https://github.com/{repo}");
         let link_text = format!("github.com/{repo}");
@@ -304,36 +388,44 @@ impl App {
         let control_w =
             crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, &link_text, 15.0);
         let mark = crate::widgets::github_texture(ui.ctx(), t);
+        let mut clicked = false;
         let control = |ui: &mut egui::Ui| {
             if let Some(tex) = mark {
                 ui.image((tex, egui::Vec2::splat(crate::icons::SIZE_ROW)));
             }
-            ui.hyperlink_to(link_text.clone(), &repo_url);
+            if super::link_action(ui, t, &link_text) {
+                clicked = true;
+            }
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
             super::row_stacked(ui, t, "GitHub", "", control);
         } else {
             row_with(ui, t, "GitHub", "", control);
         }
+        clicked.then_some(repo_url)
     }
 
     /// The Releases row: the repository's release page,
     /// where the builds this page's version names live.
-    fn releases_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    fn releases_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) -> Option<String> {
         let repo = core::crash::GITHUB_REPO;
         let releases_url = format!("https://github.com/{repo}/releases");
         let link_text = format!("github.com/{repo}/releases");
         let title = crate::i18n::t("help_page.releases");
         let title_w = text_w(ui, &title, 15.0);
         let link_w = text_w(ui, &link_text, 15.0);
+        let mut clicked = false;
         let control = |ui: &mut egui::Ui| {
-            ui.hyperlink_to(link_text.clone(), &releases_url);
+            if super::link_action(ui, t, &link_text) {
+                clicked = true;
+            }
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
             super::row_stacked(ui, t, &title, "", control);
         } else {
             row_with(ui, t, &title, "", control);
         }
+        clicked.then_some(releases_url)
     }
 }
 
@@ -393,5 +485,16 @@ mod tests {
         assert_eq!(help_sub_title("about"), crate::i18n::t("help_page.about_row"));
         assert_eq!(help_sub_title("github"), crate::i18n::t("help_page.group_project"));
         assert_eq!(help_sub_title("whatsapp"), crate::i18n::t("help_page.group_whatsapp"));
+    }
+
+    #[test]
+    fn stale_help_subpage_clears_to_the_index() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.panels.help_subpage = Some("whatsapp");
+        assert_eq!(app.valid_help_subpage(), Some("whatsapp"));
+        app.panels.help_subpage = Some("removed-page");
+        assert_eq!(app.valid_help_subpage(), None);
+        assert_eq!(app.panels.help_subpage, None);
     }
 }

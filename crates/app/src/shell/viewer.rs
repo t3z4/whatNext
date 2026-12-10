@@ -1,6 +1,6 @@
 use super::viewer_helpers::{
-    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button, TransportAction,
-    VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
+    arrow_step, seek_slider_focused, video_clock, video_size, video_transport, viewer_backdrop,
+    viewer_icon_button, viewer_top_bar, TransportAction, VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
 use crate::state::App;
 use crate::theme::rgb;
@@ -81,12 +81,10 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-        // The conversation's media items in stream order: the
-        // viewer's navigation set (see `viewer_media_ids`).
-        let media_ids = viewer_media_ids(&self.conversation.conversation, id, view_once);
-        let media_index = media_ids.iter().position(|&mid| mid == id);
-        let prev_id = media_index.and_then(|i| i.checked_sub(1)).map(|i| media_ids[i]);
-        let next_id = media_index.and_then(|i| media_ids.get(i + 1)).copied();
+        // The viewer's navigation neighbours in stream order
+        // (see `viewer_neighbors`): one pass, no collected
+        // media list rebuilt every frame the viewer paints.
+        let (prev_id, next_id) = viewer_neighbors(&self.conversation.conversation, id, view_once);
         // The size half of the metadata row, where the session
         // actually holds the bytes: a fetched video's byte count.
         // Photos keep no byte store (textures only), and the
@@ -99,13 +97,7 @@ impl App {
                 .video_bytes
                 .get(&id)
                 .map(|b| b.len() as u64)
-                .or_else(|| {
-                    self.media
-                        .video_files
-                        .get(&id)
-                        .and_then(|p| std::fs::metadata(p).ok())
-                        .map(|m| m.len())
-                })
+                .or_else(|| self.video_file_size(id))
                 .map(video_size)
         };
         // Opening the viewer on a photo is what starts (or
@@ -149,13 +141,18 @@ impl App {
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
         let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
+        // The arrows step through the media, unless the
+        // video seek slider holds keyboard focus and they
+        // step the position instead (the shared guard).
         if open_now {
-            if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                nav_to = prev_id.or(nav_to);
-            }
-            if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                nav_to = next_id.or(nav_to);
-            }
+            let (left, right) = root.ctx().input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+            });
+            nav_to = match arrow_step(seek_slider_focused(root.ctx()), left, right) {
+                Some(-1) => prev_id.or(nav_to),
+                Some(_) => next_id.or(nav_to),
+                None => nav_to,
+            };
         }
         egui::Area::new(egui::Id::unique("photo_viewer"))
             .fixed_pos(screen_rect.min)
@@ -214,38 +211,15 @@ impl App {
                             // view, recorded for the close path.
                             self.media.view_once_shown = Some(id);
                         }
-                        let max_w = (rect.width() - 48.0).max(80.0);
-                        // Fit the texture's real aspect inside
-                        // the stage, letterboxed: a portrait or
-                        // square photo must never be stretched
-                        // into a fixed landscape frame.
-                        let tex_size = tex.size_vec2();
-                        let aspect = if tex_size.y > 0.0 {
-                            (tex_size.x / tex_size.y).clamp(0.05, 20.0)
-                        } else {
-                            1.0
-                        };
-                        let max_h = (rect.height() - 150.0).max(80.0);
-                        let mut size = egui::Vec2::new(max_w, max_w / aspect);
-                        if size.y > max_h {
-                            size = egui::Vec2::new(max_h * aspect, max_h);
-                        }
-                        let img_rect = egui::Rect::from_center_size(
-                            egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
-                            size,
-                        );
-                        photo_bottom = Some(img_rect.bottom());
-                        crate::widgets::paint_rounded_image(
-                            ui.painter(),
-                            tex.id(),
-                            img_rect,
-                            egui::Rect::from_min_max(
-                                egui::Pos2::new(0.0, 0.0),
-                                egui::Pos2::new(1.0, 1.0),
-                            ),
-                            egui::CornerRadius::same(t.radius.panel),
-                            egui::Color32::WHITE,
-                        );
+                        photo_bottom = Some(super::viewer_helpers::paint_zoomable_photo(
+                            ui,
+                            rect,
+                            id,
+                            tex,
+                            t.radius.panel,
+                            exiting,
+                            open_now && !was_open,
+                        ));
                     }
                     ui.set_opacity(view_p);
                 }
@@ -328,10 +302,17 @@ impl App {
                     if let Some(size) = &size_label {
                         meta_parts.push(size.clone());
                     }
+                    let sender_budget = (bar.width() - 260.0).max(60.0);
+                    let sender_shown = crate::widgets::ellipsize(
+                        ui,
+                        &sender_name,
+                        egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
+                        sender_budget,
+                    );
                     ui.painter().text(
                         egui::Pos2::new(bar.left() + 20.0, bar.top() + 12.0),
                         egui::Align2::LEFT_TOP,
-                        sender_name.clone(),
+                        sender_shown,
                         egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
                         VIEWER_TEXT,
                     );
@@ -344,89 +325,21 @@ impl App {
                             VIEWER_TEXT_SECONDARY,
                         );
                     }
-                    // The right-hand action set, laid out from the
-                    // bar's right edge: close, overflow, download,
-                    // forward, star. View-once media offers none of
-                    // star / forward / download (it is viewed once,
-                    // in place, and never kept or relayed; the
-                    // actions refuse as a backstop too).
-                    let mut bx = bar.right() - 12.0;
-                    let mut slot = || {
-                        bx -= 40.0;
-                        egui::Rect::from_min_size(
-                            egui::Pos2::new(bx, bar.top() + 12.0),
-                            egui::Vec2::splat(40.0),
-                        )
-                    };
-                    let close_rect = slot();
-                    if viewer_icon_button(
-                        ui,
-                        close_rect,
-                        crate::icons::Icon::Cancel,
-                        &crate::i18n::t("common.close"),
-                        false,
-                    ) {
-                        close = true;
-                    }
-                    let overflow_rect = slot();
-                    if viewer_icon_button(
-                        ui,
-                        overflow_rect,
-                        crate::icons::Icon::MoreVert,
-                        &crate::i18n::t("conversation.more_options"),
-                        overflow_open,
-                    ) {
+                    // The right-hand action set and its
+                    // overflow menu, registered in reading
+                    // order by the shared top bar.
+                    let top = viewer_top_bar(ui, bar, t, view_once, starred, overflow_open);
+                    close = close || top.close;
+                    if top.toggle_overflow {
                         overflow_open = !overflow_open;
                     }
-                    if !view_once {
-                        let dl_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            dl_rect,
-                            crate::icons::Icon::Download,
-                            &crate::i18n::t("viewer.download"),
-                            false,
-                        ) {
-                            download_clicked = true;
-                        }
-                        let fwd_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            fwd_rect,
-                            crate::icons::Icon::Forward,
-                            &crate::i18n::t("menu.forward"),
-                            false,
-                        ) {
-                            forward_clicked = true;
-                        }
-                        let star_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            star_rect,
-                            crate::icons::Icon::Star,
-                            &crate::i18n::t(if starred { "menu.unstar" } else { "menu.star" }),
-                            starred,
-                        ) {
-                            star_clicked = true;
-                        }
-                    }
-                    // The overflow menu: the viewer's remaining
-                    // real per-message actions (message info and
-                    // delete for me, both owned by the same menu
-                    // code as the bubble's context menu). Choosing
-                    // one closes the viewer onto that surface.
-                    if overflow_open {
-                        match super::viewer_helpers::paint_overflow_menu(ui, bar, t) {
-                            Some(0) => {
-                                overflow_open = false;
-                                info_clicked = true;
-                            }
-                            Some(_) => {
-                                overflow_open = false;
-                                delete_clicked = true;
-                            }
-                            None => {}
-                        }
+                    download_clicked = download_clicked || top.download;
+                    forward_clicked = forward_clicked || top.forward;
+                    star_clicked = star_clicked || top.star;
+                    if top.info || top.delete {
+                        overflow_open = false;
+                        info_clicked = info_clicked || top.info;
+                        delete_clicked = delete_clicked || top.delete;
                     }
                     // Side navigation: the previous and next media
                     // items ride the stage's side edges, as in the
@@ -442,6 +355,7 @@ impl App {
                         if viewer_icon_button(
                             ui,
                             r,
+                            "previous",
                             crate::icons::Icon::ChevronLeft,
                             &crate::i18n::t("viewer.previous"),
                             false,
@@ -458,6 +372,7 @@ impl App {
                         if viewer_icon_button(
                             ui,
                             r,
+                            "next",
                             crate::icons::Icon::ChevronRight,
                             &crate::i18n::t("viewer.next"),
                             false,
@@ -562,6 +477,23 @@ impl App {
 }
 
 impl App {
+    /// The fetched video file's byte count, statted once per
+    /// (message, path) and cached: both viewer surfaces paint
+    /// the size every frame, and a filesystem stat per frame
+    /// for a file that does not change under the viewer is
+    /// pure overhead. A replaced path re-stats.
+    fn video_file_size(&mut self, id: u64) -> Option<u64> {
+        let (path, cached) = self.media.video_files.get(&id)?;
+        if let Some(size) = cached {
+            return Some(*size);
+        }
+        let size = std::fs::metadata(path).ok()?.len();
+        if let Some(entry) = self.media.video_files.get_mut(&id) {
+            entry.1 = Some(size);
+        }
+        Some(size)
+    }
+
     /// Paints the video stage itself: the poster or decoded
     /// frame, the transport when a player is running, and the
     /// loading / failed / demo states of the fetch. Shared by
@@ -687,7 +619,7 @@ impl App {
         let painter = ui.painter().clone();
         painter.rect_filled(
             frame_rect,
-            egui::CornerRadius::same(t.radius.micro),
+            egui::CornerRadius::same(t.radius.panel),
             rgb(t.bg_panel_alt),
         );
         let mut content_a = 0.0;
@@ -801,6 +733,7 @@ impl App {
             let action = video_transport(
                 ui,
                 control,
+                t.radius.panel,
                 rgb(t.accent),
                 playing,
                 position,
@@ -899,14 +832,12 @@ impl App {
             }
             // The video's facts, under the poster: duration and,
             // once the bytes are here, their size.
-            let size_bytes =
-                self.media.video_bytes.get(&id).map(|b| b.len() as u64).or_else(|| {
-                    self.media
-                        .video_files
-                        .get(&id)
-                        .and_then(|p| std::fs::metadata(p).ok())
-                        .map(|m| m.len())
-                });
+            let size_bytes = self
+                .media
+                .video_bytes
+                .get(&id)
+                .map(|b| b.len() as u64)
+                .or_else(|| self.video_file_size(id));
             let facts = match size_bytes {
                 Some(bytes) => {
                     format!("{}  ·  {}", video_clock(f64::from(secs)), video_size(bytes))
@@ -925,33 +856,50 @@ impl App {
     }
 }
 
-/// The viewer's navigation set for the item `id`. A view-once
-/// item stands alone: native gives its viewer no lateral
-/// prev/next, so from a view-once photo there is no stepping
-/// to a regular one . From a regular item the set is
-/// the conversation's regular media in stream order; no
-/// view-once item joins it, because an opened one has
-/// collapsed to its receipt and an unopened one's thumbnail
-/// must not be shown here (the bubble withholds it too).
-fn viewer_media_ids(messages: &[core::model::Message], id: u64, view_once: bool) -> Vec<u64> {
+/// The media items either side of `id` in stream order: the
+/// viewer's lateral navigation. View-once media has no
+/// neighbours, and regular navigation steps over view-once
+/// items. One pass with no allocation; the viewer paints
+/// every frame it is open, so collecting the conversation's
+/// whole media list per frame to read two neighbours was
+/// waste that grew with the conversation.
+fn viewer_neighbors(
+    messages: &[core::model::Message],
+    id: u64,
+    view_once: bool,
+) -> (Option<u64>, Option<u64>) {
     if view_once {
-        return vec![id];
+        return (None, None);
     }
-    messages
-        .iter()
-        .filter(|m| {
-            matches!(
-                m.kind,
-                core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-            ) && !m.is_view_once()
-        })
-        .map(|m| m.id)
-        .collect()
+    let mut prev = None;
+    let mut found = false;
+    for m in messages {
+        let is_media = matches!(
+            m.kind,
+            core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+        ) && !m.is_view_once();
+        if !is_media {
+            continue;
+        }
+        if found {
+            return (prev, Some(m.id));
+        }
+        if m.id == id {
+            found = true;
+        } else {
+            prev = Some(m.id);
+        }
+    }
+    if found {
+        (prev, None)
+    } else {
+        (None, None)
+    }
 }
 
 #[cfg(test)]
-mod viewer_media_ids_tests {
-    use super::viewer_media_ids;
+mod viewer_neighbors_tests {
+    use super::viewer_neighbors;
     use core::model::{Message, MessageKind};
 
     fn media(id: u64, view_once: bool) -> Message {
@@ -963,12 +911,14 @@ mod viewer_media_ids_tests {
     #[test]
     fn view_once_viewer_has_no_lateral_navigation() {
         let messages = vec![media(1, false), media(2, true), media(3, false)];
-        assert_eq!(viewer_media_ids(&messages, 2, true), vec![2]);
+        assert_eq!(viewer_neighbors(&messages, 2, true), (None, None));
     }
 
     #[test]
     fn regular_viewer_steps_over_view_once_items() {
         let messages = vec![media(1, false), media(2, true), media(3, false)];
-        assert_eq!(viewer_media_ids(&messages, 1, false), vec![1, 3]);
+        assert_eq!(viewer_neighbors(&messages, 1, false), (None, Some(3)));
+        assert_eq!(viewer_neighbors(&messages, 3, false), (Some(1), None));
+        assert_eq!(viewer_neighbors(&messages, 99, false), (None, None));
     }
 }

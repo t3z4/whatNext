@@ -113,7 +113,20 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
         return true;
     }
     if haystack.is_ascii() && needle.is_ascii() {
-        haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        // Candidate scan: only positions whose first byte
+        // folds to the needle's first byte pay the full
+        // comparison, instead of a window comparison (with
+        // its length check) at every offset.
+        let hay = haystack.as_bytes();
+        let needle = needle.as_bytes();
+        if needle.len() > hay.len() {
+            return false;
+        }
+        let first = needle[0];
+        hay[..=hay.len() - needle.len()].iter().enumerate().any(|(i, b)| {
+            b.eq_ignore_ascii_case(&first)
+                && hay[i + 1..i + needle.len()].eq_ignore_ascii_case(&needle[1..])
+        })
     } else {
         haystack.to_lowercase().contains(needle)
     }
@@ -123,7 +136,10 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// preserving the input order (which the provider keeps recency-sorted).
 ///
 /// The search matches the chat title, the preview text, and the preview
-/// sender, case-insensitively.
+/// sender, case-insensitively. A multi-word query matches word by
+/// word in any order, each word against any of those fields, so
+/// "johnson mike" and a name plus a word from the preview both
+/// find the chat the way the native search does.
 ///
 /// A typed query on the plain (All) list also matches archived chats:
 /// the Archived panel carries no search control, matching native, so
@@ -135,22 +151,23 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// channels live under their own preset.
 #[must_use]
 pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> Vec<&'a Chat> {
-    let query = query.trim().to_lowercase();
+    let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut matched: Vec<&Chat> = chats
         .iter()
         .filter(|c| {
             filter.matches(c)
                 || (filter == ChatFilter::All
-                    && !query.is_empty()
+                    && !tokens.is_empty()
                     && c.archived
                     && !c.locked
                     && c.kind != ChatKind::Channel)
         })
         .filter(|c| {
-            query.is_empty()
-                || contains_folded(&c.title, &query)
-                || contains_folded(&c.preview, &query)
-                || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, &query))
+            tokens.iter().all(|token| {
+                contains_folded(&c.title, token)
+                    || contains_folded(&c.preview, token)
+                    || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, token))
+            })
         })
         .collect();
     // Stable partition: pinned first, original order kept inside each part.
@@ -173,6 +190,19 @@ pub fn total_unread(chats: &[Chat]) -> u32 {
         .fold(0u32, |total, c| total.saturating_add(c.unread))
 }
 
+/// Whether any channel carries unread posts the user has
+/// not muted or archived away. The portrait Updates tab
+/// folds Status and Channels into one surface, so its
+/// unviewed dot reads this beside the status signal; the
+/// desktop rail keeps its Channels entry unmarked and does
+/// not consult it.
+#[must_use]
+pub fn channels_have_unread(chats: &[Chat]) -> bool {
+    chats.iter().any(|c| {
+        c.kind == ChatKind::Channel && c.unread > 0 && !c.muted && !c.archived && !c.locked
+    })
+}
+
 /// How many chats are locked (the locked folder's entry
 /// count; a count of chats, not of their messages).
 #[must_use]
@@ -181,10 +211,13 @@ pub fn locked_count(chats: &[Chat]) -> u32 {
 }
 
 /// How many archived chats still have unread messages (the
-/// Archived rail badge count).
+/// Archived rail badge count). Locked chats are excluded,
+/// like [`total_unread`]: a chat that is both archived and
+/// locked belongs to the locked folder, and its unread state
+/// stays behind the lock code.
 #[must_use]
 pub fn archived_unread_count(chats: &[Chat]) -> u32 {
-    chats.iter().filter(|c| c.archived && c.unread > 0).count() as u32
+    chats.iter().filter(|c| c.archived && !c.locked && c.unread > 0).count() as u32
 }
 
 /// The one display format for a count on a badge or a count chip
@@ -238,8 +271,16 @@ pub fn visible_text(message: &crate::model::Message) -> &str {
 /// disagree about what a match is.
 #[must_use]
 pub fn message_text_matches(message: &crate::model::Message, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), &needle)
+    message_text_matches_folded(message, &query.trim().to_lowercase())
+}
+
+/// [`message_text_matches`] against a needle the caller has
+/// already trimmed and lowercased: a search over a whole
+/// conversation folds the query once instead of paying a
+/// fresh lowercase allocation for every message it tests.
+#[must_use]
+pub fn message_text_matches_folded(message: &crate::model::Message, needle: &str) -> bool {
+    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), needle)
 }
 
 /// Call history for the Calls panel: newest first, optionally
@@ -384,13 +425,23 @@ fn parse_full_date(label: &str) -> Option<(i64, u32, u32)> {
     let month = parts.next()?;
     let m = MONTHS.iter().position(|name| *name == month)? as u32 + 1;
     let y: i64 = parts.next()?.parse().ok()?;
-    Some((y, m, d))
+    if parts.next().is_some() || !(1..=9999).contains(&y) {
+        return None;
+    }
+    // A real calendar day only: "31 February 2026" names no
+    // day, so it sorts and jumps as unparseable instead of
+    // landing on a neighbouring real date.
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let month_len =
+        [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize];
+    (d >= 1 && d <= month_len).then_some((y, m, d))
 }
 
 /// Parses an "HH:MM" display clock into (hour, minute).
 fn parse_clock(time: &str) -> Option<(u32, u32)> {
     let (h, m) = time.split_once(':')?;
-    Some((h.parse().ok()?, m.parse().ok()?))
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
 }
 
 /// Days since the unix epoch for a civil date (Howard Hinnant's

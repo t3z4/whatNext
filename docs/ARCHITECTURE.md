@@ -211,7 +211,7 @@ not cover the WhatsApp connection.
   the process or lose the original panic, and the default
   hook is not chained because it would print the raw,
   unredacted payload to stderr. There is no crash banner or
-  crash details modal, the native behaviour: the bug center
+  crash details modal, the native behavior: the bug center
   (below) is the sole crash surface, listing the pending
   report on the next start, and dismissing or reporting it
   there records the dismissal so it does not return. The
@@ -323,9 +323,12 @@ dismissal: the crash entry returns next start. Each entry
 is managed as an issue: a stable fingerprint (hash of kind,
 message and origin identity), a state (new, seen, reported,
 fixed in a version) and a severity (derived at capture,
-adjustable in the developer detail), persisted by
+adjustable from its severity chip or the developer detail), persisted by
 fingerprint in `bug-issues.json` under the data dir. A
-recurrence after a fix reopens the issue. The popup groups
+recurrence after a fix reopens the issue. Opening the popup
+clears the rail dot but keeps issues new while it is open, so
+the summary and the New filter stay honest; closing marks
+them seen. The popup groups
 issues by subsystem, searches them, filters by state, and
 reports one issue or the whole visible set in one tap as
 GitHub-ready markdown, or exports the set as a diagnostic
@@ -361,7 +364,10 @@ their account again on first run.
 logs under `<data dir>/debug/` in every build. The pinned
 DEBUG banner, the inspector screen (with a live log viewer:
 structured tracing records, filterable by severity and
-module/text) and the live performance overlay (F9 or the
+module/text; capped sections and the log list state how many
+of the matching entries they show, and the bundle dialog
+states the timeline entry and body counts before export) and
+the live performance overlay (F9 or the
 banner button: frame-time graph against the 16.7 ms budget,
 FPS, p95, resident memory, archive size, backend event
 rate, queued events; unmeasurable values read "n/a")
@@ -369,8 +375,11 @@ compile into debug and test builds only, like the demo
 portrait fixtures and the profiling harness: the release
 binary carries none of that development surface. Redaction
 (`core::debug`) runs at the
-trace choke point and again at bundle export; gate decisions
-are provably identical with debug on or off.
+trace choke point and again at bundle export; trace summaries
+carry counts and event kinds only, never names, group titles,
+saved-media paths, or message bodies (bodies reach a bundle
+only through the export dialog's explicit opt-in). Gate
+decisions are provably identical with debug on or off.
 
 ## Verification
 

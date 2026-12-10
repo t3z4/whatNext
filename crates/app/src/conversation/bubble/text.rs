@@ -35,6 +35,7 @@ pub(super) fn paint_caption_galley(
     text_color: Color32,
     t: &Tokens,
 ) {
+    crate::conversation::search_panel::paint_search_highlights(ui, painter, galley, origin, *t);
     let highlights = crate::conversation::selection::highlights_for(ui, message_id);
     if !highlights.is_empty() {
         crate::conversation::selection::paint_highlight(
@@ -108,16 +109,18 @@ pub(crate) fn is_placeholder_time(time: &str) -> bool {
 pub(crate) fn meta_display_text(failed: bool, edited: bool, time: &str) -> String {
     let time = if is_placeholder_time(time) { "" } else { time };
     if failed {
+        let label = crate::i18n::t("message.not_sent");
         if time.is_empty() {
-            "Not sent".to_owned()
+            label
         } else {
-            format!("Not sent  {time}")
+            format!("{label}  {time}")
         }
     } else if edited {
+        let label = crate::i18n::t("message.edited");
         if time.is_empty() {
-            "edited".to_owned()
+            label
         } else {
-            format!("edited  {time}")
+            format!("{label}  {time}")
         }
     } else {
         time.to_owned()

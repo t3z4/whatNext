@@ -4,7 +4,7 @@
 # fall back to English for now.
 
 # ---- navigation ----
-"nav.chats" = "Obrolan"
+"nav.chats" = "Chat"
 "nav.channels" = "Saluran"
 "nav.groups" = "Grup"
 "nav.communities" = "Komunitas"
@@ -13,10 +13,14 @@
 "nav.locked" = "Chat terkunci"
 "nav.settings" = "Pengaturan"
 "nav.account" = "Akun"
-"nav.update" = "Pembaruan"
+"nav.update" = "Perbarui"
 "nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
-"nav.updates" = "Status"
+"nav.updates" = "Pembaruan"
+"nav.badge_unread_one" = "1 pesan belum dibaca"
+"nav.badge_unread" = "{count} pesan belum dibaca"
+"nav.badge_new" = "konten baru"
+"nav.new_updates" = "pembaruan baru"
 
 # ---- connect ----
 "connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
@@ -24,7 +28,7 @@
 "connect.step_point_phone" = "Arahkan telepon Anda ke layar ini untuk menangkap kode"
 
 # ---- account session (log out) ----
-"account.log_out" = "Logout"
+"account.log_out" = "Keluar dari akun"
 "connect.try_demo" = "Coba demo"
 "account.stored_account" = "Akun tersimpan"
 "account.demo_session" = "Sesi demo"
@@ -34,19 +38,19 @@
 "account.add_account" = "Tambah akun"
 "account.quit" = "Keluar"
 "account.manage_profiles" = "Kelola profil"
-"account.log_out_title" = "Logout?"
-"account.log_out_body" = "Anda ingin logout?"
+"account.log_out_title" = "Keluar dari akun?"
+"account.log_out_body" = "Anda ingin keluar?"
 "shortcuts.title" = "Pintasan keyboard"
 "shortcuts.ok" = "OKE"
 "shortcuts.calls" = "Panggilan"
-"shortcuts.new_chat" = "Obrolan baru"
+"shortcuts.new_chat" = "Chat baru"
 "shortcuts.new_group" = "Grup baru"
 "shortcuts.next_chat" = "Chat berikutnya"
 "shortcuts.prev_chat" = "Chat sebelumnya"
 "shortcuts.close_chat" = "Tutup chat"
 "shortcuts.archive" = "Arsipkan chat"
 "shortcuts.pin" = "Sematkan chat"
-"shortcuts.mute" = "Senyapkan"
+"shortcuts.mute" = "Bisukan"
 "shortcuts.mark_unread" = "Tandai sebagai belum dibaca"
 "shortcuts.block" = "Blokir chat"
 "shortcuts.search_in_chat" = "Cari di chat"
@@ -63,7 +67,7 @@
 "shortcuts.send_ptt" = "Kirim PTT"
 "shortcuts.edit_last" = "Edit pesan terakhir"
 "shortcuts.call_camera" = "Alihkan kamera"
-"shortcuts.call_mute" = "Alihkan senyap"
+"shortcuts.call_mute" = "Bisukan/bunyikan"
 "shortcuts.call_hand" = "Angkat tangan"
 "shortcuts.call_end" = "Akhiri panggilan"
 
@@ -76,7 +80,7 @@
 # ---- renderer panic boundary ----
 "shell.frame_failed" = "Terjadi kesalahan saat menggambar jendela. Bagian lain whatNext tidak terpengaruh."
 "shell.frame_failed_title" = "Jendela tidak dapat digambar"
-"shell.frame_failed_body" = "whatNext masih berjalan dan chat kamu aman. Coba gambar ulang jendelanya, atau mulai ulang whatNext bila ini terus terjadi."
+"shell.frame_failed_body" = "whatNext masih berjalan dan chat Anda aman. Coba gambar ulang jendelanya, atau mulai ulang whatNext bila ini terus terjadi."
 "shell.frame_retry" = "Coba lagi"
 
 # ---- connect flow ----
@@ -91,7 +95,7 @@
 "connect.waiting_code" = "Menyiapkan kode penautan Anda…"
 "connect.start_fresh" = "Mulai dari awal"
 "connect.start_fresh_title" = "Mulai dari awal?"
-"connect.start_fresh_body" = "Obrolan tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."
+"connect.start_fresh_body" = "Chat tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."
 "connect.link_with_number" = "Masuk dengan nomor telepon"
 "connect.link_with_qr" = "Masuk dengan kode QR"
 "connect.demo_title" = "Mode demo"
@@ -100,6 +104,7 @@
 "connect.disclaimer" = "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan layanan WhatsApp."
 "connect.get_pairing_code" = "Berikutnya"
 "connect.enter_number_first" = "Masukkan nomor telepon Anda terlebih dahulu."
+"connect.code_expired" = "Kode penautan itu kedaluwarsa. Minta yang baru."
 "connect.search_country" = "Cari negara"
 "connect.enter_code_on_phone" = "Masukkan kode ini di telepon Anda"
 "connect.enter_phone_number" = "Masukkan nomor telepon Anda"
@@ -109,7 +114,7 @@
 "connect.status_code_ready" = "Kode siap, masukkan di telepon Anda."
 "connect.status_linked" = "Tertaut, komputer ini terhubung."
 "connect.status_logging_out" = "Logout…"
-"connect.status_logged_out" = "Sudah logout, tautkan lagi untuk melanjutkan."
+"connect.status_logged_out" = "Sudah keluar, tautkan lagi untuk melanjutkan."
 "connect.status_banned" = "Akun ini diblokir sementara (alasan {code})."
 "connect.status_crashed" = "Koneksi berhenti: {summary}"
 "connect.status_passkey_required" = "Verifikasi passkey diperlukan."
@@ -135,3 +140,15 @@
 "connect.passkey_verifying" = "Passkey diterima. Menyelesaikan penautan…"
 "connect.passkey_confirm_body" = "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."
 "connect.passkey_confirm_button" = "Konfirmasi"
+
+# ---- tray notices ----
+"tray.still_running_title" = "whatNext masih berjalan"
+"tray.still_running_body" = "whatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."
+"tray.hide_failed_title" = "whatNext tidak dapat bersembunyi di baki pada desktop ini"
+"tray.hide_failed_body" = "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."
+"shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
+"shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
+"shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini."
+"shell.link_chat_locked" = "Chat tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."
+"shell.tray_open" = "Buka whatNext"
+"shell.tray_quit" = "Keluar"

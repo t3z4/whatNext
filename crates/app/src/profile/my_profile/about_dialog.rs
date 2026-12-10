@@ -99,212 +99,278 @@ pub(super) fn draw_about_dialog(
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             crate::widgets::dialog_frame(t).show(ui, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(&ctx).max(320.0));
-                ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        Icon::X,
-                        32.0,
-                        &crate::i18n::t("common.cancel"),
-                        None,
-                    )
-                    .clicked()
+                // The shared dialog width already clamps to
+                // the window; forcing a wider floor painted
+                // the dialog past both edges at the minimum
+                // window. The column scrolls inside the frame
+                // on short windows so the confirm check stays
+                // reachable.
+                ui.set_width(crate::widgets::dialog_content_width(&ctx));
+                // Short windows scroll the column (see the
+                // lock prompt for why roomy ones draw plain).
+                let mut content = |ui: &mut egui::Ui| {
+                    ui.horizontal(|ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            Icon::X,
+                            32.0,
+                            &crate::i18n::t("common.cancel"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                        ui.add_space(SP_1);
+                        ui.label(
+                            RichText::new(crate::i18n::t("profile.my_about_dialog_title"))
+                                .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
+                        );
+                    });
+                    ui.add_space(SP_2_5);
+                    ui.horizontal(|ui| {
+                        // Emoji button: the chosen emoji, or the
+                        // green smiley while none is chosen.
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+                            Stroke::new(1.0_f32, rgb(t.border)),
+                            egui::StrokeKind::Inside,
+                        );
+                        if emoji.trim().is_empty() {
+                            crate::icons::draw(
+                                ui.painter(),
+                                Icon::Smile,
+                                rect.center(),
+                                26.0,
+                                rgb(t.accent),
+                                rgb(t.bg_panel),
+                            );
+                        } else {
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                emoji.trim(),
+                                egui::FontId::proportional(24.0),
+                                rgb(t.text_primary),
+                            );
+                        }
+                        let emoji_label = crate::i18n::t("profile.my_about_prompt");
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, emoji_label.clone())
+                        });
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            emoji_open = !emoji_open;
+                            dur_open = false;
+                        }
+                        ui.add_space(SP_1);
+                        let field_w = (ui.available_width() - 4.0).max(120.0);
+                        let resp = text_field(
+                            ui,
+                            t,
+                            &mut text,
+                            &crate::i18n::t("profile.my_about_prompt"),
+                            field_w,
+                        );
+                        let _ = resp;
+                    });
+                    // 50-character cap, counted in chars like the
+                    // native counter.
+                    if text.chars().count() > 50 {
+                        text = text.chars().take(50).collect();
+                    }
                     {
-                        close = true;
-                    }
-                    ui.add_space(SP_1);
-                    ui.label(
-                        RichText::new(crate::i18n::t("profile.my_about_dialog_title"))
-                            .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
-                    );
-                });
-                ui.add_space(SP_2_5);
-                ui.horizontal(|ui| {
-                    // Emoji button: the chosen emoji, or the
-                    // green smiley while none is chosen.
-                    let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
-                    ui.painter().rect_stroke(
-                        rect,
-                        egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
-                        Stroke::new(1.0_f32, rgb(t.border)),
-                        egui::StrokeKind::Inside,
-                    );
-                    if emoji.trim().is_empty() {
-                        crate::icons::draw(
-                            ui.painter(),
-                            Icon::Smile,
-                            rect.center(),
-                            26.0,
-                            rgb(t.accent),
-                            rgb(t.bg_panel),
-                        );
-                    } else {
+                        let width = ui.available_width();
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::new(width, 16.0), egui::Sense::hover());
                         ui.painter().text(
-                            rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            emoji.trim(),
-                            egui::FontId::proportional(24.0),
-                            rgb(t.text_primary),
+                            egui::Pos2::new(rect.right(), rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            format!("{}/50", text.chars().count()),
+                            egui::FontId::proportional(12.0),
+                            rgb(t.text_secondary),
                         );
                     }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        emoji_open = !emoji_open;
-                        dur_open = false;
-                    }
-                    ui.add_space(SP_1);
-                    let field_w = (ui.available_width() - 4.0).max(120.0);
-                    let resp = text_field(
-                        ui,
-                        t,
-                        &mut text,
-                        &crate::i18n::t("profile.my_about_prompt"),
-                        field_w,
-                    );
-                    let _ = resp;
-                });
-                // 50-character cap, counted in chars like the
-                // native counter.
-                if text.chars().count() > 50 {
-                    text = text.chars().take(50).collect();
-                }
-                {
-                    let width = ui.available_width();
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(width, 16.0), egui::Sense::hover());
-                    ui.painter().text(
-                        egui::Pos2::new(rect.right(), rect.center().y),
-                        egui::Align2::RIGHT_CENTER,
-                        format!("{}/50", text.chars().count()),
-                        egui::FontId::proportional(12.0),
-                        rgb(t.text_secondary),
-                    );
-                }
-                if emoji_open {
-                    ui.add_space(SP_1);
-                    egui::ScrollArea::vertical()
-                        .max_height(160.0)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                for group in crate::rich_ui::emoji::GROUPS {
-                                    for (glyph, _) in group.emoji {
-                                        if ui
-                                            .add(
-                                                egui::Button::new(RichText::new(*glyph).size(20.0))
-                                                    .frame(false),
+                    if emoji_open {
+                        ui.add_space(SP_1);
+                        egui::ScrollArea::vertical()
+                            .max_height(160.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for group in crate::rich_ui::emoji::GROUPS {
+                                        for (glyph, _) in group.emoji {
+                                            if crate::widgets::emoji_cell(
+                                                ui,
+                                                t,
+                                                glyph,
+                                                20.0,
+                                                33.0,
+                                                ("about_emoji", group.label_key, *glyph),
                                             )
                                             .clicked()
-                                        {
-                                            emoji = (*glyph).to_owned();
-                                            emoji_open = false;
+                                            {
+                                                emoji = (*glyph).to_owned();
+                                                emoji_open = false;
+                                            }
                                         }
                                     }
-                                }
+                                });
                             });
-                        });
-                }
-                ui.add_space(SP_2_5);
-                // Visibility row: lock, label, audience, chevron.
-                let visibility = rows
-                    .about_visibility
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| crate::i18n::t("privacy.status_contacts"));
-                let width = ui.available_width();
-                let (rect, resp) =
-                    ui.allocate_exact_size(Vec2::new(width, 44.0), egui::Sense::click());
-                let cy = rect.center().y;
-                crate::icons::draw(
-                    ui.painter(),
-                    Icon::Lock,
-                    egui::Pos2::new(rect.left() + 12.0, cy),
-                    20.0,
-                    rgb(t.text_secondary),
-                    rgb(t.bg_panel),
-                );
-                let vis_text =
-                    crate::i18n::tf("profile.my_about_visibility", "audience", &visibility);
-                ui.painter().text(
-                    egui::Pos2::new(rect.left() + 40.0, cy),
-                    egui::Align2::LEFT_CENTER,
-                    vis_text,
-                    egui::FontId::proportional(14.0),
-                    rgb(t.text_secondary),
-                );
-                crate::icons::draw(
-                    ui.painter(),
-                    Icon::ChevronRight,
-                    egui::Pos2::new(rect.right() - 12.0, cy),
-                    18.0,
-                    rgb(t.text_secondary),
-                    rgb(t.bg_panel),
-                );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    intents.open_about_visibility = true;
-                    close = true;
-                }
-                ui.add_space(SP_1);
-                // Duration dropdown.
-                let dur_label = ABOUT_DURATIONS
-                    .iter()
-                    .find(|(secs, _)| *secs == expiry)
-                    .map(|(_, key)| crate::i18n::t(key))
-                    .unwrap_or_else(|| crate::i18n::t("profile.my_about_duration"));
-                ui.horizontal(|ui| {
+                    }
+                    ui.add_space(SP_2_5);
+                    // Visibility row: lock, label, audience, chevron.
+                    // No read-back yet means the audience is
+                    // unknown, not "My contacts": naming an
+                    // audience the app has not read would state
+                    // a privacy setting it cannot prove.
+                    let visibility = rows.about_visibility.map(str::to_owned);
+                    let width = ui.available_width();
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(width, 44.0), egui::Sense::click());
+                    let cy = rect.center().y;
                     crate::icons::draw(
                         ui.painter(),
-                        Icon::Schedule,
-                        ui.cursor().min + Vec2::new(12.0, 24.0),
+                        Icon::Lock,
+                        egui::Pos2::new(rect.left() + 12.0, cy),
                         20.0,
                         rgb(t.text_secondary),
                         rgb(t.bg_panel),
                     );
-                    ui.add_space(40.0);
-                    let field_w = (ui.available_width() - 4.0).max(120.0);
-                    let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(field_w, 48.0), egui::Sense::click());
-                    ui.painter().rect_stroke(
-                        rect,
-                        egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
-                        Stroke::new(1.0_f32, rgb(t.border)),
-                        egui::StrokeKind::Inside,
-                    );
+                    let vis_text = match &visibility {
+                        Some(audience) => {
+                            crate::i18n::tf("profile.my_about_visibility", "audience", audience)
+                        }
+                        None => crate::i18n::t("profile.my_about_visibility_unknown"),
+                    };
                     ui.painter().text(
-                        egui::Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
-                        egui::Align2::LEFT_TOP,
-                        crate::i18n::t("profile.my_about_duration_label"),
-                        egui::FontId::proportional(11.0),
-                        rgb(t.text_secondary),
-                    );
-                    ui.painter().text(
-                        egui::Pos2::new(rect.left() + 12.0, rect.center().y + 6.0),
+                        egui::Pos2::new(rect.left() + 40.0, cy),
                         egui::Align2::LEFT_CENTER,
-                        dur_label,
-                        egui::FontId::proportional(15.0),
-                        rgb(t.text_primary),
+                        vis_text.clone(),
+                        egui::FontId::proportional(14.0),
+                        rgb(t.text_secondary),
                     );
                     crate::icons::draw(
                         ui.painter(),
-                        Icon::ChevronDown,
-                        egui::Pos2::new(rect.right() - 16.0, rect.center().y),
+                        Icon::ChevronRight,
+                        egui::Pos2::new(rect.right() - 12.0, cy),
                         18.0,
                         rgb(t.text_secondary),
                         rgb(t.bg_panel),
                     );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, vis_text.clone())
+                    });
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        dur_open = !dur_open;
-                        emoji_open = false;
+                        intents.open_about_visibility = true;
+                        close = true;
                     }
-                });
-                if dur_open {
-                    for (secs, key) in ABOUT_DURATIONS {
-                        let selected = secs == expiry;
+                    ui.add_space(SP_1);
+                    // Duration dropdown.
+                    let dur_label = ABOUT_DURATIONS
+                        .iter()
+                        .find(|(secs, _)| *secs == expiry)
+                        .map(|(_, key)| crate::i18n::t(key))
+                        .unwrap_or_else(|| crate::i18n::t("profile.my_about_duration"));
+                    ui.horizontal(|ui| {
+                        crate::icons::draw(
+                            ui.painter(),
+                            Icon::Schedule,
+                            ui.cursor().min + Vec2::new(12.0, 24.0),
+                            20.0,
+                            rgb(t.text_secondary),
+                            rgb(t.bg_panel),
+                        );
+                        ui.add_space(40.0);
+                        let field_w = (ui.available_width() - 4.0).max(120.0);
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(field_w, 48.0), egui::Sense::click());
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+                            Stroke::new(1.0_f32, rgb(t.border)),
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
+                            egui::Align2::LEFT_TOP,
+                            crate::i18n::t("profile.my_about_duration_label"),
+                            egui::FontId::proportional(11.0),
+                            rgb(t.text_secondary),
+                        );
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 12.0, rect.center().y + 6.0),
+                            egui::Align2::LEFT_CENTER,
+                            dur_label.clone(),
+                            egui::FontId::proportional(15.0),
+                            rgb(t.text_primary),
+                        );
+                        crate::icons::draw(
+                            ui.painter(),
+                            Icon::ChevronDown,
+                            egui::Pos2::new(rect.right() - 16.0, rect.center().y),
+                            18.0,
+                            rgb(t.text_secondary),
+                            rgb(t.bg_panel),
+                        );
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, dur_label.clone())
+                        });
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            dur_open = !dur_open;
+                            emoji_open = false;
+                        }
+                    });
+                    if dur_open {
+                        for (secs, key) in ABOUT_DURATIONS {
+                            let selected = secs == expiry;
+                            let label = crate::i18n::t(key);
+                            let width = ui.available_width();
+                            let (rect, resp) = ui
+                                .allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::click());
+                            if selected {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+                                    rgb(t.bg_panel_alt),
+                                );
+                            }
+                            ui.painter().text(
+                                egui::Pos2::new(rect.left() + 52.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                label,
+                                egui::FontId::proportional(15.0),
+                                rgb(t.text_primary),
+                            );
+                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                expiry = secs;
+                                dur_open = false;
+                            }
+                        }
+                    }
+                    ui.add_space(SP_1);
+                    ui.horizontal(|ui| {
+                        ui.add_space(52.0);
+                        ui.label(
+                            RichText::new(about_duration_line(expiry))
+                                .size(13.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                    });
+                    ui.add_space(SP_2_5);
+                    crate::widgets::soft_separator(ui, t);
+                    ui.add_space(SP_1);
+                    for (glyph, key) in ABOUT_PRESETS {
                         let label = crate::i18n::t(key);
                         let width = ui.available_width();
                         let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::click());
-                        if selected {
+                            ui.allocate_exact_size(Vec2::new(width, 48.0), egui::Sense::click());
+                        let hov =
+                            crate::anim::hover_factor(ui, ("about_preset", key), resp.hovered());
+                        if hov > 0.001 {
                             ui.painter().rect_filled(
                                 rect,
                                 egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
@@ -312,85 +378,74 @@ pub(super) fn draw_about_dialog(
                             );
                         }
                         ui.painter().text(
+                            egui::Pos2::new(rect.left() + 20.0, rect.center().y),
+                            egui::Align2::CENTER_CENTER,
+                            glyph,
+                            egui::FontId::proportional(20.0),
+                            rgb(t.text_primary),
+                        );
+                        ui.painter().text(
                             egui::Pos2::new(rect.left() + 52.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            label,
+                            label.clone(),
                             egui::FontId::proportional(15.0),
                             rgb(t.text_primary),
                         );
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                        });
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            expiry = secs;
-                            dur_open = false;
+                            emoji = glyph.to_owned();
+                            text = label;
                         }
                     }
-                }
-                ui.add_space(SP_1);
-                ui.horizontal(|ui| {
-                    ui.add_space(52.0);
-                    ui.label(
-                        RichText::new(about_duration_line(expiry))
-                            .size(13.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                });
-                ui.add_space(SP_2_5);
-                crate::widgets::soft_separator(ui, t);
-                ui.add_space(SP_1);
-                for (glyph, key) in ABOUT_PRESETS {
-                    let label = crate::i18n::t(key);
-                    let width = ui.available_width();
-                    let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(width, 48.0), egui::Sense::click());
-                    let hov = crate::anim::hover_factor(ui, ("about_preset", key), resp.hovered());
-                    if hov > 0.001 {
-                        ui.painter().rect_filled(
-                            rect,
-                            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
-                            rgb(t.bg_panel_alt),
+                    ui.add_space(SP_2_5);
+                    {
+                        let width = ui.available_width();
+                        let (row, _) =
+                            ui.allocate_exact_size(Vec2::new(width, 52.0), egui::Sense::hover());
+                        let rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(row.right() - 52.0, row.top()),
+                            Vec2::splat(52.0),
                         );
+                        let resp = ui.interact(
+                            rect,
+                            egui::Id::unique("about_confirm"),
+                            egui::Sense::click(),
+                        );
+                        ui.painter().circle_filled(rect.center(), 26.0, rgb(t.accent));
+                        crate::icons::draw(
+                            ui.painter(),
+                            Icon::Check,
+                            rect.center(),
+                            24.0,
+                            rgb(t.on_accent()),
+                            rgb(t.accent),
+                        );
+                        let confirm_label = crate::i18n::t("common.save");
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                confirm_label.clone(),
+                            )
+                        });
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            confirm = true;
+                        }
                     }
-                    ui.painter().text(
-                        egui::Pos2::new(rect.left() + 20.0, rect.center().y),
-                        egui::Align2::CENTER_CENTER,
-                        glyph,
-                        egui::FontId::proportional(20.0),
-                        rgb(t.text_primary),
-                    );
-                    ui.painter().text(
-                        egui::Pos2::new(rect.left() + 52.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        label.clone(),
-                        egui::FontId::proportional(15.0),
-                        rgb(t.text_primary),
-                    );
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        emoji = glyph.to_owned();
-                        text = label;
-                    }
-                }
-                ui.add_space(SP_2_5);
-                {
-                    let width = ui.available_width();
-                    let (row, _) =
-                        ui.allocate_exact_size(Vec2::new(width, 52.0), egui::Sense::hover());
-                    let rect = egui::Rect::from_min_size(
-                        egui::Pos2::new(row.right() - 52.0, row.top()),
-                        Vec2::splat(52.0),
-                    );
-                    let resp =
-                        ui.interact(rect, egui::Id::unique("about_confirm"), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 26.0, rgb(t.accent));
-                    crate::icons::draw(
-                        ui.painter(),
-                        Icon::Check,
-                        rect.center(),
-                        24.0,
-                        rgb(t.on_accent()),
-                        rgb(t.accent),
-                    );
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        confirm = true;
-                    }
+                };
+                if ctx.content_rect().height() < 760.0 {
+                    egui::ScrollArea::vertical()
+                        .max_height(
+                            (ctx.content_rect().height() - 96.0)
+                                .max(240.0)
+                                .min((ctx.content_rect().height() - 80.0).max(0.0)),
+                        )
+                        .auto_shrink([false, true])
+                        .show(ui, &mut content);
+                } else {
+                    content(ui);
                 }
             });
         });

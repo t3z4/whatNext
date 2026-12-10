@@ -26,8 +26,8 @@ pub fn set_debug(on: bool) {
 }
 
 /// Masks a phone-like digit run, keeping only the last 2 digits:
-/// `+1 555-013-4472` → `+**72`. Runs shorter than 7 digits are
-/// returned unchanged (they are not phone numbers).
+/// `+1 555-013-4472` and `+62.812.3456.7890` both mask.
+/// Runs shorter than 7 digits are returned unchanged (they are not phone numbers).
 #[must_use]
 pub(crate) fn mask_phones(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -42,7 +42,10 @@ pub(crate) fn mask_phones(text: &str) -> String {
         }
     };
     for ch in text.chars() {
-        if ch.is_ascii_digit() || matches!(ch, '+' | '-' | ' ') && !run.is_empty() {
+        if ch.is_ascii_digit()
+            || matches!(ch, '+' | '(') && run.is_empty()
+            || matches!(ch, '-' | ' ' | '.' | '(' | ')') && !run.is_empty()
+        {
             run.push(ch);
             if ch.is_ascii_digit() {
                 digits.push(ch);
@@ -62,14 +65,19 @@ pub(crate) fn mask_phones(text: &str) -> String {
     out
 }
 
-/// Byte offset of a case-insensitive "bearer " prefix in `text`.
-fn find_bearer(text: &str) -> Option<usize> {
+/// Byte offset of an ASCII case-insensitive `needle` in `text`,
+/// searching from `from`. Byte-wise on purpose: lowercasing the
+/// haystack first changes byte lengths for characters such as
+/// `\u{130}` (whose lowercase form is longer), which shifts every
+/// offset after it and can slice the original string at the
+/// wrong place.
+fn find_ascii_ci(text: &str, needle: &str, from: usize) -> Option<usize> {
     let b = text.as_bytes();
-    let needle = b"bearer ";
-    if b.len() < needle.len() {
+    let n = needle.as_bytes();
+    if from > b.len() || b.len() - from < n.len() {
         return None;
     }
-    (0..=b.len() - needle.len()).find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    (from..=b.len() - n.len()).find(|&i| b[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
 /// Redacts secrets from a log line or summary. Applied to every
@@ -94,11 +102,21 @@ pub fn redact(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    // "Bearer <token>": mask the token itself, not just the prefix.
+    // "Bearer <token>": mask the token itself, not just the
+    // prefix. Any run of spaces or tabs may separate the scheme
+    // from the token in a pasted header.
     let mut masked_bearer = String::with_capacity(out.len());
     let mut rest = out.as_str();
-    while let Some(idx) = find_bearer(rest) {
-        let token_start = idx + "bearer ".len();
+    while let Some(idx) = find_ascii_ci(rest, "bearer", 0) {
+        let after = &rest[idx + "bearer".len()..];
+        let sep = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if sep == 0 {
+            // "bearer" glued to other text is not a header.
+            masked_bearer.push_str(&rest[..idx + "bearer".len()]);
+            rest = after;
+            continue;
+        }
+        let token_start = idx + "bearer".len() + sep;
         let tail = &rest[token_start..];
         let token_end = tail
             .find(|c: char| {
@@ -113,13 +131,36 @@ pub fn redact(text: &str) -> String {
     let out = masked_bearer;
     // GitHub / AWS style tokens.
     let mut out = out;
-    for prefix in ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "AKIA", "ASIA", "AIza"] {
+    for prefix in [
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "AKIA",
+        "ASIA",
+        "AIza",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "xoxr-",
+        "xoxs-",
+        "glpat-",
+        "npm_",
+        "pypi-",
+        "hf_",
+        "sk_live_",
+        "rk_live_",
+        "whsec_",
+    ] {
         let mut rebuilt = String::with_capacity(out.len());
         let mut rest = out.as_str();
         while let Some(idx) = rest.find(prefix) {
             let tail = &rest[idx..];
-            let end =
-                tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(tail.len());
+            let end = tail
+                .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+                .unwrap_or(tail.len());
             rebuilt.push_str(&rest[..idx]);
             rebuilt.push_str(prefix);
             rebuilt.push_str("***");
@@ -128,24 +169,246 @@ pub fn redact(text: &str) -> String {
         rebuilt.push_str(rest);
         out = rebuilt;
     }
-    // pair_code=XXXX / api_key=... / token=... assignments,
-    // wherever they appear (log lines, JSON members, prose).
-    let mut masked = out.clone();
-    for key in ["pair_code=", "api_key=", "apikey=", "token=", "password="] {
+    mask_phones(&redact_emails(&redact_url_credentials(&redact_jids(&mask_labelled_secrets(
+        &redact_pem_blocks(&out),
+    )))))
+}
+
+/// Masks labelled secrets wherever they appear: `token=value`,
+/// `token: value`, and the quoted JSON form `"token": "value"`
+/// all carry the same secret, so the separator and quoting are
+/// parsed instead of requiring a literal `key=` spelling.
+fn mask_labelled_secrets(text: &str) -> String {
+    let mut masked = text.to_owned();
+    for key in [
+        "pair_code",
+        "api_key",
+        "api-key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "token",
+        "password",
+        "passwd",
+        "secret",
+        "authorization",
+        "cookie",
+    ] {
         let mut search_from = 0;
-        while let Some(pos) = masked[search_from..].to_lowercase().find(key) {
-            let value_start = search_from + pos + key.len();
+        while let Some(pos) = find_ascii_ci(&masked, key, search_from) {
+            let after_key = pos + key.len();
+            let tail = &masked[after_key..];
+            // Optional closing quote, spaces, one separator,
+            // spaces, optional opening quote, then the value.
+            let mut offset = 0;
+            let bytes = tail.as_bytes();
+            if bytes.get(offset) == Some(&b'"') {
+                offset += 1;
+            }
+            while matches!(bytes.get(offset), Some(b' ' | b'\t')) {
+                offset += 1;
+            }
+            if !matches!(bytes.get(offset), Some(b'=' | b':')) {
+                search_from = after_key;
+                continue;
+            }
+            offset += 1;
+            while matches!(bytes.get(offset), Some(b' ' | b'\t')) {
+                offset += 1;
+            }
+            if matches!(bytes.get(offset), Some(b'"' | b'\'')) {
+                offset += 1;
+            }
+            // An Authorization value carries a scheme word
+            // first (Bearer, Basic). The credential after it
+            // is the secret; masking the scheme alone would
+            // leave Basic credentials in the output.
+            if key == "authorization" {
+                let rest = &tail[offset..];
+                for scheme in ["bearer ", "basic "] {
+                    if rest.len() > scheme.len()
+                        && rest[..scheme.len()].eq_ignore_ascii_case(scheme)
+                    {
+                        offset += scheme.len();
+                        break;
+                    }
+                }
+            }
+            let value_start = after_key + offset;
             let value_end = masked[value_start..]
                 .find(|c: char| {
                     !(c.is_ascii_alphanumeric()
                         || matches!(c, '-' | '_' | '.' | '+' | '/' | '=' | '~'))
                 })
                 .map_or(masked.len(), |e| value_start + e);
+            if value_end == value_start {
+                search_from = value_start;
+                continue;
+            }
             masked.replace_range(value_start..value_end, "***");
             search_from = value_start + 3;
         }
     }
-    mask_phones(&masked)
+    // JSON Web Tokens: three base64url segments, the first of
+    // which spells the header and starts with eyJ. Mask the
+    // whole token, not just the header segment.
+    let mut search_from = 0;
+    while let Some(pos) = masked[search_from..].find("eyJ") {
+        let start = search_from + pos;
+        let tail = &masked[start..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            .unwrap_or(tail.len());
+        let token = &tail[..end];
+        if token.matches('.').count() == 2 && token.len() >= 20 {
+            masked.replace_range(start..start + end, "***");
+        }
+        search_from = start + 3;
+    }
+    masked
+}
+
+/// Masks PEM private key blocks whole, header to footer: a
+/// pasted or logged key must not survive in pieces, and the
+/// base64 body alone is the secret even without the markers
+/// around it. An unterminated block masks to the end.
+fn redact_pem_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN ") {
+        let after = &rest[start..];
+        let header_end = after[11..].find("-----").map_or(after.len(), |e| 11 + e);
+        if !after[11..header_end].contains("PRIVATE KEY") {
+            out.push_str(&rest[..start + 11]);
+            rest = &rest[start + 11..];
+            continue;
+        }
+        out.push_str(&rest[..start]);
+        out.push_str("-----BEGIN PRIVATE KEY-----***-----END PRIVATE KEY-----");
+        rest = match after.find("-----END ") {
+            Some(end) => match after[end..].find("-----") {
+                Some(close) => &after[end + close + 5..],
+                None => "",
+            },
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Masks the local part of email addresses, keeping the
+/// domain as the diagnostic: `***@example.com`. Runs after
+/// JID removal, so chat identifiers are already gone whole.
+fn redact_emails(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            // Domain: labels and dots, ending in a letter TLD.
+            let mut j = i + 1;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b'.' | b'-'))
+            {
+                j += 1;
+            }
+            let domain = &text[i + 1..j];
+            let is_email_domain = domain.contains('.')
+                && domain.rsplit('.').next().is_some_and(|tld| {
+                    tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic())
+                });
+            // Local part already emitted: pop it if present.
+            let local_len = out
+                .chars()
+                .rev()
+                .take_while(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '%' | '+')
+                })
+                .map(char::len_utf8)
+                .sum::<usize>();
+            if is_email_domain && local_len > 0 {
+                out.truncate(out.len() - local_len);
+                out.push_str("***@");
+                out.push_str(domain);
+                i = j;
+                continue;
+            }
+        }
+        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&text[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+/// Removes WhatsApp JID shapes whole, local part and domain:
+/// masking only the digits would leave `@s.whatsapp.net` or
+/// `@g.us` behind, and a shared log or bundle must not carry a
+/// chat identifier in any form. The domain must end at a
+/// boundary, so an ordinary word that merely starts with a
+/// domain spelling is left alone.
+fn redact_jids(text: &str) -> String {
+    const DOMAINS: &[&str] =
+        &["s.whatsapp.net", "hosted.lid", "newsletter", "broadcast", "c.us", "g.us", "lid", "bot"];
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let rest = &text[i + 1..];
+            let domain = DOMAINS.iter().find(|d| {
+                rest.starts_with(**d)
+                    && rest[d.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_'))
+            });
+            if let Some(domain) = domain {
+                while out.ends_with(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '+')
+                }) {
+                    out.pop();
+                }
+                out.push_str("***");
+                i += 1 + domain.len();
+                continue;
+            }
+        }
+        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&text[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+/// Masks the password in a URL authority
+/// (`scheme://user:password@host`): download and media URLs in
+/// backend errors can carry credentials, and the host alone is
+/// the useful diagnostic.
+fn redact_url_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find("://") {
+        let authority_start = idx + 3;
+        let tail = &rest[authority_start..];
+        let authority_end =
+            tail.find(['/', '?', '#', ' ', '\t', '\n', '"', '\'']).unwrap_or(tail.len());
+        let authority = &tail[..authority_end];
+        out.push_str(&rest[..authority_start]);
+        match authority.rfind('@') {
+            Some(at) if authority[..at].contains(':') => {
+                let colon = authority[..at].find(':').unwrap_or(at);
+                out.push_str(&authority[..=colon]);
+                out.push_str("***");
+                out.push_str(&authority[at..]);
+            }
+            _ => out.push_str(authority),
+        }
+        rest = &tail[authority_end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Longest byte run buffered while waiting for a line's newline
@@ -318,8 +581,9 @@ impl TraceRing {
         Self { entries: VecDeque::new(), cap, next_seq: 1 }
     }
 
-    /// Records an entry. The summary is redacted here, at the
-    /// single choke point, so no caller can leak a secret.
+    /// Records an entry. The summary is scrubbed here with the
+    /// full crash-report pipeline, at the single choke point,
+    /// so no caller can leak a secret.
     pub fn push(
         &mut self,
         at_ms: u64,
@@ -334,7 +598,7 @@ impl TraceRing {
             seq,
             at_ms,
             stage: stage.to_owned(),
-            summary: redact(summary),
+            summary: crate::crash::scrub_secrets(summary),
             duration_ms,
             body,
         });
@@ -362,7 +626,7 @@ impl TraceRing {
                 if !include_bodies {
                     e.body = None;
                 } else if let Some(b) = &e.body {
-                    e.body = Some(redact(b));
+                    e.body = Some(crate::crash::scrub_secrets(b));
                 }
                 e
             })
@@ -421,7 +685,8 @@ impl LogRing {
         Self { entries: VecDeque::new(), cap, next_seq: 1 }
     }
 
-    /// Records one log event, redacting the message.
+    /// Records one log event, scrubbing the message with the
+    /// full crash-report pipeline.
     pub fn push(&mut self, level: &str, target: &str, message: &str) {
         let seq = self.next_seq;
         self.next_seq += 1;
@@ -429,7 +694,7 @@ impl LogRing {
             seq,
             level: level.to_ascii_lowercase(),
             target: target.to_owned(),
-            message: redact(message),
+            message: crate::crash::scrub_secrets(message),
         });
         while self.entries.len() > self.cap {
             self.entries.pop_front();
@@ -525,8 +790,12 @@ impl From<std::io::Error> for BundleError {
 }
 
 /// Builds the debug bundle zip in memory. Every text member is
-/// passed through [`redact`] once more at this boundary,
-/// defense in depth for anything a caller missed.
+/// passed through the full crash-report scrubber
+/// (`crate::crash::scrub_secrets`: JSON-shaped secrets, Basic
+/// credentials and extended assignments on top of [`redact`])
+/// once more at this boundary, defense in depth for anything a
+/// caller missed. The weaker [`redact`] alone would let a
+/// `"api_key": "..."` member through.
 ///
 /// # Errors
 ///
@@ -553,14 +822,22 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
         .compression_method(zip::CompressionMethod::Deflated);
     let add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
         zip.start_file(name, opts)?;
-        zip.write_all(redact(text).as_bytes())?;
+        zip.write_all(crate::crash::scrub_secrets(text).as_bytes())?;
         Ok(())
     };
     add(&mut zip, "timeline.json", &inputs.timeline_json)?;
     add(&mut zip, "state-summary.json", &inputs.state_summary_json)?;
     add(&mut zip, "build-info.txt", &inputs.build_info)?;
     for (name, text) in &inputs.logs {
-        add(&mut zip, &format!("logs/{name}"), text)?;
+        // Member names are basenames only: a crafted log name
+        // must not smuggle a traversal path into the archive a
+        // recipient later extracts.
+        let base = Path::new(name)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty() && n != "." && n != "..")
+            .unwrap_or_else(|| "log.txt".to_owned());
+        add(&mut zip, &format!("logs/{base}"), text)?;
     }
     if let Some(crash) = &inputs.crash_report {
         add(&mut zip, "crash-report.txt", crash)?;
@@ -576,294 +853,5 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redact_masks_base64_bearer_suffixes_and_newer_token_shapes() {
-        let out = redact("Authorization: Bearer abc/def== end");
-        assert!(!out.contains("abc/def"), "{out}");
-        assert!(!out.contains("def=="), "{out}");
-        let gh = redact("key github_pat_11ABCDEFG0xyz here");
-        assert!(!gh.contains("11ABCDEFG0xyz"), "{gh}");
-        let aws = redact("temp ASIAIOSFODNN7EXAMPLE end");
-        assert!(!aws.contains("ASIAIOSFODNN7EXAMPLE"), "{aws}");
-    }
-
-    #[test]
-    fn redact_masks_bearer_and_provider_tokens_fully() {
-        let line = "Authorization: Bearer abcDEF123456789 tail ghp_ABCDEFGHIJ1234567890 AKIAIOSFODNN7EXAMPLE";
-        let out = redact(line);
-        assert!(!out.contains("abcDEF123456789"), "{out}");
-        assert!(!out.contains("ghp_ABCDEFGHIJ"), "{out}");
-        assert!(!out.contains("AKIAIOSFODNN7EXAMPLE"), "{out}");
-        assert!(out.contains("Bearer ***"), "{out}");
-    }
-
-    #[test]
-    fn redact_removes_api_keys_pair_codes_and_phones() {
-        let line = "auth sk-AbC123_xYz-987654 done pair_code=ABCD2345 token=zzz \
-                    from +1 555-013-4472 ok";
-        let out = redact(line);
-        assert!(!out.contains("sk-AbC123"), "key leaked: {out}");
-        assert!(!out.contains("ABCD2345"), "pair code leaked: {out}");
-        assert!(!out.contains("555-013"), "phone leaked: {out}");
-        assert!(out.contains("***72"), "mask keeps last 2 digits: {out}");
-    }
-
-    #[test]
-    fn short_digit_runs_are_not_phones() {
-        assert_eq!(mask_phones("code 1234 and 42"), "code 1234 and 42");
-    }
-
-    #[test]
-    fn ring_is_ordered_and_bounded() {
-        let mut ring = TraceRing::new(3);
-        for i in 0..5u64 {
-            ring.push(i * 10, "backend", &format!("event {i}"), None, None);
-        }
-        let entries = ring.entries();
-        assert_eq!(entries.len(), 3);
-        assert!(entries.windows(2).all(|w| w[0].seq < w[1].seq));
-        assert!(entries.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
-        assert_eq!(entries[0].summary, "event 2");
-    }
-
-    #[test]
-    fn ring_summaries_are_redacted_at_push() {
-        let mut ring = TraceRing::new(10);
-        ring.push(0, "backend", "key sk-SuperSecretKey123 used", None, None);
-        assert!(!ring.entries()[0].summary.contains("SuperSecret"));
-    }
-
-    #[test]
-    fn export_excludes_bodies_by_default() {
-        let mut ring = TraceRing::new(10);
-        ring.push(0, "message", "incoming text", None, Some("hello world body".to_owned()));
-        let without = ring.export_json(false);
-        assert!(!without.contains("hello world body"));
-        let with = ring.export_json(true);
-        assert!(with.contains("hello world body"));
-    }
-
-    #[test]
-    fn bundle_contains_redacted_members() {
-        let inputs = BundleInputs {
-            timeline_json: "[{\"summary\":\"pair_code=ABCD2345\"}]".to_owned(),
-            logs: vec![(
-                "whatNext.log".to_owned(),
-                "login sk-MySecretKey999 from 15550134472".to_owned(),
-            )],
-            build_info: "whatNext 0.20.0".to_owned(),
-            crash_report: Some("panic at src/lib.rs".to_owned()),
-            state_summary_json: "{\"screen\":\"chats\"}".to_owned(),
-        };
-        let bytes = build_bundle(&inputs).expect("bundle builds");
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
-        assert!(names.iter().any(|n| n == "timeline.json"));
-        assert!(names.iter().any(|n| n == "build-info.txt"));
-        assert!(names.iter().any(|n| n == "logs/whatNext.log"));
-        assert!(names.iter().any(|n| n == "crash-report.txt"));
-        assert!(names.iter().any(|n| n == "README.txt"));
-        for name in &names {
-            let mut f = zip.by_name(name).unwrap();
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut f, &mut text).unwrap();
-            assert!(!text.contains("MySecretKey999"), "{name} leaked a key");
-            assert!(!text.contains("ABCD2345"), "{name} leaked a pair code");
-            assert!(!text.contains("15550134472"), "{name} leaked a phone");
-        }
-    }
-
-    /// A zip sink that fails every write, standing in for a
-    /// failing archive finish or member write. `Seek` reports
-    /// success so the failure under test is the write itself.
-    #[derive(Debug)]
-    struct FailingSink;
-
-    impl std::io::Write for FailingSink {
-        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::other("injected bundle write failure"))
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl std::io::Seek for FailingSink {
-        fn seek(&mut self, _pos: std::io::SeekFrom) -> std::io::Result<u64> {
-            Ok(0)
-        }
-    }
-
-    #[test]
-    fn bundle_write_failure_is_returned_not_swallowed() {
-        let inputs = BundleInputs {
-            timeline_json: "[]".to_owned(),
-            logs: Vec::new(),
-            build_info: "whatNext test".to_owned(),
-            crash_report: None,
-            state_summary_json: "{}".to_owned(),
-        };
-        let err = write_bundle(&inputs, FailingSink)
-            .expect_err("a failing zip sink must surface as an error");
-        // The zip error's own Display is terse ("i/o error"), so
-        // walk the source chain for the injected failure.
-        let mut text = err.to_string();
-        let mut source: Option<&(dyn std::error::Error + 'static)> =
-            std::error::Error::source(&err);
-        while let Some(e) = source {
-            text.push_str(&e.to_string());
-            source = e.source();
-        }
-        assert!(text.contains("injected bundle write failure"), "{text}");
-    }
-
-    #[test]
-    fn bundle_happy_path_round_trips_as_a_readable_zip() {
-        let inputs = BundleInputs {
-            timeline_json: "[]".to_owned(),
-            logs: vec![("app.log".to_owned(), "hello".to_owned())],
-            build_info: "whatNext test build".to_owned(),
-            crash_report: None,
-            state_summary_json: "{}".to_owned(),
-        };
-        let bytes = build_bundle(&inputs).expect("bundle builds");
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-            .expect("the built bundle is a readable zip");
-        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
-        assert_eq!(
-            names,
-            vec![
-                "timeline.json",
-                "state-summary.json",
-                "build-info.txt",
-                "logs/app.log",
-                "README.txt"
-            ]
-        );
-        let mut info = zip.by_name("build-info.txt").unwrap();
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut info, &mut text).unwrap();
-        assert_eq!(text, "whatNext test build");
-    }
-
-    /// In-memory sink whose contents a test can inspect after
-    /// writing through a [`ScrubWriter`] clone.
-    #[derive(Clone, Default)]
-    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for SharedBuf {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl SharedBuf {
-        fn text(&self) -> String {
-            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-        }
-    }
-
-    #[test]
-    fn scrub_writer_scrubs_secrets_phones_and_auth_headers() {
-        let sink = SharedBuf::default();
-        let mut w = ScrubWriter::new(sink.clone());
-        w.write_all(b"login from +1 555-013-4472 with sk-AbC123_xYz-987654\n").unwrap();
-        w.write_all(b"Authorization: Bearer abcDEF123456789 token=zzz999888\n").unwrap();
-        w.write_all(b"Authorization: Basic dXNlcjpwYXNzd29yZA==\n").unwrap();
-        w.write_all(b"{\"api_key\": \"hunter2secretvalue\"}\n").unwrap();
-        w.flush().unwrap();
-        let out = sink.text();
-        assert!(!out.contains("555-013"), "phone leaked: {out}");
-        assert!(out.contains("***72"), "mask keeps last 2 digits: {out}");
-        assert!(!out.contains("sk-AbC123"), "API key leaked: {out}");
-        assert!(!out.contains("abcDEF123456789"), "bearer token leaked: {out}");
-        assert!(!out.contains("zzz999888"), "labelled token leaked: {out}");
-        assert!(!out.contains("dXNlcjpwYXNzd29yZA"), "basic token leaked: {out}");
-        assert!(!out.contains("hunter2secretvalue"), "JSON secret leaked: {out}");
-    }
-
-    #[test]
-    fn scrub_writer_holds_a_partial_line_until_its_newline() {
-        let sink = SharedBuf::default();
-        let mut w = ScrubWriter::new(sink.clone());
-        w.write_all(b"secret sk-AbC123_xYz-987654 no newline yet").unwrap();
-        w.flush().unwrap();
-        assert_eq!(sink.text(), "", "a partial line must never be flushed raw");
-        w.write_all(b"\n").unwrap();
-        let out = sink.text();
-        assert!(!out.contains("sk-AbC123"), "completed line leaked: {out}");
-        assert!(out.ends_with('\n'), "{out}");
-    }
-
-    #[test]
-    fn scrub_writer_survives_split_and_invalid_input() {
-        let sink = SharedBuf::default();
-        let mut w = ScrubWriter::new(sink.clone());
-        // Chunks of 3 bytes split multi-byte characters and the
-        // secret itself; the adapter buffers raw bytes, so the
-        // assembled line is still scrubbed as a whole.
-        let line = "user İrem sk-AbC123_xYz-987654 ok\n";
-        for chunk in line.as_bytes().chunks(3) {
-            w.write_all(chunk).unwrap();
-        }
-        // Invalid UTF-8 must not panic either; the token is still
-        // masked after lossy decoding.
-        w.write_all(b"bad \xff\xfe bytes token=zzz999888\n").unwrap();
-        w.flush().unwrap();
-        let out = sink.text();
-        assert!(!out.contains("AbC123"), "split secret leaked: {out}");
-        assert!(!out.contains("zzz999888"), "invalid-UTF8 line leaked: {out}");
-    }
-
-    #[test]
-    fn scrub_writer_clones_share_one_line_buffer() {
-        let sink = SharedBuf::default();
-        let mut w1 = ScrubWriter::new(sink.clone());
-        let mut w2 = w1.clone();
-        w1.write_all(b"tok").unwrap();
-        w2.write_all(b"en=zzz999888\n").unwrap();
-        let out = sink.text();
-        assert!(!out.contains("zzz999888"), "line split across clones leaked: {out}");
-    }
-
-    #[test]
-    fn scrub_writer_redacts_the_home_prefix() {
-        let sink = SharedBuf::default();
-        let mut w = ScrubWriter::with_home(sink.clone(), PathBuf::from("/home/rifan"));
-        w.write_all(b"open /home/rifan/whatNext/archive.db failed\n").unwrap();
-        let out = sink.text();
-        assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
-        assert!(out.contains("~/whatNext/archive.db"), "{out}");
-    }
-
-    #[test]
-    fn log_ring_filters_by_level_and_text_and_redacts() {
-        let mut ring = LogRing::new(3);
-        ring.push("info", "app::live", "connected for 6281234567890");
-        ring.push("error", "backend::sync", "store locked");
-        ring.push("debug", "app::live", "frame painted");
-        ring.push("warn", "backend::sync", "retrying");
-        // Cap holds: the oldest entry fell out.
-        assert_eq!(ring.filtered(None, "", 100).len(), 3);
-        // Warn+ keeps error and warn only.
-        let warn_up = ring.filtered(Some(1), "", 100);
-        assert_eq!(warn_up.len(), 2);
-        assert!(warn_up.iter().all(|e| level_rank(&e.level) <= 1));
-        // Substring matches target case-insensitively.
-        assert_eq!(ring.filtered(None, "SYNC", 100).len(), 2);
-        // Redaction at push: no full phone number in the ring.
-        let mut ring = LogRing::new(10);
-        ring.push("info", "app", "call 6281234567890 now");
-        let entries = ring.filtered(None, "", 10);
-        assert!(!entries[0].message.contains("6281234567890"), "{}", entries[0].message);
-    }
-}
+#[path = "debug_tests.rs"]
+mod tests;

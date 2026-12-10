@@ -17,25 +17,10 @@ impl Store {
     /// [`StoreError`] on SQLite failures or a stored value that
     /// is not the JSON array [`Store::set_blocked_chats`] wrote.
     pub fn blocked_chats(&self) -> Result<Option<Vec<u64>>, StoreError> {
-        let raw: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT value FROM store_meta WHERE key = ?1",
-                params![BLOCKED_CHATS_KEY],
-                |row| row.get(0),
-            )
-            .map(Some)
-            .or_else(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                other => Err(other),
-            })?;
-        let Some(raw) = raw else {
-            return Ok(None);
-        };
-        let ids: Vec<u64> = serde_json::from_str(&raw).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        Ok(Some(ids))
+        match self.meta_raw(BLOCKED_CHATS_KEY)? {
+            None => Ok(None),
+            Some(raw) => Ok(Some(parse_meta_json(&raw)?)),
+        }
     }
 
     /// Replaces the persisted blocked-chat set. Called whenever
@@ -46,15 +31,7 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn set_blocked_chats(&self, ids: &[u64]) -> Result<(), StoreError> {
-        let raw = serde_json::to_string(&ids).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "INSERT INTO store_meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![BLOCKED_CHATS_KEY, raw],
-        )?;
-        Ok(())
+        self.set_meta_raw(BLOCKED_CHATS_KEY, &meta_json(ids)?)
     }
 
     /// Reads one raw `store_meta` value: the string under
@@ -62,9 +39,8 @@ impl Store {
     fn meta_raw(&self, key: &str) -> Result<Option<String>, StoreError> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT value FROM store_meta WHERE key = ?1", params![key], |row| {
-                row.get(0)
-            })
+            .prepare_cached("SELECT value FROM store_meta WHERE key = ?1")?
+            .query_row(params![key], |row| row.get(0))
             .map(Some)
             .or_else(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => Ok(None),
@@ -76,11 +52,16 @@ impl Store {
     /// Writes one raw `store_meta` value, replacing what the
     /// key held.
     pub(crate) fn set_meta_raw(&self, key: &str, raw: &str) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO store_meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, raw],
-        )?;
+        // Sync re-adopts the same sets at every connect;
+        // the guard leaves an unchanged value untouched
+        // instead of rewriting its page each time.
+        self.conn
+            .prepare_cached(
+                "INSERT INTO store_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                 WHERE store_meta.value IS NOT excluded.value",
+            )?
+            .execute(params![key, raw])?;
         Ok(())
     }
 
@@ -93,17 +74,13 @@ impl Store {
         let Some(raw) = self.meta_raw(key)? else {
             return Ok(Vec::new());
         };
-        serde_json::from_str(&raw)
-            .map_err(|e| StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e))))
+        parse_meta_json(&raw)
     }
 
     /// Writes one string-set value to `store_meta`, replacing
     /// what the key held.
     fn set_meta_string_set(&self, key: &str, values: &[String]) -> Result<(), StoreError> {
-        let raw = serde_json::to_string(&values).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.set_meta_raw(key, &raw)
+        self.set_meta_raw(key, &meta_json(values)?)
     }
 
     /// The persisted synced sticker favorites: the filehashes
@@ -145,33 +122,7 @@ impl Store {
         let Some(raw) = self.meta_raw(RECENT_STICKER_REMOVALS_KEY)? else {
             return Ok(Vec::new());
         };
-        let invalid = |what: &str| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                std::io::Error::new(std::io::ErrorKind::InvalidData, what.to_owned()),
-            )))
-        };
-        let value: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        let array =
-            value.as_array().ok_or_else(|| invalid("the removals value is not an array"))?;
-        let mut out = Vec::new();
-        for entry in array {
-            match entry {
-                serde_json::Value::String(hash) => out.push((hash.clone(), None)),
-                serde_json::Value::Array(pair) if pair.len() == 2 => {
-                    let hash = pair[0]
-                        .as_str()
-                        .ok_or_else(|| invalid("a removal pair without a filehash"))?;
-                    let cutoff = pair[1]
-                        .as_i64()
-                        .ok_or_else(|| invalid("a removal pair without a cutoff"))?;
-                    out.push((hash.to_owned(), Some(cutoff)));
-                }
-                _ => return Err(invalid("a removal entry of no known shape")),
-            }
-        }
-        Ok(out)
+        parse_recent_sticker_removals(&raw)
     }
 
     /// Replaces the persisted synced recent-sticker removals
@@ -183,9 +134,100 @@ impl Store {
         &self,
         removals: &[(String, i64)],
     ) -> Result<(), StoreError> {
-        let raw = serde_json::to_string(&removals).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.set_meta_raw(RECENT_STICKER_REMOVALS_KEY, &raw)
+        self.set_meta_raw(RECENT_STICKER_REMOVALS_KEY, &meta_json(removals)?)
+    }
+}
+
+/// Maps a JSON codec failure onto the store error the
+/// `store_meta` readers and writers have always reported, so
+/// every key-value setting fails the same way.
+fn meta_json_error(e: serde_json::Error) -> StoreError {
+    StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+/// Parses one stored `store_meta` JSON value.
+fn parse_meta_json<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, StoreError> {
+    serde_json::from_str(raw).map_err(meta_json_error)
+}
+
+/// Serializes one `store_meta` JSON value for storage.
+fn meta_json<T: serde::Serialize + ?Sized>(value: &T) -> Result<String, StoreError> {
+    serde_json::to_string(value).map_err(meta_json_error)
+}
+
+/// Parses the stored recent-sticker removals value: the
+/// current (filehash, cutoff) pair array, or the legacy plain
+/// filehash array whose entries read back with a `None`
+/// cutoff. Any other shape is an error, never a silent empty
+/// set, so a corrupt value cannot quietly revive removed
+/// stickers.
+fn parse_recent_sticker_removals(raw: &str) -> Result<Vec<(String, Option<i64>)>, StoreError> {
+    let invalid = |what: &str| {
+        StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            what.to_owned(),
+        ))))
+    };
+    let value: serde_json::Value = parse_meta_json(raw)?;
+    let array = value.as_array().ok_or_else(|| invalid("the removals value is not an array"))?;
+    let mut out = Vec::new();
+    for entry in array {
+        match entry {
+            serde_json::Value::String(hash) => out.push((hash.clone(), None)),
+            serde_json::Value::Array(pair) if pair.len() == 2 => {
+                let hash =
+                    pair[0].as_str().ok_or_else(|| invalid("a removal pair without a filehash"))?;
+                let cutoff =
+                    pair[1].as_i64().ok_or_else(|| invalid("a removal pair without a cutoff"))?;
+                out.push((hash.to_owned(), Some(cutoff)));
+            }
+            _ => return Err(invalid("a removal entry of no known shape")),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removal_pairs_parse_with_their_cutoffs() {
+        let parsed = parse_recent_sticker_removals(r#"[["hash-a", 1700000000], ["hash-b", -5]]"#)
+            .expect("pair array parses");
+        assert_eq!(
+            parsed,
+            [("hash-a".to_owned(), Some(1_700_000_000)), ("hash-b".to_owned(), Some(-5))]
+        );
+    }
+
+    #[test]
+    fn legacy_removal_hashes_parse_without_cutoffs() {
+        let parsed =
+            parse_recent_sticker_removals(r#"["hash-a", "hash-b"]"#).expect("legacy array parses");
+        assert_eq!(parsed, [("hash-a".to_owned(), None), ("hash-b".to_owned(), None)]);
+    }
+
+    #[test]
+    fn mixed_removal_shapes_parse_entry_by_entry() {
+        let parsed = parse_recent_sticker_removals(r#"["hash-a", ["hash-b", 42]]"#)
+            .expect("mixed array parses");
+        assert_eq!(parsed, [("hash-a".to_owned(), None), ("hash-b".to_owned(), Some(42))]);
+    }
+
+    #[test]
+    fn malformed_removal_values_are_errors_not_empty_sets() {
+        for raw in [
+            "not json",
+            r#"{"hash-a": 1}"#,
+            "[42]",
+            r#"[["hash-a"]]"#,
+            r#"[["hash-a", 1, 2]]"#,
+            "[[42, 1]]",
+            r#"[["hash-a", "soon"]]"#,
+            r#"[["hash-a", 1.5]]"#,
+        ] {
+            assert!(parse_recent_sticker_removals(raw).is_err(), "rejects {raw}");
+        }
     }
 }

@@ -15,13 +15,16 @@ pub(crate) mod group_join;
 mod interactive;
 mod location_footer;
 mod location_map;
+pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
+mod picker_panel;
 mod pickers;
 mod poll;
 mod popup;
 mod sticker_pack;
 
+use crate::tokens;
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
@@ -649,12 +652,12 @@ impl App {
         // Flag chips carry an icon-font glyph beside the word,
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
-        let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
+        let mut texts: Vec<(crate::icons::Icon, String)> = Vec::new();
         if msg.pinned {
-            texts.push((crate::icons::Icon::Pin, "Pinned"));
+            texts.push((crate::icons::Icon::Pin, crate::i18n::t("conversation.pinned")));
         }
         if msg.kept {
-            texts.push((crate::icons::Icon::Bookmark, "Kept"));
+            texts.push((crate::icons::Icon::Bookmark, crate::i18n::t("conversation.kept")));
         }
         if texts.is_empty() {
             return;
@@ -687,7 +690,9 @@ impl App {
                                         rgb(t.bg_panel_alt),
                                     );
                                     ui.label(
-                                        RichText::new(text).size(12.0).color(rgb(t.text_secondary)),
+                                        RichText::new(text)
+                                            .size(tokens::TEXT_CAPTION)
+                                            .color(rgb(t.text_secondary)),
                                     );
                                 });
                             });
@@ -870,7 +875,8 @@ impl App {
     /// number and a resolved name, split from
     /// `draw_contact_picker`.
     fn contact_picker_contacts(&self) -> Vec<(u64, String, String)> {
-        self.chatlist
+        let mut contacts: Vec<(u64, String, String)> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.kind == core::model::ChatKind::Dm)
@@ -885,24 +891,51 @@ impl App {
                     None
                 }
             })
-            .collect()
+            .collect();
+        // Alphabetical, like the native picker: the roster
+        // arrives in chat-list order (most recent first),
+        // which buries a name the user came to find.
+        contacts.sort_by(|a, b| {
+            a.1.to_lowercase().cmp(&b.1.to_lowercase()).then_with(|| a.2.cmp(&b.2))
+        });
+        contacts
     }
 
     /// The contact picker's search field and rows, split
     /// from `draw_contact_picker`. Returns the picked
-    /// contact's name and number.
+    /// contact's name and number, and whether the close
+    /// button was pressed.
     fn draw_contact_picker_rows(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         contacts: &[(u64, String, String)],
-    ) -> Option<(String, String)> {
-        crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
+    ) -> (Option<(String, String)>, bool) {
+        let mut close = false;
+        ui.horizontal(|ui| {
+            crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::X,
+                    26.0,
+                    &crate::i18n::t("common.close"),
+                    None,
+                )
+                .clicked()
+                {
+                    close = true;
+                }
+            });
+        });
         ui.add_space(SP_2);
-        // Native picker search: the
-        // query lives in egui temp data, keyed
-        // to this picker, and filters by name
-        // or number as it is typed.
+        // Native picker search: the query lives in egui temp
+        // data, keyed to this picker, and filters by name or
+        // number as it is typed. draw_contact_picker clears
+        // it on each opening, so a stale query never hides
+        // the roster behind a "no results" the user did not
+        // ask for this time.
         let query_id = egui::Id::unique("contact_picker_query");
         let mut query: String = ui.ctx().data(|d| d.get_temp(query_id)).unwrap_or_default();
         crate::widgets::search_pill(
@@ -915,14 +948,9 @@ impl App {
         );
         ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));
         ui.add_space(SP_2);
-        let needle = query.trim().to_lowercase();
         let shown: Vec<&(u64, String, String)> = contacts
             .iter()
-            .filter(|(_, name, phone)| {
-                needle.is_empty()
-                    || name.to_lowercase().contains(&needle)
-                    || phone.contains(&needle)
-            })
+            .filter(|(_, name, phone)| picker_cells::contact_picker_matches(name, phone, &query))
             .collect();
         if shown.is_empty() {
             crate::empty_states::inline(
@@ -935,50 +963,77 @@ impl App {
                     "search.no_results"
                 }),
             );
+            return (None, close);
         }
-        for (chat_id, name, phone) in shown {
-            // The native row: the contact's
-            // photo (or initials avatar), the
-            // name, and the number under it.
-            let row = crate::widgets::list_row_std(
-                ui,
-                t,
-                ("contact_picker_row", *chat_id),
-                false,
-                egui::Sense::click(),
-            );
-            let photo =
-                self.chat_avatar_state_for(ui.ctx(), *chat_id, core::model::ChatKind::Dm, name);
-            crate::widgets::paint_avatar_state(
-                ui.painter(),
-                row.avatar_center(),
-                25.0,
-                name,
-                false,
-                menus::new_chat_seed(name, phone),
-                photo,
-            );
-            crate::widgets::paint_row_title(
-                ui,
-                &row,
-                name,
-                crate::theme::medium(17.0),
-                rgb(t.text_primary),
-                row.rect.width() - 86.0,
-            );
-            crate::widgets::paint_row_snippet(
-                ui,
-                &row,
-                &format!("+{phone}"),
-                egui::FontId::proportional(14.0),
-                rgb(t.text_secondary),
-                row.rect.right() - 14.0,
-            );
-            if row.response.clicked() {
-                return Some((name.clone(), phone.clone()));
-            }
-        }
-        None
+        // The list scrolls inside the dialog: unbounded, a
+        // long roster grew the centred dialog past both
+        // screen edges and the first and last contacts
+        // could not be reached at all.
+        let list_max = (ui.ctx().content_rect().height() - 280.0).clamp(160.0, 448.0);
+        let picked = crate::widgets::show_scroll_area(
+            ui,
+            "contact_picker_rows",
+            egui::ScrollArea::vertical().max_height(list_max),
+            |ui| {
+                let mut picked = None;
+                for (chat_id, name, phone) in shown {
+                    // The native row: the contact's photo (or
+                    // initials avatar), the name, and the
+                    // number under it.
+                    let row = crate::widgets::list_row_std(
+                        ui,
+                        t,
+                        ("contact_picker_row", *chat_id),
+                        false,
+                        egui::Sense::click(),
+                    );
+                    let photo = self.chat_avatar_state_for(
+                        ui.ctx(),
+                        *chat_id,
+                        core::model::ChatKind::Dm,
+                        name,
+                    );
+                    crate::widgets::paint_avatar_state(
+                        ui.painter(),
+                        row.avatar_center(),
+                        25.0,
+                        name,
+                        false,
+                        menus::new_chat_seed(name, phone),
+                        photo,
+                    );
+                    crate::widgets::paint_row_title(
+                        ui,
+                        &row,
+                        name,
+                        crate::theme::medium(tokens::rich::TITLE_SIZE),
+                        rgb(t.text_primary),
+                        row.rect.width() - 86.0,
+                    );
+                    crate::widgets::paint_row_snippet(
+                        ui,
+                        &row,
+                        &format!("+{phone}"),
+                        egui::FontId::proportional(tokens::TEXT_BODY2),
+                        rgb(t.text_secondary),
+                        row.rect.right() - 14.0,
+                    );
+                    row.response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{name}, +{phone}"),
+                        )
+                    });
+                    if row.response.clicked() {
+                        picked = Some((name.clone(), phone.clone()));
+                    }
+                }
+                picked
+            },
+        )
+        .inner;
+        (picked, close)
     }
 
     /// The attach menu's contact picker (design standard
@@ -990,6 +1045,16 @@ impl App {
     /// to put on a card and is not listed, and an empty roster
     /// says so instead of showing a dead list.
     fn draw_contact_picker(&mut self, ctx: &egui::Context) {
+        // A fresh opening starts from an empty search (see
+        // draw_contact_picker_rows).
+        let was_id = egui::Id::unique("contact_picker_was_open");
+        let was_open = ctx.data(|d| d.get_temp::<bool>(was_id)).unwrap_or(false);
+        if self.panels.contact_picker_open && !was_open {
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique("contact_picker_query"), String::new())
+            });
+        }
+        ctx.data_mut(|d| d.insert_temp(was_id, self.panels.contact_picker_open));
         let Some(p) =
             crate::anim::popup_phase(ctx, "contact_picker", self.panels.contact_picker_open)
         else {
@@ -1002,6 +1067,7 @@ impl App {
         }
         let contacts = self.contact_picker_contacts();
         let mut picked: Option<(String, String)> = None;
+        let mut close = false;
         if crate::widgets::dialog_backdrop(ctx, "contact_picker", t, p) && !exiting {
             self.panels.contact_picker_open = false;
         }
@@ -1016,10 +1082,13 @@ impl App {
                 show_popup(self.dialog_frame(), t, ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        picked = self.draw_contact_picker_rows(ui, t, &contacts);
+                        (picked, close) = self.draw_contact_picker_rows(ui, t, &contacts);
                     });
                 });
             });
+        if close && !exiting {
+            self.panels.contact_picker_open = false;
+        }
         if let Some((name, phone)) = picked {
             self.panels.contact_picker_open = false;
             let chat_id = self.chatlist.selected_chat;
@@ -1057,12 +1126,16 @@ impl App {
         // guard is keyed to the confirm itself, so this one
         // observation per frame keeps the first-frame rule
         // correct under every motion setting and every swap.
+        let focused = ctx.memory(|m| m.focused());
         let focus_frame = ctx.data_mut(|d| {
             d.get_temp_mut_or_default::<ConfirmFocusGuard>(egui::Id::unique(
                 "ui_confirm_focus_guard",
             ))
-            .observe(self.shell.ui_confirm.as_ref())
+            .observe(self.shell.ui_confirm.as_ref(), focused)
         });
+        if let Some(id) = focus_frame.restore_focus {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
         let Some(p) = crate::anim::modal_phase(ctx, "ui_confirm", self.shell.ui_confirm.is_some())
         else {
             return;
@@ -1163,17 +1236,9 @@ impl App {
         if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             decision = Some(true);
         }
-        egui::Area::new(egui::Id::unique("ui_confirm_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
-                if resp.clicked() && !exiting {
-                    decision = Some(false);
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "ui_confirm", t, p) && !exiting {
+            decision = Some(false);
+        }
         egui::Area::new(egui::Id::unique("ui_confirm"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1189,18 +1254,22 @@ impl App {
                 // is the dialog frame (WDS radius 32, 24 pt
                 // padding), and the content width makes the
                 // whole dialog 400 pt, the native dialog class.
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(RichText::new(&title).size(20.0).strong());
+                        ui.label(RichText::new(&title).size(tokens::rich::DISPLAY_SIZE).strong());
                         if !body.is_empty() {
                             // Dialogs whose native form carries
                             // no body render the title alone; an
                             // empty label would leave a phantom
                             // gap under it.
                             ui.add_space(SP_2);
-                            ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                            ui.label(
+                                RichText::new(&body)
+                                    .size(tokens::rich::ROW_SIZE)
+                                    .color(rgb(t.text_secondary)),
+                            );
                         }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire
@@ -1209,10 +1278,21 @@ impl App {
                             // OFF, the native dialog's unmade
                             // choice; no open site re-arms it.
                             ui.add_space(SP_1_5);
-                            ui.checkbox(
-                                &mut self.shell.clear_keep_starred,
-                                crate::i18n::t("chat.keep_starred"),
-                            );
+                            // The themed checkbox row, not the
+                            // stock egui checkbox: the stock
+                            // box paints in the inactive widget
+                            // fill with no stroke, which is the
+                            // dialog fill itself, so the unmade
+                            // choice read as a bare label with
+                            // no box beside it.
+                            if crate::widgets::checkbox_row(
+                                ui,
+                                t,
+                                self.shell.clear_keep_starred,
+                                &crate::i18n::t("chat.keep_starred"),
+                            ) {
+                                self.shell.clear_keep_starred = !self.shell.clear_keep_starred;
+                            }
                         }
                         ui.add_space(SP_6);
                         // Dialog convention: the safe action

@@ -30,7 +30,7 @@
 //! font's own codepoints file; only this font can render them, and
 //! the build script verifies every one survives subsetting.
 
-use egui::{self, Align2, Color32, FontFamily, FontId, Pos2};
+use egui::{self, Align2, Color32, FontId, Pos2};
 
 mod generated;
 
@@ -180,9 +180,23 @@ pub const SIZE_DISPLAY: f32 = 40.0;
 /// the result keeps those glyphs on the same grid as every
 /// directly drawn one.
 pub fn snap_size(v: f32) -> f32 {
+    if v.is_nan() {
+        // A size read before layout rests at the row size,
+        // never at whichever grid end NaN distances pick.
+        return SIZE_ROW;
+    }
     const GRID: [f32; 7] =
         [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_CONTROL, SIZE_TAB, SIZE_LARGE, SIZE_DISPLAY];
-    GRID.iter().copied().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(SIZE_ROW)
+    let v = v.clamp(SIZE_BADGE, SIZE_DISPLAY);
+    // Ties take the smaller size: the fold only replaces
+    // the best value on a strictly smaller distance.
+    GRID.iter().copied().fold(SIZE_BADGE, |best, size| {
+        if (size - v).abs() < (best - v).abs() {
+            size
+        } else {
+            best
+        }
+    })
 }
 
 /// The Material Symbols codepoint for `icon` in the bundled font.
@@ -321,13 +335,13 @@ fn text_glyph(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         glyph(icon),
-        FontId::new(size * optical(icon), FontFamily::Name(family.into())),
+        FontId::new(size * optical(icon), crate::theme::named_family(family)),
         color,
     );
 }
@@ -339,18 +353,18 @@ fn text_glyph_wds(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         ch,
-        FontId::new(size, FontFamily::Name(family.into())),
+        FontId::new(size, crate::theme::named_family(family)),
         color,
     );
 }
 
-/// Draws `icon` centred in a `size` by `size` box at `center` by
+/// Draws `icon` centered in a `size` by `size` box at `center` by
 /// painting its glyph from the bundled icon font. `_bg` is kept so
 /// call sites written for the old stroke renderer (which knocked
 /// hollow details out against the background) compile unchanged;
@@ -375,12 +389,15 @@ pub fn draw(
     text_glyph(painter, icon, center, size, color, "whatNext-material");
 }
 
-/// Draws `icon` with its ink centred exactly on `center`:
-/// font metrics centre the em box, and glyphs whose ink
-/// sits off that box (the channel bubble and its tail,
-/// the group trio, the Meta AI flower) read off-centre
-/// inside a disc. Avatar painters use this so the mark is
-/// pixel-symmetric in its disc; layout icons keep [`draw`].
+/// Draws `icon` with its ink centered exactly on `center`:
+/// font metrics center the em box, and glyphs whose ink
+/// sits off that box read off-center inside a disc. The
+/// communities trio is the measured case: its ink center
+/// sits 20 font units above the em-box center, two thirds
+/// of a point high at disc scale. Avatar painters use
+/// this so the mark is pixel-symmetric in its disc;
+/// layout icons keep [`draw`], where the design grid's
+/// em-box placement is the reference client's own.
 pub fn draw_centered_ink(
     painter: &egui::Painter,
     icon: Icon,
@@ -394,20 +411,30 @@ pub fn draw_centered_ink(
     } else {
         (glyph(icon), "whatNext-material", size * optical(icon))
     };
-    let font = FontId::new(font_size, FontFamily::Name(family.into()));
-    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
-    // galley.rect is the ink bounds relative to the layout
-    // origin; shifting the origin by its centre puts the
-    // ink centre on `center`.
-    let origin = center - galley.rect.center().to_vec2();
     if icon == Icon::MetaAi {
-        // The flower paints in gradient bands around its
-        // centre; hand it the ink-centred centre.
-        let ink_center = origin + galley.rect.center().to_vec2();
+        // The flower's ink already centers on its em box
+        // (measured bounds symmetric on both axes), and
+        // the gradient bands are laid out around `center`.
         let _ = bg;
-        return draw_meta_ai(painter, ink_center, size, "whatNext-wds");
+        return draw_meta_ai(painter, center, size, "whatNext-wds");
     }
-    painter.galley(origin, galley, color);
+    let font = FontId::new(font_size, crate::theme::named_family(family));
+    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
+    painter.galley(center - ink_center(&galley).to_vec2(), galley, color);
+}
+
+/// The center of a laid-out glyph's ink, relative to the
+/// galley origin. The mesh bounds are the tight box
+/// around the rendered glyph; the galley rect is the
+/// advance-by-line-height em box, which is the fallback
+/// for a glyph with no ink to bound.
+pub(crate) fn ink_center(galley: &egui::Galley) -> Pos2 {
+    let ink = galley.mesh_bounds;
+    if ink.is_finite() && ink.width() > 0.0 && ink.height() > 0.0 {
+        ink.center()
+    } else {
+        galley.rect.center()
+    }
 }
 
 /// The selected state of [`draw`]: Material glyphs
@@ -442,14 +469,14 @@ pub fn draw_filled(
 fn meta_ai_ramp(t: f32) -> Color32 {
     const STOPS: [(f32, [u8; 3]); 3] =
         [(0.0, [0xE4, 0x7F, 0xFA]), (0.5, [0xB4, 0x78, 0xFA]), (1.0, [0x75, 0x58, 0xFD])];
-    let t = t.clamp(0.0, 1.0);
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let (a, b) = if t <= 0.5 { (STOPS[0], STOPS[1]) } else { (STOPS[1], STOPS[2]) };
     let f = (t - a.0) / (b.0 - a.0);
     let mix = |i: usize| (a.1[i] as f32 + (b.1[i] as f32 - a.1[i] as f32) * f).round() as u8;
     Color32::from_rgb(mix(0), mix(1), mix(2))
 }
 
-fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &str) {
+fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &'static str) {
     let Some(ch) = wds_glyph(Icon::MetaAi) else { return };
     let top = center.y - size / 2.0;
     let bands = (size.ceil() as i32).max(1);
@@ -499,5 +526,111 @@ mod tests {
         // Out-of-range band positions clamp to the end stops.
         assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
+    }
+    /// Every glyph an avatar disc can carry paints its ink
+    /// centered on the requested center at every scale the
+    /// discs use, from a badge check to a header avatar.
+    /// The painted shape's origin plus the galley's tight
+    /// ink bounds is the ink box on screen; the layout
+    /// rect alone would only prove the em box centered,
+    /// which is how the communities trio sat two thirds
+    /// of a point high at disc scale unnoticed.
+    #[test]
+    fn centered_ink_glyphs_paint_on_center() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let center = Pos2::new(100.0, 100.0);
+        for icon in
+            [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check, Icon::MetaAi]
+        {
+            for size in [12.0, 20.0, 32.0, 40.0, 53.6] {
+                let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    draw_centered_ink(&painter, icon, center, size, Color32::WHITE, Color32::BLACK);
+                });
+                out.textures_delta.clear();
+                let ink = out
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                        }
+                        _ => None,
+                    })
+                    .reduce(|a, b| a.union(b))
+                    .expect("the glyph paints");
+                // The Meta AI flower paints in clipped
+                // gradient bands, so its mesh bounds carry
+                // band padding the single-glyph marks do
+                // not; its font ink is symmetric and the
+                // bound stays at the half-point the disc
+                // can show.
+                let tolerance = if icon == Icon::MetaAi { 0.51 } else { 0.01 };
+                assert!(
+                    (ink.center().x - center.x).abs() <= tolerance,
+                    "{icon:?} at {size} ink center x {} vs {center:?}",
+                    ink.center().x
+                );
+                assert!(
+                    (ink.center().y - center.y).abs() <= tolerance,
+                    "{icon:?} at {size} ink center y {} vs {center:?}",
+                    ink.center().y
+                );
+            }
+        }
+    }
+    #[test]
+    fn snap_size_lands_on_the_grid_and_rests_on_nan() {
+        for grid in [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_LARGE, SIZE_DISPLAY] {
+            assert_eq!(snap_size(grid), grid, "grid values snap to themselves");
+        }
+        assert_eq!(snap_size(0.0), SIZE_BADGE);
+        assert_eq!(snap_size(-10.0), SIZE_BADGE);
+        assert_eq!(snap_size(14.0), SIZE_BADGE, "ties take the smaller size");
+        assert_eq!(snap_size(18.0), SIZE_ROW);
+        assert_eq!(snap_size(26.0), SIZE_CONTROL);
+        assert_eq!(snap_size(100.0), SIZE_DISPLAY);
+        assert_eq!(snap_size(f32::INFINITY), SIZE_DISPLAY);
+        assert_eq!(snap_size(f32::NEG_INFINITY), SIZE_BADGE);
+        assert_eq!(snap_size(f32::NAN), SIZE_ROW);
+        // Snapping is monotonic and idempotent across the
+        // whole range a hit box can produce.
+        let mut prev = snap_size(0.0);
+        for step in 0..=100 {
+            let snapped = snap_size(step as f32);
+            assert!(snapped >= prev, "monotonic at {step}");
+            assert_eq!(snap_size(snapped), snapped, "idempotent at {step}");
+            prev = snapped;
+        }
+        assert_eq!(meta_ai_ramp(f32::NAN), meta_ai_ramp(0.0));
+    }
+
+    #[test]
+    fn wds_glyphs_are_exactly_the_native_set() {
+        // The ten WhatsApp-native glyphs route to the WDS
+        // fonts; Material icons never do.
+        for icon in [
+            Icon::Status,
+            Icon::Channel,
+            Icon::Communities,
+            Icon::ChatPlus,
+            Icon::ChatLines,
+            Icon::MetaAi,
+            Icon::Verified,
+            Icon::CalendarSearch,
+            Icon::SwitchAccount,
+            Icon::LockPerson,
+        ] {
+            assert!(wds_glyph(icon).is_some(), "{icon:?} is a WDS glyph");
+        }
+        for icon in [Icon::Chat, Icon::Settings, Icon::Search, Icon::Send, Icon::BugReport] {
+            assert!(wds_glyph(icon).is_none(), "{icon:?} is a Material glyph");
+            let ch = glyph(icon);
+            assert!(
+                ('\u{E000}'..='\u{F8FF}').contains(&ch),
+                "{icon:?} glyph {ch:?} is private use"
+            );
+        }
     }
 }

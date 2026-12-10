@@ -13,6 +13,7 @@ use crate::empty_states::composed as empty;
 use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -24,6 +25,16 @@ pub(crate) struct ChatTag {
     pub(crate) name: String,
     /// Palette color for the label's color index.
     pub(crate) color: core::theme::Rgb,
+}
+
+/// Labels in name order, case-folded: a list named in
+/// lowercase sits with its letter, not after every
+/// capitalized name. The raw name breaks fold ties so the
+/// order stays stable across frames.
+pub(crate) fn sort_labels_by_name(labels: &mut [backend::LiveLabel]) {
+    labels.sort_by(|a, b| {
+        a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+    });
 }
 
 /// What one Labels panel row asked for this frame.
@@ -80,21 +91,34 @@ fn draw_label_row(
         7.0,
         rgb(color),
     );
+    // The name ellipsizes before the kebab slot: a long
+    // label name otherwise paints under the kebab.
+    let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
+    let shown_name = crate::widgets::ellipsize(
+        ui,
+        &label.name,
+        crate::theme::medium(tokens::rows::TITLE_SIZE),
+        name_budget,
+    );
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        &label.name,
-        crate::theme::medium(15.0),
+        core::bidi::display(&shown_name),
+        crate::theme::medium(tokens::rows::TITLE_SIZE),
         rgb(t.text_primary),
     );
 
-    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    let count_text = if count == 1 {
+        crate::i18n::t("labels.chat_count_one")
+    } else {
+        crate::i18n::tf("labels.chat_count_many", "count", &count.to_string())
+    };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
-        count_text,
-        FontId::proportional(12.0),
-        rgb(t.text_faint),
+        count_text.clone(),
+        FontId::proportional(tokens::TEXT_CAPTION),
+        rgb(t.text_secondary),
     );
     // The row's kebab is a real button
     // carrying Edit and Delete (Delete in
@@ -117,6 +141,8 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
+    let kebab_label = format!("{}, {}", crate::i18n::t("conversation.more_options"), label.name);
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a
     // painted glyph with no wash read as decoration.
@@ -191,14 +217,23 @@ fn draw_label_row(
         },
     );
     let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(
-            body_rect,
-            egui::Id::unique(("label_row_body", label.id.as_str())),
-            Sense::click(),
-        )
-        .clicked()
-    {
+    let body = ui.interact(
+        body_rect,
+        egui::Id::unique(("label_row_body", label.id.as_str())),
+        Sense::click(),
+    );
+    let body_label = format!("{}, {}", label.name, count_text);
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label.clone()));
+    let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
+    if shown_name != label.name && body.has_focus() {
+        egui::Tooltip::for_widget(&body).show(|ui| {
+            ui.label(&label.name);
+        });
+    }
+    if body.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, body_rect);
+    }
+    if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
     action
@@ -219,7 +254,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.cmp(&b.name));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags.truncate(2);
         tags
     }
@@ -244,7 +281,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.cmp(&b.name));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags
     }
 
@@ -264,7 +303,7 @@ impl App {
         let mut delete: Option<String> = None;
         let labels: Vec<backend::LiveLabel> = {
             let mut sorted = self.panels.business.labels.clone();
-            sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            sort_labels_by_name(&mut sorted);
             sorted
         };
         let counts: std::collections::HashMap<String, usize> = {
@@ -424,7 +463,9 @@ impl App {
         }
         ui.add_space(SP_2);
         ui.label(
-            RichText::new(crate::i18n::t("labels.color")).size(12.0).color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t("labels.color"))
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
@@ -435,7 +476,7 @@ impl App {
         }
         if let Some(error) = self.panels.business.label_editor_error.clone() {
             ui.add_space(SP_1);
-            ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
+            ui.label(RichText::new(&error).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
             if self.panels.business.label_editor_error_reportable {
                 self.draw_error_actions(ui, &error, None, "labels: label editor");
             }
@@ -504,7 +545,7 @@ impl App {
         };
         let labels: Vec<backend::LiveLabel> = {
             let mut sorted = self.panels.business.labels.clone();
-            sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            sort_labels_by_name(&mut sorted);
             sorted
         };
         // The anchor is the pointer position on the first
@@ -523,10 +564,20 @@ impl App {
         // Clamp the menu inside the screen: width in the
         // native menu range, height from the shared menu row.
         let screen = ctx.content_rect();
-        let menu_w = 240.0;
-        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_DISC_ROW_H + 20.0;
+        // Both dimensions yield to the window: a raised
+        // render scale can leave fewer points than the
+        // 240 pt menu or a long label list needs, and the
+        // rows scroll inside the capped height instead of
+        // running off the bottom edge.
+        let menu_w = 240.0_f32.min((screen.width() - 40.0).max(0.0));
+        let menu_h = (if labels.is_empty() {
+            200.0
+        } else {
+            labels.len() as f32 * crate::widgets::MENU_DISC_ROW_H + 20.0
+        })
+        .min((screen.height() - 16.0).max(0.0));
         let pos = Pos2::new(
-            anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+            anchor.0.min(screen.right() - menu_w - 32.0).max(screen.left() + 8.0),
             anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
         );
         let mut toggles: Vec<(String, bool)> = Vec::new();
@@ -541,19 +592,28 @@ impl App {
             crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 ui.set_width(menu_w);
-                if labels.is_empty() {
-                    crate::empty_states::inline(
-                        ui,
-                        t,
-                        crate::empty_states::Pictogram::Label,
-                        &crate::i18n::t("labels.empty"),
-                    );
-                }
-                for label in &labels {
-                    if label_picker_row(ui, t, label, &active_ids) {
-                        toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
-                    }
-                }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "label_picker_rows",
+                    egui::ScrollArea::vertical()
+                        .max_height((menu_h - 20.0).max(0.0))
+                        .auto_shrink([false, true]),
+                    |ui| {
+                        if labels.is_empty() {
+                            crate::empty_states::inline(
+                                ui,
+                                t,
+                                crate::empty_states::Pictogram::Label,
+                                &crate::i18n::t("labels.empty"),
+                            );
+                        }
+                        for label in &labels {
+                            if label_picker_row(ui, t, label, &active_ids) {
+                                toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
+                            }
+                        }
+                    },
+                );
             },
         );
         for (label_id, labeled) in toggles {
@@ -603,18 +663,15 @@ fn label_picker_row(
         ("label_picker_row", label.id.as_str()),
         resp.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            rgb(core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press)),
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
         );
-    } else if hov > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, hov)),
-        );
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(fill));
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(
@@ -633,7 +690,7 @@ fn label_picker_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.name.clone(),
         egui::TextFormat {
-            font_id: FontId::proportional(14.0),
+            font_id: FontId::proportional(tokens::TEXT_BODY2),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -663,6 +720,10 @@ fn label_picker_row(
             rgb(t.bg_panel),
         );
     }
+    let row_label = label.name.clone();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label.clone())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -790,7 +851,21 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let label =
+                    crate::i18n::tf("labels.color_number", "number", &(index + 1).to_string());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        true,
+                        current == Some(index),
+                        label.clone(),
+                    )
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label)
+                    .clicked()
+                {
                     picked = Some(index);
                 }
             }
@@ -810,12 +885,13 @@ pub(crate) fn label_name_error(
     draft_id: Option<&str>,
     name: &str,
 ) -> Option<&'static str> {
-    if name.is_empty() {
+    if name.trim().is_empty() {
         return Some("labels.name_required");
     }
+    let folded = name.trim().to_lowercase();
     let duplicate = labels
         .iter()
-        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().eq_ignore_ascii_case(name));
+        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().to_lowercase() == folded);
     duplicate.then_some("labels.name_in_use")
 }
 
@@ -840,5 +916,12 @@ mod tests {
         assert_eq!(label_name_error(&labels, Some("l1"), "ONE"), None, "own name allowed");
         assert_eq!(label_name_error(&labels, None, ""), Some("labels.name_required"));
         assert_eq!(label_name_error(&labels, None, "Two"), None);
+        assert_eq!(label_name_error(&labels, None, "   "), Some("labels.name_required"));
+        let accented = [a_label("l2", "École")];
+        assert_eq!(
+            label_name_error(&accented, None, "école"),
+            Some("labels.name_in_use"),
+            "the duplicate fold is Unicode, not ASCII only"
+        );
     }
 }

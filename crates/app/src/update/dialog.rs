@@ -1,9 +1,10 @@
 //! The update dialog: the popup the rail update button opens.
 //!
-//! One surface speaks for every phase of the updater in
-//! update.rs: checking, up to date, the offer (current version,
-//! new version, and the release's own notes), the live download
-//! progress, the staged restart, and a failure with a retry. It
+//! The decision surface of the updater in update.rs: the
+//! offer (current version, new version, and the release's
+//! own notes), the staged restart, and a failure with a
+//! retry. Checking and downloading are background work
+//! reported by toast and never open this dialog. It
 //! rides the house modal shell (the confirm dialog's anatomy:
 //! backdrop Area, centered dialog frame, safe action first,
 //! confirming action last) and the existing machinery end to
@@ -12,6 +13,7 @@
 //! block: the dialog only reads the standing update state and
 //! calls the updater's own entry points.
 
+use crate::tokens;
 use core::update::{InstallKind, ReleaseInfo};
 
 use crate::state::App;
@@ -50,6 +52,12 @@ enum Outcome {
 /// this every frame.
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     let t = app.shell.tokens;
+    // Checking and downloading are background work reported
+    // by toast; the dialog never rides them, even if a stale
+    // open flag survives a phase change.
+    if matches!(app.services.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading) {
+        app.services.update.dialog_open = false;
+    }
     let open = app.services.update.dialog_open;
     let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open) else {
         return;
@@ -98,12 +106,12 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         // paints at full strength, so a near-zero entrance
         // opacity left a blank white card. Floor it.
         ui.set_opacity(0.35 + 0.65 * p.clamp(0.0, 1.0));
-        crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t)).show(ui, |ui| {
-            ui.set_width(352.0);
+        crate::widgets::dialog_frame(t).show(ui, |ui| {
+            ui.set_width(crate::widgets::dialog_content_width(ctx));
             let (title, primary) = title_for(&phase, staged_installer);
             ui.label(
                 egui::RichText::new(title)
-                    .size(20.0)
+                    .size(tokens::update::TITLE_SIZE)
                     .strong()
                     .color(crate::theme::rgb(t.text_primary)),
             );
@@ -139,34 +147,12 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
 /// running behind the dialog, and the About page and the rail
 /// dot keep speaking for it.
 fn draw_backdrop(ctx: &egui::Context, t: core::theme::Tokens, p: f32) -> bool {
-    let mut close = false;
-    let backdrop = egui::Area::new(egui::Id::unique("update_dialog_dim"))
-        .order(egui::Order::Middle)
-        .fixed_pos(egui::Pos2::ZERO)
-        .interactable(true);
-    backdrop.show(ctx, |ui| {
-        let rect = ui.ctx().content_rect();
-        ui.painter().rect_filled(rect, 0.0, crate::theme::modal_backdrop(t, p));
-        ui.allocate_rect(rect, egui::Sense::click());
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
-        }
-        if ui.ctx().input(|i| i.pointer.any_click())
-            && ui.ctx().input(|i| {
-                i.pointer.interact_pos().is_some_and(|pos| !card_rect(ctx).contains(pos))
-            })
-        {
-            close = true;
-        }
-    });
-    close
-}
-
-/// The dialog card's last painted rect, remembered so the
-/// backdrop can tell a click on the dim from a click on the
-/// card itself.
-fn card_rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|m| m.area_rect(egui::Id::unique("update_dialog")).unwrap_or(egui::Rect::NOTHING))
+    // The shared below-layer scrim: a click on the card
+    // itself never reaches it (the card's frame rides a
+    // layer above), so no card-rect bookkeeping is needed
+    // to tell a dim click from a card click.
+    crate::widgets::dialog_backdrop_below_phase(ctx, "update_dialog", t, p)
+        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// The title and primary action for a phase. Informational
@@ -221,7 +207,7 @@ fn body(
         UpdatePhase::UpToDate | UpdatePhase::Idle => {
             ui.label(
                 egui::RichText::new(crate::i18n::t("about_page.status_up_to_date"))
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
             ui.add_space(crate::theme::SP_2);
@@ -245,7 +231,7 @@ fn body(
                         "version",
                         &release.version.to_string(),
                     ))
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
                 );
             }
@@ -253,7 +239,7 @@ fn body(
         UpdatePhase::Failed(failure) => {
             ui.label(
                 egui::RichText::new(failure.user_message())
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
         }
@@ -282,7 +268,7 @@ fn offer_body(
         ui.add_space(crate::theme::SP_2);
         ui.label(
             egui::RichText::new(crate::i18n::t("about_page.system_package_body"))
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .color(crate::theme::rgb(t.text_secondary)),
         );
         ui.add_space(crate::theme::SP_1);
@@ -292,7 +278,7 @@ fn offer_body(
         ui.add_space(crate::theme::SP_3);
         ui.label(
             egui::RichText::new(crate::i18n::t("about_page.dialog_notes_heading"))
-                .size(13.5)
+                .size(tokens::update::META_SIZE)
                 .strong()
                 .color(crate::theme::rgb(t.text_primary)),
         );
@@ -300,7 +286,7 @@ fn offer_body(
         egui::ScrollArea::vertical().max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.label(
                 egui::RichText::new(release.notes.trim())
-                    .size(13.5)
+                    .size(tokens::update::META_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
         });
@@ -323,7 +309,7 @@ fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u6
                     "percent",
                     &percent.to_string(),
                 ))
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .color(crate::theme::rgb(t.text_secondary)),
             );
             ui.add_space(crate::theme::SP_2);
@@ -332,7 +318,9 @@ fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u6
                 egui::Sense::hover(),
             );
             let painter = ui.painter();
-            painter.rect_filled(rect, 3.0, crate::theme::rgb(t.bg_panel_alt));
+            // The search rung: panel-alt is white in the light
+            // scheme, where the track vanished into the card.
+            painter.rect_filled(rect, 3.0, crate::theme::rgb(t.bg_search));
             let mut fill = rect;
             fill.max.x = rect.min.x + rect.width() * frac;
             painter.rect_filled(fill, 3.0, crate::theme::rgb(t.accent));
@@ -366,26 +354,39 @@ fn actions_row(
     primary: &Option<(String, Action)>,
 ) -> Outcome {
     let mut outcome = Outcome::None;
+    let suppressed =
+        matches!(phase, UpdatePhase::Available) && install_kind == InstallKind::SystemPackage;
+    let primary = if suppressed { None } else { primary.as_ref() };
     ui.horizontal(|ui| {
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("about_page.dialog_later"),
-            crate::widgets::Btn::Quiet,
-        )
-        .clicked()
+        // With a primary action the safe action sits left
+        // and the primary right; alone, the safe action
+        // takes the primary's right seat instead of
+        // stranding as an orphan at the left edge.
+        if primary.is_some()
+            && crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("about_page.dialog_later"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
         {
             outcome = Outcome::Close;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((label, action)) = primary {
-                let suppressed = matches!(phase, UpdatePhase::Available)
-                    && install_kind == InstallKind::SystemPackage;
-                if !suppressed
-                    && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary).clicked()
-                {
+                if crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary).clicked() {
                     outcome = Outcome::Act(*action);
                 }
+            } else if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("about_page.dialog_later"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                outcome = Outcome::Close;
             }
         });
     });
@@ -395,10 +396,14 @@ fn actions_row(
 /// One "label: version" line of the dialog.
 fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version: &str) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).size(15.0).color(crate::theme::rgb(t.text_secondary)));
+        ui.label(
+            egui::RichText::new(label)
+                .size(tokens::update::BODY_SIZE)
+                .color(crate::theme::rgb(t.text_secondary)),
+        );
         ui.label(
             egui::RichText::new(version)
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .strong()
                 .color(crate::theme::rgb(t.text_primary)),
         );
@@ -437,7 +442,7 @@ mod tests {
     /// spring settles, every frame must ask for a timed
     /// wake, never an immediate repaint.
     #[test]
-    fn checking_dialog_does_not_spin_immediate_repaints() {
+    fn checking_never_opens_a_dialog_or_spins_repaints() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(crate::state::Args::from_env(), &ctx);
@@ -445,6 +450,7 @@ mod tests {
         app.session.live_mode = false;
         app.services.update.phase = UpdatePhase::Checking;
         app.services.update.dialog_open = true;
+        let started = std::time::Instant::now();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 800.0));
         let mut immediate_after_settle = 0usize;
         for frame in 0..180 {
@@ -468,6 +474,12 @@ mod tests {
                 immediate_after_settle += 1;
             }
         }
+        assert!(!app.services.update.dialog_open, "checking closed the dialog");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "180 checking frames took {:?}",
+            started.elapsed()
+        );
         assert_eq!(
             immediate_after_settle, 0,
             "checking dialog asked for {immediate_after_settle} immediate repaints after settling"

@@ -55,7 +55,7 @@ pub(crate) fn composer_font_value(index: usize) -> u8 {
 pub(crate) fn composer_font_id(index: usize, size: f32) -> FontId {
     match composer_font_value(index) {
         3 => crate::theme::semibold(size),
-        2 => FontId::new(size, egui::FontFamily::Name("oblique".into())),
+        2 => crate::theme::oblique(size),
         7 => FontId::monospace(size),
         _ => FontId::proportional(size),
     }
@@ -95,6 +95,10 @@ pub(crate) fn stage_icon_button(
         egui::Color32::WHITE,
         egui::Color32::TRANSPARENT,
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(center, 20.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+    }
     let resp = resp.on_hover_text(label);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

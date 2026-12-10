@@ -14,8 +14,8 @@ fn debug_app() -> App {
 /// Trace summaries are mirrored to the
 /// debug log file and exported in bundles, so they must not
 /// carry contact names or group titles. Chats and senders
-/// are identified by JID only, whose phone digits the ring's
-/// redaction masks.
+/// are identified by JID only, and the ring's redaction
+/// removes a JID whole, domain included.
 #[test]
 fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(frame_stats(&[]), (0.0, 0.0));
@@ -29,6 +29,9 @@ fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
     assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
     assert_eq!(parse_vmrss("Name:\tx\n"), None);
+    assert_eq!(count_heading("Live logs", 0, 0), "Live logs (0)");
+    assert_eq!(count_heading("Live logs", 12, 12), "Live logs (12)");
+    assert_eq!(count_heading("Live logs", 100, 342), "Live logs (showing 100 of 342)");
 }
 
 #[test]
@@ -78,8 +81,51 @@ fn trace_summaries_carry_no_names() {
             entry.summary
         );
     }
-    assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-    assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
+    assert_eq!(entries[0].summary, "ChatUpsert ***");
+    assert!(entries[1].summary.ends_with("from ***"), "{}", entries[1].summary);
+    for entry in &entries {
+        assert!(!entry.summary.contains('@'), "a JID domain reached the trace: {}", entry.summary);
+    }
+}
+
+/// Group titles and saved-media paths are free text the
+/// redactor cannot mask, so the summaries must never carry
+/// them in the first place; counts stay, content goes.
+#[test]
+fn trace_summaries_carry_no_titles_or_paths() {
+    let mut app = debug_app();
+    app.trace_event(&BackendEvent::GroupInviteInfo {
+        link: "https://chat.whatsapp.com/secretcode".to_owned(),
+        group_jid: "120363000000000000@g.us".to_owned(),
+        title: "Family Group".to_owned(),
+        member_count: 7,
+        description: Some("private words".to_owned()),
+        creator_jid: Some("6281234567890@s.whatsapp.net".to_owned()),
+    });
+    app.trace_event(&BackendEvent::MediaSaved {
+        chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        message_id: "m2".to_owned(),
+        path: "/home/alice/Pictures/family-photo.jpg".to_owned(),
+    });
+    app.trace_event(&BackendEvent::VideoReady {
+        chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        message_id: "m3".to_owned(),
+        path: "/home/alice/.cache/video.mp4".to_owned(),
+    });
+
+    let entries = app.shell.debug.trace.entries();
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        for leaked in ["Family Group", "private words", "secretcode", "/home/alice", "family-photo"]
+        {
+            assert!(
+                !entry.summary.contains(leaked),
+                "{leaked} reached the trace: {}",
+                entry.summary
+            );
+        }
+    }
+    assert!(entries[0].summary.contains("7 members"), "{}", entries[0].summary);
 }
 
 /// The state dump is counts and mode only: no chat title
@@ -117,4 +163,44 @@ fn dev_actions_navigate_and_reject_unknown() {
     assert!(app.dev_action(&ctx, "select_chat", &serde_json::json!({"chat_id": 999_999})).is_err());
     let state = app.dev_action(&ctx, "state", &serde_json::json!({})).expect("state works");
     assert_eq!(state["screen"], "settings");
+}
+
+/// The mutating and asserting dev actions work in demo mode,
+/// return counts instead of bodies, and refuse a real linked
+/// account.
+#[test]
+fn dev_actions_search_archive_assert_and_gate() {
+    let mut app = debug_app();
+    let ctx = egui::Context::default();
+    app.session.live_mode = false; // demo mode for the gate
+    app.chatlist.chats = core::model::demo_chats();
+    let chat_id = app.chatlist.chats[0].id;
+    let archived = app
+        .dev_action(&ctx, "archive", &serde_json::json!({"chat_id": chat_id, "archived": true}))
+        .expect("archive works in demo mode");
+    assert_eq!(archived["archived"], true);
+    assert!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived);
+    let search = app
+        .dev_action(&ctx, "search", &serde_json::json!({"query": "no-such-token-zzz"}))
+        .expect("search works");
+    assert_eq!(search["matches"], 0);
+    let assertion = app
+        .dev_action(
+            &ctx,
+            "assert_state",
+            &serde_json::json!({"field": "live_mode", "equals": false}),
+        )
+        .expect("assert_state works");
+    assert_eq!(assertion["ok"], true);
+    assert!(app
+        .dev_action(&ctx, "assert_state", &serde_json::json!({"field": "nope", "equals": 1}))
+        .is_err());
+    // A real linked account refuses mutations.
+    app.session.live_mode = true;
+    assert!(app
+        .dev_action(&ctx, "archive", &serde_json::json!({"chat_id": chat_id, "archived": false}),)
+        .is_err());
+    assert!(app
+        .dev_action(&ctx, "send_text", &serde_json::json!({"chat_id": chat_id, "text": "hello"}),)
+        .is_err());
 }

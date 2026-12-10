@@ -139,7 +139,7 @@ pub(super) fn click_action(
             })
         }
         MessageKind::Order { .. } => Some(BubbleAction::OpenOrder(msg.id)),
-        MessageKind::Poll { ref options, .. } => {
+        MessageKind::Poll { ref options, multiple, .. } => {
             // Rows start below the question galley;
             // each row is as tall as its label's
             // wrap (the measure and paint passes'
@@ -148,8 +148,24 @@ pub(super) fn click_action(
             // sits the View votes row, which toggles the
             // voter list instead of voting.
             response.interact_pointer_pos().and_then(|pos| {
-                let mut row_top =
-                    rect.top() + pad_top + sender_h + fwd_h + quote_h + body_galley.size().y + 8.0;
+                let hint_h = layout_text(
+                    ui,
+                    &poll_select_hint(multiple),
+                    FontId::proportional(13.0),
+                    text_color,
+                    inner_w,
+                )
+                .size()
+                .y;
+                let mut row_top = rect.top()
+                    + pad_top
+                    + sender_h
+                    + fwd_h
+                    + quote_h
+                    + body_galley.size().y
+                    + POLL_HINT_GAP_TOP
+                    + hint_h
+                    + POLL_HINT_GAP_BOTTOM;
                 let mut hit = None;
                 if pos.y >= row_top {
                     for (idx, (label, _)) in options.iter().enumerate() {
@@ -500,17 +516,54 @@ pub(super) fn sticker_click_action(
 /// with no scheme, or any other scheme, is refused here
 /// rather than handed to whatever local handler claims it.
 pub(crate) fn open_external_target(target: &str) {
-    let Some((scheme, _)) = target.split_once(':') else {
-        return;
-    };
-    if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel") {
+    if external_target_allowed(target) {
         let _ = open::that(target);
     }
+}
+
+/// Whether a sender-controlled target may be handed to the
+/// system opener: an explicit http, https or tel scheme and
+/// no whitespace or control characters anywhere, so a value
+/// padded or split with controls cannot be reinterpreted by
+/// the OS handler as a different target than the one checked.
+pub(crate) fn external_target_allowed(target: &str) -> bool {
+    if target.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some((scheme, rest)) = target.split_once(':') else {
+        return false;
+    };
+    !rest.is_empty() && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_targets_are_limited_to_web_and_tel_schemes() {
+        for ok in [
+            "https://example.com/x",
+            "http://example.com",
+            "tel:+15550134472",
+            "HTTPS://example.com",
+        ] {
+            assert!(external_target_allowed(ok), "{ok} should open");
+        }
+        for bad in [
+            "file:///etc/passwd",
+            "smb://host/share",
+            "custom-scheme://run",
+            "example.com/no-scheme",
+            "https:",
+            " https://example.com",
+            "https://example.com/a b",
+            "https://example.com/\nfile:///etc/passwd",
+            "",
+        ] {
+            assert!(!external_target_allowed(bad), "{bad:?} must not reach the OS opener");
+        }
+    }
 
     #[test]
     fn quote_block_rect_covers_the_painted_card_only() {

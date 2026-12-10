@@ -31,6 +31,34 @@ const MAX_LATITUDE: f64 = 85.051_128_78;
 const MIN_ZOOM: u8 = 3;
 const MAX_ZOOM: u8 = 18;
 const USER_AGENT: &str = "whatNext (https://github.com/t3z4/whatNext)";
+/// Response caps for the two fixed-host fetches below. A tile
+/// is a 256 px PNG and a search answer is five short entries,
+/// so both caps sit far above a real answer and far below a
+/// body worth buffering from a broken or hostile endpoint.
+const MAX_TILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_SEARCH_BYTES: u64 = 1024 * 1024;
+/// Largest tile edge accepted after decoding. The tile
+/// source serves 256 px tiles; anything larger is not a tile
+/// and decoding it only spends memory.
+const MAX_TILE_EDGE: u32 = 512;
+/// Tile cache bound for one picker session. A 256 px tile is
+/// 256 KiB decoded, and panning or zooming across a city
+/// otherwise keeps every tile it ever showed alive until the
+/// dialog closes. 96 tiles (about 24 MiB) holds several
+/// viewports around the pin; tiles past the bound that are
+/// off screen are dropped and refetched if panned back to.
+const MAX_MAP_TILES: usize = 96;
+
+/// Drops off-screen tiles once the cache passes its bound.
+/// Visible tiles always stay, whatever the count.
+fn prune_tile_cache(
+    tiles: &mut std::collections::HashMap<(u8, u32, u32), LocationTile>,
+    visible: &[(u8, u32, u32)],
+) {
+    if tiles.len() > MAX_MAP_TILES {
+        tiles.retain(|key, _| visible.contains(key));
+    }
+}
 
 /// World-pixel coordinates of a point at a zoom level (Web
 /// Mercator, origin at the north-west corner).
@@ -62,9 +90,31 @@ pub(crate) fn tile_at(latitude: f64, longitude: f64, zoom: u8) -> (u32, u32) {
     )
 }
 
+/// The OpenStreetMap link for a received location card, or
+/// `None` when the coordinates are not a real place. The
+/// values are sender-controlled payload, so a non-finite or
+/// out-of-range pair opens nothing instead of handing the
+/// system browser a malformed link.
+pub(crate) fn osm_map_url(latitude: f64, longitude: f64) -> Option<String> {
+    if !latitude.is_finite()
+        || !longitude.is_finite()
+        || !(-90.0..=90.0).contains(&latitude)
+        || !(-180.0..=180.0).contains(&longitude)
+    {
+        return None;
+    }
+    Some(format!(
+        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
+    ))
+}
+
 fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(15)))
+        // The hosts are fixed in code. A redirect would leave
+        // them, so it yields no tile and no results instead of
+        // being followed to an endpoint nobody chose.
+        .max_redirects(0)
         .user_agent(USER_AGENT)
         .build()
         .into()
@@ -108,8 +158,11 @@ fn spawn_tile_fetch(draft: &LocationDraft, key: (u8, u32, u32), dark: bool) {
             .get(&url)
             .call()
             .ok()
-            .and_then(|mut response| response.body_mut().read_to_vec().ok())
+            .and_then(|mut response| {
+                response.body_mut().with_config().limit(MAX_TILE_BYTES).read_to_vec().ok()
+            })
             .and_then(|bytes| image::load_from_memory(&bytes).ok())
+            .filter(|image| image.width() <= MAX_TILE_EDGE && image.height() <= MAX_TILE_EDGE)
             .map(|image| {
                 let rgba = image.to_rgba8();
                 let (width, height) = rgba.dimensions();
@@ -141,7 +194,12 @@ fn search_places(query: &str) -> Result<Vec<LocationSearchHit>, ()> {
         .query("q", query)
         .call()
         .map_err(|_| ())?;
-    let body = response.body_mut().read_to_string().map_err(|_| ())?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_SEARCH_BYTES)
+        .read_to_string()
+        .map_err(|_| ())?;
     parse_search_results(&body)
 }
 
@@ -159,6 +217,16 @@ pub(crate) fn parse_search_results(body: &str) -> Result<Vec<LocationSearchHit>,
         ) else {
             continue;
         };
+        // Coordinates outside the valid ranges (or not
+        // finite, which a JSON string can still spell) are
+        // not a place the pin can stand on.
+        if !lat.is_finite()
+            || !lon.is_finite()
+            || !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+        {
+            continue;
+        }
         hits.push(LocationSearchHit { name: name.to_owned(), latitude: lat, longitude: lon });
     }
     Ok(hits)
@@ -184,7 +252,13 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
                     }
                     None => LocationTile::Failed,
                 };
-                draft.tiles.insert(key, slot);
+                // A landing for a tile the cache already
+                // pruned does not regrow it past the bound;
+                // panning back refetches through the paint
+                // path's missing-tile spawn.
+                if draft.tiles.len() < MAX_MAP_TILES || draft.tiles.contains_key(&key) {
+                    draft.tiles.insert(key, slot);
+                }
             }
             LocationFetch::Search(Ok(hits)) => {
                 draft.search_state = if hits.is_empty() {
@@ -208,7 +282,7 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
 /// clamped so the whole dialog still fits a narrow window
 /// with a margin on both sides.
 pub(crate) fn location_dialog_content_width(screen_width: f32) -> f32 {
-    (screen_width - 96.0).clamp(280.0, 832.0)
+    (screen_width - 96.0).clamp(0.0, 832.0)
 }
 
 /// The map's height for a content width: roughly 16:9 at
@@ -301,7 +375,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     // out of their way.
     let search_rect = Rect::from_min_size(
         rect.min + Vec2::splat(14.0),
-        Vec2::new((rect.width() - 92.0).clamp(200.0, 392.0), 46.0),
+        Vec2::new((rect.width() - 92.0).clamp(0.0, 392.0), 46.0),
     );
     let panel_rect = search_panel_rect(search_rect, draft);
     let zoom_rect = Rect::from_min_size(
@@ -377,14 +451,17 @@ fn paint_map_tiles(
     }
     draft.tiles_dark = Some(dark);
     let mut missing: Vec<(u8, u32, u32)> = Vec::new();
+    let mut visible: Vec<(u8, u32, u32)> = Vec::new();
     let mut any_ready = false;
     let mut any_failed = false;
+    let mut any_loading = false;
     for ty in first_tile_y..first_tile_y + tiles_down {
         for tx in first_tile_x..first_tile_x + tiles_across {
             if tx < 0 || ty < 0 || tx > max_tile || ty > max_tile {
                 continue;
             }
             let key = (zoom, tx as u32, ty as u32);
+            visible.push(key);
             let tile_rect = Rect::from_min_size(
                 Pos2::new(
                     rect.min.x + (tx as f64 * TILE_PX - origin_x) as f32,
@@ -403,18 +480,23 @@ fn paint_map_tiles(
                     );
                 }
                 Some(LocationTile::Failed) => any_failed = true,
-                Some(LocationTile::Loading) => {}
+                Some(LocationTile::Loading) => any_loading = true,
                 None => missing.push(key),
             }
         }
+    }
+    if !missing.is_empty() {
+        any_loading = true;
     }
     for key in missing {
         draft.tiles.insert(key, LocationTile::Loading);
         spawn_tile_fetch(draft, key, dark);
     }
-    if draft.tiles.values().any(|tile| matches!(tile, LocationTile::Loading))
-        || draft.search_state == LocationSearchState::Searching
-    {
+    prune_tile_cache(&mut draft.tiles, &visible);
+    // Only a visible tile still loading (or a search in
+    // flight) needs the repaint tick; an off-screen fetch
+    // landing changes nothing on screen.
+    if any_loading || draft.search_state == LocationSearchState::Searching {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
     }
     // Round the map's corners against the dialog fill: the
@@ -449,6 +531,22 @@ fn map_interaction(
     // Interaction: drag pans the map, a click drops the pin,
     // dragging near the pin moves the pin, wheel zooms.
     let pointer = response.interact_pointer_pos();
+    // The map wears the drag cursor family every map wears:
+    // an open hand over the tiles, a closed hand while
+    // panning, and the pointing hand near the pin, where a
+    // drag moves the pin instead of the map. The floating
+    // layers keep their own cursors.
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    if response.dragged() && !pointer.is_some_and(over_layer) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if response.hovered() && !hover.is_some_and(over_layer) {
+        let near_pin = hover.is_some_and(|pos| pos.distance(pin_pos) < 40.0);
+        ui.ctx().set_cursor_icon(if near_pin {
+            egui::CursorIcon::PointingHand
+        } else {
+            egui::CursorIcon::Grab
+        });
+    }
     if response.dragged() && !pointer.is_some_and(over_layer) {
         let delta = response.drag_delta();
         let near_pin = pointer.is_some_and(|pos| pos.distance(pin_pos) < 40.0);
@@ -561,6 +659,9 @@ fn draw_search_layer(
             .frame(egui::Frame::NONE)
             .desired_width(field_w),
     );
+    if field.has_focus() {
+        super::picker_cells::focus_ring(&painter, search_rect, 23, t);
+    }
     if field.lost_focus() && layer.input(|i| i.key_pressed(egui::Key::Enter)) && has_query {
         start_search = true;
     }
@@ -582,9 +683,14 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
+        let clear_label = crate::i18n::t("attach.location_search_clear");
+        super::picker_cells::tile_label(&clear_resp, clear_label.clone());
+        if clear_resp.has_focus() {
+            painter.circle_stroke(clear_rect.center(), 14.25, Stroke::new(1.5_f32, rgb(t.accent)));
+        }
         if clear_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("attach.location_search_clear"))
+            .on_hover_text(clear_label)
             .clicked()
         {
             draft.search.clear();
@@ -595,8 +701,9 @@ fn draw_search_layer(
     if has_query {
         let searching = draft.search_state == LocationSearchState::Searching;
         let label = crate::i18n::t("attach.location_search");
+        let action_sense = if searching { Sense::hover() } else { Sense::click() };
         let (action_rect, action_resp) =
-            layer.allocate_exact_size(Vec2::new(action_w, 34.0), Sense::click());
+            layer.allocate_exact_size(Vec2::new(action_w, 34.0), action_sense);
         let hov = crate::anim::hover_factor(&layer, "location_search_go", action_resp.hovered());
         if hov > 0.001 && !searching {
             painter.rect_filled(
@@ -605,13 +712,28 @@ fn draw_search_layer(
                 crate::theme::glass_wash(t, t.chip_active, (hov * 200.0) as u8),
             );
         }
+        if action_resp.has_focus() && !searching {
+            painter.rect_stroke(
+                action_rect,
+                egui::CornerRadius::same(17),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        action_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, !searching, label.clone())
+        });
         painter.text(
             action_rect.center(),
             Align2::CENTER_CENTER,
-            label,
+            &label,
             crate::theme::semibold(13.5),
             rgb(if searching { t.text_faint } else { t.accent }),
         );
+        super::picker_cells::tile_label_enabled(&action_resp, !searching, label.clone());
+        if !searching && action_resp.has_focus() {
+            super::picker_cells::focus_ring(&painter, action_rect, 17, t);
+        }
         if !searching && action_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             start_search = true;
         }
@@ -696,14 +818,21 @@ fn draw_search_layer(
             rgb(t.accent),
             rgb(t.chip_active),
         );
-        let name_painter = painter.with_clip_rect(Rect::from_min_max(
-            Pos2::new(row.min.x + 50.0, row.min.y),
-            Pos2::new(row.max.x - 12.0, row.max.y),
-        ));
-        name_painter.text(
+        if resp.has_focus() {
+            super::picker_cells::focus_ring(&painter, row, t.radius.small, t);
+        }
+        super::picker_cells::tile_label(&resp, hit.name.clone());
+        // Ellipsized to the row, not clipped mid-glyph.
+        let shown = crate::widgets::ellipsize(
+            ui,
+            &hit.name,
+            FontId::proportional(13.5),
+            (row.width() - 62.0).max(0.0),
+        );
+        painter.text(
             Pos2::new(row.min.x + 50.0, row.center().y),
             Align2::LEFT_CENTER,
-            &hit.name,
+            shown,
             FontId::proportional(13.5),
             rgb(t.text_primary),
         );
@@ -758,7 +887,8 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             Pos2::new(rect.min.x, rect.min.y + index as f32 * half),
             Vec2::new(rect.width(), half),
         );
-        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), Sense::click());
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
+        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), sense);
         let hov = crate::anim::hover_factor(ui, ("location_zoom", index), resp.hovered());
         if hov > 0.001 && enabled {
             painter.rect_filled(
@@ -767,6 +897,16 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 150.0) as u8),
             );
         }
+        if resp.has_focus() && enabled {
+            painter.rect_stroke(
+                cell.shrink(3.0),
+                egui::CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let hint = crate::i18n::t(hint_key);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, hint.clone()));
         painter.text(
             cell.center(),
             Align2::CENTER_CENTER,
@@ -774,11 +914,17 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             FontId::proportional(20.0),
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
+        super::picker_cells::tile_label_enabled(&resp, enabled, crate::i18n::t(hint_key));
+        if enabled && resp.has_focus() {
+            painter.rect_stroke(
+                cell.shrink(3.75),
+                egui::CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         if enabled
-            && resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(crate::i18n::t(hint_key))
-                .clicked()
+            && resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
         {
             if index == 0 {
                 draft.zoom += 1;
@@ -815,79 +961,5 @@ fn paint_map_corners(painter: &egui::Painter, rect: Rect, radius: f32, fill: Col
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mercator_round_trips() {
-        for (lat, lon) in [(-6.2088, 106.8456), (0.0, 0.0), (51.5074, -0.1278), (-33.86, 151.21)] {
-            let (x, y) = world_pixel(lat, lon, 13);
-            let (back_lat, back_lon) = lat_lon_at_pixel(x, y, 13);
-            assert!((back_lat - lat).abs() < 1e-6, "{lat} vs {back_lat}");
-            assert!((back_lon - lon).abs() < 1e-6, "{lon} vs {back_lon}");
-        }
-    }
-
-    #[test]
-    fn tile_at_matches_osm_reference() {
-        // Jakarta at zoom 13 sits in tile x=6527, y=4237 on
-        // tile.openstreetmap.org.
-        assert_eq!(tile_at(-6.2088, 106.8456, 13), (6527, 4237));
-        // The origin at zoom 1 is the south-east tile corner.
-        assert_eq!(tile_at(0.0, 0.0, 1), (1, 1));
-    }
-
-    #[test]
-    fn latitude_clamps_to_mercator_bound() {
-        let (_, y) = world_pixel(89.0, 0.0, 10);
-        let (lat, _) = lat_lon_at_pixel(0.0, y, 10);
-        assert!(lat <= MAX_LATITUDE + 1e-9);
-    }
-
-    #[test]
-    fn search_results_parse_and_skip_bad_entries() {
-        let body = r#"[
-            {"display_name":"Monas, Jakarta","lat":"-6.1754","lon":"106.8272"},
-            {"display_name":"Broken","lat":"nope","lon":"106.8"},
-            {"lat":"1.0","lon":"2.0"}
-        ]"#;
-        let hits = parse_search_results(body).expect("array parses");
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].name, "Monas, Jakarta");
-        assert!((hits[0].latitude + 6.1754).abs() < 1e-9);
-        assert!(parse_search_results("not json").is_err());
-        assert!(parse_search_results("{}").is_err());
-    }
-    #[test]
-    fn dark_tiles_darken_without_flipping_hues() {
-        // White map ground becomes a dark surface.
-        let mut white = vec![255, 255, 255, 255];
-        darken_tile_pixels(&mut white);
-        assert!(white[0] < 40 && white[1] < 40 && white[2] < 40, "{white:?}");
-        assert_eq!(white[3], 255, "alpha untouched");
-        // A park green stays green-dominant, only darker.
-        let mut green = vec![180, 220, 180, 255];
-        darken_tile_pixels(&mut green);
-        assert!(green[1] > green[0] && green[1] > green[2], "{green:?}");
-        assert!(green[1] < 140, "{green:?}");
-        // A motorway orange stays warm-dominant.
-        let mut orange = vec![240, 180, 120, 255];
-        darken_tile_pixels(&mut orange);
-        assert!(orange[0] > orange[2], "{orange:?}");
-    }
-
-    #[test]
-    fn dialog_is_wide_landscape_and_clamps_narrow() {
-        // Full window: the 880 pt landscape class.
-        assert_eq!(location_dialog_content_width(1440.0), 832.0);
-        // Narrow window: fits with margins, never the form class.
-        assert_eq!(location_dialog_content_width(480.0), 384.0);
-        assert_eq!(location_dialog_content_width(320.0), 280.0);
-        // The map is wider than tall at full width.
-        let h = location_map_height(832.0, 900.0);
-        assert!(832.0 / h > 1.7, "map aspect {}", 832.0 / h);
-        // A short window shrinks the map, not the footer.
-        assert!(location_map_height(832.0, 640.0) <= 268.0);
-        assert!(location_map_height(384.0, 800.0) >= 220.0);
-    }
-}
+#[path = "location_map_tests.rs"]
+mod tests;

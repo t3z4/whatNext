@@ -15,7 +15,7 @@
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
-use core::filter::total_unread;
+use core::filter::channels_have_unread;
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Vec2};
 
 /// The bottom bar's own height: the icon on its selected
@@ -213,7 +213,7 @@ impl App {
                     t,
                     crate::icons::Icon::ArrowBack,
                     32.0,
-                    &crate::i18n::t("common.back"),
+                    crate::i18n::ts("common.back"),
                     None,
                 )
                 .clicked()
@@ -226,8 +226,8 @@ impl App {
                     ui,
                     t,
                     egui::Id::unique("updates_portrait_search"),
-                    &crate::i18n::t("updates.search_hint"),
-                    &crate::i18n::t("search.clear"),
+                    crate::i18n::ts("updates.search_hint"),
+                    crate::i18n::ts("search.clear"),
                     &mut self.panels.updates.portrait_search,
                 );
             });
@@ -239,12 +239,12 @@ impl App {
         }
         let mut privacy = false;
         ui.horizontal(|ui| {
-            crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.surface_title"));
+            crate::widgets::panel_title(ui, t, crate::i18n::ts("updates.surface_title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let kebab = crate::widgets::panel_kebab(
                     ui,
                     t,
-                    &crate::i18n::t("conversation.more_options"),
+                    crate::i18n::ts("conversation.more_options"),
                 );
                 crate::widgets::stock_menu_popup(
                     &kebab,
@@ -256,7 +256,7 @@ impl App {
                             ui,
                             t,
                             Some(crate::icons::Icon::Lock),
-                            &crate::i18n::t("updates.status_privacy"),
+                            crate::i18n::ts("updates.status_privacy"),
                             None,
                         )
                         .clicked()
@@ -272,7 +272,7 @@ impl App {
                     t,
                     crate::icons::Icon::Search,
                     32.0,
-                    &crate::i18n::t("updates.search"),
+                    crate::i18n::ts("updates.search"),
                     None,
                 )
                 .clicked()
@@ -321,7 +321,7 @@ impl App {
     /// its edge.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chatlist.chats);
+        let unread = self.total_unread_cached();
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
         egui::Area::new(egui::Id::unique("bottom_nav"))
@@ -344,7 +344,7 @@ impl App {
                         BottomTab {
                             key: "nav.chats",
                             icon: crate::icons::Icon::ChatLines,
-                            label: crate::i18n::t("nav.chats"),
+                            label: crate::i18n::ts("nav.chats"),
                             selected: chats_selected,
                             badge: unread,
                             dot: false,
@@ -355,10 +355,16 @@ impl App {
                         BottomTab {
                             key: "nav.updates",
                             icon: crate::icons::Icon::Status,
-                            label: crate::i18n::t("nav.updates"),
+                            label: crate::i18n::ts("nav.updates"),
                             selected: self.shell.screen == Screen::Updates,
                             badge: 0,
-                            dot: self.updates_has_unviewed(),
+                            // The portrait Updates surface folds
+                            // Status and Channels into one tab,
+                            // so its dot answers for both: an
+                            // unviewed status or an unread
+                            // channel post lights it.
+                            dot: self.updates_has_unviewed()
+                                || channels_have_unread(&self.chatlist.chats),
                         },
                     ),
                     (
@@ -366,7 +372,7 @@ impl App {
                         BottomTab {
                             key: "nav.communities",
                             icon: crate::icons::Icon::Communities,
-                            label: crate::i18n::t("nav.communities"),
+                            label: crate::i18n::ts("nav.communities"),
                             selected: self.shell.screen == Screen::Communities,
                             badge: 0,
                             dot: false,
@@ -377,7 +383,7 @@ impl App {
                         BottomTab {
                             key: "nav.calls",
                             icon: crate::icons::Icon::Phone,
-                            label: crate::i18n::t("nav.calls"),
+                            label: crate::i18n::ts("nav.calls"),
                             selected: self.shell.screen == Screen::Calls,
                             badge: 0,
                             dot: false,
@@ -427,8 +433,16 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_chat"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::ts("chats.new_chat");
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.panels.new_chat.open = true;
@@ -469,8 +483,16 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("calls.new_call"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::ts("calls.new_call");
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.calls.picker_search.clear();
@@ -507,9 +529,17 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                let resp = resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::ts("updates.composer_title");
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                let resp =
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
@@ -564,31 +594,27 @@ fn paint_tab_pill(
     // instead of teleporting. Hover and press washes paint
     // under it on their own springs.
     let seat = crate::anim::selection_factor(ui, ("portrait_tab", key), selected);
-    if !selected {
-        let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("portrait_tab", key),
-            response.is_pointer_button_down_on(),
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the tab lost selection under a
+    // parked pointer.
+    let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("portrait_tab", key), response.is_pointer_button_down_on());
+    if !selected && (hov > 0.001 || press > 0.001) {
+        // Chained mixes, so releasing a press or dragging
+        // off a held tab crossfades instead of snapping.
+        let fill = core::theme::mix(
+            core::theme::mix(t.bg_panel, t.bg_panel_alt, hov),
+            core::theme::pressed_step(t.bg_panel_alt),
+            press,
         );
-        if press > 0.001 {
-            let pressed = core::theme::pressed_step(t.bg_panel_alt);
-            let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        }
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            rgb(fill),
+        );
     }
     if seat > 0.001 {
         // The selected pill: the native selected tint, the
@@ -599,10 +625,23 @@ fn paint_tab_pill(
         // phone bar's active tab wears). The glyph background
         // follows the same fill so knocked-out details open
         // onto the pill the user sees.
+        // The selected pill steps on hover and press like
+        // the selected chip it shares its fill with, so the
+        // current tab still answers the pointer.
+        let rest = t.chip_active;
+        let stepped = if selected {
+            core::theme::mix(
+                core::theme::mix(rest, core::theme::hover_step(rest), hov),
+                core::theme::pressed_step(rest),
+                press,
+            )
+        } else {
+            rest
+        };
         if seat > 0.5 {
-            glyph_bg = rgb(t.chip_active);
+            glyph_bg = rgb(stepped);
         }
-        let base = rgb(t.chip_active);
+        let base = rgb(stepped);
         let fill = egui::Color32::from_rgba_unmultiplied(
             base.r(),
             base.g(),
@@ -627,7 +666,7 @@ fn paint_tab_pill(
 struct BottomTab<'a> {
     key: &'a str,
     icon: crate::icons::Icon,
-    label: String,
+    label: &'a str,
     selected: bool,
     badge: u32,
     dot: bool,
@@ -680,14 +719,18 @@ fn paint_tab_badge(
 /// click.
 fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: BottomTab<'_>) -> bool {
     let BottomTab { key, icon, label, selected, badge: badge_count, dot } = tab;
-    let label = label.as_str();
     let response = ui
         .interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let clicked = response.clicked();
     let pop = crate::anim::activation_pop(ui, ("portrait_tab", key), selected, selected && clicked);
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
-    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));
+    // The selected pill keeps its native 64 pt width until
+    // the slot itself is narrower than that, then it yields
+    // inside the slot instead of painting over the
+    // neighbouring tab.
+    let pill_w = 64.0_f32.min((slot.width() - 8.0).max(0.0));
+    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(pill_w, 32.0));
     // The background actually behind the glyph, handed to the
     // icon painter so knocked-out details (the chats bubble's
     // lines) open onto the surface the user sees: the selected
@@ -710,20 +753,65 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     } else {
         crate::icons::draw(ui.painter(), icon, icon_center, TAB_GLYPH_SIZE * pop, color, glyph_bg);
     }
+    if response.has_focus() {
+        // The focus ring follows the selected pill's shape, so
+        // keyboard focus reads on the tab the pill marks.
+        ui.painter().rect_stroke(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.focus_ring())),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The badge count and the unviewed dot ride in the
+    // accessible name: painted markers alone never reach a
+    // screen reader.
+    let accessible = if badge_count > 0 {
+        format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
+    } else if dot {
+        format!("{label} ({})", crate::i18n::t("nav.new_updates"))
+    } else {
+        label.to_owned()
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, accessible.clone())
+    });
     paint_tab_badge(ui, t, icon_center, badge_count, dot);
     let (label_font, label_color) = if selected {
         (crate::theme::semibold(12.0), rgb(t.text_primary))
     } else {
         (crate::theme::medium(12.0), rgb(t.text_secondary))
     };
+    // The label ellipsizes inside its own slot: a long tab
+    // name on a narrow phone window ends with the mark
+    // instead of painting into the neighbouring tab. The
+    // hover text below keeps the full name.
+    let shown_label =
+        crate::widgets::ellipsize(ui, label, label_font.clone(), (slot.width() - 8.0).max(0.0));
     ui.painter().text(
         Pos2::new(slot.center().x, slot.top() + 62.0),
         Align2::CENTER_CENTER,
-        label,
+        shown_label,
         label_font,
         label_color,
     );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
+    if response.has_focus() {
+        // The keyboard focus ring around the pill, the
+        // shared 1.5 px accent idiom.
+        ui.painter().rect_stroke(
+            pill,
+            egui::CornerRadius::same(16),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // No tooltip: the label is already painted under the
+    // glyph, so a tooltip would only repeat it after a delay.
+    // The accessible name still carries the badge or dot
+    // the sighted user sees, the rail's own rule.
+    let a11y = crate::shell::nav_a11y_label(label, badge_count, dot);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, a11y.clone()));
     clicked
 }
 

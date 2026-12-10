@@ -27,7 +27,7 @@
 //! the banner scope.
 
 use crate::state::{App, Notice, NoticeKind};
-use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
+use crate::theme::{context_menu_fill_rgb, rgb, SP_2, SP_2_5, SP_3, TEXT_BODY2};
 use eframe::egui::{self, RichText, Vec2};
 
 /// The snackbar's widest card: long messages wrap inside this
@@ -42,7 +42,7 @@ const NOTICE_BOTTOM: f32 = 84.0;
 /// The same lift on the connect screen, which has no composer.
 const NOTICE_BOTTOM_CONNECT: f32 = 24.0;
 /// The message type size, the WDS Body2 step.
-const NOTICE_TEXT: f32 = 14.0;
+const NOTICE_TEXT: f32 = TEXT_BODY2;
 
 /// The snackbar card's width for one notice: the measured
 /// message plus its chrome (padding, the leading glyph or
@@ -55,6 +55,19 @@ fn notice_card_width(area_w: f32, text_w: f32, chrome_w: f32) -> f32 {
     (text_w + chrome_w).min(cap)
 }
 
+/// Whether a URL may go to the system browser opener. Every
+/// caller builds an https link in code (issue forms, the
+/// release page), so anything else is a bug or tampered data
+/// and must not reach the OS handler, where another scheme
+/// could invoke a local application. Whitespace, control
+/// characters and backslashes are refused for the same
+/// parser-disagreement reason the fetch validators refuse
+/// them.
+fn browser_url_allowed(url: &str) -> bool {
+    url.starts_with("https://")
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+}
+
 /// Opens `url` in the system browser. On failure, copies the URL to
 /// the clipboard and sets a notice telling the user what happened.
 pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
@@ -65,11 +78,9 @@ pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
 /// no `Ui` (a dialog applying its action flags after its draw
 /// closures have closed).
 pub(crate) fn open_or_copy_ctx(app: &mut App, ctx: &egui::Context, url: &str) {
-    if open::that(url).is_err() {
+    if !browser_url_allowed(url) || open::that(url).is_err() {
         ctx.copy_text(url.to_owned());
-        app.shell.notice = Some(Notice::info(
-            "Could not open a browser, the link was copied to your clipboard.".to_owned(),
-        ));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("notice.link_copied")));
     }
 }
 
@@ -81,11 +92,9 @@ fn open_or_copy_with(
     url: &str,
     opener: impl Fn(&str) -> std::io::Result<()>,
 ) {
-    if opener(url).is_err() {
+    if !browser_url_allowed(url) || opener(url).is_err() {
         ui.ctx().copy_text(url.to_owned());
-        app.shell.notice = Some(Notice::info(
-            "Could not open a browser, the link was copied to your clipboard.".to_owned(),
-        ));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("notice.link_copied")));
     }
 }
 
@@ -94,31 +103,20 @@ fn open_or_copy_with(
 /// row, collect the two flags, and apply them afterwards with
 /// the same copy/open calls [`App::draw_error_actions`] uses.
 /// Returns `(copy_clicked, report_clicked)`.
-pub(crate) fn error_action_row(ui: &mut egui::Ui, accent: egui::Color32) -> (bool, bool) {
+pub(crate) fn error_action_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> (bool, bool) {
     let mut copy = false;
     let mut report = false;
     ui.horizontal(|ui| {
-        if error_text_action(ui, &crate::i18n::t("error.copy_details"), accent) {
+        if crate::widgets::text_action(ui, t, &crate::i18n::t("error.copy_details"), t.accent, 12.0)
+        {
             copy = true;
         }
         ui.add_space(SP_2_5);
-        if error_text_action(ui, &crate::i18n::t("error.report"), accent) {
+        if crate::widgets::text_action(ui, t, &crate::i18n::t("error.report"), t.accent, 12.0) {
             report = true;
         }
     });
     (copy, report)
-}
-
-/// One small text action in an error surface's action row: a
-/// plain accent label with a click sense and the pointing
-/// hand, no fill and no new chrome (house design: quiet,
-/// native-feeling). Returns true when clicked.
-fn error_text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
-    ui.add(
-        egui::Label::new(RichText::new(label).size(12.0).color(color)).sense(egui::Sense::click()),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
-    .clicked()
 }
 
 impl App {
@@ -145,7 +143,7 @@ impl App {
     ) {
         let report = self.error_report_for(message, source, context);
         let t = self.tokens();
-        let (copy, report_it) = error_action_row(ui, rgb(t.accent));
+        let (copy, report_it) = error_action_row(ui, t);
         if self.error_copied_fresh() {
             ui.label(
                 RichText::new(crate::i18n::t("error.copied"))
@@ -210,8 +208,9 @@ impl App {
             }
         }
         self.shell.bug_log.load_crash_once();
-        let notice = self.shell.notice.clone().filter(|_| {
-            !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
+        let notice = self.shell.notice.clone().filter(|notice| {
+            !notice.text.trim().is_empty()
+                && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
         // The snackbar morphs out instead of vanishing: the
         // last notice is kept in temp data while its exit
@@ -281,7 +280,7 @@ impl App {
             chrome += 20.0 + SP_3;
         }
         if notice.action.is_some() {
-            chrome += SP_3 + measure(&crate::i18n::t("notice.retry"));
+            chrome += SP_3 + measure(&crate::i18n::t("notice.retry")) + 16.0;
         }
         if notice.kind != NoticeKind::Info {
             chrome += SP_2 + 28.0;
@@ -356,45 +355,21 @@ impl App {
         let mut retry = false;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            match notice.kind {
-                NoticeKind::Busy => {
-                    // The spinner rides in a fixed slot aligned
-                    // with the message's first line.
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(20.0, 20.0),
-                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| crate::widgets::spinner(ui, 16.0),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Error => {
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Info,
-                        rect.center(),
-                        20.0,
-                        rgb(t.danger),
-                        rgb(t.bg_app),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Info => {}
-            }
+            notice_strip_glyph(ui, t, notice.kind);
             // The message takes the row's remaining width, so
             // the action and close stay beside it, never
             // stranded at a far edge.
             let retry_w = if notice.action.is_some() {
-                SP_3 + ui.ctx().fonts_mut(|f| {
-                    f.layout_no_wrap(
-                        crate::i18n::t("notice.retry"),
-                        egui::FontId::proportional(NOTICE_TEXT),
-                        rgb(t.accent),
-                    )
-                    .size()
-                    .x
-                })
+                SP_3 + 16.0
+                    + ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            crate::i18n::t("notice.retry"),
+                            crate::theme::medium(NOTICE_TEXT),
+                            rgb(t.accent),
+                        )
+                        .size()
+                        .x
+                    })
             } else {
                 0.0
             };
@@ -403,23 +378,43 @@ impl App {
             let text_w = (ui.available_width() - trailing).max(0.0);
             ui.scope(|ui| {
                 ui.set_width(text_w);
+                // The alert role is what lets a screen reader
+                // announce the snackbar when it appears; a
+                // plain painted label is silent to it.
+                let label = notice.text.clone();
                 ui.add(
                     egui::Label::new(
                         RichText::new(&notice.text).size(NOTICE_TEXT).color(rgb(t.text_primary)),
                     )
                     .wrap(),
-                );
+                )
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, label.clone()));
             });
             if notice.action.is_some() {
                 ui.add_space(SP_3);
-                let label = crate::i18n::t("notice.retry");
-                let resp = ui.add(
-                    egui::Label::new(
-                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(t.accent)),
-                    )
-                    .sense(egui::Sense::click()),
-                );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                // The shared text action: a real hit area,
+                // hover wash and focus ring, where a bare
+                // clickable label gave none of the three.
+                if crate::widgets::text_action(
+                    ui,
+                    t,
+                    &crate::i18n::t("notice.retry"),
+                    // The accent stepped to AA on the
+                    // card's own fill and on the hover
+                    // wash behind it: the raw light
+                    // accent on the white card is
+                    // 3.0:1 at this size.
+                    core::theme::contrast_stepped(
+                        core::theme::contrast_stepped(
+                            t.accent,
+                            context_menu_fill_rgb(t),
+                            t.text_primary,
+                        ),
+                        t.bg_search,
+                        t.text_primary,
+                    ),
+                    NOTICE_TEXT,
+                ) {
                     retry = true;
                 }
             }
@@ -445,6 +440,36 @@ impl App {
             }
         });
         (dismiss, retry)
+    }
+}
+
+/// The notice strip's leading glyph: a spinner for Busy, the
+/// danger info mark for Error, nothing for Info.
+fn notice_strip_glyph(ui: &mut egui::Ui, t: core::theme::Tokens, kind: NoticeKind) {
+    match kind {
+        NoticeKind::Busy => {
+            // The spinner rides in a fixed slot aligned
+            // with the message's first line.
+            ui.allocate_ui_with_layout(
+                Vec2::new(20.0, 20.0),
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                |ui| crate::widgets::spinner(ui, 16.0),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Error => {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::Info,
+                rect.center(),
+                20.0,
+                rgb(t.danger),
+                rgb(t.bg_app),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Info => {}
     }
 }
 
@@ -501,6 +526,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn only_plain_https_urls_reach_the_browser_opener() {
+        assert!(browser_url_allowed("https://github.com/t3z4/whatNext/issues/new"));
+        assert!(!browser_url_allowed("http://github.com/t3z4/whatNext"));
+        assert!(!browser_url_allowed("file:///etc/passwd"));
+        assert!(!browser_url_allowed("whatNext://chat/123"));
+        assert!(!browser_url_allowed("https://github.com\\@evil.example/"));
+        assert!(!browser_url_allowed("https://github.com/a b"));
+        assert!(!browser_url_allowed(""));
     }
 
     /// The About page's Report a bug action reaches the browser
@@ -614,6 +650,19 @@ mod tests {
         app.shell.notice = Some(busy);
         draw_banners_frame(&mut app, &ctx);
         assert_eq!(app.notice_str(), Some("Sending..."));
+    }
+
+    /// A notice with no text paints no empty card: the
+    /// banner pass leaves it standing (its raiser owns it)
+    /// but shows nothing for it.
+    #[test]
+    fn an_empty_notice_paints_no_card() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.shell.notice = Some(Notice::info("  "));
+        draw_banners_frame(&mut app, &ctx);
+        let out = draw_banners_frame(&mut app, &ctx);
+        assert!(shown_texts(&out).iter().all(|t| t.trim().is_empty()), "{:?}", shown_texts(&out));
     }
 
     /// When the opener succeeds, nothing is copied and no

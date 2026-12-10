@@ -51,7 +51,7 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
             t,
             crate::icons::Icon::ChevronLeft,
             28.0,
-            &crate::i18n::t("common.back"),
+            crate::i18n::ts("common.back"),
             None,
         )
         .clicked()
@@ -59,7 +59,7 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
             back = true;
         }
         ui.label(
-            RichText::new(crate::i18n::t(app.shell.screen.filtered_title_key()))
+            RichText::new(crate::i18n::ts(app.shell.screen.filtered_title_key()))
                 .font(crate::theme::medium(tokens::chatlist::FILTERED_TITLE_SIZE))
                 .color(rgb(t.text_primary)),
         );
@@ -96,12 +96,12 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
                 t,
                 "header_new_chat",
                 crate::icons::Icon::ChatPlus,
-                &crate::i18n::t("chats.new_chat"),
+                crate::i18n::ts("chats.new_chat"),
             ) {
                 app.panels.new_chat.open = true;
             }
             ui.add_space(SP_1);
-            pick = kebab::list_kebab(ui, t, is_business);
+            pick = kebab::list_kebab(ui, t, is_business, app.chatlist.qa_list_menu);
         });
     });
     match pick {
@@ -149,14 +149,25 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
         // field sizes from the full row width now that the
         // title row no longer shares it. The pill itself
         // is the shared list-panel search component.
-        crate::widgets::search_pill(
+        let resp = crate::widgets::search_pill(
             ui,
             t,
             egui::Id::unique("chat_search"),
-            &crate::i18n::t("chats.search_hint"),
-            &crate::i18n::t("search.clear"),
+            crate::i18n::ts("chats.search_hint"),
+            crate::i18n::ts("search.clear"),
             &mut app.chatlist.search,
         );
+        // Escape inside the field clears the query first and
+        // blurs an already-empty field, the native way out of
+        // search; the shortcut handler stands down for this
+        // frame so the conversation does not close under it.
+        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            if app.chatlist.search.is_empty() {
+                resp.surrender_focus();
+            } else {
+                app.chatlist.search.clear();
+            }
+        }
         ui.add_space(SP_1_5);
     }
 }
@@ -175,14 +186,14 @@ pub(crate) fn draw_chat_list_sync_banner(app: &mut App, ui: &mut egui::Ui, t: To
             // row says so in the danger voice instead
             // of leaving the list silently stale.
             ui.label(
-                RichText::new(crate::i18n::t("chats.connection_stopped"))
+                RichText::new(crate::i18n::ts("chats.connection_stopped"))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
             );
             ui.add_space(SP_2);
         } else if matches!(session.status, crate::live::LinkStatus::Banned(_)) {
             ui.label(
-                RichText::new(crate::i18n::t("chats.account_banned"))
+                RichText::new(crate::i18n::ts("chats.account_banned"))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
             );
@@ -241,7 +252,11 @@ pub(crate) fn draw_filter_chip(
     f: ChatFilter,
     suppress_click: bool,
 ) {
-    let selected = app.chatlist.filter == f;
+    // The chips are one mutually exclusive row, the native
+    // Lists construction: while a custom list narrows the
+    // list, its chip is the selected one and no built-in
+    // chip wears the selected fill beside it.
+    let selected = app.chatlist.filter == f && app.panels.business.label_filter.is_none();
     // Unread, Favorites
     // and Groups carry
     // counts (Unread 12,
@@ -262,14 +277,17 @@ pub(crate) fn draw_filter_chip(
         ChatFilter::Groups => counts.groups,
         _ => 0,
     };
-    let name = crate::i18n::t(filter_label_key(f));
-    let label = if count > 0 {
-        format!("{name} {}", core::filter::format_count(count as u64))
+    let name = crate::i18n::ts(filter_label_key(f));
+    let label: std::borrow::Cow<'_, str> = if count > 0 {
+        std::borrow::Cow::Owned(format!("{name} {}", core::filter::format_count(count as u64)))
     } else {
-        name
+        std::borrow::Cow::Borrowed(name)
     };
     let resp = chip(ui, &label, selected, t);
     if resp.clicked() && !suppress_click {
+        // Picking a built-in chip leaves the custom list:
+        // the two never narrow the list at once.
+        app.panels.business.label_filter = None;
         app.chatlist.filter = f;
     }
 }
@@ -336,6 +354,7 @@ pub(crate) fn draw_filter_chips_strip(
                                         let resp = chip(ui, &label.name, true, t);
                                         if resp.clicked() && !suppress_click {
                                             app.panels.business.label_filter = None;
+                                            app.chatlist.filter = ChatFilter::All;
                                         }
                                     }
                                 }
@@ -433,6 +452,27 @@ pub(crate) fn draw_chat_list_filter_chips(
     }
 }
 
+/// Whether the archived entry row stands: only on the plain,
+/// unnarrowed list. A label filter narrows the list just as
+/// a filter chip or a search does, so the global archived
+/// count above a narrowed list would name chats the list is
+/// not showing; and while Select chats stands, a navigation
+/// row above the toggling rows would leave the mode behind
+/// on a panel it was not made in.
+pub(crate) fn archived_entry_shown(
+    on_archived_panel: bool,
+    filter: ChatFilter,
+    search: &str,
+    label_filter_active: bool,
+    selection_active: bool,
+) -> bool {
+    !on_archived_panel
+        && filter == ChatFilter::All
+        && search.trim().is_empty()
+        && !label_filter_active
+        && !selection_active
+}
+
 pub(crate) fn draw_chat_list_archived_row(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -448,10 +488,13 @@ pub(crate) fn draw_chat_list_archived_row(
     // unfiltered, unsearched list while archived
     // chats exist, and it carries the archived
     // count at its right edge.
-    if app.shell.screen != crate::state::Screen::Archived
-        && app.chatlist.filter == ChatFilter::All
-        && app.chatlist.search.trim().is_empty()
-    {
+    if archived_entry_shown(
+        app.shell.screen == crate::state::Screen::Archived,
+        app.chatlist.filter,
+        &app.chatlist.search,
+        app.panels.business.label_filter.is_some(),
+        super::select::chat_selection_active(ui.ctx()),
+    ) {
         let archived_count = counts.archived;
         if archived_count > 0 {
             ui.add_space(SP_1);
@@ -460,8 +503,8 @@ pub(crate) fn draw_chat_list_archived_row(
                 t,
                 "archived_entry_row",
                 crate::icons::Icon::Archive,
-                &crate::i18n::t("nav.archived"),
-                &archived_count.to_string(),
+                crate::i18n::ts("nav.archived"),
+                &core::filter::format_count(archived_count as u64),
             );
             if resp.clicked() {
                 app.shell.screen = crate::state::Screen::Archived;
@@ -491,7 +534,7 @@ pub(crate) fn draw_chat_list_archived_explainer(app: &mut App, ui: &mut egui::Ui
     if app.shell.screen == crate::state::Screen::Archived {
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("chats.archived_explainer"))
+            RichText::new(crate::i18n::ts("chats.archived_explainer"))
                 .size(tokens::chatlist::META_SIZE)
                 .color(rgb(t.text_secondary)),
         );
@@ -531,11 +574,12 @@ pub(crate) fn draw_chat_list_search_prep(
         .live
         .as_ref()
         .map(|s| (s.roster_generation, s.verified_names.len(), s.verified_levels_fold()));
-    let mut memo =
-        ui.ctx().data_mut(|d| d.get_temp::<VerifiedBadgeMemo>(badge_id).unwrap_or_default());
+    let memo = ui
+        .ctx()
+        .data(|d| d.get_temp::<std::sync::Arc<VerifiedBadgeMemo>>(badge_id))
+        .unwrap_or_default();
     if memo.key != badge_key {
-        memo.key = badge_key;
-        memo.applied.clear();
+        let mut memo = VerifiedBadgeMemo { key: badge_key, ..Default::default() };
         memo.dm_jids = if app.session.live.is_some() {
             app.chatlist
                 .chats
@@ -550,7 +594,25 @@ pub(crate) fn draw_chat_list_search_prep(
         for jid in &memo.dm_jids {
             app.ensure_verified_name(jid);
         }
+        ui.ctx().data_mut(|d| d.insert_temp(badge_id, std::sync::Arc::new(memo)));
     }
-    ui.ctx().data_mut(|d| d.insert_temp(badge_id, memo));
     (photos, searching)
+}
+
+#[cfg(test)]
+mod archived_entry_tests {
+    use super::archived_entry_shown;
+    use core::filter::ChatFilter;
+
+    #[test]
+    fn entry_stands_only_on_the_plain_list() {
+        assert!(archived_entry_shown(false, ChatFilter::All, "", false, false));
+        assert!(archived_entry_shown(false, ChatFilter::All, "  ", false, false));
+        // Each narrowing or mode hides it on its own.
+        assert!(!archived_entry_shown(true, ChatFilter::All, "", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::Unread, "", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "emma", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "", true, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "", false, true));
+    }
 }

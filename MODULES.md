@@ -42,7 +42,7 @@ sees `App`, session state, or the backend.
 |---|---|---|---|
 | `shell/` | rail, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
-| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
+| `conversation/` | message stream, `bubble/` (text, media, album, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer, composer_recording (the live recording bar) | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
 | `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
 | `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |
@@ -52,13 +52,13 @@ sees `App`, session state, or the backend.
 | `settings/` | `mod.rs` is the panel rows and shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`; the my-profile editor's About dialog and inline-editor state in `my_profile/about_dialog.rs` and `my_profile/editor.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
-| `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `picker_cells.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
+| `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `picker_cells.rs`, `picker_panel.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
 | `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events (overlay sections in `call_ui/call_overlay_parts.rs`) | `CallState` | `cargo test -p app call_ui::` |
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
 | `attach.rs` + `attach/editor.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring; the full-window photo editor stage lives in `attach/editor.rs` | `ConversationState` | `cargo test -p app attach::` |
 | `bug_center.rs` + `bug_center/popup.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions; the popup surface in `popup.rs`, tests in `bug_center/tests.rs` | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
-| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
+| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
@@ -330,8 +330,8 @@ API, so callers are unchanged.
 
 | File | Owns |
 |---|---|
-| `schema.rs` | schema version, the migration ladder, the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
-| `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes, flag and ref updates, tallies, delivery and reaction writes, starred reads |
+| `schema.rs` | schema version, the migration ladder (extracted steps in `schema/steps.rs`), the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
+| `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes (`messages/delete.rs`), flag and ref updates, tallies, delivery and reaction writes, starred reads |
 | `chats.rs` | chat rows and renames, favorites, labels, quick replies, the call history, and the JSON export |
 | `search.rs` | the global message search |
 | `media.rs` | profile picture rows and the sticker references derived from archived messages |
@@ -343,10 +343,11 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 `Store::reclaim_deleted` and `Store::checkpoint_truncate`
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
-changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,570) splits the read path
-(messages, newest, before, reporting, starred) from the write
-path if it grows past its ceiling.
+changed. No store successor file is over 1,500 lines (rule 6):
+`messages.rs` (1,414) dropped under it when the delete path
+moved to `messages/delete.rs`; if it grows past its ceiling it
+splits the read path (messages, newest, before, reporting,
+starred) from the write path.
 
 ## Platform seam
 
@@ -444,20 +445,19 @@ gating.
 
 ## Fences (scripts/check-modules.sh)
 
-Where the fences run: locally with `scripts/check-modules.sh`,
-in CI by the `fences` job in `.github/workflows/ci.yml`, and
-before merge through the change preflight
-(`scripts/check-change.sh`, CONTRIBUTING.md section 4), which
-runs the fences plain and with `--ratchet` against the change's
-merge-base and reports inherited drift separately from
-violations the change itself introduces.
-That workflow is manual-dispatch only (owner rule for this
-repository), so the fences run on every manual dispatch. The
-`--ratchet <base-ref>` comparison is a local / pre-push gate run
-against the change's own base; a manual dispatch has no
-per-change base ref, so CI runs the plain fence pass, which
-enforces every ceiling in the manifest directly. Exit code 1
-with named violations when any fence fails.
+Where the fences run: locally as a full-tree audit with
+`scripts/check-modules.sh`, in CI as part of the `static` job
+in `.github/workflows/ci.yml`, and before merge through the
+change preflight (`scripts/check-change.sh`, CONTRIBUTING.md
+section 4). CI and the preflight are both change-scoped: they
+run the fences against the change's base (the pull request
+base in CI; locally, the merge-base with `origin/staging`
+when that base is passed to the preflight), including the
+ratchet check against that base, and they report inherited
+drift separately from violations the change itself
+introduces. The plain full-tree audit is a local report, not
+the CI gate. Exit code 1 with named violations when any fence
+fails.
 
 | Fence | Rule | Number |
 |---|---|---|
@@ -473,15 +473,19 @@ with named violations when any fence fails.
 | Dependency direction | ui-kit code (widgets, icons, doodle, emoji_font, anim, motion, theme) must not reference state, live, shell, or feature modules; since step 4 the code lives in `crates/ui-kit`, so the crate boundary enforces this and its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist, active from step 4 |
 | Locale domains | `crates/app/locales/` holds exactly the seven domain files (`common`, `shell`, `chatlist`, `conversation`, `calls`, `panels`, `settings`); every key's first segment belongs to its file's domain (mapping in `scripts/check_modules.py`); no key defined twice | active from step 1 |
 
-RATCHET RULE (owner directive): every number above, every
+Ratchet rule: every number above, every
 threshold in `clippy.toml`, and every ceiling in the manifest may
 only ever decrease. `scripts/check-modules.sh --ratchet <base-ref>`
-verifies this against a base commit; it runs locally and
-pre-push, against the change's own base (CI runs the plain fence
-pass, per "Where the fences run" above). Loosening any limit
-requires the repository owner's explicit approval.
+verifies this against a base commit. The change-scoped runs
+above enforce it the same way: CI checks ratchet loosening
+against the pull request base, and the local preflight (and
+the optional pre-push hook that runs its fences-only leg)
+checks it against the base it is given, which for a branch
+headed to `staging` is the merge-base with `origin/staging`.
+Loosening any limit requires explicit maintainer approval in
+review.
 
-Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+Trunk re-baseline (8 Dec 2026): merges had
 drifted main to 98 fence violations against the manifest
 (33 files and 38 functions over their ceilings, 6 new oversize
 files, 14 new oversize functions, 2 new `impl App` files, and
@@ -511,8 +515,8 @@ locale prefix was added to its domain map. No ceiling in the
 manifest, `module-fences.conf`, or `clippy.toml` was raised;
 several entries shrank or were removed.
 
-Fences cleanup (9 Dec 2026, v0.1.0 staging): the staging wave
-had drifted 32 violations past main. They were cleared by
+Fences cleanup (9 Dec 2026, for the first release): the release
+preparation work had drifted 32 violations past main. They were cleared by
 splitting, not by raising ceilings: the bug center tests moved
 to `bug_center/tests.rs`, the settings document round trip to
 `extras/settings_doc.rs` (free functions behind the existing
@@ -524,8 +528,8 @@ notifications home, shell frame, settings document apply,
 live start, instance lock, both profile command handlers)
 extracted coherent helpers. The Advanced and Custom Theme
 pages are free functions, not new `impl App` blocks. Twenty-three
-domain state fields landed with the wave's owner-approved
-features and are recorded in the manifest: `SessionState`
+domain state fields landed with those features and are
+recorded in the manifest: `SessionState`
 `account_id`, `known_accounts`, `return_account`,
 `demo_active`, `demo_resume_account` (add-connection and demo
 session), `PanelState` `notify_subpage` and `SettingsState`
@@ -540,10 +544,10 @@ session), `PanelState` `notify_subpage` and `SettingsState`
 `app_lock_entry`, `app_lock_error`, `app_lock_attempts`
 (app lock). Recording a field is the
 reviewed-addition path: the plain fence pass then holds, and
-`--ratchet` against the pre-promotion main flags exactly
-these twenty-three additions by design, because the ratchet has
+`--ratchet` against the earlier main flags exactly these
+twenty-three additions by design, because the ratchet has
 no allowlist; the flag is the review surface, and it clears
-once the promotion merges them into the base. Thirteen stale
+once the additions merge into the base. Thirteen stale
 `PanelState` manifest entries for fields that no longer exist
 were removed. No ceiling in the manifest,
 `module-fences.conf`, or `clippy.toml` was raised.
