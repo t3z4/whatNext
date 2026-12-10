@@ -38,6 +38,7 @@
 //! | status media fetch | wire `FetchPhoto` / `FetchVideo` addressed to the broadcast, failed only re-asked by the retry gesture |
 //! | status reply | wire `SendText` to the author's direct chat quoting the status under the broadcast (`QuotedRef.remote_jid`), minted id and `Sending` echo in that chat |
 //! | status viewers / tallies | broadcast `Receipt` read names a viewer of an own status, read-self marks the feed seen; other actors' `ReactionUpdate` on the broadcast feeds the own tally |
+//! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
@@ -189,6 +190,18 @@ pub enum BackendEvent {
     /// (`ReactionUpdate`, or a `ReactionFailed` rollback).
     /// `None` is the cleared reaction.
     MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
+    /// A genuinely new feed status post landed: its id
+    /// was not held before, so a redelivery of a held
+    /// update, its media bytes landing
+    /// ([`BackendEvent::StatusChanged`]) and a seen
+    /// receipt ([`BackendEvent::StatusSeen`]) never
+    /// raise it. `live` is false for history (catch-up
+    /// stamped before this connection came up), which
+    /// must never raise an OS notification, the message
+    /// rule. Own posts never raise it: they settle
+    /// through [`BackendEvent::StatusPosted`] or
+    /// [`BackendEvent::OwnStatusChanged`].
+    StatusReceived { status: StatusUpdate, live: bool },
     /// A status update was marked seen.
     StatusSeen(StatusId),
     /// My reaction on a status update changed, by this
@@ -5159,6 +5172,8 @@ impl BackendPort for DemoBackend {
         }
         let profile_changed = settings.profile_name != self.model.settings.profile_name
             || settings.about != self.model.settings.about
+            || settings.about_emoji != self.model.settings.about_emoji
+            || settings.about_expiry_secs != self.model.settings.about_expiry_secs
             || settings.own_photo != self.model.settings.own_photo;
         self.model.settings = settings;
         self.events.push(BackendEvent::SettingsChanged(self.model.settings.clone()));

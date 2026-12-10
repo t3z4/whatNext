@@ -829,6 +829,16 @@ pub enum Privacy {
 pub struct Settings {
     pub profile_name: String,
     pub about: String,
+    /// Emoji riding the About, empty for none. The wire
+    /// `UpdateOwnProfile` carries it beside the About
+    /// text; the read-back carries neither it nor the
+    /// duration, so the live adapter persists both in
+    /// the slot settings document under the egui
+    /// `my_about_emoji` / `my_about_expiry_secs` keys.
+    pub about_emoji: String,
+    /// About lifetime in seconds from the save; `None`
+    /// is "until I change it", the native last choice.
+    pub about_expiry_secs: Option<u64>,
     /// The own account's encoded profile photo bytes, when
     /// the backend read one back (`OwnProfile.photo`).
     pub own_photo: Option<PhotoBytes>,
@@ -907,6 +917,8 @@ impl Default for Settings {
         Self {
             profile_name: "You".to_owned(),
             about: "Hey there! I am using whatNext.".to_owned(),
+            about_emoji: String::new(),
+            about_expiry_secs: None,
             own_photo: None,
             username: None,
             theme: Theme::Dark,

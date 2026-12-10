@@ -281,6 +281,10 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
         Some("wifi_and_mobile") => MediaAutoDownload::WifiAndMobile,
         _ => MediaAutoDownload::Wifi,
     };
+    // The About emoji and duration the read-back never
+    // carries, under the egui document's key names.
+    settings.about_emoji = doc["my_about_emoji"].as_str().unwrap_or_default().to_owned();
+    settings.about_expiry_secs = doc["my_about_expiry_secs"].as_u64();
 }
 
 /// Stamps the local preferences into a settings
@@ -309,6 +313,8 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
         MediaAutoDownload::Wifi => "wifi",
         MediaAutoDownload::WifiAndMobile => "wifi_and_mobile",
     });
+    doc["my_about_emoji"] = serde_json::json!(settings.about_emoji);
+    doc["my_about_expiry_secs"] = serde_json::json!(settings.about_expiry_secs);
 }
 
 /// How many archive hits one port search asks the store for. The
@@ -876,6 +882,12 @@ struct LiveCall {
 struct PendingOwnProfile {
     name: Option<String>,
     about: Option<String>,
+    /// Emoji and duration riding an About save. The
+    /// read-back carries neither, so they settle with
+    /// the About text they rode on and then stand as
+    /// the confirmed values.
+    about_emoji: Option<String>,
+    about_expiry_secs: Option<u64>,
     /// `Some(Some(bytes))` sets the picture, `Some(None)`
     /// removes it, mirroring the wire command.
     photo: Option<Option<Vec<u8>>>,
@@ -3021,7 +3033,20 @@ impl LiveBackend {
                     .as_ref()
                     .is_some_and(|pending| pending.confirmed_by(&profile));
                 if settled {
-                    self.pending_own_profile = None;
+                    // The emoji and duration settle with
+                    // the About text they rode on: the
+                    // read-back cannot confirm them, so
+                    // the dispatched values become the
+                    // standing ones only now, and persist
+                    // beside the session.
+                    if let Some(pending) = self.pending_own_profile.take() {
+                        if pending.about.is_some() {
+                            self.settings.about_emoji =
+                                pending.about_emoji.clone().unwrap_or_default();
+                            self.settings.about_expiry_secs = pending.about_expiry_secs;
+                            self.persist_local_settings();
+                        }
+                    }
                 }
                 self.own_jid = profile.jid;
                 self.own_lid = profile.lid;
@@ -4088,7 +4113,21 @@ impl LiveBackend {
             self.own_statuses.insert(live.id, entry);
             self.pending.push(PortEvent::OwnStatusChanged(snapshot));
         } else {
+            // The new-post signal, decided here where the
+            // held set and the connect stamp both stand: an
+            // id the feed does not hold yet is a new post,
+            // a redelivery of a held id is not, and media
+            // bytes or a seen receipt ride their own paths
+            // above, never this one. Catch-up stamped
+            // before this connection came up is history and
+            // never pops up, the message rule.
+            let is_new = previous.is_none();
+            let live_now = !crate::platform::is_history(live.timestamp, self.connected_at);
+            let snapshot = entry.status.clone();
             self.statuses.insert(live.id, entry);
+            if is_new {
+                self.pending.push(PortEvent::StatusReceived { status: snapshot, live: live_now });
+            }
         }
     }
 
@@ -8409,7 +8448,13 @@ impl BackendPort for LiveBackend {
         // They persist in the slot's settings document when
         // the host attached one, below.
         let name_changed = settings.profile_name != self.settings.profile_name;
-        let about_changed = settings.about != self.settings.about;
+        // An emoji or duration change alone is an About
+        // save: the read-back carries neither, so the
+        // standing text rides along or the server would
+        // keep the old pair, the egui about-dirty rule.
+        let about_changed = settings.about != self.settings.about
+            || settings.about_emoji != self.settings.about_emoji
+            || settings.about_expiry_secs != self.settings.about_expiry_secs;
         let photo_changed = settings.own_photo != self.settings.own_photo;
         if name_changed || about_changed || photo_changed {
             if self.pending_own_profile.is_some() {
@@ -8423,14 +8468,16 @@ impl BackendPort for LiveBackend {
             let pending = PendingOwnProfile {
                 name: name_changed.then(|| settings.profile_name.clone()),
                 about: about_changed.then(|| settings.about.clone()),
+                about_emoji: about_changed.then(|| settings.about_emoji.trim().to_owned()),
+                about_expiry_secs: about_changed.then_some(settings.about_expiry_secs).flatten(),
                 photo: photo_changed
                     .then(|| settings.own_photo.as_ref().map(|bytes| bytes.to_vec())),
             };
             self.send(WireCommand::UpdateOwnProfile {
                 name: pending.name.clone(),
                 about: pending.about.clone(),
-                about_emoji: None,
-                about_expiry_secs: None,
+                about_emoji: pending.about_emoji.clone().filter(|emoji| !emoji.is_empty()),
+                about_expiry_secs: pending.about_expiry_secs,
                 photo: pending.photo.clone(),
             })?;
             self.pending_own_profile = Some(pending);
@@ -8439,6 +8486,8 @@ impl BackendPort for LiveBackend {
             // the save; the editor holds the draft.
             settings.profile_name = self.settings.profile_name.clone();
             settings.about = self.settings.about.clone();
+            settings.about_emoji = self.settings.about_emoji.clone();
+            settings.about_expiry_secs = self.settings.about_expiry_secs;
             settings.own_photo = self.settings.own_photo.clone();
         }
         if settings.last_seen_privacy != self.settings.last_seen_privacy {
@@ -11897,6 +11946,76 @@ mod tests {
     }
 
     #[test]
+    fn new_status_post_signal_separates_history_redelivery_media_and_seen() {
+        let (mut live, _cmd_rx) = manual();
+        live.connected_at = Some(1_700_000_000);
+        let status = |id: &str, timestamp: i64, from_me: bool| WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: id.to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "studio light".to_owned(),
+                timestamp,
+                from_me,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        };
+        let received = |live: &mut LiveBackend| {
+            live.drain_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    PortEvent::StatusReceived { status, live } => Some((status.caption, live)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Catch-up stamped before the connection is a new
+        // held post but never live news.
+        live.apply_wire_event(status("old1", 1_699_999_900, false));
+        assert_eq!(received(&mut live), vec![("studio light".to_owned(), false)]);
+        // A post stamped at or after the connection is live.
+        live.apply_wire_event(status("new1", 1_700_000_300, false));
+        assert_eq!(received(&mut live), vec![("studio light".to_owned(), true)]);
+        // A redelivery of a held id is not a new post.
+        live.apply_wire_event(status("new1", 1_700_000_300, false));
+        assert!(received(&mut live).is_empty());
+        // Media bytes landing and a seen receipt ride
+        // their own events, never the new-post signal.
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "new1".to_owned(),
+            bytes: vec![0xff, 0xd8, 1],
+        });
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["new1".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: 1_700_000_400,
+            actor: None,
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(event, PortEvent::StatusChanged(_))));
+        assert!(events.iter().any(|event| matches!(event, PortEvent::StatusSeen(_))));
+        assert!(
+            !events.iter().any(|event| matches!(event, PortEvent::StatusReceived { .. })),
+            "media and seen never read as a new post"
+        );
+        // An own post is never feed news.
+        live.apply_wire_event(status("mine1", 1_700_000_500, true));
+        assert!(received(&mut live).is_empty());
+    }
+
+    #[test]
     fn own_status_files_apart_from_the_feed() {
         let (mut live, cmd_rx) = manual();
         let own_status = |id: &str, body: &str, timestamp: i64| WireEvent::StatusReceived {
@@ -12640,6 +12759,49 @@ mod tests {
         let events = live.drain_events();
         assert!(events.contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
         assert_eq!(live.settings().about, "Building whatNext");
+
+        // An emoji and duration change alone rides an
+        // About save carrying the standing text, and the
+        // pair stands only once the read-back settles it.
+        let mut changed = live.settings();
+        changed.about_emoji = "\u{1f525}".to_owned();
+        changed.about_expiry_secs = Some(3_600);
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile {
+                about: Some(ref about),
+                about_emoji: Some(ref emoji),
+                about_expiry_secs: Some(3_600),
+                ..
+            }) if about == "Building whatNext" && emoji == "\u{1f525}"
+        ));
+        assert_eq!(live.settings().about_emoji, "", "no optimistic emoji");
+        assert_eq!(live.settings().about_expiry_secs, None);
+        live.apply_wire_event(profile("Rifan", "Building whatNext"));
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
+        assert_eq!(live.settings().about_emoji, "\u{1f525}");
+        assert_eq!(live.settings().about_expiry_secs, Some(3_600));
+
+        // Clearing the emoji sends none on the wire and
+        // clears the standing pair on settle; a refused
+        // clear keeps the standing pair whole.
+        let mut changed = live.settings();
+        changed.about_emoji = String::new();
+        changed.about_expiry_secs = None;
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { about_emoji: None, about_expiry_secs: None, .. })
+        ));
+        live.apply_wire_event(WireEvent::OwnProfileSaveFailed {
+            message: "Profile change failed: connection lost.".to_owned(),
+        });
+        live.drain_events();
+        assert_eq!(live.settings().about_emoji, "\u{1f525}", "refusal keeps the pair");
+        assert_eq!(live.settings().about_expiry_secs, Some(3_600));
 
         // The editor-open refresh asks the wire.
         live.request_own_profile().unwrap();

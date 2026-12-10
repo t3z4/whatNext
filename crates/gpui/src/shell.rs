@@ -1153,6 +1153,69 @@ fn status_jpeg_thumbnail(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// One staged video's duration in whole seconds, probed
+/// from the ISO-BMFF movie header (`mvhd` inside `moov`)
+/// MP4 and MOV files carry: duration units over the
+/// header's timescale, rounded like the egui demuxer
+/// probe. Zero when the container states none (another
+/// container, a truncated header, a zero timescale): the
+/// post states no duration rather than a guessed one.
+/// The poster frame still needs the egui decoder, which
+/// this shell does not carry yet, so a video posts
+/// without a thumbnail, never a fabricated one.
+fn status_video_seconds(bytes: &[u8]) -> u32 {
+    fn boxes(bytes: &[u8]) -> impl Iterator<Item = (&[u8; 4], &[u8])> {
+        let mut rest = bytes;
+        std::iter::from_fn(move || {
+            if rest.len() < 8 {
+                return None;
+            }
+            let size = u32::from_be_bytes(rest[0..4].try_into().ok()?) as usize;
+            let kind: &[u8; 4] = rest[4..8].try_into().ok()?;
+            let (header, total) = match size {
+                0 => (8, rest.len()),
+                1 => {
+                    if rest.len() < 16 {
+                        return None;
+                    }
+                    (16, usize::try_from(u64::from_be_bytes(rest[8..16].try_into().ok()?)).ok()?)
+                }
+                _ => (8, size),
+            };
+            if total < header || total > rest.len() {
+                return None;
+            }
+            let body = &rest[header..total];
+            rest = &rest[total..];
+            Some((kind, body))
+        })
+    }
+    let Some((_, moov)) = boxes(bytes).find(|(kind, _)| *kind == b"moov") else {
+        return 0;
+    };
+    let Some((_, mvhd)) = boxes(moov).find(|(kind, _)| *kind == b"mvhd") else {
+        return 0;
+    };
+    // Version 0: 32-bit creation, modification, timescale,
+    // duration. Version 1: 64-bit times, then timescale
+    // and a 64-bit duration.
+    let (timescale, duration) = match mvhd.first() {
+        Some(0) if mvhd.len() >= 20 => (
+            u64::from(u32::from_be_bytes(mvhd[12..16].try_into().unwrap())),
+            u64::from(u32::from_be_bytes(mvhd[16..20].try_into().unwrap())),
+        ),
+        Some(1) if mvhd.len() >= 32 => (
+            u64::from(u32::from_be_bytes(mvhd[20..24].try_into().unwrap())),
+            u64::from_be_bytes(mvhd[24..32].try_into().unwrap()),
+        ),
+        _ => return 0,
+    };
+    if timescale == 0 {
+        return 0;
+    }
+    u32::try_from((duration + timescale / 2) / timescale).unwrap_or(u32::MAX)
+}
+
 // ---------------------------------------------------------------------------
 // Overlays
 // ---------------------------------------------------------------------------
@@ -1957,6 +2020,7 @@ impl Shell {
                 }
                 let settings = self.backend.settings();
                 self.profile_editor.seed(&settings.profile_name, &settings.about);
+                self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
             } else {
                 // The draft stays whole for a retry; only
                 // the refusal is new.
@@ -2018,6 +2082,11 @@ impl Shell {
         // chat title, mute and archive flags it reads are
         // the standing ones. History never queues.
         let mut incoming: Vec<(crate::model::Message, bool)> = Vec::new();
+        // Genuinely new live status posts queue the same
+        // way; history, redeliveries, media landings and
+        // seen receipts never reach this list, the live
+        // adapter separates them before the port.
+        let mut new_statuses: Vec<StatusUpdate> = Vec::new();
         for event in events {
             match event {
                 BackendEvent::Connected => {
@@ -2044,9 +2113,12 @@ impl Shell {
                     // user's until they save or cancel.
                     if self.settings_state.page == SettingsPage::Profile
                         && self.profile_editor.editing.is_none()
+                        && self.profile_editor.about_dialog.is_none()
                         && !self.profile_editor.saving
                     {
                         self.profile_editor.seed(&settings.profile_name, &settings.about);
+                        self.profile_editor
+                            .seed_about(&settings.about_emoji, settings.about_expiry_secs);
                     }
                 }
                 BackendEvent::OwnProfileSaveSettled { success, message } => {
@@ -2493,6 +2565,11 @@ impl Shell {
                     }
                     self.pending_notices.push(message);
                 }
+                BackendEvent::StatusReceived { status, live } => {
+                    if live {
+                        new_statuses.push(status);
+                    }
+                }
                 // Draft, own-status, audience, mute and
                 // media-fetch changes repaint from the
                 // rebuilt snapshot alone; no row moves.
@@ -2523,6 +2600,9 @@ impl Shell {
         self.refresh_view();
         if !incoming.is_empty() {
             self.post_message_notifications(&incoming);
+        }
+        if !new_statuses.is_empty() {
+            self.post_status_notifications(&new_statuses);
         }
         if roster_moved {
             self.request_list_contact_details();
@@ -3293,6 +3373,53 @@ impl Shell {
         let strings = self.notification_strings();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
             platform::fire_os_notification(popup.title, popup.body, popup.sound);
+        }
+    }
+
+    /// Post one drain's genuinely new live status posts
+    /// through the Status switch, the egui rule: the
+    /// master and Status switches, the author's status
+    /// mute and block gate the popup, preview off keeps
+    /// the caption inside the app, and a locked author
+    /// chat (or the app gate standing) names nobody.
+    /// The author resolves to a roster chat through the
+    /// status contacts, the address identity the feed
+    /// keys on; an author with no roster row is neither
+    /// blocked nor locked here, and an unresolved name
+    /// (the raw address) never titles a popup.
+    fn post_status_notifications(&mut self, posts: &[StatusUpdate]) {
+        let settings = self.notify_settings();
+        let contacts = self.backend.status_contacts();
+        for post in posts {
+            let author_chat = contacts
+                .iter()
+                .find(|contact| contact.id == post.author_address)
+                .and_then(|contact| contact.chat_id);
+            let blocked = author_chat.is_some_and(|id| self.blocked_chats.contains(&id));
+            if !platform::should_notify_status(settings, post.own, post.author_muted, blocked) {
+                continue;
+            }
+            let locked = self.app_locked()
+                || author_chat.and_then(|id| self.model().chat(id)).is_some_and(|chat| chat.locked);
+            let generic_body =
+                self.label("notifications.status_body", "New status update").to_owned();
+            let (title, body) = if locked {
+                ("whatNext".to_owned(), generic_body)
+            } else {
+                let author = post.author.trim();
+                let title = if author.is_empty() || author.contains('@') {
+                    self.label("notifications.status_title", "Status").to_owned()
+                } else {
+                    author.to_owned()
+                };
+                let body = if settings.preview {
+                    platform::preview_text(&post.caption).unwrap_or(generic_body)
+                } else {
+                    generic_body
+                };
+                (title, body)
+            };
+            platform::fire_os_notification(title, body, settings.sound);
         }
     }
 
@@ -4717,11 +4844,23 @@ impl Shell {
         field: Option<settings_deep::ProfileField>,
         cx: &mut Context<Self>,
     ) {
-        if !self.profile_editor.saving {
+        if !self.profile_editor.saving && self.profile_editor.failed.is_none() {
             let settings = self.backend.settings();
             self.profile_editor.seed(&settings.profile_name, &settings.about);
-            self.profile_editor.failed = None;
-            self.profile_editor.editing = field;
+            self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        }
+        if !self.profile_editor.saving {
+            // A refused save's draft stands whole for the
+            // retry: reopening never reseeds over it.
+            // About edits through its dialog, the egui
+            // anatomy; only Name stands inline.
+            self.profile_editor.editing = match field {
+                Some(settings_deep::ProfileField::Name) => field,
+                _ => None,
+            };
+            if field == Some(settings_deep::ProfileField::About) {
+                self.profile_editor.open_about_dialog();
+            }
         }
         if let Err(error) = self.backend.request_own_profile() {
             self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -4758,10 +4897,14 @@ impl Shell {
             }
             settings_deep::ProfileField::About => {
                 settings.about = self.profile_editor.about.trim().to_owned();
+                settings.about_emoji = self.profile_editor.about_emoji.trim().to_owned();
+                settings.about_expiry_secs = self.profile_editor.about_expiry_secs;
             }
         }
         if settings.profile_name == self.backend.settings().profile_name
             && settings.about == self.backend.settings().about
+            && settings.about_emoji == self.backend.settings().about_emoji
+            && settings.about_expiry_secs == self.backend.settings().about_expiry_secs
         {
             // Nothing differs from the standing profile:
             // close the editor without sending, the egui
@@ -4793,12 +4936,98 @@ impl Shell {
         }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
+        self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        self.profile_editor.about_dialog = None;
         self.profile_editor.editing = None;
         self.profile_editor.failed = None;
         if matches!(self.text_target, TextTarget::Profile(_)) {
             self.text_target = TextTarget::None;
         }
         cx.notify();
+    }
+
+    /// Opens the About dialog on the profile page: the
+    /// draft reseeds from the standing profile (typed
+    /// text from an abandoned edit never leaks in, while
+    /// a refused save's draft stands for its retry), the
+    /// dialog seeds its emoji and duration picks, and
+    /// the thought field takes the text routing.
+    fn open_about_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.profile_editor.saving {
+            return;
+        }
+        if self.profile_editor.failed.is_none() {
+            let settings = self.backend.settings();
+            self.profile_editor.seed(&settings.profile_name, &settings.about);
+            self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        }
+        self.profile_editor.editing = None;
+        self.profile_editor.open_about_dialog();
+        self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    /// Confirms the About dialog: its picks write into
+    /// the editor's standing pair, the dialog closes, and
+    /// the save dispatches through the one profile path,
+    /// settling on the backend's answer with the draft
+    /// kept whole on refusal, the egui confirm.
+    fn confirm_about_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.profile_editor.about_dialog.take() else {
+            return;
+        };
+        self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
+        self.profile_editor.about_expiry_secs = dialog.expiry_secs;
+        self.save_profile_field(settings_deep::ProfileField::About, cx);
+    }
+
+    /// The About visibility audience label from the
+    /// standing privacy record, the egui value labels
+    /// whole; `None` while no record stands, so the
+    /// dialog paints its unknown line instead of naming
+    /// an audience the app has not read.
+    fn about_visibility_label(&self) -> Option<&'static str> {
+        let record = self
+            .backend
+            .privacy_records()
+            .into_iter()
+            .find(|record| record.category == PrivacyCategory::About)?;
+        Some(match record.value.as_str() {
+            "all" => "Everyone",
+            "contacts" => "My contacts",
+            "none" => "Nobody",
+            "contact_blacklist" => "My contacts except\u{2026}",
+            "known" => "Known contacts",
+            _ => return None,
+        })
+    }
+
+    /// The About dialog in the overlay layer while it
+    /// stands, over the profile page it was opened from.
+    fn about_dialog_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        self.profile_editor.about_dialog.as_ref()?;
+        let entries = emoji_entries();
+        let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
+        let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.profile_editor = Some(&self.profile_editor);
+        props.about_visibility = self.about_visibility_label();
+        let about_duration = settings_deep::about_duration_line(
+            self.profile_editor
+                .about_dialog
+                .as_ref()
+                .map_or(self.profile_editor.about_expiry_secs, |dialog| dialog.expiry_secs),
+            self.model().now_minutes(),
+        );
+        props.about_duration = &about_duration;
+        props.about_emoji_catalog = &catalog;
+        let width = 460.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
+            .map(|element| deferred(element).with_priority(3).into_any_element())
     }
 
     // -- app lock -----------------------------------------------------------
@@ -5278,6 +5507,72 @@ impl Shell {
             }
             SettingsAction::CancelProfileEdit => {
                 self.cancel_profile_edit(cx);
+                return;
+            }
+            SettingsAction::OpenAboutDialog => {
+                self.open_about_dialog(cx);
+                return;
+            }
+            SettingsAction::CloseAboutDialog => {
+                self.cancel_profile_edit(cx);
+                return;
+            }
+            SettingsAction::ToggleAboutEmojiPicker => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.emoji_open = !dialog.emoji_open;
+                    dialog.duration_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutEmoji(index) => {
+                let glyph = emoji_entries().get(index).map(|entry| entry.glyph.clone());
+                if let (Some(dialog), Some(glyph)) = (&mut self.profile_editor.about_dialog, glyph)
+                {
+                    dialog.emoji = glyph;
+                    dialog.emoji_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::ToggleAboutDurationPicker => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.duration_open = !dialog.duration_open;
+                    dialog.emoji_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutDuration(secs) => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.expiry_secs = secs;
+                    dialog.duration_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutPreset(index) => {
+                if let Some((glyph, label)) = settings_deep::ABOUT_PRESETS.get(index) {
+                    if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                        dialog.emoji = (*glyph).to_owned();
+                    }
+                    self.profile_editor.about = (*label).to_owned();
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::OpenAboutVisibility => {
+                // The audience lives on the Privacy page:
+                // discard the dialog draft whole and drill
+                // there, the egui visibility row.
+                self.cancel_profile_edit(cx);
+                self.settings_state.page =
+                    SettingsPage::PrivacyAudience(settings_deep::AudienceKind::About);
+                cx.notify();
+                return;
+            }
+            SettingsAction::ConfirmAboutDialog => {
+                self.confirm_about_dialog(cx);
                 return;
             }
             SettingsAction::ChangeProfilePhoto => {
@@ -6802,10 +7097,11 @@ impl Shell {
 
     /// Stage the picked status file: kind and MIME from
     /// the extension (a GIF posts as a photo, the egui
-    /// rule), the JPEG thumbnail made here for a photo.
-    /// A video carries no poster and no probed duration
-    /// in this shell yet; the post states neither rather
-    /// than inventing them.
+    /// rule), the JPEG thumbnail made here for a photo,
+    /// and a video's duration probed from its movie
+    /// header. A video carries no poster in this shell
+    /// yet; the post states none rather than inventing
+    /// one.
     fn stage_status_selection(
         &mut self,
         selection: platform::AttachSelection,
@@ -6852,10 +7148,11 @@ impl Shell {
             format!("image/{}", if ext == "jpg" { "jpeg" } else { ext.as_str() })
         };
         let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
+        let seconds = if video { status_video_seconds(&data) } else { 0 };
         let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
         let image = (!video).then(|| ImageSource::from(file.path.clone()));
         self.status_staged =
-            Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds: 0 });
+            Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds });
         self.status_state.open_media_composer(status::StagedMedia {
             name,
             size_label,
@@ -11496,7 +11793,9 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.profile_editor.editing.is_some() && !self.profile_editor.saving {
+        if (self.profile_editor.about_dialog.is_some() || self.profile_editor.editing.is_some())
+            && !self.profile_editor.saving
+        {
             self.cancel_profile_edit(cx);
         } else if self.dialog.is_some() {
             self.dialog = None;
@@ -11911,6 +12210,11 @@ impl Shell {
             }
             TextTarget::GroupInfo(GroupField::MemberSearch) => cx.notify(),
             TextTarget::GroupInfo(_) => self.on_info_action(InfoAction::SaveGroupInfo, cx),
+            TextTarget::Profile(settings_deep::ProfileField::About)
+                if self.profile_editor.about_dialog.is_some() =>
+            {
+                self.confirm_about_dialog(cx)
+            }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
@@ -12598,9 +12902,19 @@ impl Shell {
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.profile_name = &settings.profile_name;
         props.about = &settings.about;
+        props.about_emoji = &settings.about_emoji;
         props.own_photo = settings.own_photo.as_deref();
         props.username = settings.username.as_deref();
         props.profile_editor = Some(&self.profile_editor);
+        props.about_visibility = self.about_visibility_label();
+        let about_duration = settings_deep::about_duration_line(
+            self.profile_editor
+                .about_dialog
+                .as_ref()
+                .map_or(settings.about_expiry_secs, |dialog| dialog.expiry_secs),
+            self.model().now_minutes(),
+        );
+        props.about_duration = &about_duration;
         let phone = self.backend.self_contact().map(|(_, phone)| phone);
         props.phone = phone.as_deref();
         props.blocked = &blocked;
@@ -14149,6 +14463,9 @@ impl Render for Shell {
             if let Some(overlay) = self.dialog_overlay(theme, cx) {
                 root = root.child(overlay);
             }
+            if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
         }
         if let Some(overlay) = self.toast_overlay(theme, cx) {
             root = root.child(overlay);
@@ -14548,6 +14865,39 @@ fn shortcut_label(action: ShortcutAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_video_seconds_probes_the_movie_header() {
+        fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = u32::try_from(body.len() + 8).unwrap().to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        // Version 0 mvhd: 7.5 seconds at timescale 600
+        // rounds to 8, behind an ftyp box.
+        let mut mvhd = vec![0u8; 4];
+        mvhd.extend_from_slice(&[0; 8]);
+        mvhd.extend_from_slice(&600u32.to_be_bytes());
+        mvhd.extend_from_slice(&4_500u32.to_be_bytes());
+        let mut file = bx(b"ftyp", b"isom");
+        file.extend(bx(b"moov", &bx(b"mvhd", &mvhd)));
+        assert_eq!(status_video_seconds(&file), 8);
+        // Version 1 mvhd: 64-bit times and duration.
+        let mut mvhd = vec![1u8, 0, 0, 0];
+        mvhd.extend_from_slice(&[0; 16]);
+        mvhd.extend_from_slice(&1_000u32.to_be_bytes());
+        mvhd.extend_from_slice(&12_400u64.to_be_bytes());
+        assert_eq!(status_video_seconds(&bx(b"moov", &bx(b"mvhd", &mvhd))), 12);
+        // No movie header, a truncated box and a zero
+        // timescale state no duration.
+        assert_eq!(status_video_seconds(b"not a video"), 0);
+        assert_eq!(status_video_seconds(&file[..file.len() - 4]), 0);
+        let mut mvhd = vec![0u8; 12];
+        mvhd.extend_from_slice(&0u32.to_be_bytes());
+        mvhd.extend_from_slice(&4_500u32.to_be_bytes());
+        assert_eq!(status_video_seconds(&bx(b"moov", &bx(b"mvhd", &mvhd))), 0);
+    }
 
     #[test]
     fn place_results_parse_and_skip_bad_coordinates() {

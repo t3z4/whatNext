@@ -2896,3 +2896,59 @@ Main and staging are never touched. PR #624 stays draft.
   in this lane), the manage page and clear confirms
   in a real GPU window, and auto-download Never
   against live photo traffic.
+- Batch 21 status wire lane (branch
+  `feat/gpui-status21-wire`, base `b2ba6e4`): the
+  status-post OS popup the notify lane left unwired
+  is real. The live adapter separates a genuinely
+  new post where the held set and the connect stamp
+  stand: a wire `StatusReceived` for an id the feed
+  does not hold raises the port `StatusReceived`
+  with `live` false for catch-up stamped before
+  this connection, while a redelivery, media bytes
+  landing and a seen receipt ride their own events
+  and own posts never raise it. The shell queues
+  the live ones and posts through the master and
+  Status switches, the author's status mute and
+  block gating the popup, preview off keeping the
+  caption inside the app, and a locked author chat
+  or the standing app gate naming nobody; an
+  unresolved author address never titles a popup.
+  The About row now opens its dialog in the egui
+  anatomy (emoji button and grid, the thought field
+  with its 50-character counter, the visibility row
+  drilling to Privacy on the About audience, the
+  duration dropdown with its until line, the preset
+  thoughts, the confirm check): the emoji and
+  duration ride the About save on `UpdateOwnProfile`
+  (an emoji or duration change alone carries the
+  standing text), settle only with the read-back
+  that confirms the text, persist in the slot
+  settings document under the egui
+  `my_about_emoji` / `my_about_expiry_secs` keys,
+  and a refused save keeps the whole draft for its
+  retry while rows paint the confirmed pair. A
+  staged status video's duration probes from its
+  ISO-BMFF movie header (`mvhd` in `moov`, version
+  0 and 1, rounded like the egui demuxer probe);
+  another container states no duration and the
+  poster still needs the egui decoder this shell
+  does not carry, so a video posts without a
+  thumbnail, never a fabricated one. Gate on the
+  lane box (folk-upstash-status21,
+  humble-falcon-74442, cloned at `b2ba6e4`, patch
+  gzip sha256 verified identical local and box
+  before applying, every changed file sha256
+  identical local and box after formatting): fmt
+  clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 522 tests
+  passed in both configurations (1 ignored capture
+  with the feature, 2 ignored doc tests in both),
+  three of them new (the new-post signal
+  separation, the About emoji and duration
+  settlement, the movie-header probe). Still
+  UNVERIFIED: every new live wire path against a
+  real linked account (no QR scan in this lane), a
+  real status popup on a desktop with a
+  notification daemon, the About dialog in a real
+  GPU window, a staged video in a container other
+  than MP4 or MOV, and GPU-window compositing.

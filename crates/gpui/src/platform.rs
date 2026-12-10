@@ -1200,11 +1200,16 @@ pub const fn should_notify_call(
 }
 
 /// Whether a new status post earns an OS popup: the Status
-/// toggle gates it, a blocked author's post never pops up,
-/// and the user's own post is not news.
+/// toggle gates it, a muted or blocked author's post never
+/// pops up, and the user's own post is not news.
 #[must_use]
-pub const fn should_notify_status(settings: NotifySettings, from_me: bool, blocked: bool) -> bool {
-    settings.enabled && settings.status && !from_me && !blocked
+pub const fn should_notify_status(
+    settings: NotifySettings,
+    from_me: bool,
+    author_muted: bool,
+    blocked: bool,
+) -> bool {
+    settings.enabled && settings.status && !from_me && !author_muted && !blocked
 }
 
 /// Whether a message counts as history for notification
@@ -3147,7 +3152,12 @@ mod tests {
         let master_off = NotifySettings { enabled: false, ..settings };
         assert!(!should_notify(master_off, &req(1), false));
         assert!(!should_notify_call(master_off, false, false, false));
-        assert!(!should_notify_status(NotifySettings { status: true, ..master_off }, false, false));
+        assert!(!should_notify_status(
+            NotifySettings { status: true, ..master_off },
+            false,
+            false,
+            false
+        ));
         assert!(!should_notify(settings, &req(1), true));
         let mut muted = req(1);
         muted.muted = true;
@@ -3163,10 +3173,12 @@ mod tests {
         assert!(!should_notify_call(settings, false, false, true));
         // Status notifications rest off (the egui
         // default); the switch turns them on.
-        assert!(!should_notify_status(settings, false, false));
+        assert!(!should_notify_status(settings, false, false, false));
         let status_on = NotifySettings { status: true, ..settings };
-        assert!(should_notify_status(status_on, false, false));
-        assert!(!should_notify_status(settings, true, false));
+        assert!(should_notify_status(status_on, false, false, false));
+        assert!(!should_notify_status(status_on, true, false, false));
+        assert!(!should_notify_status(status_on, false, true, false));
+        assert!(!should_notify_status(status_on, false, false, true));
         assert!(is_history(10, Some(20)));
         assert!(!is_history(20, Some(20)));
         assert!(is_history(10, None));
