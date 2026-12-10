@@ -3799,11 +3799,7 @@ pub fn render_staged<T: 'static>(
                                 .justify_center()
                                 .bg(colors.modal_backdrop.gpui())
                                 .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_BADGE,
-                                    ON_SCRIM,
-                                ))
+                                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, ON_SCRIM))
                                 .on_click(cx.listener(move |this, _event, _window, cx| {
                                     on_action(this, MediaAction::RemoveStaged(id), cx);
                                 })),
