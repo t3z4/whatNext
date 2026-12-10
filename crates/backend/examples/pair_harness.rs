@@ -281,6 +281,33 @@ fn request_pair_code(channels: &backend::BackendChannels, phone: &str) -> bool {
         .is_ok()
 }
 
+/// Time-based retry: the error event only fires in response to a
+/// request, so re-issue on a timer until the client socket is up
+/// and the code arrives.
+fn retry_pair_code(
+    channels: &backend::BackendChannels,
+    phone: &str,
+    retries: &mut u32,
+    last_retry: &mut Instant,
+    saw_code: bool,
+    started: Instant,
+) {
+    if !saw_code && *retries < 25 && last_retry.elapsed() > Duration::from_secs(4) {
+        *retries += 1;
+        *last_retry = Instant::now();
+        let _ = request_pair_code(channels, phone);
+        println!(
+            "HARNESS pair code re-requested (timer retry {}) t={:.1}s",
+            retries,
+            started.elapsed().as_secs_f32()
+        );
+    }
+    if !saw_code && started.elapsed() > Duration::from_secs(240) {
+        println!("HARNESS timeout waiting for pair code");
+        std::process::exit(4);
+    }
+}
+
 fn run_live(options: &Options, started: Instant) {
     let phone = options.phone.clone();
     let mut cases: Vec<(&str, bool)> = Vec::new();
@@ -369,22 +396,9 @@ fn run_live(options: &Options, started: Instant) {
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                // Time-based retry: the error event only fires in
-                // response to a request, so re-issue on a timer until
-                // the client socket is up and the code arrives.
-                if !saw_code && retries < 25 && last_retry.elapsed() > Duration::from_secs(4) {
-                    retries += 1;
-                    last_retry = Instant::now();
-                    let _ = request_pair_code(&channels, &phone);
-                    println!(
-                        "HARNESS pair code re-requested (timer retry {retries}) t={:.1}s",
-                        started.elapsed().as_secs_f32()
-                    );
-                }
-                if !saw_code && started.elapsed() > Duration::from_secs(240) {
-                    println!("HARNESS timeout waiting for pair code");
-                    std::process::exit(4);
-                }
+                retry_pair_code(
+                    &channels, &phone, &mut retries, &mut last_retry, saw_code, started,
+                );
             }
             Err(RecvTimeoutError::Disconnected) => {
                 println!("HARNESS event channel closed");
