@@ -124,7 +124,7 @@ mod roster_profile;
 mod settings;
 mod shell;
 mod shortcuts;
-mod spell;
+mod spell_paint;
 #[path = "panels/starred.rs"]
 mod starred;
 mod state;

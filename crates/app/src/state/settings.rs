@@ -46,7 +46,7 @@ pub(crate) struct SettingsState {
     pub(crate) spell_personal_text: String,
     /// The built spell checker, lazily constructed on first
     /// composer use (the dictionaries parse once per run).
-    pub(crate) spell_checker: Option<crate::spell::SpellChecker>,
+    pub(crate) spell_checker: Option<spell::SpellChecker>,
     /// The chat whose names were last seeded into the
     /// checker (chat titles and the session name directory
     /// join the known words per open chat).

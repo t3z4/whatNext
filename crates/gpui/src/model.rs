@@ -968,6 +968,64 @@ pub struct Settings {
     /// notes, videos and documents fetch on the tap that
     /// plays or saves them, so no choice stands for them.
     pub auto_download_photos: MediaAutoDownload,
+    /// Auto-download choices for the other media kinds
+    /// (Settings > Storage and data), persisted beside
+    /// the photos choice. Audio prefetches voice bytes
+    /// and videos fetch posters on sight when allowed;
+    /// documents have no bytes cache in this shell and
+    /// download on the tap that saves them, which the
+    /// page states instead of offering a dead choice.
+    pub auto_download_audio: MediaAutoDownload,
+    pub auto_download_videos: MediaAutoDownload,
+    pub auto_download_documents: MediaAutoDownload,
+    /// Generate link previews for outgoing messages
+    /// (egui `link_previews`, default on; the Privacy
+    /// page paints the inverse switch). Wire-owned:
+    /// `SetLinkPreviews` carries changes and the
+    /// account sync adopts remote ones.
+    pub link_previews: bool,
+    /// Account-wide default disappearing timer in
+    /// seconds, 0 off (egui `default_ephemeral_secs`).
+    /// Wire-owned like link previews.
+    pub default_ephemeral_secs: u32,
+    /// Paint the WhatsApp doodle tile behind messages
+    /// (egui `chat_doodle`, default on).
+    pub chat_doodle: bool,
+    /// Chat font size step in points, 14, 16 or 18
+    /// (the native Small, Medium and Large; persisted
+    /// as `font_size`). Scales conversation body text.
+    pub font_size_points: u32,
+    /// Replace completed emoticons with emoji while
+    /// typing (egui `replace_emoticons`, default on).
+    pub replace_emoticons: bool,
+    /// Underline misspellings in the composer (egui
+    /// `spell_check`, default on) over the shared
+    /// English and Indonesian dictionaries.
+    pub spell_check: bool,
+    /// The user's personal dictionary words (egui
+    /// `spell_personal`), never flagged.
+    pub spell_personal: Vec<String>,
+    /// Play the sent-message chirp when a send settles
+    /// (egui `notify_outgoing_sound`, default off).
+    pub notify_outgoing_sound: bool,
+    /// App language choice: `None` follows the system
+    /// locale (egui `language`, null for system).
+    pub language: Option<crate::i18n::Locale>,
+    /// Theme follows the system appearance. The
+    /// standing scheme in `theme` is the resolved
+    /// value; this records the choice itself so the
+    /// picker and the document (`theme: "Auto"`, the
+    /// egui spelling) round-trip it.
+    pub theme_system: bool,
+    /// Verbose local logs on the next launch (egui
+    /// `advanced_debug`, default off).
+    pub advanced_debug: bool,
+    /// Display photo ceiling in pixels, 512, 1024 or
+    /// 2048 (egui `advanced_media_cap`).
+    pub advanced_media_cap: u32,
+    /// Image cache size percent, 50, 100, 200 or 400
+    /// (egui `advanced_cache_scale`).
+    pub advanced_cache_scale: u32,
     /// The whatNext custom theme choice (accent, gradient
     /// stops, radius), the egui `custom_theme` document
     /// value. Local preference: no wire command carries
@@ -1004,6 +1062,37 @@ pub enum MediaAutoDownload {
     WifiAndMobile,
 }
 
+impl MediaAutoDownload {
+    /// Whether this choice lets media fetch itself on
+    /// sight on this device, which cannot tell Wi-Fi
+    /// from a metered link: both allowing choices do.
+    #[must_use]
+    pub const fn allows(self) -> bool {
+        !matches!(self, Self::Never)
+    }
+
+    /// The settings document spelling.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Wifi => "wifi",
+            Self::WifiAndMobile => "wifi_and_mobile",
+        }
+    }
+
+    /// The choice a document spelling names; anything
+    /// else is the Wi-Fi default, the loader fallback.
+    #[must_use]
+    pub fn from_key(key: Option<&str>) -> Self {
+        match key {
+            Some("never") => Self::Never,
+            Some("wifi_and_mobile") => Self::WifiAndMobile,
+            _ => Self::Wifi,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -1037,6 +1126,22 @@ impl Default for Settings {
             app_lock_enabled: false,
             lock_code: None,
             auto_download_photos: MediaAutoDownload::default(),
+            auto_download_audio: MediaAutoDownload::default(),
+            auto_download_videos: MediaAutoDownload::Never,
+            auto_download_documents: MediaAutoDownload::default(),
+            link_previews: true,
+            default_ephemeral_secs: 0,
+            chat_doodle: true,
+            font_size_points: 16,
+            replace_emoticons: true,
+            spell_check: true,
+            spell_personal: Vec::new(),
+            notify_outgoing_sound: false,
+            language: None,
+            theme_system: true,
+            advanced_debug: false,
+            advanced_media_cap: 1024,
+            advanced_cache_scale: 100,
             custom_theme: core::theme::CustomTheme::default(),
             chat_wallpaper: "default".to_owned(),
             wallpaper_photo: None,
@@ -3297,5 +3402,19 @@ mod tests {
             format_day_label(model.now_minutes() - MINUTES_PER_DAY, model.now_minutes()),
             "Yesterday"
         );
+    }
+
+    #[test]
+    fn media_auto_download_keys_round_trip() {
+        for choice in
+            [MediaAutoDownload::Never, MediaAutoDownload::Wifi, MediaAutoDownload::WifiAndMobile]
+        {
+            assert_eq!(MediaAutoDownload::from_key(Some(choice.key())), choice);
+        }
+        assert_eq!(MediaAutoDownload::from_key(None), MediaAutoDownload::Wifi);
+        assert_eq!(MediaAutoDownload::from_key(Some("junk")), MediaAutoDownload::Wifi);
+        assert!(!MediaAutoDownload::Never.allows());
+        assert!(MediaAutoDownload::Wifi.allows());
+        assert!(MediaAutoDownload::WifiAndMobile.allows());
     }
 }

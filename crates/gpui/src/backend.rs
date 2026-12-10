@@ -351,7 +351,7 @@ pub enum BackendEvent {
     /// `VideoFetchFailed`), in user words.
     VideoFetchFailed { message_id: MessageId, message: String },
     /// Settings were replaced; theme and privacy readers re-render.
-    SettingsChanged(Settings),
+    SettingsChanged(Box<Settings>),
     /// An own-profile save dispatched through
     /// [`BackendPort::update_settings`] settled: the live
     /// adapter answers success only on the backend's
@@ -5372,7 +5372,7 @@ impl BackendPort for DemoBackend {
             || settings.about_expiry_secs != self.model.settings.about_expiry_secs
             || settings.own_photo != self.model.settings.own_photo;
         self.model.settings = settings;
-        self.events.push(BackendEvent::SettingsChanged(self.model.settings.clone()));
+        self.events.push(BackendEvent::SettingsChanged(Box::new(self.model.settings.clone())));
         if profile_changed {
             // No account stands behind the demo data, so
             // the local apply is the settlement.

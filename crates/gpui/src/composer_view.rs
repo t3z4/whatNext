@@ -380,6 +380,19 @@ pub struct ComposerView {
     /// send button sends. The shell feeds it from the
     /// port settings, like the scheme.
     enter_to_send: bool,
+    /// Settings > Chats > Replace text with emoji: a
+    /// completed emoticon converts as the user types,
+    /// the egui rule. The shell feeds it from the port
+    /// settings, like Enter to send.
+    replace_emoticons: bool,
+    /// Settings > Chats > Spell check: misspellings
+    /// underline in the field over the shared English
+    /// and Indonesian dictionaries.
+    spell_check: bool,
+    /// The lazily built checker and the personal words
+    /// it was built with; rebuilt when they change.
+    spell_checker: Option<spell::SpellChecker>,
+    spell_personal: Vec<String>,
     /// Last painted field bounds, recorded by the input canvas so
     /// `bounds_for_range` can answer between frames.
     field_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
@@ -407,6 +420,10 @@ impl ComposerView {
             formatting_visible: false,
             emoji_open: false,
             enter_to_send: true,
+            replace_emoticons: true,
+            spell_check: true,
+            spell_checker: None,
+            spell_personal: Vec::new(),
             field_bounds: Rc::new(RefCell::new(None)),
             mic_press: None,
             mic_slide_reported: false,
@@ -430,6 +447,65 @@ impl ComposerView {
 
     pub fn set_enter_to_send(&mut self, enter_to_send: bool) {
         self.enter_to_send = enter_to_send;
+    }
+
+    /// Feed the Chats settings the composer honors
+    /// itself: emoticon replacement, spell check and
+    /// the personal dictionary. The checker builds on
+    /// first need and rebuilds when the words change.
+    pub fn set_chat_settings(
+        &mut self,
+        replace_emoticons: bool,
+        spell_check: bool,
+        spell_personal: &[String],
+    ) {
+        self.replace_emoticons = replace_emoticons;
+        self.spell_check = spell_check;
+        if self.spell_personal != spell_personal {
+            self.spell_personal = spell_personal.to_vec();
+            self.spell_checker = None;
+        }
+    }
+
+    /// Session-known names (chat titles) are never
+    /// misspellings, the egui seeding.
+    pub fn add_spell_names(&mut self, names: Vec<String>) {
+        if !self.spell_check {
+            return;
+        }
+        if let Some(checker) = self.checker() {
+            checker.add_names(names);
+        }
+    }
+
+    fn checker(&mut self) -> Option<&mut spell::SpellChecker> {
+        if self.spell_checker.is_none() {
+            self.spell_checker = spell::SpellChecker::new(&self.spell_personal);
+        }
+        self.spell_checker.as_mut()
+    }
+
+    /// The draft's misspelled ranges under the standing
+    /// settings; empty when spell check is off or the
+    /// engine failed to build.
+    fn misspellings(&mut self) -> Vec<Range<usize>> {
+        if !self.spell_check || self.state.is_composing() {
+            return Vec::new();
+        }
+        let text = self.state.text().to_owned();
+        let caret = self.state.cursor();
+        match self.checker() {
+            Some(checker) => checker.misspellings(&text, Some(caret)),
+            None => Vec::new(),
+        }
+    }
+
+    /// Convert completed emoticons after an edit, when
+    /// the setting stands on.
+    fn convert_emoticons(&mut self) {
+        if self.replace_emoticons {
+            self.state.replace_emoticons_in_place();
+        }
     }
 
     pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
@@ -529,6 +605,7 @@ impl ComposerView {
     /// already knows.
     fn after_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
+        self.convert_emoticons();
         self.changed(cx);
     }
 
@@ -1022,6 +1099,7 @@ impl EntityInputHandler for ComposerView {
             return;
         }
         self.state.replace_text_in_range_utf16(range, text);
+        self.convert_emoticons();
         self.mention_highlight = 0;
         self.changed(cx);
     }
@@ -1315,7 +1393,13 @@ impl ComposerView {
     /// One visual line with selection wash, marked-text underline
     /// and caret. Segments split at every range edge inside the
     /// line; empty segments still render so the caret has a home.
-    fn text_line(&self, theme: Theme, line_range: Range<usize>, focused: bool) -> gpui::Div {
+    fn text_line(
+        &self,
+        theme: Theme,
+        line_range: Range<usize>,
+        focused: bool,
+        misspelled: &[Range<usize>],
+    ) -> gpui::Div {
         let colors = theme.colors;
         let text = self.state.text();
         let selection = self.state.selection();
@@ -1330,6 +1414,13 @@ impl ComposerView {
         }
         if let Some(marked) = &marked {
             for edge in [marked.start, marked.end] {
+                if line_range.contains(&edge) || edge == line_range.end {
+                    cuts.push(edge);
+                }
+            }
+        }
+        for range in misspelled {
+            for edge in [range.start, range.end] {
                 if line_range.contains(&edge) || edge == line_range.end {
                     cuts.push(edge);
                 }
@@ -1352,6 +1443,8 @@ impl ComposerView {
                 && selection.start != selection.end;
             let composing =
                 marked.as_ref().is_some_and(|range| range.start <= start && end <= range.end);
+            let misspelled_segment =
+                misspelled.iter().any(|range| range.start <= start && end <= range.end);
             segments.push(
                 div()
                     .text_color(colors.text_primary.gpui())
@@ -1359,6 +1452,9 @@ impl ComposerView {
                     .when(selected, |segment| segment.bg(colors.selection.gpui()))
                     .when(composing, |segment| {
                         segment.border_b_1().border_color(colors.accent.gpui())
+                    })
+                    .when(misspelled_segment && !composing, |segment| {
+                        segment.border_b_1().border_color(colors.danger.gpui())
                     })
                     .child(text[start..end].to_owned()),
             );
@@ -1381,7 +1477,7 @@ impl ComposerView {
     }
 
     fn field(
-        &self,
+        &mut self,
         theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1406,10 +1502,16 @@ impl ComposerView {
                         .child(self.state.config().placeholder.clone()),
                 )
         } else {
+            let misspelled = self.misspellings();
             let mut lines = Vec::new();
             let mut offset = 0usize;
             for line in self.state.lines() {
-                lines.push(self.text_line(theme, offset..offset + line.len(), focused));
+                lines.push(self.text_line(
+                    theme,
+                    offset..offset + line.len(),
+                    focused,
+                    &misspelled,
+                ));
                 offset += line.len() + 1;
             }
             div().flex().flex_col().children(lines)

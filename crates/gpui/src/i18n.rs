@@ -64,6 +64,16 @@ impl Locale {
         }
     }
 
+    /// The system locale, from the POSIX locale
+    /// variables in the egui shell's order; `None` when
+    /// none names a shipped locale.
+    pub fn system() -> Option<Locale> {
+        ["LC_ALL", "LC_MESSAGES", "LC_CTYPE", "LANG"]
+            .iter()
+            .filter_map(|var| std::env::var(var).ok())
+            .find_map(|value| Locale::from_code(&value))
+    }
+
     /// This locale's table, sorted by key.
     pub fn table(self) -> &'static [(&'static str, &'static str)] {
         match self {
@@ -200,8 +210,10 @@ pub const EN: &[(&str, &str)] = &[
     ("advanced_page.render_scale_caption", "The resolution the interface paints at, relative to your display."),
     ("advanced_page.renderer", "Renderer"),
     ("advanced_page.renderer_glow", "OpenGL"),
-    ("advanced_page.renderer_note", "Wgpu uses Vulkan, Metal or DirectX 12. Applies when whatNext restarts."),
+    ("advanced_page.renderer_gpui", "GPUI"),
+    ("advanced_page.renderer_note", "This build paints with GPUI on the GPU. There is no renderer choice to make here."),
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
+    ("advanced_page.unavailable_note", "Render scale, frame rate cap, animations and media quality have no lever in this GPUI build yet, so no choice is offered for them. Language, debug logging and cache size above apply as named."),
     ("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats."),
     ("app_lock.change_title", "Change lock code"),
     ("app_lock.clear", "Clear"),
@@ -317,7 +329,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.backup_note", "Back up your chats so you can restore them on a new device. Media included in a backup counts against your storage."),
     ("chats_page.backup_now", "Back up now"),
     ("chats_page.backup_to", "Back up to"),
-    ("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet, so these choices do not back anything up. Your chats stay in the encrypted archive on this device."),
+    ("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device."),
     ("chats_page.backup_videos", "Include videos"),
     ("chats_page.backup_videos_caption", "Videos make backups larger and slower"),
     ("chats_page.backup_weekly", "Weekly"),
@@ -643,7 +655,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.manage_storage", "Manage storage"),
     ("settings.manage_storage_caption", "Review and delete large items"),
     ("settings.media_auto_download", "Media auto-download"),
-    ("settings.media_auto_download_note", "Choose when photos download themselves. Voice messages, videos and documents download when you play or save them. This device cannot tell Wi-Fi from mobile data, so both allowing choices download."),
+    ("settings.media_auto_download_note", "Choose when photos, voice messages and video posters download themselves. Documents download when you save them. This device cannot tell Wi-Fi from mobile data, so both allowing choices download."),
     ("settings.media_documents", "Documents"),
     ("settings.media_photos", "Photos"),
     ("settings.media_videos", "Videos"),
@@ -672,6 +684,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.request_account_info_caption", "Create a report of your account information"),
     ("settings.security_notifications", "Security notifications"),
     ("settings.security_notifications_caption", "Get notified when a contact's security code changes"),
+    ("settings.security_notifications_unavailable", "whatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them."),
     ("settings.storage_cached_videos", "Cached videos"),
     ("settings.storage_data", "Storage and data"),
     ("settings.storage_downloads", "Downloads"),
@@ -810,8 +823,10 @@ pub const ID: &[(&str, &str)] = &[
     ("advanced_page.render_scale_caption", "Resolusi antarmuka ditampilkan, relatif terhadap layar Anda."),
     ("advanced_page.renderer", "Renderer"),
     ("advanced_page.renderer_glow", "OpenGL"),
-    ("advanced_page.renderer_note", "Wgpu memakai Vulkan, Metal, atau DirectX 12. Berlaku saat whatNext dimulai ulang."),
+    ("advanced_page.renderer_gpui", "GPUI"),
+    ("advanced_page.renderer_note", "Build ini menampilkan antarmuka dengan GPUI di GPU. Tidak ada pilihan renderer di sini."),
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
+    ("advanced_page.unavailable_note", "Skala render, batas frame rate, animasi, dan kualitas media belum punya tuas di build GPUI ini, jadi tidak ada pilihan yang ditawarkan untuknya. Bahasa, log debug, dan ukuran cache di atas berlaku sesuai namanya."),
     ("app_lock.caption", "Minta kode kunci lokal saat whatNext dibuka. Kode ini hanya mengunci jendela ini di perangkat ini; kode ini tidak mengenkripsi chat Anda."),
     ("app_lock.change_title", "Ubah kode kunci"),
     ("app_lock.clear", "Hapus"),
@@ -927,7 +942,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.backup_note", "Cadangkan chat Anda agar dapat dipulihkan di perangkat baru. Media dalam cadangan dihitung ke penyimpanan Anda."),
     ("chats_page.backup_now", "Cadangkan sekarang"),
     ("chats_page.backup_to", "Cadangkan ke"),
-    ("chats_page.backup_unavailable", "whatNext belum dapat membuat atau memulihkan cadangan chat, jadi pilihan ini tidak mencadangkan apa pun. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
+    ("chats_page.backup_unavailable", "whatNext belum dapat membuat atau memulihkan cadangan chat. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
     ("chats_page.backup_videos", "Sertakan video"),
     ("chats_page.backup_videos_caption", "Video membuat cadangan lebih besar dan lambat"),
     ("chats_page.backup_weekly", "Mingguan"),
@@ -1253,7 +1268,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.manage_storage", "Kelola penyimpanan"),
     ("settings.manage_storage_caption", "Tinjau dan hapus item besar"),
     ("settings.media_auto_download", "Unduh media otomatis"),
-    ("settings.media_auto_download_note", "Pilih kapan foto diunduh sendiri. Pesan suara, video, dan dokumen diunduh saat Anda memutar atau menyimpannya. Perangkat ini tidak dapat membedakan Wi-Fi dari data seluler, jadi kedua pilihan yang mengizinkan akan mengunduh."),
+    ("settings.media_auto_download_note", "Pilih kapan foto, pesan suara, dan poster video diunduh sendiri. Dokumen diunduh saat Anda menyimpannya. Perangkat ini tidak dapat membedakan Wi-Fi dari data seluler, jadi kedua pilihan yang mengizinkan akan mengunduh."),
     ("settings.media_documents", "Dokumen"),
     ("settings.media_photos", "Foto"),
     ("settings.media_videos", "Video"),
@@ -1282,6 +1297,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.request_account_info_caption", "Buat laporan informasi akun Anda"),
     ("settings.security_notifications", "Notifikasi keamanan"),
     ("settings.security_notifications_caption", "Dapatkan notifikasi saat kode keamanan kontak berubah"),
+    ("settings.security_notifications_unavailable", "whatNext belum dapat memantau perubahan kode keamanan, jadi notifikasi ini belum dapat diaktifkan di sini. WhatsApp di telepon Anda tetap melaporkannya."),
     ("settings.storage_cached_videos", "Video dalam cache"),
     ("settings.storage_data", "Penyimpanan dan data"),
     ("settings.storage_downloads", "Unduhan"),

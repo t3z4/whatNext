@@ -474,6 +474,29 @@ impl TimerChoice {
         }
     }
 
+    /// The wire duration in seconds, 0 off.
+    #[must_use]
+    pub const fn secs(self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Hours24 => 86_400,
+            Self::Days7 => 604_800,
+            Self::Days90 => 7_776_000,
+        }
+    }
+
+    /// The choice a wire duration names; anything
+    /// outside the protocol set is off.
+    #[must_use]
+    pub const fn from_secs(secs: u32) -> Self {
+        match secs {
+            86_400 => Self::Hours24,
+            604_800 => Self::Days7,
+            7_776_000 => Self::Days90,
+            _ => Self::Off,
+        }
+    }
+
     /// Catalog key for [`TimerChoice::label`].
     #[must_use]
     pub const fn label_key(self) -> &'static str {
@@ -629,6 +652,16 @@ impl FontSizeChoice {
             Self::Small => "Small",
             Self::Medium => "Medium",
             Self::Large => "Large",
+        }
+    }
+
+    /// The step a stored point size names.
+    #[must_use]
+    pub const fn from_points(points: u32) -> Self {
+        match points {
+            14 => Self::Small,
+            18 => Self::Large,
+            _ => Self::Medium,
         }
     }
 
@@ -1689,6 +1722,18 @@ impl SettingsDeepState {
                 self.pin_len = 0;
                 true
             }
+            // Honest gates: these switches have no
+            // backing in this build (no security-code
+            // watch, no chat backup, no animation
+            // lever), so the pages paint their reason
+            // instead of a switch and a stray action
+            // settles nothing here.
+            SettingsAction::Toggle(
+                SettingToggle::SecurityNotifications
+                | SettingToggle::BackupIncludeVideos
+                | SettingToggle::BackupEncrypted
+                | SettingToggle::Animations,
+            ) => false,
             SettingsAction::Toggle(toggle) => {
                 self.flip(toggle);
                 true
@@ -1724,10 +1769,7 @@ impl SettingsDeepState {
                 self.font_size = choice;
                 true
             }
-            SettingsAction::SetBackupFrequency(choice) => {
-                self.backup_frequency = choice;
-                true
-            }
+            SettingsAction::SetBackupFrequency(_) => false,
             SettingsAction::SetAutoDownload { kind, choice } => {
                 match kind {
                     MediaKind::Photos => self.download_photos = choice,
@@ -1741,22 +1783,10 @@ impl SettingsDeepState {
                 self.language = choice;
                 true
             }
-            SettingsAction::SetRenderer(choice) => {
-                self.renderer = choice;
-                true
-            }
-            SettingsAction::SetRenderScale(percent) => {
-                self.render_scale = percent.clamp(75, 150);
-                true
-            }
-            SettingsAction::SetFrameCap(fps) => {
-                self.frame_cap = fps;
-                true
-            }
-            SettingsAction::SetMediaQuality(px) => {
-                self.media_quality_px = px;
-                true
-            }
+            SettingsAction::SetRenderer(_) => false,
+            SettingsAction::SetRenderScale(_) => false,
+            SettingsAction::SetFrameCap(_) => false,
+            SettingsAction::SetMediaQuality(_) => false,
             SettingsAction::SetCacheScale(percent) => {
                 self.cache_scale = percent.clamp(50, 400);
                 true
@@ -3205,19 +3235,15 @@ fn account_body<T: 'static>(
         ),
         section_label(theme, label("settings.account_security", "Security", props.locale))
             .into_any_element(),
-        switch_row(
-            props,
-            "settings-account-security-notifications",
-            label("settings.security_notifications", "Security notifications", props.locale),
+        prose(
+            theme,
             label(
-                "settings.security_notifications_caption",
-                "Get notified when a contact's security code changes",
+                "settings.security_notifications_unavailable",
+                "whatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them.",
                 props.locale,
             ),
-            SettingToggle::SecurityNotifications,
-            cx,
-            on_action,
-        ),
+        )
+        .into_any_element(),
         nav_row(
             props,
             "settings-account-two-step",
@@ -4969,7 +4995,7 @@ fn backup_body<T: 'static>(
         .unwrap_or_else(|| {
             label("chats_page.no_backup", "No backup yet", props.locale).to_string()
         });
-    let mut children: Vec<AnyElement> = vec![
+    let children: Vec<AnyElement> = vec![
         prose(
             theme,
             label("chats_page.backup_note", "Back up your chats so you can restore them on a new device. Media included in a backup counts against your storage.", props.locale),
@@ -4977,7 +5003,7 @@ fn backup_body<T: 'static>(
         .into_any_element(),
         prose(
             theme,
-            label("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet, so these choices do not back anything up. Your chats stay in the encrypted archive on this device.", props.locale),
+            label("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device.", props.locale),
         )
         .into_any_element(),
         nav_row(
@@ -4990,48 +5016,8 @@ fn backup_body<T: 'static>(
             cx,
             on_action,
         ),
-        section_label(theme, label("chats_page.backup_to", "Back up to", props.locale)).into_any_element(),
     ];
-    for (index, frequency) in BackupFrequency::ALL.iter().enumerate() {
-        let frequency = *frequency;
-        children.push(radio_row(
-            props,
-            ("settings-backup-frequency", index),
-            label(frequency.label_key(), frequency.label(), props.locale),
-            "",
-            state.backup_frequency == frequency,
-            SettingsAction::SetBackupFrequency(frequency),
-            cx,
-            on_action,
-        ));
-    }
-    children.push(divider(theme).into_any_element());
-    children.push(switch_row(
-        props,
-        "settings-backup-videos",
-        label("chats_page.backup_videos", "Include videos", props.locale),
-        label(
-            "chats_page.backup_videos_caption",
-            "Videos make backups larger and slower",
-            props.locale,
-        ),
-        SettingToggle::BackupIncludeVideos,
-        cx,
-        on_action,
-    ));
-    children.push(switch_row(
-        props,
-        "settings-backup-encrypted",
-        label("chats_page.backup_encrypted", "End-to-end encrypted backup", props.locale),
-        label(
-            "chats_page.backup_encrypted_caption",
-            "Protect your backup with a password or 64-digit key",
-            props.locale,
-        ),
-        SettingToggle::BackupEncrypted,
-        cx,
-        on_action,
-    ));
+    let _ = state;
     div().flex().flex_col().children(children)
 }
 
@@ -5318,35 +5304,36 @@ fn storage_body<T: 'static>(
     children.push(
         prose(
             theme,
-            label("settings.media_auto_download_note", "Choose when photos download themselves. Voice messages, videos and documents download when you play or save them. This device cannot tell Wi-Fi from mobile data, so both allowing choices download.", props.locale),
+            label("settings.media_auto_download_note", "Choose when photos, voice messages and video posters download themselves. Documents download when you save them. This device cannot tell Wi-Fi from mobile data, so both allowing choices download.", props.locale),
         )
         .into_any_element(),
     );
-    let kind = MediaKind::Photos;
-    let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
-        .iter()
-        .map(|choice| {
-            (
-                label(choice.label_key(), choice.label(), props.locale),
-                state.auto_download(kind) == *choice,
-                SettingsAction::SetAutoDownload { kind, choice: *choice },
-            )
-        })
-        .collect();
-    let id_prefix = match kind {
-        MediaKind::Photos => "settings-download-photos",
-        MediaKind::Audio => "settings-download-audio",
-        MediaKind::Videos => "settings-download-videos",
-        MediaKind::Documents => "settings-download-documents",
-    };
-    children.push(segmented(
-        props,
-        id_prefix,
-        label(kind.label_key(), kind.label(), props.locale),
-        &options,
-        cx,
-        on_action,
-    ));
+    for kind in [MediaKind::Photos, MediaKind::Audio, MediaKind::Videos] {
+        let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
+            .iter()
+            .map(|choice| {
+                (
+                    label(choice.label_key(), choice.label(), props.locale),
+                    state.auto_download(kind) == *choice,
+                    SettingsAction::SetAutoDownload { kind, choice: *choice },
+                )
+            })
+            .collect();
+        let id_prefix = match kind {
+            MediaKind::Photos => "settings-download-photos",
+            MediaKind::Audio => "settings-download-audio",
+            MediaKind::Videos => "settings-download-videos",
+            MediaKind::Documents => "settings-download-documents",
+        };
+        children.push(segmented(
+            props,
+            id_prefix,
+            label(kind.label_key(), kind.label(), props.locale),
+            &options,
+            cx,
+            on_action,
+        ));
+    }
     div().flex().flex_col().children(children)
 }
 
@@ -5609,44 +5596,6 @@ fn advanced_body<T: 'static>(
             )
         })
         .collect();
-    let renderer: Vec<(&'static str, bool, SettingsAction)> = RendererChoice::ALL
-        .iter()
-        .map(|choice| {
-            (
-                label(choice.label_key(), choice.label(), props.locale),
-                state.renderer == *choice,
-                SettingsAction::SetRenderer(*choice),
-            )
-        })
-        .collect();
-    let scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
-        .iter()
-        .map(|value| {
-            (percent(*value), state.render_scale == *value, SettingsAction::SetRenderScale(*value))
-        })
-        .collect();
-    let frame: Vec<(&'static str, bool, SettingsAction)> = [0, 30, 60, 120]
-        .iter()
-        .map(|value| {
-            let label = match value {
-                0 => label("advanced_page.frame_cap_unlimited", "Unlimited", props.locale),
-                30 => "30 fps",
-                60 => "60 fps",
-                _ => "120 fps",
-            };
-            (label, state.frame_cap == *value, SettingsAction::SetFrameCap(*value))
-        })
-        .collect();
-    let media: Vec<(&'static str, bool, SettingsAction)> = [
-        (512, label("advanced_page.media_low", "Low (512 px)", props.locale)),
-        (1024, label("advanced_page.media_standard", "Standard (1024 px)", props.locale)),
-        (2048, label("advanced_page.media_high", "High (2048 px)", props.locale)),
-    ]
-    .iter()
-    .map(|(value, label)| {
-        (*label, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
-    })
-    .collect();
     let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
         .iter()
         .map(|value| {
@@ -5671,63 +5620,22 @@ fn advanced_body<T: 'static>(
             cx,
             on_action,
         ),
-        segmented(
-            props,
-            "settings-advanced-renderer",
+        value_row(
+            theme,
             label("advanced_page.renderer", "Renderer", props.locale),
-            &renderer,
-            cx,
-            on_action,
+            label("advanced_page.renderer_gpui", "GPUI", props.locale).to_string(),
         ),
         prose(
             theme,
             label(
                 "advanced_page.renderer_note",
-                "Wgpu uses Vulkan, Metal or DirectX 12. Applies when whatNext restarts.",
+                "This build paints with GPUI on the GPU. There is no renderer choice to make here.",
                 props.locale,
             ),
         )
         .into_any_element(),
-        segmented(
-            props,
-            "settings-advanced-scale",
-            label("advanced_page.render_scale", "Render scale", props.locale),
-            &scale,
-            cx,
-            on_action,
-        ),
-        prose(
-            theme,
-            label(
-                "advanced_page.render_scale_caption",
-                "The resolution the interface paints at, relative to your display.",
-                props.locale,
-            ),
-        )
-        .into_any_element(),
-        segmented(
-            props,
-            "settings-advanced-frame",
-            label("advanced_page.frame_cap", "Frame rate cap", props.locale),
-            &frame,
-            cx,
-            on_action,
-        ),
         section_label(theme, label("advanced_page.behavior", "Behavior", props.locale))
             .into_any_element(),
-        switch_row(
-            props,
-            "settings-advanced-animations",
-            label("advanced_page.animations", "Animations", props.locale),
-            label(
-                "advanced_page.animations_caption",
-                "Interface motion and transitions",
-                props.locale,
-            ),
-            SettingToggle::Animations,
-            cx,
-            on_action,
-        ),
         switch_row(
             props,
             "settings-advanced-debug",
@@ -5743,20 +5651,21 @@ fn advanced_body<T: 'static>(
         ),
         segmented(
             props,
-            "settings-advanced-media",
-            label("advanced_page.media_quality", "Media quality", props.locale),
-            &media,
-            cx,
-            on_action,
-        ),
-        segmented(
-            props,
             "settings-advanced-cache",
             label("advanced_page.cache_size", "Cache size", props.locale),
             &cache,
             cx,
             on_action,
         ),
+        prose(
+            theme,
+            label(
+                "advanced_page.unavailable_note",
+                "Render scale, frame rate cap, animations and media quality have no lever in this GPUI build yet, so no choice is offered for them. Language, debug logging and cache size above apply as named.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
         section_label(theme, label("custom_theme.title", "Custom theme", props.locale))
             .into_any_element(),
         nav_row(
@@ -7369,5 +7278,37 @@ mod tests {
         chords.sort_unstable();
         chords.dedup();
         assert_eq!(chords.len(), SHORTCUTS.len());
+    }
+
+    #[test]
+    fn batch28_wire_choices_round_trip() {
+        for choice in
+            [TimerChoice::Off, TimerChoice::Hours24, TimerChoice::Days7, TimerChoice::Days90]
+        {
+            assert_eq!(TimerChoice::from_secs(choice.secs()), choice);
+        }
+        assert_eq!(TimerChoice::from_secs(123), TimerChoice::Off);
+        assert_eq!(FontSizeChoice::from_points(14), FontSizeChoice::Small);
+        assert_eq!(FontSizeChoice::from_points(16), FontSizeChoice::Medium);
+        assert_eq!(FontSizeChoice::from_points(18), FontSizeChoice::Large);
+        assert_eq!(FontSizeChoice::from_points(99), FontSizeChoice::Medium);
+    }
+
+    #[test]
+    fn batch28_unbacked_choices_settle_nothing() {
+        let mut state = SettingsDeepState::default();
+        for toggle in [
+            SettingToggle::SecurityNotifications,
+            SettingToggle::BackupIncludeVideos,
+            SettingToggle::BackupEncrypted,
+            SettingToggle::Animations,
+        ] {
+            assert!(!state.apply(SettingsAction::Toggle(toggle)), "{toggle:?}");
+        }
+        assert!(!state.apply(SettingsAction::SetRenderer(RendererChoice::Wgpu)));
+        assert!(!state.apply(SettingsAction::SetRenderScale(125)));
+        assert!(!state.apply(SettingsAction::SetFrameCap(60)));
+        assert!(!state.apply(SettingsAction::SetMediaQuality(2048)));
+        assert!(!state.apply(SettingsAction::SetBackupFrequency(BackupFrequency::Daily)));
     }
 }

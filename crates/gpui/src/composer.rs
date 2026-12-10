@@ -335,6 +335,26 @@ impl ComposerState {
         self.goal_column = None;
     }
 
+    /// Replace completed emoticons with emoji in place,
+    /// the Settings > Chats conversion, keeping the
+    /// cursor at the same logical spot: the replaced
+    /// prefix up to the cursor names its new offset.
+    /// Returns whether anything converted.
+    pub fn replace_emoticons_in_place(&mut self) -> bool {
+        let replaced = replace_emoticons(&self.text);
+        if replaced == self.text {
+            return false;
+        }
+        let cursor = replace_emoticons(&self.text[..self.head]).len();
+        let anchor = replace_emoticons(&self.text[..self.anchor]).len();
+        self.text = replaced;
+        self.head = cursor.min(self.text.len());
+        self.anchor = anchor.min(self.text.len());
+        self.marked = None;
+        self.composition_base = None;
+        true
+    }
+
     /// Clear as a normal undoable edit.
     pub fn clear(&mut self) {
         if self.text.is_empty() {
@@ -1477,6 +1497,73 @@ fn first_strong_direction(text: &str) -> TextDirection {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// The emoticon table for replace-text-with-emoji: the
+/// classic text faces and the heart, in the spellings the
+/// native client converts, the egui composer's table.
+/// Matching is whole-token, so a spelling never fires
+/// inside a longer word or an address.
+const EMOTICONS: &[(&str, &str)] = &[
+    (":-)", "\u{1f642}"),
+    (":)", "\u{1f642}"),
+    (":-(", "\u{1f641}"),
+    (":(", "\u{1f641}"),
+    (":-D", "\u{1f600}"),
+    (":D", "\u{1f600}"),
+    (";-)", "\u{1f609}"),
+    (";)", "\u{1f609}"),
+    (":-P", "\u{1f61b}"),
+    (":P", "\u{1f61b}"),
+    (":p", "\u{1f61b}"),
+    (":-O", "\u{1f62e}"),
+    (":O", "\u{1f62e}"),
+    (":o", "\u{1f62e}"),
+    (":'(", "\u{1f622}"),
+    (":')", "\u{1f602}"),
+    (":-*", "\u{1f618}"),
+    (":*", "\u{1f618}"),
+    (":-|", "\u{1f610}"),
+    (":|", "\u{1f610}"),
+    (":-/", "\u{1f615}"),
+    (":/", "\u{1f615}"),
+    ("B-)", "\u{1f60e}"),
+    ("B)", "\u{1f60e}"),
+    ("<3", "\u{2764}\u{fe0f}"),
+];
+
+/// Replace text with emoji: every whitespace-delimited
+/// token that is exactly one of the [`EMOTICONS`]
+/// spellings becomes its emoji, sentence punctuation
+/// trailing the token staying behind it, so "ok :)."
+/// converts and keeps its full stop. A spelling fused
+/// into a word, a URL or a path never converts, because
+/// the token is not exactly a spelling. The egui
+/// composer's conversion, verbatim.
+#[must_use]
+pub fn replace_emoticons(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for chunk in text.split_inclusive(char::is_whitespace) {
+        let (token, rest) = match chunk.find(char::is_whitespace) {
+            Some(at) => chunk.split_at(at),
+            None => (chunk, ""),
+        };
+        const SENTENCE_PUNCT: [char; 4] = ['.', ',', '!', '?'];
+        let trail_at = token
+            .find(|c| SENTENCE_PUNCT.contains(&c))
+            .filter(|at| token[*at..].chars().all(|c| SENTENCE_PUNCT.contains(&c)))
+            .unwrap_or(token.len());
+        let (core, trail) = token.split_at(trail_at);
+        match EMOTICONS.iter().find(|(spelling, _)| *spelling == core) {
+            Some((_, emoji)) => {
+                out.push_str(emoji);
+                out.push_str(trail);
+            }
+            None => out.push_str(token),
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1927,5 +2014,18 @@ mod tests {
         assert!(!composer.is_composing());
         assert!(!composer.can_undo());
         assert_eq!(composer.cursor(), 8);
+    }
+
+    #[test]
+    fn emoticons_convert_whole_tokens_only() {
+        assert_eq!(replace_emoticons("ok :)"), "ok \u{1f642}");
+        assert_eq!(replace_emoticons("ok :)."), "ok \u{1f642}.");
+        assert_eq!(replace_emoticons("<3 :-)"), "\u{2764}\u{fe0f} \u{1f642}");
+        assert_eq!(replace_emoticons("a:) https://x.y/:)"), "a:) https://x.y/:)");
+        let mut composer = state("hi :)");
+        assert!(composer.replace_emoticons_in_place());
+        assert_eq!(composer.text(), "hi \u{1f642}");
+        assert_eq!(composer.cursor(), composer.text().len());
+        assert!(!composer.replace_emoticons_in_place());
     }
 }

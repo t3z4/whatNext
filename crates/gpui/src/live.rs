@@ -241,6 +241,22 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.app_lock_enabled != b.app_lock_enabled
         || a.lock_code != b.lock_code
         || a.auto_download_photos != b.auto_download_photos
+        || a.auto_download_audio != b.auto_download_audio
+        || a.auto_download_videos != b.auto_download_videos
+        || a.auto_download_documents != b.auto_download_documents
+        || a.link_previews != b.link_previews
+        || a.default_ephemeral_secs != b.default_ephemeral_secs
+        || a.chat_doodle != b.chat_doodle
+        || a.font_size_points != b.font_size_points
+        || a.replace_emoticons != b.replace_emoticons
+        || a.spell_check != b.spell_check
+        || a.spell_personal != b.spell_personal
+        || a.notify_outgoing_sound != b.notify_outgoing_sound
+        || a.language != b.language
+        || a.theme_system != b.theme_system
+        || a.advanced_debug != b.advanced_debug
+        || a.advanced_media_cap != b.advanced_media_cap
+        || a.advanced_cache_scale != b.advanced_cache_scale
         || a.custom_theme != b.custom_theme
         || a.chat_wallpaper != b.chat_wallpaper
         || a.wallpaper_photo != b.wallpaper_photo
@@ -254,8 +270,17 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // The egui ThemeId spellings; Auto has no port
     // standing yet, so it leaves the scheme standing.
     match doc["theme"].as_str() {
-        Some("Light") => settings.theme = crate::model::Theme::Light,
-        Some("Dark") => settings.theme = crate::model::Theme::Dark,
+        Some("Light") => {
+            settings.theme = crate::model::Theme::Light;
+            settings.theme_system = false;
+        }
+        Some("Dark") => {
+            settings.theme = crate::model::Theme::Dark;
+            settings.theme_system = false;
+        }
+        // The egui Auto spelling: follow the system
+        // appearance; the shell resolves the scheme.
+        Some("Auto") => settings.theme_system = true,
         _ => {}
     }
     settings.enter_to_send = doc["enter_sends"].as_bool().unwrap_or(true);
@@ -304,14 +329,63 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // disabled native theme, never a guessed accent.
     settings.custom_theme = serde_json::from_value(doc["custom_theme"].clone()).unwrap_or_default();
     settings.chat_wallpaper = doc["chat_wallpaper"].as_str().unwrap_or("default").to_owned();
+    // Batch 28 settings, under the egui key names and
+    // defaults: link previews, the default timer (only
+    // the protocol durations load), doodle, emoticons,
+    // spell check with its personal words, outgoing
+    // sound, and the advanced debug, media cap and
+    // cache scale, each clamped to its offered set.
+    settings.auto_download_audio = MediaAutoDownload::from_key(doc["auto_download_audio"].as_str());
+    settings.auto_download_videos = match doc["auto_download_videos"].as_str() {
+        Some("wifi") => MediaAutoDownload::Wifi,
+        Some("wifi_and_mobile") => MediaAutoDownload::WifiAndMobile,
+        _ => MediaAutoDownload::Never,
+    };
+    settings.auto_download_documents =
+        MediaAutoDownload::from_key(doc["auto_download_documents"].as_str());
+    settings.link_previews = doc["link_previews"].as_bool().unwrap_or(true);
+    settings.default_ephemeral_secs = match doc["default_ephemeral_secs"].as_u64() {
+        Some(secs) if core::model::EPHEMERAL_OPTIONS.contains(&(secs as u32)) => secs as u32,
+        _ => 0,
+    };
+    settings.chat_doodle = doc["chat_doodle"].as_bool().unwrap_or(true);
+    settings.font_size_points = match doc["font_size"].as_u64() {
+        Some(14) => 14,
+        Some(18) => 18,
+        _ => 16,
+    };
+    settings.replace_emoticons = doc["replace_emoticons"].as_bool().unwrap_or(true);
+    settings.spell_check = doc["spell_check"].as_bool().unwrap_or(true);
+    settings.spell_personal = doc["spell_personal"]
+        .as_array()
+        .map(|words| words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect())
+        .unwrap_or_default();
+    settings.notify_outgoing_sound = doc["notify_outgoing_sound"].as_bool().unwrap_or(false);
+    settings.language = doc["language"].as_str().and_then(crate::i18n::Locale::from_code);
+    settings.advanced_debug = doc["advanced_debug"].as_bool().unwrap_or(false);
+    settings.advanced_media_cap = match doc["advanced_media_cap"].as_u64() {
+        Some(512) => 512,
+        Some(2048) => 2048,
+        _ => 1024,
+    };
+    settings.advanced_cache_scale = match doc["advanced_cache_scale"].as_u64() {
+        Some(50) => 50,
+        Some(200) => 200,
+        Some(400) => 400,
+        _ => 100,
+    };
 }
 
 /// Stamps the local preferences into a settings
 /// document under the egui key names.
 fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
-    doc["theme"] = serde_json::json!(match settings.theme {
-        crate::model::Theme::Light => "Light",
-        crate::model::Theme::Dark => "Dark",
+    doc["theme"] = serde_json::json!(if settings.theme_system {
+        "Auto"
+    } else {
+        match settings.theme {
+            crate::model::Theme::Light => "Light",
+            crate::model::Theme::Dark => "Dark",
+        }
     });
     doc["enter_sends"] = serde_json::json!(settings.enter_to_send);
     doc["animated_autoplay"] = serde_json::json!(settings.animated_autoplay);
@@ -340,6 +414,21 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["custom_theme"] =
         serde_json::to_value(&settings.custom_theme).unwrap_or(serde_json::Value::Null);
     doc["chat_wallpaper"] = serde_json::json!(settings.chat_wallpaper);
+    doc["auto_download_audio"] = serde_json::json!(settings.auto_download_audio.key());
+    doc["auto_download_videos"] = serde_json::json!(settings.auto_download_videos.key());
+    doc["auto_download_documents"] = serde_json::json!(settings.auto_download_documents.key());
+    doc["link_previews"] = serde_json::json!(settings.link_previews);
+    doc["default_ephemeral_secs"] = serde_json::json!(settings.default_ephemeral_secs);
+    doc["chat_doodle"] = serde_json::json!(settings.chat_doodle);
+    doc["font_size"] = serde_json::json!(settings.font_size_points);
+    doc["replace_emoticons"] = serde_json::json!(settings.replace_emoticons);
+    doc["spell_check"] = serde_json::json!(settings.spell_check);
+    doc["spell_personal"] = serde_json::json!(settings.spell_personal);
+    doc["notify_outgoing_sound"] = serde_json::json!(settings.notify_outgoing_sound);
+    doc["language"] = serde_json::json!(settings.language.map(|locale| locale.code()));
+    doc["advanced_debug"] = serde_json::json!(settings.advanced_debug);
+    doc["advanced_media_cap"] = serde_json::json!(settings.advanced_media_cap);
+    doc["advanced_cache_scale"] = serde_json::json!(settings.advanced_cache_scale);
 }
 
 /// The wallpaper photo file beside the slot settings
@@ -1568,6 +1657,12 @@ impl LiveBackend {
                 self.connected_at = Some(now_unix_seconds());
                 self.qr = None;
                 self.account = Some(account);
+                // The persisted link-preview choice goes
+                // out on every session start, the egui
+                // rule: a fresh backend run never has to
+                // guess whether outgoing previews fetch.
+                let _ = self
+                    .send(WireCommand::SetLinkPreviews { enabled: self.settings.link_previews });
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
@@ -1724,6 +1819,28 @@ impl LiveBackend {
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::LinkPreviewsChanged { enabled } => {
+                // Another device changed the account
+                // preference; adopt and persist it, the
+                // egui adoption. No command goes back:
+                // the sync already carries the value.
+                if self.settings.link_previews != enabled {
+                    self.settings.link_previews = enabled;
+                    let _ = self.persist_local_settings();
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                }
+            }
+            WireEvent::DefaultDisappearingTimerChanged { duration_secs } => {
+                if core::model::EPHEMERAL_OPTIONS.contains(&duration_secs)
+                    && self.settings.default_ephemeral_secs != duration_secs
+                {
+                    self.settings.default_ephemeral_secs = duration_secs;
+                    let _ = self.persist_local_settings();
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
@@ -3147,7 +3264,7 @@ impl LiveBackend {
                 if jid == self.own_jid {
                     self.settings.own_photo = Some(photo.clone());
                     let snapshot = self.settings.clone();
-                    self.pending.push(PortEvent::SettingsChanged(snapshot));
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 }
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = Some(photo);
@@ -3241,7 +3358,7 @@ impl LiveBackend {
                         .push(PortEvent::OwnProfileSaveSettled { success: true, message: None });
                 }
                 let snapshot = self.settings.clone();
-                self.pending.push(PortEvent::SettingsChanged(snapshot));
+                self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 // Own-catalog and own verified-name asks
                 // that arrived before the own JID was known
                 // dispatch now that it stands.
@@ -5265,7 +5382,7 @@ impl LiveBackend {
             self.settings.read_receipts = receipts != "none";
         }
         let snapshot = self.settings.clone();
-        self.pending.push(PortEvent::SettingsChanged(snapshot));
+        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
     }
 }
 
@@ -9077,10 +9194,18 @@ impl BackendPort for LiveBackend {
                 value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
             })?;
         }
+        if settings.link_previews != self.settings.link_previews {
+            self.send(WireCommand::SetLinkPreviews { enabled: settings.link_previews })?;
+        }
+        if settings.default_ephemeral_secs != self.settings.default_ephemeral_secs {
+            self.send(WireCommand::SetDefaultDisappearingTimer {
+                duration_secs: settings.default_ephemeral_secs,
+            })?;
+        }
         let local_changed = local_settings_changed(&settings, &self.settings);
         self.settings = settings;
         let snapshot = self.settings.clone();
-        self.pending.push(PortEvent::SettingsChanged(snapshot));
+        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
         if local_changed {
             // The in-memory value stands either way, like
             // the egui persist; the error rides back so a
@@ -10237,6 +10362,9 @@ mod tests {
         assert!(cmd_rx.try_recv().is_err(), "refusal sends nothing");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let _ = live.drain_events();
+        // Session start resends the persisted link-preview
+        // choice before anything else rides the wire.
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: true })));
         assert!(live.can_log_out());
         live.log_out().expect("linked log out dispatches");
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::Disconnect)));
@@ -13412,6 +13540,78 @@ mod tests {
             fresh.settings().lock_code.as_ref().is_some_and(|code| !code.verify("0000")),
             "a wrong code does not verify"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch28_settings_wire_persist_and_adopt() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings28-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["whatNext"],"notify_outgoing_sound":true,"language":"id","advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
+        )
+        .unwrap();
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        let settings = live.settings();
+        assert!(settings.theme_system, "the egui Auto spelling loads as system");
+        assert!(!settings.link_previews);
+        assert_eq!(settings.default_ephemeral_secs, 604_800);
+        assert!(!settings.chat_doodle);
+        assert_eq!(settings.font_size_points, 18);
+        assert!(!settings.replace_emoticons);
+        assert!(!settings.spell_check);
+        assert_eq!(settings.spell_personal, ["whatNext"]);
+        assert!(settings.notify_outgoing_sound);
+        assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
+        assert!(settings.advanced_debug);
+        assert_eq!(settings.advanced_media_cap, 2048);
+        assert_eq!(settings.advanced_cache_scale, 200);
+        assert_eq!(settings.auto_download_audio, MediaAutoDownload::Never);
+        assert_eq!(settings.auto_download_videos, MediaAutoDownload::Wifi);
+        assert_eq!(settings.auto_download_documents, MediaAutoDownload::WifiAndMobile);
+
+        // Session start resends the persisted preview
+        // choice; edits ride their wire commands.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        let mut changed = live.settings();
+        changed.link_previews = true;
+        changed.default_ephemeral_secs = 86_400;
+        changed.chat_doodle = true;
+        live.update_settings(changed).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: true })));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 86_400 })
+        ));
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["theme"], "Auto");
+        assert_eq!(doc["link_previews"], true);
+        assert_eq!(doc["default_ephemeral_secs"], 86_400);
+        assert_eq!(doc["chat_doodle"], true);
+        assert_eq!(doc["font_size"], 18);
+        assert_eq!(doc["language"], "id");
+        assert_eq!(doc["advanced_cache_scale"], 200);
+
+        // Remote sync adopts both account values and
+        // persists them without a command going back.
+        live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: false });
+        live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged {
+            duration_secs: 7_776_000,
+        });
+        assert!(!live.settings().link_previews);
+        assert_eq!(live.settings().default_ephemeral_secs, 7_776_000);
+        assert!(cmd_rx.try_recv().is_err(), "adoption sends nothing back");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["link_previews"], false);
+        assert_eq!(doc["default_ephemeral_secs"], 7_776_000);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

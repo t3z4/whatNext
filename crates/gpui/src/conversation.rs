@@ -391,6 +391,29 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .collect()
 }
 
+/// The voice message ids an auto-download prefetch
+/// should ask about: every shown voice row whose bytes
+/// the shell does not hold yet. View-once notes never
+/// prefetch.
+#[must_use]
+pub fn shown_voice_ids(
+    rows: &[ConversationRow],
+    held: impl Fn(MessageId) -> bool,
+) -> Vec<MessageId> {
+    rows.iter()
+        .filter_map(|row| match row {
+            ConversationRow::Message(row)
+                if row.message.kind == MessageKind::Voice
+                    && !row.message.view_once
+                    && !held(row.message.id) =>
+            {
+                Some(row.message.id)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// The GIF tile that owns the one looping player:
 /// the first visible GIF in stream order, the egui
 /// stream rule where the shared player animates one
@@ -509,6 +532,12 @@ pub struct Conversation<'a> {
     /// the egui in-place animation. `None` leaves
     /// every GIF tile on its poster.
     pub gif_frame: Option<(MessageId, ImageSource)>,
+    /// Paint the WhatsApp doodle tile behind the
+    /// stream (Settings > Chats, on by default).
+    pub chat_doodle: bool,
+    /// Chat font size step in points (14, 16 or 18);
+    /// message body text scales from the 16 default.
+    pub font_size_points: u32,
 }
 
 impl<'a> Conversation<'a> {
@@ -532,6 +561,8 @@ impl<'a> Conversation<'a> {
             stream_margin: STREAM_MARGIN,
             wallpaper_photo: None,
             gif_frame: None,
+            chat_doodle: true,
+            font_size_points: 16,
         }
     }
 
@@ -554,7 +585,7 @@ impl<'a> Conversation<'a> {
     /// Builds the pane: header, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
     pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
-        let theme = self.theme;
+        let theme = scaled_theme(self.theme, self.font_size_points);
         let locale = self.locale;
         let Some(chat) = self.chat else {
             return empty_pane(theme, locale);
@@ -585,6 +616,9 @@ impl<'a> Conversation<'a> {
                     .flex_1()
                     .flex()
                     .flex_col()
+                    .when(self.chat_doodle && self.wallpaper_photo.is_none(), |pane| {
+                        pane.child(doodle_layer(theme))
+                    })
                     .when_some(self.wallpaper_photo.clone(), |pane, source| {
                         crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
                         pane.child(
@@ -608,6 +642,88 @@ impl<'a> Conversation<'a> {
                     }),
             )
     }
+}
+
+/// The theme at one chat font size step: message body
+/// text and its leading scale from the 16 pt default,
+/// every other rung standing. Pure, so the step seam
+/// tests without a window.
+#[must_use]
+pub fn scaled_theme(mut theme: Theme, font_size_points: u32) -> Theme {
+    let scale = font_size_points as f32 / 16.0;
+    theme.type_scale.body *= scale;
+    theme.type_scale.leading_body *= scale;
+    theme
+}
+
+/// The vendored WhatsApp doodle tiles, the same files
+/// the egui shell paints (sourcing record in its
+/// doodle module): dark 540x981 white ink, light
+/// 550x999 black ink, attenuated to the WDS chat
+/// foreground wallpaper token exactly as egui does.
+const DOODLE_DARK_PNG: &[u8] = include_bytes!("../../app/assets/doodle-dark.png");
+const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../../app/assets/doodle-light.png");
+
+fn doodle_source(dark: bool) -> Option<ImageSource> {
+    thread_local! {
+        static CACHE: RefCell<Option<(Option<ImageSource>, Option<ImageSource>)>> =
+            const { RefCell::new(None) };
+    }
+    CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            let build = |png: &[u8], ink: [u8; 3], peak_alpha: f32| {
+                let rgba = image::load_from_memory(png).ok()?.to_rgba8();
+                let peak = rgba.pixels().map(|p| p[3]).max().unwrap_or(0) as f32 / 255.0;
+                if peak <= 0.0 {
+                    return None;
+                }
+                let scale = peak_alpha / peak;
+                let mut out = image::RgbaImage::new(rgba.width(), rgba.height());
+                for (dst, src) in out.pixels_mut().zip(rgba.pixels()) {
+                    let a = (src[3] as f32 * scale).round().clamp(0.0, 255.0) as u8;
+                    *dst = image::Rgba([ink[0], ink[1], ink[2], a]);
+                }
+                Some(ImageSource::Render(std::sync::Arc::new(gpui::RenderImage::new(vec![
+                    image::Frame::new(out),
+                ]))))
+            };
+            *slot = Some((
+                build(DOODLE_DARK_PNG, [255, 255, 255], 0.10),
+                build(DOODLE_LIGHT_PNG, [0xEA, 0xE0, 0xD3], 1.0),
+            ));
+        }
+        let (dark_tile, light_tile) = slot.as_ref()?;
+        if dark {
+            dark_tile.clone()
+        } else {
+            light_tile.clone()
+        }
+    })
+}
+
+/// The doodle tiled at natural size behind the stream:
+/// enough tiles to cover the widest pane, clipped by
+/// the layer itself.
+fn doodle_layer(theme: Theme) -> Div {
+    let dark = theme.scheme == crate::theme::Scheme::Dark;
+    let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
+    let mut layer = div().absolute().inset_0().overflow_hidden();
+    if let Some(source) = doodle_source(dark) {
+        for row in 0..2 {
+            for col in 0..4 {
+                layer = layer.child(
+                    img(source.clone())
+                        .absolute()
+                        .left(px(col as f32 * tile_w))
+                        .top(px(row as f32 * tile_h))
+                        .w(px(tile_w))
+                        .h(px(tile_h)),
+                );
+            }
+        }
+    }
+    layer
 }
 
 // ----------------------------------------------------------------
@@ -2419,5 +2535,33 @@ mod tests {
         assert_eq!(tick_icon(MessageStatus::Read, theme).1, theme.colors.tick_read);
         assert_eq!(tick_icon(MessageStatus::Delivered, theme).1, theme.colors.text_faint);
         assert_eq!(tick_icon(MessageStatus::Failed, theme).0, None);
+    }
+
+    #[test]
+    fn font_step_scales_body_text_only() {
+        let base = Theme::dark();
+        let large = scaled_theme(base, 18);
+        assert_eq!(large.type_scale.body, base.type_scale.body * 18.0 / 16.0);
+        assert_eq!(large.type_scale.leading_body, base.type_scale.leading_body * 18.0 / 16.0);
+        assert_eq!(scaled_theme(base, 16).type_scale.body, base.type_scale.body);
+        assert!(scaled_theme(base, 14).type_scale.body < base.type_scale.body);
+    }
+
+    #[test]
+    fn voice_prefetch_skips_held_and_view_once() {
+        let (_model, mut rows) = demo_rows();
+        for row in &mut rows {
+            if let ConversationRow::Message(row) = row {
+                row.message.kind = MessageKind::Voice;
+                row.message.view_once = false;
+            }
+        }
+        let all = shown_voice_ids(&rows, |_| false);
+        assert_eq!(all.len(), 6);
+        assert!(shown_voice_ids(&rows, |_| true).is_empty());
+        if let ConversationRow::Message(row) = &mut rows[2] {
+            row.message.view_once = true;
+        }
+        assert_eq!(shown_voice_ids(&rows, |_| false).len(), 5);
     }
 }

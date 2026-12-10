@@ -2001,6 +2001,11 @@ impl Shell {
             ShellMode::Live => None,
         };
         let settings_state = settings_seed(&view);
+        // The persisted language choice stands from the
+        // first paint: an explicit choice wins, System
+        // resolves through the POSIX locale variables.
+        let locale = view.settings.language.or_else(Locale::system).unwrap_or_default();
+        crate::asset_cache::set_cache_scale(view.settings.advanced_cache_scale);
         // Lock on launch, the egui rule: an enabled app
         // lock with a verifier gates the whole window
         // before anything else paints. Enabled with no
@@ -2057,7 +2062,7 @@ impl Shell {
             search_query: String::new(),
             poll_timer: None,
             scheme,
-            locale: Locale::default(),
+            locale,
             window_active: window.is_window_active(),
             platform: Platform::new(WindowSize::default()),
             window_handle: window.window_handle(),
@@ -2773,6 +2778,13 @@ impl Shell {
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
+                    // Remote account sync (link previews,
+                    // default timer) lands here: the
+                    // pages paint the adopted values, not
+                    // the standing local copy.
+                    self.settings_state.disable_link_previews = !settings.link_previews;
+                    self.settings_state.default_timer =
+                        settings_deep::TimerChoice::from_secs(settings.default_ephemeral_secs);
                     // A fresh own-profile read-back reseeds
                     // the editor draft only while no edit or
                     // save stands on it: typed text is the
@@ -2803,8 +2815,16 @@ impl Shell {
                         incoming.push((message, mentions_me));
                     }
                 }
-                BackendEvent::MessageSent { chat_id, .. }
-                | BackendEvent::MessageDeleted { chat_id, .. } => {
+                BackendEvent::MessageSent { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    // The sent-message chirp, when the
+                    // Notifications switch stands on: a
+                    // settled send is the egui trigger.
+                    if self.model().settings.notify_outgoing_sound {
+                        platform::play_outgoing_sound();
+                    }
+                }
+                BackendEvent::MessageDeleted { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                 }
                 BackendEvent::ChatUpserted(_) => {
@@ -3625,7 +3645,24 @@ impl Shell {
         // and no fetch leaves on its own.
         if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+        }
+        if self.settings_state.download_videos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_video_posters(&conversation::shown_video_ids(&rows));
+        }
+        // Audio auto-download prefetches shown voice
+        // bytes into the playback cache, so the tap
+        // plays at once; the fetching marks keep one
+        // fetch per note and the cache bound stands.
+        if self.settings_state.download_audio != settings_deep::AutoDownload::Never {
+            let held = &self.voice_bytes;
+            let fetching = &self.voice_fetching;
+            for id in conversation::shown_voice_ids(&rows, |id| {
+                held.contains_key(&id) || fetching.contains(&id)
+            }) {
+                if self.backend.fetch_voice(id).is_ok() {
+                    self.voice_fetching.insert(id);
+                }
+            }
         }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
@@ -3666,11 +3703,18 @@ impl Shell {
     fn sync_composer(&mut self, cx: &mut Context<Self>) {
         let scheme = self.scheme;
         let enter_to_send = self.model().settings.enter_to_send;
+        let replace_emoticons = self.model().settings.replace_emoticons;
+        let spell_check = self.model().settings.spell_check;
+        let spell_personal = self.model().settings.spell_personal.clone();
+        let spell_names: Vec<String> =
+            self.model().chats().iter().map(|chat| chat.name.clone()).collect();
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
             composer.set_enter_to_send(enter_to_send);
+            composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
+            composer.add_spell_names(spell_names);
             composer.set_text(&draft, cx);
             composer.set_mentions(mentions, cx);
         });
@@ -5810,13 +5854,38 @@ impl Shell {
         settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
         settings.update_auto_check = state.update_auto_check;
-        settings.auto_download_photos = match state.download_photos {
+        let auto_download = |choice: settings_deep::AutoDownload| match choice {
             settings_deep::AutoDownload::Never => crate::model::MediaAutoDownload::Never,
             settings_deep::AutoDownload::Wifi => crate::model::MediaAutoDownload::Wifi,
             settings_deep::AutoDownload::WifiAndMobile => {
                 crate::model::MediaAutoDownload::WifiAndMobile
             }
         };
+        settings.auto_download_photos = auto_download(state.download_photos);
+        settings.auto_download_audio = auto_download(state.download_audio);
+        settings.auto_download_videos = auto_download(state.download_videos);
+        settings.auto_download_documents = auto_download(state.download_documents);
+        // Batch 28: the WhatsApp-family switches fold
+        // into the port settings; link previews and the
+        // default timer ride the wire from there, the
+        // rest persist in the slot document and apply
+        // in this shell (doodle, font, composer, sound).
+        settings.link_previews = !state.disable_link_previews;
+        settings.default_ephemeral_secs = state.default_timer.secs();
+        settings.chat_doodle = state.chat_doodle;
+        settings.font_size_points = state.font_size.points() as u32;
+        settings.replace_emoticons = state.replace_emoticons;
+        settings.spell_check = state.spell_check;
+        settings.notify_outgoing_sound = state.outgoing_sound;
+        settings.language = match state.language {
+            LanguageChoice::System => None,
+            LanguageChoice::English => Some(Locale::En),
+            LanguageChoice::Indonesian => Some(Locale::Id),
+        };
+        settings.advanced_debug = state.debug_logging;
+        settings.advanced_media_cap = state.media_quality_px;
+        settings.advanced_cache_scale = state.cache_scale;
+        crate::asset_cache::set_cache_scale(state.cache_scale);
         settings.tray_residence = state.tray_residence;
         settings.autostart = state.autostart;
         // The custom theme and wallpaper are local
@@ -5854,23 +5923,42 @@ impl Shell {
             settings.last_seen_privacy = state.last_seen.to_model();
         }
         match state.theme_choice {
-            ThemeChoice::Dark => settings.theme = crate::model::Theme::Dark,
-            ThemeChoice::Light => settings.theme = crate::model::Theme::Light,
-            // System has no probe in this shell yet; the
-            // standing scheme stays rather than guessing.
-            ThemeChoice::System => {}
+            ThemeChoice::Dark => {
+                settings.theme = crate::model::Theme::Dark;
+                settings.theme_system = false;
+            }
+            ThemeChoice::Light => {
+                settings.theme = crate::model::Theme::Light;
+                settings.theme_system = false;
+            }
+            // System persists as the egui Auto choice
+            // and resolves like the egui shell, whose
+            // Auto falls back to Dark with no OS probe
+            // in either shell yet; the picker caption
+            // says so instead of promising a probe.
+            ThemeChoice::System => {
+                settings.theme = crate::model::Theme::Dark;
+                settings.theme_system = true;
+            }
         }
         let result = self.backend.update_settings(settings);
         self.drain_backend_events();
         self.locale = match state.language {
             LanguageChoice::Indonesian => Locale::Id,
-            LanguageChoice::English | LanguageChoice::System => Locale::En,
+            LanguageChoice::English => Locale::En,
+            // System resolves through the POSIX locale
+            // variables, the egui resolution order.
+            LanguageChoice::System => Locale::system().unwrap_or(Locale::En),
         };
         let scheme = self.scheme;
         let enter_to_send = state.enter_to_send;
+        let replace_emoticons = state.replace_emoticons;
+        let spell_check = state.spell_check;
+        let spell_personal = self.backend.settings().spell_personal;
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
             composer.set_enter_to_send(enter_to_send);
+            composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
         });
         result
     }
@@ -15628,6 +15716,8 @@ impl Shell {
                 .and_then(crate::avatar::media_source);
         }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        pane.chat_doodle = self.settings_state.chat_doodle;
+        pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
         // the pane the presented frame keyed to its
         // tile. Arming the pump stands on the poll
@@ -16884,12 +16974,26 @@ fn all_chats_ids(unarchived: &[ChatId], archived: &[ChatId], kind: AllChats) -> 
     ids
 }
 
+fn auto_download_choice(choice: crate::model::MediaAutoDownload) -> settings_deep::AutoDownload {
+    match choice {
+        crate::model::MediaAutoDownload::Never => settings_deep::AutoDownload::Never,
+        crate::model::MediaAutoDownload::Wifi => settings_deep::AutoDownload::Wifi,
+        crate::model::MediaAutoDownload::WifiAndMobile => {
+            settings_deep::AutoDownload::WifiAndMobile
+        }
+    }
+}
+
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
     SettingsDeepState {
-        theme_choice: match settings.theme {
-            crate::model::Theme::Dark => ThemeChoice::Dark,
-            crate::model::Theme::Light => ThemeChoice::Light,
+        theme_choice: if settings.theme_system {
+            ThemeChoice::System
+        } else {
+            match settings.theme {
+                crate::model::Theme::Dark => ThemeChoice::Dark,
+                crate::model::Theme::Light => ThemeChoice::Light,
+            }
         },
         read_receipts: settings.read_receipts,
         enter_to_send: settings.enter_to_send,
@@ -16903,13 +17007,25 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
         update_auto_check: settings.update_auto_check,
-        download_photos: match settings.auto_download_photos {
-            crate::model::MediaAutoDownload::Never => settings_deep::AutoDownload::Never,
-            crate::model::MediaAutoDownload::Wifi => settings_deep::AutoDownload::Wifi,
-            crate::model::MediaAutoDownload::WifiAndMobile => {
-                settings_deep::AutoDownload::WifiAndMobile
-            }
+        download_photos: auto_download_choice(settings.auto_download_photos),
+        download_audio: auto_download_choice(settings.auto_download_audio),
+        download_videos: auto_download_choice(settings.auto_download_videos),
+        download_documents: auto_download_choice(settings.auto_download_documents),
+        disable_link_previews: !settings.link_previews,
+        default_timer: settings_deep::TimerChoice::from_secs(settings.default_ephemeral_secs),
+        chat_doodle: settings.chat_doodle,
+        font_size: settings_deep::FontSizeChoice::from_points(settings.font_size_points),
+        replace_emoticons: settings.replace_emoticons,
+        spell_check: settings.spell_check,
+        outgoing_sound: settings.notify_outgoing_sound,
+        language: match settings.language {
+            None => LanguageChoice::System,
+            Some(Locale::En) => LanguageChoice::English,
+            Some(Locale::Id) => LanguageChoice::Indonesian,
         },
+        debug_logging: settings.advanced_debug,
+        media_quality_px: settings.advanced_media_cap,
+        cache_scale: settings.advanced_cache_scale,
         autostart: settings.autostart,
         tray_residence: settings.tray_residence,
         wallpaper: settings_deep::WallpaperChoice::from_key(&settings.chat_wallpaper),

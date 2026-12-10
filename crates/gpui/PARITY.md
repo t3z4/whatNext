@@ -4486,3 +4486,75 @@ Main and staging are never touched. PR #624 stays draft.
   lane entries above name, none of it re-proven by
   this gate, which proves the seams and the paint
   layout only.
+
+- Batch 28 settings wire (lane `feat/gpui-settings-wire28`
+  over batch 26 `e41748a`, surface map A10 plus the
+  advanced rows of A11 that share the seam): the
+  WhatsApp-family switches that painted without settling
+  now fold into the port settings and persist in the slot
+  document under the egui keys. Link previews ride
+  `SetLinkPreviews` on edit and resend on every session
+  start, the egui rule, and a remote sync report adopts
+  into the page; the default message timer rides
+  `SetDefaultDisappearingTimer` and adopts
+  `DefaultDisappearingTimerChanged` the same way. Chat
+  doodle paints the vendored WhatsApp tiles behind the
+  conversation (dark white ink, light green ink, the egui
+  alphas) unless a wallpaper photo stands; font size
+  scales the conversation type scale from the 16 point
+  standing size; replace-text-with-emoji runs the egui
+  emoticon table over the composer as you type, never
+  inside a word or a link; spell check underlines
+  misspelled words from the shared engine (below) with
+  the persisted personal words seeded in; the outgoing
+  sound plays the egui two-tone chirp when a send leaves.
+  Media auto-download offers photos, voice messages and
+  video posters on the storage page and the shell honors
+  each kind before fetching; documents keep the honest
+  note that they download on save, and the page says this
+  device cannot tell Wi-Fi from mobile data so both
+  allowing choices download. Security notifications and
+  chat backup offer no switch or choice at all now: the
+  rows carry the honest unavailable wording in both
+  locales instead of a dead toggle, because no
+  security-code watch and no backup create or restore
+  stands behind them. Advanced: the renderer row states
+  GPUI on the GPU with no choice to make, debug logging
+  installs the tracing subscriber at launch under
+  `WHATNEXT_LOG` or the persisted choice, cache size
+  scales the asset-cache caps, and render scale, frame
+  rate cap, animations and media quality carry one
+  unavailable note with no choice offered. The spell
+  engine and the bundled English and Indonesian Hunspell
+  dictionaries extracted from the egui app into
+  `crates/spell`, shared by both shells like
+  `crates/video`; the egui composer keeps only its paint
+  half in `spell_paint.rs`. `SettingsChanged` boxes its
+  payload now that the settings document outgrew the
+  enum. Six new i18n keys, English and Indonesian paired.
+  Gate once on the lane box (folk-upstash-settings28,
+  busy-heron-62096; the named resume box answered 500 and
+  this box already stood for the lane, cloned at
+  `e41748a`, patch gzip sha256 verified identical local
+  and box before applying): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, clippy clean for the spell
+  and app crates, 597 gpui-app tests passed in both
+  configurations (590 at batch 26, 7 new:
+  `batch28_settings_wire_persist_and_adopt`,
+  `batch28_wire_choices_round_trip`,
+  `batch28_unbacked_choices_settle_nothing`,
+  `media_auto_download_keys_round_trip`,
+  `voice_prefetch_skips_held_and_view_once`,
+  `emoticons_convert_whole_tokens_only` and
+  `font_step_scales_body_text_only`; 1 ignored capture
+  with the feature, 2
+  ignored doc tests in both), 9 spell tests, and the
+  capture run writing 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED: link
+  previews and the default timer against a real linked
+  account (no QR scan in this lane), the doodle and font
+  scale in a real GPU window, spell underlines under a
+  real IME composition, the outgoing chirp on a real
+  audio device, and auto-download kind decisions against
+  live media arrivals.
