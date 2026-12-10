@@ -841,10 +841,8 @@ mod tests {
 
     #[test]
     fn empty_scene_rasterizes_transparent_at_the_asked_size() {
-        let mut renderer = CpuHeadlessRenderer::new();
-        let image = renderer
-            .render_scene_to_image(&Scene::default(), device_size(8, 4))
-            .expect("empty scene renders");
+        let renderer = CpuHeadlessRenderer::new();
+        let image = renderer.rasterize(&Scene::default(), device_size(8, 4));
         assert_eq!(image.dimensions(), (8, 4));
         assert!(image.pixels().all(|pixel| pixel.0 == [0, 0, 0, 0]));
         assert_eq!(renderer.stats_handle().lock().unwrap().total(), 0);
