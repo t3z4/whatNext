@@ -735,3 +735,44 @@ Main and staging are never touched. PR #624 stays draft.
   and frame time, the Meta AI flower pixels, the tint
   slot assignment, and profile photos end to end (no demo
   surface carries a photo source into the facade yet).
+- Batch 10 merged into `gpui` (chat list `de2b90a`,
+  channels and composer `994db4b`, avatar `71453f6` on
+  `612364a`): the three lanes above stand combined on the
+  branch. Chat rows clip inside the panel with the
+  trailing marks whole, the info dock media count reads
+  from the same messages as the gallery behind it, and
+  the conversation stream stands at the 55 pt pane
+  margin in the capture. The create channel door is a
+  plain row, and the composer buttons, the emoji
+  category selector and the viewer seek pair paint
+  vector icons through the facade, which now carries 128
+  icons. Avatars paint through the native default facade
+  on the migrated surfaces, with the Meta AI flower
+  banded in one-point strips under a content mask. The
+  only merge conflicts were this ledger, kept from both
+  sides; the code auto-merged, and the overlap files
+  (`icons.rs`, `shell.rs`, `info_dock.rs`, `new_chat.rs`)
+  were checked line by line so both lanes' additions
+  stand in the merged tree, not only that it compiles.
+  Combined gate on the worker box (folk-upstash-glyph9,
+  musical-urchin-18402) at `b46a451`: fmt clean, 386
+  tests passed, clippy clean with and without
+  `headless-shots` under `-D warnings` (only the
+  pre-existing manifest lints warnings in other crates),
+  386 tests with `headless-shots` (1 ignored capture).
+  Headless capture with empty `RUSTFLAGS` re-ran all 48
+  shots painted, paths 2 to 38 per shot and 594 in
+  total with zero shots at `paths=0`, glyphs 35 to 910,
+  zero skipped backgrounds, zero missing tiles and zero
+  translucent pixels; channels paths 12 glyphs 174,
+  composer emoji 21/428, composer attach 19/423, media
+  viewer 10/44, info dock 20/247, in light and dark.
+  Still open after batch 10: a per-contact About source
+  from the backend, avatar facade adoption on the chat
+  list, channels, the conversation header and connect,
+  profile photos end to end, a live QR payload on
+  connect, a color emoji font behind the capture,
+  GPU-window compositing and frame time proof, the seek
+  pair standing in a video transport row, and the ten
+  new facade codepoints in the bundled egui subset
+  fonts.
