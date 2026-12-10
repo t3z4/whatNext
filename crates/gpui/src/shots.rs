@@ -1593,6 +1593,7 @@ mod driver {
                                 message.sent_at,
                                 model.now_minutes(),
                             ),
+                            sent_day: Some(message.sent_at.div_euclid(24 * 60)),
                             kind: hit_kind(message),
                             starred: message.starred,
                             chat_archived: chat.archived,

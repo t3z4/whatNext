@@ -414,8 +414,11 @@ pub struct BroadcastList {
     /// recipients until the user renames it, so the caller
     /// supplies whatever name stands.
     pub name: String,
-    /// Recipients on the list, caller-counted.
-    pub recipient_count: usize,
+    /// Recipients on the list when the caller knows
+    /// them; `None` for a live roster list, whose
+    /// recipient roster a linked device never receives,
+    /// so the row paints no count rather than a zero.
+    pub recipient_count: Option<usize>,
     /// Last-activity label for the row's trailing slot;
     /// empty when the list has never sent.
     pub last_label: String,
@@ -3492,16 +3495,20 @@ fn broadcast_lists_body<T: 'static>(
     let mut list =
         div().id("new-chat-broadcast-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, item) in props.broadcast_lists.iter().enumerate() {
-        let count = if item.recipient_count == 1 {
-            strings.recipient_one.to_owned()
-        } else {
-            fill(strings.recipient_many, &[("count", &item.recipient_count.to_string())])
+        let count = match item.recipient_count {
+            Some(1) => strings.recipient_one.to_owned(),
+            Some(count) => fill(strings.recipient_many, &[("count", &count.to_string())]),
+            None => String::new(),
         };
         let mut row = pressable(
             theme,
             ("new-chat-broadcast", index),
             a11y::list_item(
-                format!("{}, {count}", item.name),
+                if count.is_empty() {
+                    item.name.clone()
+                } else {
+                    format!("{}, {count}", item.name)
+                },
                 index == state.highlight,
                 index + 1,
                 size,
@@ -3517,7 +3524,7 @@ fn broadcast_lists_body<T: 'static>(
         .px(px(theme.spacing.s3))
         .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
         .child(avatar(theme, &item.name, true))
-        .child(row_text(theme, item.name.clone(), Some(count)));
+        .child(row_text(theme, item.name.clone(), (!count.is_empty()).then_some(count)));
         if !item.last_label.is_empty() {
             row = row.child(
                 div()

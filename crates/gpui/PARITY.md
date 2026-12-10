@@ -2117,3 +2117,68 @@ Main and staging are never touched. PR #624 stays draft.
   feature). Still UNVERIFIED: every batch 17 live
   wire path against a real linked account (no QR
   scan in this batch) and GPU-window compositing.
+
+- Batch 18 search wire lane (branch
+  `feat/gpui-search18-wire`, base `f166361`): the date
+  filter, broadcast lists and contact list picker
+  toasts became real surfaces over new port vocabulary
+  (`search_messages_on`, `broadcast_lists`,
+  `create_broadcast_list`, `update_broadcast_list`,
+  `delete_broadcast_list`, `send_broadcast_message`,
+  `privacy_records`, `set_privacy_value`,
+  `set_privacy_exceptions`, with `PrivacyChanged` and
+  `BroadcastChanged` settlements), grounded in the
+  egui search, new-chat and privacy surfaces and the
+  backend contract. Search by date opens the native
+  calendar sheet over the global panel: Monday-first
+  grid, month navigation never past today, future
+  days disabled, today ringed, the picked day filled
+  and standing as the filter chip with its clear
+  disc. Picking narrows the message results to that
+  day by the hit's epoch day, and with a blank query
+  it reads the day's messages whole, the jump-to-date
+  list whose rows jump to the message. The store
+  search carries no date parameter, so live narrows
+  its bounded hit page by day and a blank-query day
+  browse reads this session's cached messages; the
+  demo model reads its day whole. Broadcast lists
+  paint from the port: live lists are the roster's
+  broadcast chats with the recipient count unknown
+  and unpainted, never an invented zero, and a list
+  opens its chat. The contract carries no broadcast
+  create, edit, delete or send, and the backend
+  refuses sends addressed to a broadcast list, so
+  live writes refuse in the linked-device wording
+  with nothing dispatched and no fake sync; the demo
+  backend applies create, recipient edit, send and
+  delete locally under the same vocabulary, the list
+  named after its recipients. The contact list picker
+  is the privacy exception editor drilled inside each
+  audience page, contacts from the port's picker set
+  checked against the standing list: opening it
+  writes nothing, a toggle sends the whole new list
+  through `SetPrivacyExceptions` (status lists through
+  `SetStatusPrivacy`), dispatch first with the mirror
+  following once the command left, and a rejected
+  edit's `PrivacyState` read-back restores the
+  confirmed list from its `{category}_exceptions`
+  keys. Plain audiences and the online audience write
+  through `SetPrivacy` the same way, and the Privacy
+  rows fold from the port records instead of module
+  defaults. Gate on the lane box (folk-upstash-144,
+  discrete-escargot-08112, resumed; the base is not on
+  the remote, so the box reset to its standing
+  `44d771a` clone and took the patch `44d771a..HEAD`
+  gzip in 48 KB base64 chunks, sha256 verified
+  identical local and box before applying, formatted
+  files synced back hash-identical): fmt clean
+  (`cargo fmt --all -- --check`), clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 490 tests passed in both
+  configurations (1 ignored capture with the
+  feature), three of them new calendar, demo and live
+  wire tests. Still UNVERIFIED: every new live wire
+  path against a real linked account (no QR scan in
+  this lane), the calendar sheet and picker in a real
+  GPU window, a blank-query day browse past the
+  session cache, and GPU-window compositing.

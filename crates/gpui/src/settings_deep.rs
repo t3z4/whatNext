@@ -99,6 +99,9 @@ pub enum SettingsPage {
     Privacy,
     /// One audience picker drilled inside Privacy.
     PrivacyAudience(AudienceKind),
+    /// The contact list picker behind a list audience,
+    /// drilled inside its audience page.
+    PrivacyContacts(AudienceKind),
     /// Blocked contacts list.
     BlockedContacts,
     /// Locked chats list.
@@ -141,7 +144,7 @@ impl SettingsPage {
             Self::Root => "Settings",
             Self::Account => "Account",
             Self::Privacy => "Privacy",
-            Self::PrivacyAudience(kind) => kind.title(),
+            Self::PrivacyAudience(kind) | Self::PrivacyContacts(kind) => kind.title(),
             Self::BlockedContacts => "Blocked contacts",
             Self::LockedChats => "Locked chats",
             Self::DefaultTimer => "Default message timer",
@@ -169,6 +172,7 @@ impl SettingsPage {
     pub const fn parent(self) -> Option<Self> {
         match self {
             Self::Root => None,
+            Self::PrivacyContacts(kind) => Some(Self::PrivacyAudience(kind)),
             Self::PrivacyAudience(_)
             | Self::BlockedContacts
             | Self::LockedChats
@@ -1281,6 +1285,7 @@ impl SettingsDeepState {
             | SettingsAction::CheckForUpdates
             | SettingsAction::EditGradientStop { .. }
             | SettingsAction::LockNow
+            | SettingsAction::TogglePrivacyContact { .. }
             | SettingsAction::ChangeAppLockCode => false,
         }
     }
@@ -1327,6 +1332,15 @@ pub enum SettingsAction {
     },
     /// The online audience was picked (last seen page).
     SetOnlineAudience(OnlineAudience),
+    /// A contact row in the privacy list picker was
+    /// toggled; the index names the caller's contact
+    /// slice and the caller writes the whole new list.
+    TogglePrivacyContact {
+        /// The audience being edited.
+        kind: AudienceKind,
+        /// Index into the caller's privacy contacts.
+        index: usize,
+    },
     /// Blocked page: block a contact (picker).
     BlockContact,
     /// Blocked page: unblock the row at this index into the
@@ -1450,6 +1464,21 @@ pub struct PersonRow<'a> {
     pub subtitle: &'a str,
 }
 
+/// One contact the privacy list picker offers. `checked`
+/// is the standing list membership the caller resolved
+/// (excepted, shared with, or close friend, by the
+/// audience the picker edits); the toggle reports the
+/// index and the caller writes the new list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrivacyContact<'a> {
+    /// Display name.
+    pub name: &'a str,
+    /// About or phone line under the name.
+    pub subtitle: &'a str,
+    /// On the standing list.
+    pub checked: bool,
+}
+
 /// Storage figures the caller measured. This module formats
 /// and proportions them; it never invents a byte count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1525,6 +1554,9 @@ pub struct SettingsDeepProps<'a> {
     pub blocked: &'a [PersonRow<'a>],
     /// Locked chats, caller order.
     pub locked_chats: &'a [PersonRow<'a>],
+    /// Contacts the privacy list picker offers, caller
+    /// order, checked state resolved by the caller.
+    pub privacy_contacts: &'a [PrivacyContact<'a>],
     /// Measured storage; `None` prints the pending line.
     pub storage: Option<StorageUsage>,
     /// Last backup line the caller formatted (for example a
@@ -1552,6 +1584,7 @@ impl<'a> SettingsDeepProps<'a> {
             phone: None,
             blocked: &[],
             locked_chats: &[],
+            privacy_contacts: &[],
             storage: None,
             last_backup: None,
             version: None,
@@ -1660,6 +1693,9 @@ pub fn render<T: 'static>(
         SettingsPage::Privacy => privacy_body(props, cx, on_action).into_any_element(),
         SettingsPage::PrivacyAudience(kind) => {
             audience_body(props, kind, cx, on_action).into_any_element()
+        }
+        SettingsPage::PrivacyContacts(kind) => {
+            privacy_contacts_body(props, kind, cx, on_action).into_any_element()
         }
         SettingsPage::BlockedContacts => blocked_body(props, cx, on_action).into_any_element(),
         SettingsPage::LockedChats => locked_body(props, cx, on_action).into_any_element(),
@@ -2394,6 +2430,70 @@ fn audience_body<T: 'static>(
                  contacts. Changes are sent to WhatsApp immediately.",
             )
             .into_any_element(),
+        );
+    }
+    div().flex().flex_col().children(children)
+}
+
+/// The contact list picker behind a list audience: the
+/// caption for the audience being edited, then one
+/// checkbox row per contact the caller offers. Opening
+/// it writes nothing; a toggle reports its index and the
+/// caller writes the whole new list, the egui exception
+/// picker's rule.
+fn privacy_contacts_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: AudienceKind,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let caption = match (kind, props.state.audience(kind)) {
+        (AudienceKind::Status, Audience::OnlyShareWith) => {
+            "Only the people you pick here can see your status updates."
+        }
+        (AudienceKind::Status, Audience::CloseFriends) => {
+            "Only your close friends can see status updates you share with them."
+        }
+        (AudienceKind::Status, _) => {
+            "People on this list will not see your status updates."
+        }
+        _ => "People on this list are excluded, even though they are contacts. Changes are sent to WhatsApp immediately.",
+    };
+    let mut children: Vec<AnyElement> = vec![prose(theme, caption).into_any_element()];
+    if props.privacy_contacts.is_empty() {
+        children.push(
+            empty_state(theme, "No contacts yet", "Contacts you can pick will appear here.")
+                .into_any_element(),
+        );
+        return div().flex().flex_col().children(children);
+    }
+    for (index, contact) in props.privacy_contacts.iter().enumerate() {
+        let action = SettingsAction::TogglePrivacyContact { kind, index };
+        children.push(
+            div()
+                .id(("settings-privacy-contact", index))
+                .min_h(px(ROW_MIN_H))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s1_5))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(crate::avatar::element(
+                    theme,
+                    contact.name,
+                    crate::avatar::AvatarKind::Person,
+                    None,
+                    40.0,
+                ))
+                .child(text_block(theme, contact.name.to_string(), contact.subtitle.to_string()))
+                .child(checkbox(theme, contact.checked))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                }))
+                .into_any_element(),
         );
     }
     div().flex().flex_col().children(children)
@@ -4322,6 +4422,25 @@ fn section_label(theme: Theme, label: &'static str) -> Div {
 }
 
 /// Body prose at the page inset, secondary ink.
+/// The native checkbox: a 20 pt rounded square, accent
+/// filled with the check glyph while standing.
+fn checkbox(theme: Theme, checked: bool) -> Div {
+    let colors = theme.colors;
+    let mut cell =
+        div().flex_none().size(px(20.0)).rounded(px(4.0)).flex().items_center().justify_center();
+    if checked {
+        cell = cell.bg(colors.accent.gpui()).child(icons::element(
+            Icon::Check,
+            icons::SIZE_BADGE,
+            colors.on_accent,
+            true,
+        ));
+    } else {
+        cell = cell.border_2().border_color(colors.text_faint.gpui());
+    }
+    cell
+}
+
 fn prose(theme: Theme, text: &str) -> Div {
     div()
         .w_full()
