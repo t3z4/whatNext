@@ -139,7 +139,7 @@ eframe = { version = "0.37", default-features = false, features = ["default_font
 ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher liveness check.
-zbus = "4"
+zbus = "6"
 # The WebAuthn client library behind the passkey linking
 # ceremony (src/passkey.rs): drives USB HID, Bluetooth LE
 # and hybrid (phone as authenticator) FIDO2 devices. Linux
