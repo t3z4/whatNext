@@ -6,7 +6,7 @@
 # Usage: scripts/check-commits.sh <git-range>   (e.g. origin/main..HEAD)
 set -eu
 range="${1:?usage: check-commits.sh <git-range>}"
-pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore)(\([a-z0-9._/-]+\))?!?: .+[^.]$'
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|refine|improve)(\([a-z0-9._/-]+\))?!?: .+[^.]$'
 bad=0
 count=0
 hashes=$(git rev-list --no-merges "$range") || { echo "error: invalid range: $range" >&2; exit 2; }
