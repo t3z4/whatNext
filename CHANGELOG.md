@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The event form steppers and calendar wear the native
+  icon buttons, date row and selected-day disc
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
