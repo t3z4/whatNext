@@ -478,3 +478,12 @@ Main and staging are never touched. PR #624 stays draft.
     under the tile at tile width, and the meta cluster
     overlays the tile corner on a dark pill when the photo
     carries no caption, the native placement.
+  - Media viewer: the root owns the full surface (full
+    width, flexing, shrinkable) and header, stage, caption
+    and thumbnail strip all stand at full width with the
+    strip and caption centered, so nothing huddles in the
+    left three fifths. The no-pixels placeholder stands at
+    the full 86 percent stage measure with a vector mark
+    instead of a square at stage height, and the header,
+    arrows and zoom controls paint WDS vector icons
+    instead of glyphs.

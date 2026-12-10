@@ -55,6 +55,7 @@ use gpui::{
     ImageSource, ObjectFit, Role, Stateful, StyledImage,
 };
 
+use crate::icons::{self, Icon};
 use crate::model::ChatId;
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::Theme;
@@ -2135,6 +2136,44 @@ fn icon_button<T: 'static>(
         }))
 }
 
+/// The same round control painting a WDS vector icon
+/// through the facade instead of a unicode glyph, so the
+/// viewer chrome never falls back to tofu. `selected`
+/// paints the filled variant (the starred state).
+fn icon_button_icon<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    icon: Icon,
+    selected: bool,
+    ink: crate::theme::Color,
+    label: &'static str,
+    action: MediaAction,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let mark = if selected {
+        icons::element_selected(icon, icons::SIZE_MENU, ink)
+    } else {
+        icons::element_resting(icon, icons::SIZE_MENU, ink)
+    };
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .size(px(theme.layout.hit_target_min))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(mark)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
 /// A pill action button; disabled rests in the search rung
 /// and answers no click, so a blocked send looks blocked.
 fn pill_button<T: 'static>(
@@ -2428,6 +2467,35 @@ fn tile_placeholder(theme: Theme, glyph: &'static str, label: &str, size: f32) -
                 div()
                     .px(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(label.to_string()),
+            )
+        })
+}
+
+/// The rectangular form for the viewer stage: the honest
+/// placeholder stands at the full stage measure with a
+/// vector mark, so a photo without pixels still centers at
+/// stage width instead of shrinking the stage to a square.
+fn stage_placeholder(theme: Theme, icon: Icon, label: &str, width: f32, height: f32) -> Div {
+    let colors = theme.colors;
+    div()
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .rounded(px(theme.radius.micro))
+        .bg(colors.bg_tile.gpui())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_faint))
+        .when(!label.is_empty(), |tile| {
+            tile.child(
+                div()
+                    .px(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
                     .child(label.to_string()),
             )
@@ -3165,8 +3233,16 @@ pub fn render_viewer<T: 'static>(
     let item = props.item;
     let viewable: Vec<MediaId> = props.strip.iter().map(|entry| entry.id).collect();
     let position = state.position_in(&viewable).map_or(0, |index| index + 1);
+    // The viewer owns the whole surface it stands on: full
+    // width and height, flexing inside a row parent and
+    // allowed to shrink to it, so header, stage and strip
+    // center on the real width instead of huddling at the
+    // widest child's measure on the left.
     let mut root = div()
-        .size_full()
+        .w_full()
+        .h_full()
+        .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .bg(colors.modal_backdrop.gpui())
@@ -3179,8 +3255,12 @@ pub fn render_viewer<T: 'static>(
         if !item.caption.is_empty() && !item.view_once {
             root = root.child(
                 div()
+                    .w_full()
+                    .flex_none()
                     .px(px(theme.spacing.s6))
                     .py(px(theme.spacing.s2))
+                    .flex()
+                    .justify_center()
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .child(item.caption.clone()),
@@ -3200,17 +3280,21 @@ fn viewer_header<T: 'static>(
     let theme = props.theme;
     let item = props.item;
     let id = item.id;
-    let star = if item.starred { "\u{2605}" } else { "\u{2606}" };
+    let ink = theme.colors.popup;
     div()
+        .w_full()
+        .flex_none()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s3))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
-        .child(icon_button(
+        .child(icon_button_icon(
             theme,
             "media-viewer-close",
-            "\u{2715}",
+            Icon::X,
+            false,
+            ink,
             "Close",
             MediaAction::ViewerClose,
             cx,
@@ -3236,20 +3320,24 @@ fn viewer_header<T: 'static>(
                     props.strip.len()
                 ))),
         )
-        .child(icon_button(
+        .child(icon_button_icon(
             theme,
             "media-viewer-star",
-            star,
+            Icon::Star,
+            item.starred,
+            ink,
             "Star",
             MediaAction::Item { id, action: ItemAction::ToggleStar },
             cx,
             on_action,
         ))
         .when(!item.view_once, |header| {
-            header.child(icon_button(
+            header.child(icon_button_icon(
                 theme,
                 "media-viewer-download",
-                "\u{2193}",
+                Icon::Download,
+                false,
+                ink,
                 "Download",
                 MediaAction::Item { id, action: ItemAction::Download },
                 cx,
@@ -3257,25 +3345,40 @@ fn viewer_header<T: 'static>(
             ))
         })
         .when(!item.view_once && !props.in_channel, |header| {
-            header.child(icon_button(
+            header.child(icon_button_icon(
                 theme,
                 "media-viewer-forward",
-                "\u{21aa}",
+                Icon::Forward,
+                false,
+                ink,
                 "Forward",
                 MediaAction::Item { id, action: ItemAction::Forward },
                 cx,
                 on_action,
             ))
         })
-        .child(icon_button(
+        .child(icon_button_icon(
             theme,
             "media-viewer-fullscreen",
-            "\u{26f6}",
+            Icon::Fullscreen,
+            false,
+            ink,
             "Fullscreen",
             MediaAction::ViewerToggleFullscreen,
             cx,
             on_action,
         ))
+}
+
+/// The stage measure for a viewer `width` wide: 86 percent
+/// of the surface, floored so a narrow window still stages
+/// a usable photo, height at the settled 0.72 ratio. The
+/// placeholder and the contain image share this measure, so
+/// centering holds with or without pixels.
+fn viewer_stage_size(width: f32) -> (f32, f32) {
+    let stage_w = (width * 0.86).max(240.0);
+    let stage_h = (stage_w * 0.72).max(200.0);
+    (stage_w, stage_h)
 }
 
 fn viewer_stage<T: 'static>(
@@ -3287,10 +3390,9 @@ fn viewer_stage<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     let item = props.item;
-    let stage_w = (props.width * 0.86).max(240.0);
-    let stage_h = (stage_w * 0.72).max(200.0);
+    let (stage_w, stage_h) = viewer_stage_size(props.width);
     let media: AnyElement = if item.view_once {
-        tile_placeholder(theme, "\u{26bf}", "View once media opens in the chat.", stage_h)
+        stage_placeholder(theme, Icon::LooksOne, "View once media opens in the chat.", stage_w, stage_h)
             .into_any_element()
     } else {
         match (item.load, item.viewer_source()) {
@@ -3299,25 +3401,28 @@ fn viewer_stage<T: 'static>(
                 sized_image(theme, source, stage_w * zoom, stage_h * zoom, ObjectFit::Contain)
             }
             (LoadState::Loading, _) => {
-                tile_placeholder(theme, "\u{25a3}", "Loading", stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h).into_any_element()
             }
             (LoadState::Failed, _) => {
                 let label = match item.kind {
                     MediaKind::Video { .. } => "This video could not be loaded.",
                     _ => "This photo could not be loaded.",
                 };
-                tile_placeholder(theme, "\u{2298}", label, stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Block, label, stage_w, stage_h).into_any_element()
             }
             (LoadState::NotDownloaded, _) => {
-                tile_placeholder(theme, "\u{2193}", "Download to view", stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Download, "Download to view", stage_w, stage_h)
+                    .into_any_element()
             }
             (LoadState::Ready, None) => {
-                tile_placeholder(theme, "\u{25a3}", item.kind.label(), stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Image, item.kind.label(), stage_w, stage_h)
+                    .into_any_element()
             }
         }
     };
     let mut stage = div()
         .id("media-viewer-stage")
+        .w_full()
         .flex_1()
         .relative()
         .flex()
@@ -3348,28 +3453,34 @@ fn viewer_stage<T: 'static>(
                 .bottom(px(theme.spacing.s4))
                 .flex()
                 .gap(px(theme.spacing.s1))
-                .child(icon_button(
+                .child(icon_button_icon(
                     theme,
                     "media-viewer-zoom-out",
-                    "\u{2212}",
+                    Icon::Minus,
+                    false,
+                    theme.colors.popup,
                     "Zoom out",
                     MediaAction::ViewerZoomOut,
                     cx,
                     on_action,
                 ))
-                .child(icon_button(
+                .child(icon_button_icon(
                     theme,
                     "media-viewer-zoom-reset",
-                    "\u{25ce}",
+                    Icon::FullscreenExit,
+                    false,
+                    theme.colors.popup,
                     "Reset zoom",
                     MediaAction::ViewerZoomReset,
                     cx,
                     on_action,
                 ))
-                .child(icon_button(
+                .child(icon_button_icon(
                     theme,
                     "media-viewer-zoom-in",
-                    "\u{ff0b}",
+                    Icon::Plus,
+                    false,
+                    theme.colors.popup,
                     "Zoom in",
                     MediaAction::ViewerZoomIn,
                     cx,
@@ -3396,10 +3507,12 @@ fn viewer_arrow<T: 'static>(
         .items_center()
         .justify_center()
         .bg(theme.colors.modal_backdrop.gpui())
-        .text_color(theme.colors.popup.gpui())
-        .text_size(px(theme.type_scale.headline1))
         .cursor_pointer()
-        .child(if previous { "\u{2039}" } else { "\u{203a}" })
+        .child(icons::element_resting(
+            if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
+            icons::SIZE_LARGE,
+            theme.colors.popup,
+        ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(
                 this,
@@ -3520,7 +3633,7 @@ fn viewer_strip<T: 'static>(
                 Some(source) if !entry.view_once => {
                     sized_image(theme, source, thumb, thumb, ObjectFit::Cover)
                 }
-                _ => tile_placeholder(theme, "\u{25a3}", "", thumb).into_any_element(),
+                _ => stage_placeholder(theme, Icon::Image, "", thumb, thumb).into_any_element(),
             };
             let id = entry.id;
             div()
@@ -3538,10 +3651,16 @@ fn viewer_strip<T: 'static>(
                 .into_any_element()
         })
         .collect();
+    // Centered under the stage like the native strip; a
+    // strip wider than the surface clips symmetrically
+    // instead of running off the right edge.
     div()
+        .w_full()
+        .flex_none()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .flex()
+        .justify_center()
         .gap(px(GRID_GAP))
         .overflow_hidden()
         .children(cells)
@@ -5279,6 +5398,17 @@ mod tests {
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
         assert_eq!(grid_columns(f32::NAN), 3);
         assert!(grid_cell(376.0, 3) > 120.0);
+    }
+
+    #[test]
+    fn viewer_stage_spans_the_surface_measure() {
+        // The 1000 pt critic surface: the stage stands at
+        // 860 wide, not the old square placeholder's 619.
+        let (w, h) = viewer_stage_size(1000.0);
+        assert!((w - 860.0).abs() < 0.01);
+        assert!((h - 619.2).abs() < 0.01);
+        // Narrow windows keep the floors.
+        assert_eq!(viewer_stage_size(200.0), (240.0, 200.0));
     }
 
     #[test]
