@@ -7423,7 +7423,15 @@ impl Shell {
                         .and_then(|viewer| run.get(viewer.index.min(run.len().saturating_sub(1))))
                         .map(|item| item.view_seconds())
                         .unwrap_or(status::VIEW_SECONDS);
-                    let tick = shell.status_state.tick_viewer(0.1, run.len(), seconds);
+                    // The forward picker stands over the
+                    // viewer from its menu row: the run
+                    // holds while the picker does, the menu
+                    // pause rule carried over.
+                    let tick = if shell.media_overlay == Some(MediaOverlay::Forward) {
+                        status::ViewerTick::Playing
+                    } else {
+                        shell.status_state.tick_viewer(0.1, run.len(), seconds)
+                    };
                     if matches!(tick, status::ViewerTick::Advanced(_)) {
                         shell.sync_status_shown();
                     }
@@ -7741,6 +7749,38 @@ impl Shell {
                             self.toast(ToastKind::Info, error.to_string(), None, cx);
                         }
                     }
+                }
+            }
+            StatusAction::Forward { id } => match id.parse::<u32>() {
+                Ok(raw) => {
+                    self.forward_state = media::ForwardState::new_status(StatusId(raw));
+                    self.media_overlay = Some(MediaOverlay::Forward);
+                    self.focus_return = self.focus_stop.clone();
+                    self.focus_stop = Some("media-forward".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
+                    cx.notify();
+                }
+                Err(_) => {
+                    self.toast(
+                        ToastKind::Info,
+                        "That status is no longer available.".to_owned(),
+                        None,
+                        cx,
+                    );
+                }
+            },
+            StatusAction::Download { id } => {
+                let result = id
+                    .parse::<u32>()
+                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .and_then(|raw| {
+                        self.backend.download_status_media(StatusId(raw)).map_err(|e| e.to_string())
+                    });
+                match result {
+                    Ok(()) => {
+                        self.toast(ToastKind::Info, "Downloading\u{2026}".to_owned(), None, cx);
+                    }
+                    Err(message) => self.toast(ToastKind::Info, message, None, cx),
                 }
             }
             _ => self.unavailable("Status action", cx),
@@ -11322,11 +11362,19 @@ impl Shell {
             return;
         }
         let messages = self.forward_state.messages.clone();
+        let status = self.forward_state.status;
         let targets = self.forward_state.picked.clone();
         let mut failure: Option<String> = None;
         for message in &messages {
             for target in &targets {
                 if let Err(error) = self.backend.forward_message(MessageId(message.0), *target) {
+                    failure = Some(error.to_string());
+                }
+            }
+        }
+        if let Some(status) = status {
+            for target in &targets {
+                if let Err(error) = self.backend.forward_status(status, *target) {
                     failure = Some(error.to_string());
                 }
             }

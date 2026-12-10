@@ -3183,3 +3183,66 @@ Main and staging are never touched. PR #624 stays draft.
   or custom theme scene, so no before and after
   pair stands for them), a picked photo across a
   real relaunch, and GPU-window compositing.
+- Batch 22 status wire lane (branch
+  `feat/gpui-status22-wire`, base `2ddc8b4`): the
+  status viewer menu carries forward and download
+  beside mute or delete. Both ride the ordinary wire
+  commands addressed to the broadcast
+  (`ForwardMessage`, `DownloadMedia`), which the
+  backend serves from the session protocol cache a
+  received status enters before its feed branch, so
+  a status received this session forwards and saves
+  for real, dispatch only with no optimistic copy,
+  the forward landing from its own upsert and the
+  save answering `MediaSaved` or the backend's
+  failure words. A history-synced status the cache
+  never held answers that same honest refusal: the
+  download contract carries no photo or video
+  re-download reference the way the display fetches
+  do, so nothing is fabricated for it. Forward
+  opens the standing forward picker over the one
+  status (the viewer run holds while the picker
+  stands, the menu pause rule carried over);
+  download stands on photo and video rows only and
+  a text or voice status refuses before dispatch.
+  The demo backend files the forwarded copy locally
+  and refuses the save in the session wording, its
+  message download's rule. Still honestly
+  unavailable, each for a named contract gap: status
+  archive (no archive command, field or store for a
+  status anywhere in the backend), status mentions
+  (`LiveStatus` carries no mention set and the post
+  commands take none; the status-mention notify
+  payload is a separate message kind with no send
+  path in the backend), and video playback on the
+  viewer stage (the poster paints; the egui decoder
+  is its MP4 demuxer and OpenH264 session living
+  crate-private in the app crate with the Symphonia
+  AAC half, this crate carries neither dependency,
+  and the live routing discards the fetched video
+  path and bytes today, so playback waits on
+  extracting that stack for both shells rather than
+  a faked player). Gate on the lane box
+  (folk-upstash-status22, noted-dassie-85286,
+  created for this lane, cloned at `2ddc8b4`, patch
+  gzip sha256 verified identical local and box
+  before applying, every changed file sha256
+  identical local and box after formatting, the
+  fontconfig, xcb, xkbcommon, wayland, ssl, alsa,
+  opus, cmake and dbus dev packages installed on
+  the box): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 537 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), one of
+  them new for the demo forward and download
+  refusals beside the extended live dispatch,
+  picker and viewer-menu tests. Still UNVERIFIED:
+  every new live wire path against a real linked
+  account (no QR scan in this lane), a forward or
+  save of a history-synced status settling through
+  the backend refusal on a real session, the viewer
+  menu rows and picker-over-viewer in a real GPU
+  window (no headless harness scene paints the open
+  viewer menu, so no before and after shot stands),
+  and GPU-window compositing.

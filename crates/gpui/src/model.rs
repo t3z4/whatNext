@@ -1865,6 +1865,33 @@ impl DemoModel {
         Some(id)
     }
 
+    /// Files a forwarded copy of one status update into
+    /// another chat, the demo half of the status forward:
+    /// the words and the paintable bytes carry over under
+    /// the message kind the chat surface paints them as (a
+    /// video status lands as its poster image, the only
+    /// video shape this model carries), mine and sent. A
+    /// payload the viewer cannot present refuses, the same
+    /// gate the viewer menu paints.
+    pub fn forward_status_to(&mut self, id: StatusId, target: ChatId) -> Option<MessageId> {
+        self.chat(target)?;
+        let status =
+            self.statuses.iter().chain(&self.own_statuses).find(|status| status.id == id)?;
+        let (kind, secs) = match status.kind {
+            StatusKind::Text { .. } => (MessageKind::Text, 0),
+            StatusKind::Photo | StatusKind::Video { .. } => (MessageKind::Image, 0),
+            StatusKind::Voice { seconds } => (MessageKind::Voice, seconds),
+            StatusKind::Other(_) => return None,
+        };
+        let body = status.caption.clone();
+        let bytes = status.media_bytes.clone().or_else(|| status.thumbnail.clone());
+        let id = self.send_typed_to(target, kind, &body, bytes, false)?;
+        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+            copy.voice_secs = secs;
+        }
+        Some(id)
+    }
+
     /// Appends an incoming message. Unread grows unless the chat is open;
     /// an archived chat stays archived only when the user asked to keep
     /// chats archived in settings.

@@ -39,6 +39,7 @@
 //! | status reply | wire `SendText` to the author's direct chat quoting the status under the broadcast (`QuotedRef.remote_jid`), minted id and `Sending` echo in that chat |
 //! | status viewers / tallies | broadcast `Receipt` read names a viewer of an own status, read-self marks the feed seen; other actors' `ReactionUpdate` on the broadcast feeds the own tally |
 //! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
+//! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address, dispatch only; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
@@ -1814,6 +1815,39 @@ pub trait BackendPort {
     /// no-op is its whole answer.
     fn fetch_status_media(&mut self, _id: StatusId, _retry: bool) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Forwards one status update to another chat. The
+    /// live adapter dispatches the wire `ForwardMessage`
+    /// from the broadcast address, where the session's
+    /// protocol cache holds every status received this
+    /// session; a status that arrived by history sync is
+    /// not in that cache, so the backend answers its own
+    /// session-only refusal as an
+    /// [`BackendEvent::ActionFailed`] notice, never a
+    /// fabricated copy. No optimistic copy files here
+    /// either: the forward lands from its own upsert, the
+    /// message forward's rule. The demo backend files the
+    /// copy at once. The default refuses.
+    fn forward_status(&mut self, _id: StatusId, _to: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("forward status"))
+    }
+
+    /// Downloads one photo or video status update to the
+    /// downloads folder: wire `DownloadMedia` addressed
+    /// to the broadcast, answered by
+    /// [`BackendEvent::MediaSaved`] or an
+    /// [`BackendEvent::ActionFailed`] notice in the
+    /// backend's words (a history-synced status the
+    /// session cache never held fails there, since the
+    /// download contract carries no photo or video
+    /// re-download reference the way the display fetches
+    /// do). A text or voice status refuses before any
+    /// dispatch. The demo backend holds no media file to
+    /// save and refuses in the session wording, like its
+    /// message download. The default refuses.
+    fn download_status_media(&mut self, _id: StatusId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("download status"))
     }
 
     fn channels(&self) -> Vec<Channel>;
@@ -4098,6 +4132,42 @@ impl BackendPort for DemoBackend {
             muted,
         });
         Ok(())
+    }
+
+    fn forward_status(&mut self, id: StatusId, to: ChatId) -> BackendResult<()> {
+        let known = self
+            .model
+            .statuses()
+            .into_iter()
+            .chain(self.model.own_statuses())
+            .any(|status| status.id == id);
+        if !known {
+            return Err(BackendError::UnknownStatus(id));
+        }
+        self.require_chat(to)?;
+        let copy = self
+            .model
+            .forward_status_to(id, to)
+            .ok_or(BackendError::Invalid("That status cannot be forwarded."))?;
+        self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
+        self.push_chat_upsert(to);
+        Ok(())
+    }
+
+    fn download_status_media(&mut self, id: StatusId) -> BackendResult<()> {
+        let status = self
+            .model
+            .statuses()
+            .into_iter()
+            .chain(self.model.own_statuses())
+            .find(|status| status.id == id)
+            .ok_or(BackendError::UnknownStatus(id))?;
+        if !matches!(status.kind, StatusKind::Photo | StatusKind::Video { .. }) {
+            return Err(BackendError::Invalid("That status has no photo or video to save."));
+        }
+        // The demo session holds no media file to save,
+        // the egui demo download's own refusal.
+        Err(BackendError::Invalid("That media is not available in this session."))
     }
 
     fn channels(&self) -> Vec<Channel> {
@@ -6399,6 +6469,55 @@ mod tests {
         assert_eq!(
             backend.reply_to_status(StatusId(5), "halo"),
             Err(BackendError::UnknownStatus(StatusId(5)))
+        );
+    }
+
+    #[test]
+    fn demo_status_forward_files_a_copy_and_download_refuses() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // A feed text status forwards into a picked chat
+        // as my sent copy carrying its words.
+        backend.forward_status(StatusId(1), ChatId(2)).unwrap();
+        let landed = backend.messages(ChatId(2)).unwrap();
+        assert_eq!(landed.last().unwrap().body, "Studio light, no filter");
+        assert!(backend
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, BackendEvent::MessageSent { chat_id: ChatId(2), .. })));
+        // My own status forwards the same way; unknown
+        // status and unknown chat refuse.
+        backend.forward_status(StatusId(5), ChatId(2)).unwrap();
+        assert_eq!(
+            backend.forward_status(StatusId(99), ChatId(2)),
+            Err(BackendError::UnknownStatus(StatusId(99)))
+        );
+        assert!(backend.forward_status(StatusId(1), ChatId(99)).is_err());
+        backend.drain_events();
+        // A text status has nothing to save; a posted
+        // photo status reaches the demo session refusal.
+        assert_eq!(
+            backend.download_status_media(StatusId(1)),
+            Err(BackendError::Invalid("That status has no photo or video to save."))
+        );
+        backend
+            .post_media_status(&OutgoingStatusMedia {
+                video: false,
+                data: vec![0xff, 0xd8, 0xff, 1],
+                mime: "image/jpeg".to_owned(),
+                caption: "Foto".to_owned(),
+                thumbnail: Vec::new(),
+                seconds: 0,
+            })
+            .unwrap();
+        let posted = backend.own_statuses()[0].id;
+        assert_eq!(
+            backend.download_status_media(posted),
+            Err(BackendError::Invalid("That media is not available in this session."))
+        );
+        assert_eq!(
+            backend.download_status_media(StatusId(99)),
+            Err(BackendError::UnknownStatus(StatusId(99)))
         );
     }
 

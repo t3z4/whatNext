@@ -87,9 +87,14 @@
 //! the empty text, a failed photo says so and its stage tap
 //! retries, and a status kind the viewer cannot present
 //! reads as its typed kind label, never a fabricated
-//! player. Nothing here invents a forward or share action:
-//! the backend has no such command, so the viewer menu
-//! carries mute or delete alone, like the egui viewer.
+//! player. The viewer menu carries the rows a backend
+//! path exists for: forward (the caller's forward picker
+//! over the broadcast-addressed wire command), download
+//! on a photo or video, and mute or delete by run. No
+//! archive or mention row stands: the backend contract
+//! carries no status archive and no mention set on a
+//! status or its post commands, so neither is invented
+//! here.
 //!
 //! Theme, icons, i18n and a11y ride the shared facades:
 //! every color is a [`Theme`] token except the measured
@@ -129,8 +134,12 @@
 //! ring needs the canvas path port; [`ring_segments`] pins
 //! the arc geometry for that port and the row's a11y label
 //! carries the counts meanwhile. Video statuses paint the
-//! caller's poster with a play disc; the moving picture is
-//! the shell's video stage, as in egui.
+//! caller's poster with a play disc: the moving picture
+//! needs the egui app's decoder (its MP4 demuxer and
+//! OpenH264 session live crate-private in the app crate,
+//! and this crate carries neither dependency), so no
+//! player is faked on the stage until that stack is
+//! extracted for both shells.
 
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
@@ -345,6 +354,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.video", "Video"),
     ("updates.viewer_menu", "More options"),
     ("updates.voice", "Voice message"),
+    ("viewer.download", "Download"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, same
@@ -409,6 +419,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.video", "Video"),
     ("updates.viewer_menu", "Opsi lainnya"),
     ("updates.voice", "Voice message"),
+    ("viewer.download", "Unduh"),
 ];
 
 // ----------------------------------------------------------------
@@ -1208,6 +1219,21 @@ pub enum StatusAction {
         /// Shown item id.
         id: String,
     },
+    /// Viewer menu: forward the shown status. The caller
+    /// opens its forward picker over the item; the menu
+    /// closes here and the viewer keeps standing behind
+    /// the picker.
+    Forward {
+        /// Shown item id.
+        id: String,
+    },
+    /// Viewer menu: download the shown photo or video
+    /// status. The caller dispatches the save; its
+    /// answer lands as the caller's notice.
+    Download {
+        /// Shown item id.
+        id: String,
+    },
     /// Delete confirm's destructive button. The caller
     /// revokes; settle through
     /// [`StatusState::note_delete_settled`].
@@ -1841,6 +1867,12 @@ impl StatusState {
                 }
                 self.delete_confirm = Some(id.clone());
                 true
+            }
+            StatusAction::Forward { .. } | StatusAction::Download { .. } => {
+                if let Some(viewer) = &mut self.viewer {
+                    viewer.menu_open = false;
+                }
+                false
             }
             StatusAction::ConfirmDelete { .. } => {
                 let Some(viewer) = &mut self.viewer else {
@@ -4185,9 +4217,10 @@ fn viewer_header<T: 'static>(
         ))
 }
 
-/// The kebab menu: mute or unmute the author on a feed
-/// run, delete the status on my own run. No forward or
-/// share: the backend has no such command.
+/// The kebab menu: forward on a presentable kind,
+/// download on a photo or video, then mute or unmute
+/// the author on a feed run or delete the status on my
+/// own run, the rows a backend path exists for.
 fn viewer_menu<T: 'static>(
     props: &StatusProps<'_>,
     item: &StatusItem,
@@ -4196,6 +4229,37 @@ fn viewer_menu<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let mine = props.state.viewer.as_ref().is_some_and(|viewer| viewer.mine);
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if !matches!(item.kind, StatusKind::Other { .. }) {
+        rows.push(
+            menu_row(
+                theme,
+                "status-viewer-forward",
+                Some(Icon::Forward),
+                s("menu.forward", props.locale).to_owned(),
+                false,
+                StatusAction::Forward { id: item.id.clone() },
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+    }
+    if matches!(item.kind, StatusKind::Photo { .. } | StatusKind::Video { .. }) {
+        rows.push(
+            menu_row(
+                theme,
+                "status-viewer-download",
+                Some(Icon::Download),
+                s("viewer.download", props.locale).to_owned(),
+                false,
+                StatusAction::Download { id: item.id.clone() },
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+    }
     let row = if mine {
         menu_row(
             theme,
@@ -4219,7 +4283,8 @@ fn viewer_menu<T: 'static>(
             on_action,
         )
     };
-    menu_surface(theme, "status-viewer-menu", vec![row.into_any_element()], cx, on_action)
+    rows.push(row.into_any_element());
+    menu_surface(theme, "status-viewer-menu", rows, cx, on_action)
 }
 
 /// The stage itself, per kind, with the invisible tap
@@ -5772,6 +5837,20 @@ mod tests {
         assert!(state.muted_expanded);
         assert!(!state.apply(&StatusAction::RetryFeed, Locale::En));
         assert!(!state.apply(&StatusAction::CreateMedia, Locale::En));
+        // Viewer menu rows close the menu here and hand
+        // the backend half back: forward opens the
+        // caller's picker, download dispatches its save.
+        assert!(!state.apply(
+            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            Locale::En
+        ));
+        assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
+        assert!(state.viewer.as_ref().is_some_and(|viewer| viewer.menu_open));
+        assert!(!state.apply(&StatusAction::Forward { id: "1".to_owned() }, Locale::En));
+        assert!(state.viewer.as_ref().is_some_and(|viewer| !viewer.menu_open));
+        assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
+        assert!(!state.apply(&StatusAction::Download { id: "1".to_owned() }, Locale::En));
+        assert!(state.viewer.as_ref().is_some_and(|viewer| !viewer.menu_open));
     }
 
     #[test]

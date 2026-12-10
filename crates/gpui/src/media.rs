@@ -57,7 +57,7 @@ use gpui::{
 };
 
 use crate::icons::{self, Icon};
-use crate::model::{ChatId, Message};
+use crate::model::{ChatId, Message, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
@@ -1843,15 +1843,19 @@ impl std::fmt::Debug for ForwardTarget {
     }
 }
 
-/// Forward picker state: the messages being forwarded,
-/// the search query and the picked destinations in pick
-/// order. A row tap toggles the pick; only Send
-/// forwards, to every picked chat at once, the native
-/// modal's rule.
+/// Forward picker state: the messages being forwarded
+/// (or the one status update, when the status viewer
+/// opened the picker), the search query and the picked
+/// destinations in pick order. A row tap toggles the
+/// pick; only Send forwards, to every picked chat at
+/// once, the native modal's rule.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ForwardState {
     /// Messages to forward, in selection order.
     pub messages: Vec<MediaId>,
+    /// The status update to forward, when the picker
+    /// stands over one instead of messages.
+    pub status: Option<StatusId>,
     /// Search query over destination names.
     pub query: String,
     /// Picked destination chats, in pick order.
@@ -1863,7 +1867,19 @@ impl ForwardState {
     /// search from any earlier forward are dropped.
     #[must_use]
     pub fn new(messages: Vec<MediaId>) -> Self {
-        Self { messages, query: String::new(), picked: Vec::new() }
+        Self { messages, status: None, query: String::new(), picked: Vec::new() }
+    }
+
+    /// A fresh picker over one status update, the status
+    /// viewer's forward row.
+    #[must_use]
+    pub fn new_status(status: StatusId) -> Self {
+        Self {
+            messages: Vec::new(),
+            status: Some(status),
+            query: String::new(),
+            picked: Vec::new(),
+        }
     }
 
     /// Toggle one destination. `false` when the pick
@@ -1895,7 +1911,7 @@ impl ForwardState {
     /// Whether the send button may fire.
     #[must_use]
     pub fn can_send(&self) -> bool {
-        !self.messages.is_empty() && !self.picked.is_empty()
+        (!self.messages.is_empty() || self.status.is_some()) && !self.picked.is_empty()
     }
 }
 
@@ -6022,6 +6038,12 @@ mod tests {
         let visible = state.visible(&targets);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].name, "Alya");
+        // A status picker sends on picks alone, no
+        // messages standing behind it.
+        let mut status = ForwardState::new_status(StatusId(7));
+        assert!(!status.can_send());
+        assert!(status.toggle(ChatId(1)));
+        assert!(status.can_send());
     }
 
     fn item(id: u64, kind: MediaKind) -> MediaItem {
