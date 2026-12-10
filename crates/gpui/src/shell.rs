@@ -1324,7 +1324,12 @@ impl Shell {
         }
         // Focus lands on the destination's own nav stop, so
         // Tab continues from where the user just navigated.
-        self.focus_stop = nav_id(destination).map(str::to_owned);
+        // Settings has no rail stop, so its panel stop takes
+        // the landing instead.
+        self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
+            (destination == Destination::Surface(Surface::Settings))
+                .then(|| "settings-panel".to_owned())
+        });
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
