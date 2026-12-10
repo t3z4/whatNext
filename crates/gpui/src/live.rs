@@ -108,7 +108,7 @@ pub fn store_search(store: Arc<store::Store>) -> ArchiveSearch {
 // ---------------------------------------------------------------------------
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender as CommandSender};
 use std::sync::{Mutex, MutexGuard};
 
 use backend::{
@@ -292,7 +292,7 @@ impl Ids {
 /// channel/community list fetches); everything else goes through
 /// the port.
 pub struct LiveBackend {
-    commands: Sender<WireCommand>,
+    commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
     pending: Vec<PortEvent>,
     connected: bool,
