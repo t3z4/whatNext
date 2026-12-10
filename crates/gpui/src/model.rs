@@ -822,6 +822,16 @@ pub struct Settings {
     pub keep_chats_archived: bool,
     pub read_receipts: bool,
     pub last_seen_privacy: Privacy,
+    /// Unix seconds of the last completed update check,
+    /// 0 when none completed yet. Local preference: the
+    /// live adapter persists it in the slot settings
+    /// document under the egui `update_last_check` key,
+    /// stamped only on a completed check so a failure
+    /// never suppresses the next daily auto-check.
+    pub update_last_check: u64,
+    /// Whether the silent once-a-day update check runs
+    /// on launch (egui `update_auto_check`, default on).
+    pub update_auto_check: bool,
 }
 
 impl Default for Settings {
@@ -846,6 +856,8 @@ impl Default for Settings {
             keep_chats_archived: true,
             read_receipts: true,
             last_seen_privacy: Privacy::Everyone,
+            update_last_check: 0,
+            update_auto_check: true,
         }
     }
 }

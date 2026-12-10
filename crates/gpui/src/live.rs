@@ -222,7 +222,20 @@ const STATUS_BROADCAST_JID: &str = "status@broadcast";
 /// carries and nothing the wire owns.
 fn local_settings_of(
     settings: &Settings,
-) -> (crate::model::Theme, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+) -> (
+    crate::model::Theme,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    u64,
+    bool,
+) {
     (
         settings.theme,
         settings.enter_to_send,
@@ -234,6 +247,8 @@ fn local_settings_of(
         settings.notify_calls,
         settings.notification_sound,
         settings.message_preview_in_notifications,
+        settings.update_last_check,
+        settings.update_auto_check,
     )
 }
 
@@ -258,6 +273,10 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     settings.notify_calls = doc["notify_calls"].as_bool().unwrap_or(true);
     settings.notification_sound = doc["notify_sound"].as_bool().unwrap_or(true);
     settings.message_preview_in_notifications = doc["notify_preview"].as_bool().unwrap_or(false);
+    // The egui update keys: the stamp only moves on a
+    // completed check, and the opt-out defaults on.
+    settings.update_last_check = doc["update_last_check"].as_u64().unwrap_or(0);
+    settings.update_auto_check = doc["update_auto_check"].as_bool().unwrap_or(true);
 }
 
 /// Stamps the local preferences into a settings
@@ -276,6 +295,8 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["notify_calls"] = serde_json::json!(settings.notify_calls);
     doc["notify_sound"] = serde_json::json!(settings.notification_sound);
     doc["notify_preview"] = serde_json::json!(settings.message_preview_in_notifications);
+    doc["update_last_check"] = serde_json::json!(settings.update_last_check);
+    doc["update_auto_check"] = serde_json::json!(settings.update_auto_check);
 }
 
 /// How many archive hits one port search asks the store for. The
@@ -10584,7 +10605,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"future_key":7}"#,
+            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"future_key":7}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -10598,11 +10619,15 @@ mod tests {
         // Absent keys take the egui fallbacks.
         assert!(settings.notify_messages);
         assert!(settings.notifications_enabled);
+        assert_eq!(settings.update_last_check, 12345);
+        assert!(!settings.update_auto_check);
 
         let mut changed = settings;
         changed.theme = crate::model::Theme::Dark;
         changed.enter_to_send = true;
         changed.notify_groups = false;
+        changed.update_last_check = 67890;
+        changed.update_auto_check = true;
         live.update_settings(changed).unwrap();
         // Local preferences never ride the wire.
         assert!(cmd_rx.try_recv().is_err());
@@ -10612,6 +10637,8 @@ mod tests {
         assert_eq!(doc["enter_sends"], true);
         assert_eq!(doc["notify_groups"], false);
         assert_eq!(doc["keep_archived"], false);
+        assert_eq!(doc["update_last_check"], 67890);
+        assert_eq!(doc["update_auto_check"], true);
         // A newer build's key survives the merge.
         assert_eq!(doc["future_key"], 7);
 
@@ -10621,6 +10648,8 @@ mod tests {
         let fresh = fresh.with_settings_file(path);
         assert_eq!(fresh.settings().theme, crate::model::Theme::Dark);
         assert!(!fresh.settings().notify_groups);
+        assert_eq!(fresh.settings().update_last_check, 67890);
+        assert!(fresh.settings().update_auto_check);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
