@@ -54,8 +54,10 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 68 shots, the shell in both schemes on desktop
-//! and mobile plus 32 module surfaces in both schemes (chat list,
+//! report: 88 shots, the shell in both schemes on desktop
+//! and mobile, 32 module surfaces in both schemes, and the
+//! ten deep settings pages again in Indonesian in both
+//! schemes at the same 440 pt panel framing (chat list,
 //! conversation, settings root and the account, privacy,
 //! chats, notifications, storage, shortcuts, help, theme and
 //! app-lock sub-pages, status, channels,
@@ -1151,6 +1153,25 @@ mod driver {
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
         ];
+
+        /// The deep settings pages, the surfaces the
+        /// Indonesian pass repaints: root plus every
+        /// sub-page the English pass already frames.
+        const fn is_settings(self) -> bool {
+            matches!(
+                self,
+                Self::Settings
+                    | Self::SettingsAccount
+                    | Self::SettingsPrivacy
+                    | Self::SettingsChats
+                    | Self::SettingsNotifications
+                    | Self::SettingsStorage
+                    | Self::SettingsShortcuts
+                    | Self::SettingsHelp
+                    | Self::SettingsTheme
+                    | Self::SettingsAppLock
+            )
+        }
     }
 
     /// One chat row's profile photo as the image source
@@ -1264,6 +1285,7 @@ mod driver {
     struct ShotView {
         kind: ShotKind,
         theme: Theme,
+        locale: Locale,
         model: DemoModel,
         chat_list_state: ChatListState,
         rows: Rc<Vec<ConversationRow>>,
@@ -1302,6 +1324,15 @@ mod driver {
 
     impl ShotView {
         fn new(kind: ShotKind, scheme: Scheme, cx: &mut Context<Self>) -> Self {
+            Self::with_locale(kind, scheme, Locale::default(), cx)
+        }
+
+        fn with_locale(
+            kind: ShotKind,
+            scheme: Scheme,
+            locale: Locale,
+            cx: &mut Context<Self>,
+        ) -> Self {
             let model = DemoModel::demo();
             let rows = match model.visible_chats().first() {
                 Some(chat) => {
@@ -1690,6 +1721,7 @@ mod driver {
             Self {
                 kind,
                 theme: Theme::for_scheme(scheme),
+                locale,
                 model,
                 chat_list_state: ChatListState::new(),
                 rows,
@@ -2068,7 +2100,7 @@ mod driver {
                 | ShotKind::SettingsTheme
                 | ShotKind::SettingsAppLock => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
-                    props.locale = Locale::default();
+                    props.locale = self.locale;
                     props.profile_name = &self.model.settings.profile_name;
                     props.about = &self.model.settings.about;
                     props.version = Some(env!("CARGO_PKG_VERSION"));
@@ -2362,11 +2394,15 @@ mod driver {
     }
 
     /// Capture every surface at fixed sizes: the shell
-    /// (light and dark, desktop and mobile framing) plus
-    /// each module surface in light and dark. Writes one
-    /// PNG per shot into `out_dir` and returns the measured
-    /// report for each: 4 shell shots and 32 surfaces times
-    /// 2 schemes.
+    /// (light and dark, desktop and mobile framing), each
+    /// module surface in light and dark, and the ten deep
+    /// settings pages again in Indonesian at the same
+    /// framing, so the Indonesian paint stands beside its
+    /// English pair instead of resting on catalog tests
+    /// alone. Writes one PNG per shot into `out_dir` and
+    /// returns the measured report for each: 4 shell shots,
+    /// 32 surfaces times 2 schemes, and 10 Indonesian
+    /// settings pages times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -2398,6 +2434,17 @@ mod driver {
                 })?);
             }
         }
+        for (kind, slug, width) in ShotKind::ALL {
+            if !kind.is_settings() {
+                continue;
+            }
+            for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+                let name = format!("{slug}-id-{scheme_slug}-desktop");
+                reports.push(capture_one(out_dir, &name, width, 900.0, move |_, cx| {
+                    cx.new(|cx| ShotView::with_locale(kind, scheme, Locale::Id, cx))
+                })?);
+            }
+        }
         Ok(reports)
     }
 }
@@ -2421,7 +2468,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 68);
+        assert_eq!(reports.len(), 88);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -2430,6 +2477,47 @@ mod capture_tests {
             assert!(report.scene.quads > 0, "no quads: {}", report.summary());
             assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
             assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+        // Every Indonesian settings shot must paint
+        // different pixels from its English pair at the
+        // same framing: identical bytes would mean the
+        // locale never reached the paint and the English
+        // fallback stood in its place.
+        let by_name = |name: &str| {
+            reports
+                .iter()
+                .find(|report| report.name == name)
+                .unwrap_or_else(|| panic!("missing shot {name}"))
+        };
+        for slug in [
+            "settings",
+            "settings-account",
+            "settings-privacy",
+            "settings-chats",
+            "settings-notifications",
+            "settings-storage",
+            "settings-shortcuts",
+            "settings-help",
+            "settings-theme",
+            "settings-app-lock",
+        ] {
+            for scheme in ["light", "dark"] {
+                let english = by_name(&format!("{slug}-{scheme}-desktop"));
+                let indonesian = by_name(&format!("{slug}-id-{scheme}-desktop"));
+                assert_eq!(
+                    (english.pixels.width, english.pixels.height),
+                    (indonesian.pixels.width, indonesian.pixels.height),
+                    "{slug} id framing drifted from its english pair"
+                );
+                assert_ne!(
+                    english.file_bytes, indonesian.file_bytes,
+                    "{slug} id shot painted identical bytes to english"
+                );
+                assert_ne!(
+                    english.pixels.mean_rgb, indonesian.pixels.mean_rgb,
+                    "{slug} id shot painted identical pixels to english"
+                );
+            }
         }
         std::fs::write(out_dir.join("shots-report.txt"), lines.join("\n") + "\n")
             .expect("write shots report");
