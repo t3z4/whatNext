@@ -1,0 +1,40 @@
+//! whatNext GPUI application library.
+//!
+//! The native WhatsApp interface rewritten on GPUI, surface by
+//! surface, behind the same backend and store contracts as the egui
+//! app. The binary in `main.rs` is a thin entry point over this
+//! library so every surface module stays unit testable without a
+//! window. Parity state and the batch log live in `PARITY.md` at the
+//! crate root; module rules live in `ARCHITECTURE.md`.
+
+// Modules land ahead of shell wiring during the rewrite; dead code
+// warnings return once every surface is wired.
+#![allow(dead_code)]
+
+pub mod a11y;
+pub mod backend;
+pub mod business;
+pub mod calls;
+pub mod status;
+pub mod new_chat;
+pub mod communities;
+pub mod channels;
+pub mod chat_list;
+pub mod composer;
+pub mod composer_view;
+pub mod connect;
+pub mod conversation;
+pub mod harness;
+pub mod i18n;
+pub mod icons;
+pub mod info_dock;
+pub mod media;
+pub mod model;
+pub mod platform;
+pub mod primitives;
+pub mod search;
+pub mod settings_deep;
+pub mod shell;
+pub mod surfaces;
+pub mod theme;
+pub mod r#virtual;
