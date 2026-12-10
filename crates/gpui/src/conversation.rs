@@ -1182,7 +1182,7 @@ fn video_body<T: 'static>(
     if message.view_once {
         return view_once_sealed_row(theme, i18n::t("view_once.video", locale));
     }
-    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
             let fallback = theme;

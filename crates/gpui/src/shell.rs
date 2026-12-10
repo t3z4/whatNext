@@ -564,6 +564,20 @@ fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) 
     }
 }
 
+/// Retires a closing stage's held frame into the
+/// queue the next render drains with the window in
+/// hand. A stage that presented nothing, or no stage
+/// at all, retires nothing.
+fn retire_stage_frame<T>(
+    stage: Option<T>,
+    retired: &mut Vec<Arc<RenderImage>>,
+    into_frame: impl FnOnce(T) -> Option<Arc<RenderImage>>,
+) {
+    if let Some(frame) = stage.and_then(into_frame) {
+        retired.push(frame);
+    }
+}
+
 /// Whether the conversation video pump must stand: a
 /// stage already born pumps, and a shown video whose
 /// fetch is still in flight keeps a waiting pump so the
@@ -1558,6 +1572,10 @@ pub struct Shell {
     /// stepping the viewer pauses by removal, the egui
     /// viewer's close rule.
     conv_video: Option<VideoStage>,
+    /// Frames closed conversation stages retired,
+    /// evicted from the atlas on the next render,
+    /// window in hand, the status stage's rule.
+    conv_video_retired: Vec<Arc<RenderImage>>,
     /// The conversation video frame cadence.
     conv_video_timer: Option<Task<()>>,
     channels_state: ChannelsState,
@@ -1950,6 +1968,7 @@ impl Shell {
             status_timer: None,
             status_video: None,
             conv_video: None,
+            conv_video_retired: Vec::new(),
             conv_video_timer: None,
             status_video_retired: Vec::new(),
             status_video_timer: None,
@@ -2385,7 +2404,7 @@ impl Shell {
         ) {
             self.fullscreen_exit.latch();
         }
-        self.conv_video = None;
+        self.drop_conv_video();
         self.conv_video_timer = None;
         // Account overlays close with the account: the
         // bug center and the update dialog never stand
@@ -2426,7 +2445,7 @@ impl Shell {
         self.status_state = StatusState::new();
         self.status_staged = None;
         self.status_timer = None;
-        self.status_video = None;
+        self.drop_status_video();
         self.status_video_timer = None;
         self.channels_state = ChannelsState::default();
         self.channels_favorites.clear();
@@ -3664,6 +3683,8 @@ impl Shell {
             self.status_state.context_author = None;
             self.status_timer = None;
             self.status_staged = None;
+            self.drop_status_video();
+            self.status_video_timer = None;
         }
         if destination != Destination::Surface(Surface::Media) {
             // The gallery viewer belongs to Media: leaving
@@ -3673,6 +3694,8 @@ impl Shell {
             let viewer_was_open = self.gallery_state.viewer.is_some();
             self.gallery_state.close_viewer();
             self.gallery_state.menu_for = None;
+            self.drop_conv_video();
+            self.conv_video_timer = None;
             if viewer_was_open {
                 self.exit_window_fullscreen(cx);
             }
@@ -8157,11 +8180,25 @@ impl Shell {
     /// through here, never a bare assignment, so a
     /// viewed video leaves no tile behind.
     fn drop_status_video(&mut self) {
-        if let Some(stage) = self.status_video.take() {
-            if let Some(frame) = stage.into_retired_frame() {
-                self.status_video_retired.push(frame);
-            }
-        }
+        retire_stage_frame(
+            self.status_video.take(),
+            &mut self.status_video_retired,
+            VideoStage::into_retired_frame,
+        );
+    }
+
+    /// Closes the conversation video stage, retiring
+    /// its held frame for atlas eviction on the next
+    /// render. Every path that drops the stage goes
+    /// through here, never a bare assignment, so a
+    /// viewed conversation video leaves no tile
+    /// behind, the status stage's rule.
+    fn drop_conv_video(&mut self) {
+        retire_stage_frame(
+            self.conv_video.take(),
+            &mut self.conv_video_retired,
+            VideoStage::into_retired_frame,
+        );
     }
 
     /// The shown item's video stage, kept in step with
@@ -11104,7 +11141,7 @@ impl Shell {
                 // Closing drops the player: playback
                 // pauses by removal and the worker stops,
                 // and fullscreen leaves with the viewer.
-                self.conv_video = None;
+                self.drop_conv_video();
                 self.conv_video_timer = None;
                 self.exit_window_fullscreen(cx);
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
@@ -12002,7 +12039,7 @@ impl Shell {
 
     fn sync_conv_video_player(&mut self) {
         let Some(viewer) = &self.gallery_state.viewer else {
-            self.conv_video = None;
+            self.drop_conv_video();
             return;
         };
         let id = MessageId(viewer.current.0);
@@ -12015,6 +12052,9 @@ impl Shell {
             }
             message.video_source.clone().map(|source| (source, message.video_secs))
         });
+        // Stepping to another item closes the old stage
+        // first, evicting its last frame's tile.
+        self.drop_conv_video();
         self.conv_video = source.map(|(source, seconds)| {
             let source = match source {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
@@ -12082,7 +12122,7 @@ impl Shell {
             let keep = this
                 .update(cx, |shell, cx| {
                     if shell.gallery_state.viewer.is_none() {
-                        shell.conv_video = None;
+                        shell.drop_conv_video();
                         shell.conv_video_timer = None;
                         return false;
                     }
@@ -12098,7 +12138,7 @@ impl Shell {
                         return false;
                     }
                     if let Some(stage) = &mut shell.conv_video {
-                        let changed = stage.pump();
+                        let changed = stage.pump(cx);
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -13553,7 +13593,7 @@ impl Shell {
             // A viewer that just closed drops its player
             // and pump with it.
             if self.gallery_state.viewer.is_none() {
-                self.conv_video = None;
+                self.drop_conv_video();
                 self.conv_video_timer = None;
             }
         } else if self.text_target == TextTarget::ChatSearch {
@@ -16135,6 +16175,9 @@ impl Render for Shell {
         for frame in std::mem::take(&mut self.status_video_retired) {
             cx.drop_image(frame, Some(window));
         }
+        for frame in std::mem::take(&mut self.conv_video_retired) {
+            cx.drop_image(frame, Some(window));
+        }
         // The app-wide asset-cache bound drains here too,
         // window in hand and before the new tree builds:
         // entries past the egui caps that no frame painted
@@ -17028,6 +17071,27 @@ mod tests {
         assert!(!conv_video_timer_wanted(false, Some(ModelStatusFetch::Failed)));
         assert!(!conv_video_timer_wanted(false, Some(ModelStatusFetch::Idle)));
         assert!(!conv_video_timer_wanted(false, None));
+    }
+
+    #[test]
+    fn closing_a_stage_retires_its_frame_for_the_render_drain() {
+        // The conversation stage closes through the
+        // same retire queue as the status stage: a held
+        // frame waits for the render drain, a stage
+        // that presented nothing and no stage at all
+        // retire nothing, and the drain empties it.
+        let frame = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::from_raw(1, 1, vec![0, 0, 0, 255]).expect("a 1x1 frame"),
+        )]));
+        let mut retired = Vec::new();
+        retire_stage_frame(Some(frame.clone()), &mut retired, Some);
+        retire_stage_frame(None::<Arc<RenderImage>>, &mut retired, Some);
+        retire_stage_frame(Some(frame.clone()), &mut retired, |_| None);
+        assert_eq!(retired.len(), 1);
+        assert!(Arc::ptr_eq(&retired[0], &frame));
+        let drained = std::mem::take(&mut retired);
+        assert_eq!(drained.len(), 1);
+        assert!(retired.is_empty());
     }
 
     #[test]
