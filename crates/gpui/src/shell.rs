@@ -229,6 +229,18 @@ impl NavItem {
     }
 }
 
+/// The bottom-bar label for a destination. The phone shell
+/// folds Status and Channels into one Updates tab (the
+/// portrait page stacks both), so the tab says Updates even
+/// though the rail stop it shares says Status.
+fn bottom_label(item: NavItem, locale: Locale) -> &'static str {
+    if item.destination == Destination::Surface(Surface::Status) {
+        i18n::try_t("nav.updates", locale).unwrap_or("Updates")
+    } else {
+        item.label(locale)
+    }
+}
+
 const NAV_ITEMS: &[NavItem] = &[
     NavItem {
         destination: Destination::Chats,
@@ -269,30 +281,6 @@ const NAV_ITEMS: &[NavItem] = &[
         glyph: "\u{260e}",
         id: "nav-calls",
         bottom_bar: true,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Media),
-        label_key: "profile.media",
-        fallback: "Media",
-        glyph: "\u{25a3}",
-        id: "nav-media",
-        bottom_bar: false,
-    },
-    NavItem {
-        destination: Destination::Business,
-        label_key: "business.tools",
-        fallback: "Business tools",
-        glyph: "\u{25a6}",
-        id: "nav-business",
-        bottom_bar: false,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Search),
-        label_key: "profile.search",
-        fallback: "Search",
-        glyph: "\u{2315}",
-        id: "nav-search",
-        bottom_bar: false,
     },
 ];
 
@@ -910,23 +898,6 @@ impl Shell {
         cx.notify();
     }
 
-    fn toggle_scheme(&mut self, cx: &mut Context<Self>) {
-        let mut settings = self.backend.settings();
-        settings.theme = match settings.theme {
-            crate::model::Theme::Dark => crate::model::Theme::Light,
-            crate::model::Theme::Light => crate::model::Theme::Dark,
-        };
-        let _ = self.backend.update_settings(settings);
-        self.drain_backend_events();
-        self.settings_state.theme_choice = match self.scheme {
-            Scheme::Dark => ThemeChoice::Dark,
-            Scheme::Light => ThemeChoice::Light,
-        };
-        let scheme = self.scheme;
-        self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
-        cx.notify();
-    }
-
     fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         if self.open_chat.is_none() {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
@@ -994,7 +965,6 @@ impl Shell {
                 MenuItem::new(self.label("business.tools", "Business tools")),
                 MenuItem::new(self.label("profile.media", "Media, links and docs")),
                 MenuItem::separator(),
-                MenuItem::new(if self.scheme.is_dark() { "Theme: Dark" } else { "Theme: Light" }),
                 MenuItem::new(self.label("settings.panel_shortcuts", "Keyboard shortcuts")),
                 MenuItem::new(self.label("nav.settings", "Settings")),
                 MenuItem::new(self.label("connect.linked_devices", "Linked devices")),
@@ -1096,11 +1066,10 @@ impl Shell {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
             }
-            (MenuKind::ListKebab, 5) => self.toggle_scheme(cx),
-            (MenuKind::ListKebab, 6) => self.open_dialog(DialogKind::Shortcuts, cx),
-            (MenuKind::ListKebab, 7) => self.go(Destination::Surface(Surface::Settings), cx),
-            (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
-            (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
+            (MenuKind::ListKebab, 5) => self.open_dialog(DialogKind::Shortcuts, cx),
+            (MenuKind::ListKebab, 6) => self.go(Destination::Surface(Surface::Settings), cx),
+            (MenuKind::ListKebab, 7) => self.go(Destination::Connect, cx),
+            (MenuKind::ListKebab, 8) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
@@ -4327,15 +4296,6 @@ impl Shell {
             .bg(colors.bg_app.gpui())
             .children(items)
             .child(div().flex_1())
-            .child(self.rail_action(
-                theme,
-                "nav-theme",
-                if self.scheme.is_dark() { "Light theme" } else { "Dark theme" },
-                "\u{25d0}",
-                self.scheme.is_dark(),
-                cx,
-                |shell, cx| shell.toggle_scheme(cx),
-            ))
             .child(self.nav_button(
                 theme,
                 NavItem {
@@ -4419,35 +4379,6 @@ impl Shell {
             }))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn rail_action(
-        &mut self,
-        theme: Theme,
-        id: &'static str,
-        label: &'static str,
-        glyph: &'static str,
-        pressed: bool,
-        cx: &mut Context<Self>,
-        action: fn(&mut Self, &mut Context<Self>),
-    ) -> gpui::Stateful<Div> {
-        let colors = theme.colors;
-        a11y::toggle_button(label, pressed)
-            .with_accessibility_id(id)
-            .apply(div().id(id))
-            .size(px(48.0))
-            .flex_none()
-            .rounded(px(theme.radius.panel))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(20.0))
-            .cursor_pointer()
-            .hover(move |style| style.bg(colors.bg_search.gpui()))
-            .child(glyph)
-            .on_click(cx.listener(move |shell, _event, _window, cx| action(shell, cx)))
-    }
-
     /// The phone bottom bar: only the true 9:16 portrait mode
     /// paints it, in the nav-bar tokens, never the rail fill.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -4469,7 +4400,7 @@ impl Shell {
             .map(|(index, item)| {
                 let active = self.destination == item.destination;
                 let badge = self.badge(item.destination);
-                a11y::tab(item.label(self.locale), active, index + 1, size)
+                a11y::tab(bottom_label(item, self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id)
                     .apply(div().id(item.id))
                     .flex_1()
@@ -4513,7 +4444,7 @@ impl Shell {
                                 if active { colors.text_primary } else { colors.text_secondary }
                                     .gpui(),
                             )
-                            .child(item.label(self.locale)),
+                            .child(bottom_label(item, self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
                         shell.go(item.destination, cx);
@@ -5813,15 +5744,15 @@ mod tests {
         let chats = NAV_ITEMS[0];
         assert_eq!(chats.label(Locale::En), "Chats");
         assert_ne!(chats.label(Locale::Id), "Chats");
-        // A destination without a catalog key keeps its
-        // source wording instead of painting the key.
-        let business = NAV_ITEMS
-            .iter()
-            .find(|item| item.destination == Destination::Business)
-            .expect("business nav item");
-        assert_eq!(business.label(Locale::Id), "Business tools");
-        assert_eq!(nav_id(Destination::Business), Some("nav-business"));
         assert_eq!(nav_id(Destination::Connect), None);
+        // Media, business tools and global search are not rail
+        // stops in the native shell; they stay reachable from
+        // the chat-list kebab and the search shortcuts.
+        assert_eq!(nav_id(Destination::Business), None);
+        assert_eq!(nav_id(Destination::Surface(Surface::Media)), None);
+        assert_eq!(nav_id(Destination::Surface(Surface::Search)), None);
+        let rail: Vec<&str> = NAV_ITEMS.iter().map(|item| item.label(Locale::En)).collect();
+        assert_eq!(rail, ["Chats", "Status", "Channels", "Communities", "Calls"]);
     }
 
     #[test]
@@ -5892,8 +5823,10 @@ mod tests {
         let bottom: Vec<&str> = NAV_ITEMS
             .iter()
             .filter(|item| item.bottom_bar)
-            .map(|item| item.label(Locale::En))
+            .map(|item| bottom_label(*item, Locale::En))
             .collect();
-        assert_eq!(bottom, ["Chats", "Status", "Communities", "Calls"]);
+        // Plus Settings appended by the bar itself: the native
+        // five, with Status folded into Updates.
+        assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
     }
 }
