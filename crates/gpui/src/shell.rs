@@ -5364,6 +5364,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// The event draft as a submit reads it: while
+    /// editing, an untouched end date shifts with a
+    /// moved start date, the egui date-only edit rule;
+    /// creating reads the draft as typed.
+    fn event_draft_for_submit(&self) -> media::EventDraft {
+        if let Some((bound_chat, id)) = self.event_edit {
+            if self.open_chat == Some(bound_chat) {
+                if let Some(event) = self.open_message(id).and_then(|message| message.event) {
+                    if event.end_time > 0 {
+                        let (start_date, _) =
+                            crate::model::event_form_fields(event.start_wall_minutes);
+                        let (end_date, _) = crate::model::event_form_fields(event.end_wall_minutes);
+                        return self.event_draft.for_edit_submit(&start_date, &end_date);
+                    }
+                }
+            }
+        }
+        self.event_draft.clone()
+    }
+
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
         let viewport = (self.platform.window.width, self.platform.window.height);
         let rows = match kind {
@@ -12462,10 +12482,11 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::CreateEvent => {
-                if let Some(error) = self.event_draft.validation_error() {
+                let effective_draft = self.event_draft_for_submit();
+                if let Some(error) = effective_draft.validation_error() {
                     self.toast(ToastKind::Info, error, None, cx);
                 } else if let Some(chat_id) = self.open_chat {
-                    let draft = &self.event_draft;
+                    let draft = &effective_draft;
                     let start =
                         media::event_minutes(&draft.start_date, &draft.start_time).unwrap_or(0);
                     let end = if draft.end_time.trim().is_empty() {
@@ -17970,6 +17991,8 @@ impl Shell {
                     focused: self.media_focused,
                     width,
                     editing: self.event_edit.is_some(),
+                    locale: self.locale,
+                    can_submit: self.event_draft_for_submit().can_create(),
                 };
                 media::render_event(&props, cx, Self::on_media_action).into_any_element()
             }

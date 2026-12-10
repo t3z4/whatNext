@@ -5019,3 +5019,43 @@ Main and staging are never touched. PR #624 stays draft.
   answers from a real payload, secret re-registration
   for a poll archived in an earlier session, and an
   edit across the autumn fold hour.
+
+- Batch 28 poll and event critique fix (over
+  `43c901e`). Four gaps from the independent critique
+  close against the egui rules: my own ballot and
+  answer stand in `my_votes` and `my_rsvp` alone, so
+  an archive ballot table carrying my phone address
+  or LID never lists or counts me beside myself, at
+  upsert or at any later tally recompute; a bare
+  re-upsert preserves the standing tally and my own
+  answer independently, so a zero tally beside a
+  stated answer (or the reverse) erases neither; the
+  channel poll meta derives from the message standing
+  itself, preservation included, so the channel
+  surface and the conversation card state one tally,
+  and a channel vote before the update's server id
+  lands fetches the newest page and asks for a second
+  tap in the egui wording; and a date-only event edit
+  shifts an untouched end date by the start date's
+  delta before validation, the egui
+  `submit_event_edit` rule, with the create form's
+  title and submit words joining the EN and ID
+  catalogs verbatim (`event.create`,
+  `event.create_title`) beside the edit pair. Gate
+  once on the worker box (kind-vervet-54406, resumed
+  warm, patch gzip sha256 verified identical local
+  and box before applying, one compile fix inside
+  the gate phase dropping a duplicate own-address
+  helper for the standing device-suffix-aware one):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 652 gpui-app tests passed in
+  both configurations (650 at the lane head, 2 net
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests in both), and the capture run writing
+  104 PNG, every report at `missing_tiles=0`. Still
+  UNVERIFIED: the live wire against a real account
+  (no QR was scanned in this lane), a real GPU
+  window, and a voter row seeded before my identity
+  was known painting until the next tally recompute
+  scrubs it.

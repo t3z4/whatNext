@@ -5505,13 +5505,20 @@ impl LiveBackend {
         let previous_event = self.messages.get(&key).and_then(|m| m.event.clone());
         let (poll_standing, poll_ballots) = match &live.kind {
             LiveMessageKind::Poll { question, options, multiple, my_votes, correct } => {
-                let ballots = if live.poll_ballots.is_empty() {
+                // My own ballot lives in my_votes alone:
+                // an archive table that also carries my
+                // address must not list me twice or count
+                // me beside myself, the egui voter split.
+                let ballots: Vec<(String, Vec<usize>)> = if live.poll_ballots.is_empty() {
                     self.message_meta
                         .get(&key)
                         .map_or_else(Vec::new, |meta| meta.poll_ballots.clone())
                 } else {
                     live.poll_ballots.clone()
-                };
+                }
+                .into_iter()
+                .filter(|(voter, _)| !self.is_own_address(voter))
+                .collect();
                 let mut standing = PollMessage {
                     question: question.clone(),
                     options: options.clone(),
@@ -5520,12 +5527,12 @@ impl LiveBackend {
                     correct: *correct,
                     voters: Vec::new(),
                 };
-                if standing.total_votes() == 0 && standing.my_votes.is_empty() {
-                    if let Some(previous) = &previous_poll {
-                        if previous.total_votes() > 0 || !previous.my_votes.is_empty() {
-                            standing.options = previous.options.clone();
-                            standing.my_votes = previous.my_votes.clone();
-                        }
+                if let Some(previous) = &previous_poll {
+                    if standing.total_votes() == 0 && previous.total_votes() > 0 {
+                        standing.options = previous.options.clone();
+                    }
+                    if standing.my_votes.is_empty() {
+                        standing.my_votes = previous.my_votes.clone();
                     }
                 }
                 standing.voters = ballots
@@ -5552,13 +5559,16 @@ impl LiveBackend {
                 maybe,
                 not_going,
             } => {
-                let ballots = if live.event_ballots.is_empty() {
+                let ballots: Vec<(String, WireRsvp)> = if live.event_ballots.is_empty() {
                     self.message_meta
                         .get(&key)
                         .map_or_else(Vec::new, |meta| meta.event_ballots.clone())
                 } else {
                     live.event_ballots.clone()
-                };
+                }
+                .into_iter()
+                .filter(|(responder, _)| !self.is_own_address(responder))
+                .collect();
                 let mut standing = event_standing(
                     name.clone(),
                     description.clone(),
@@ -5574,21 +5584,17 @@ impl LiveBackend {
                     *maybe,
                     *not_going,
                 );
-                if standing.going + standing.maybe + standing.not_going == 0
-                    && standing.my_rsvp.is_none()
-                {
-                    if let Some(previous) = &previous_event {
-                        if previous.going + previous.maybe + previous.not_going > 0
-                            || previous.my_rsvp.is_some()
-                        {
-                            standing.my_rsvp = previous.my_rsvp;
-                            standing.my_guests = previous.my_guests;
-                            standing.going = previous.going;
-                            standing.maybe = previous.maybe;
-                            standing.not_going = previous.not_going;
-                        }
+                if let Some(previous) = &previous_event {
+                    if standing.going + standing.maybe + standing.not_going == 0
+                        && previous.going + previous.maybe + previous.not_going > 0
+                    {
+                        standing.going = previous.going;
+                        standing.maybe = previous.maybe;
+                        standing.not_going = previous.not_going;
                     }
-                } else if let Some(previous) = &previous_event {
+                    if standing.my_rsvp.is_none() {
+                        standing.my_rsvp = previous.my_rsvp;
+                    }
                     // The guest count is this client's own
                     // stepper state; no upsert states it.
                     standing.my_guests = previous.my_guests;
@@ -5683,24 +5689,25 @@ impl LiveBackend {
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
                 poster_fetch,
                 server_id: live.server_id,
-                poll: match &live.kind {
-                    LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
-                        Some(ChannelPoll {
-                            question: question.clone(),
-                            options: options
-                                .iter()
-                                .enumerate()
-                                .map(|(index, (label, votes))| ChannelPollOption {
-                                    label: label.clone(),
-                                    votes: *votes,
-                                    selected: my_votes.contains(&index),
-                                })
-                                .collect(),
-                            multiple: *multiple,
+                // The channel poll meta derives from the
+                // message standing itself, preservation
+                // included, so the channel surface and
+                // the conversation card can never state
+                // different tallies for one poll.
+                poll: message.poll.as_ref().map(|standing| ChannelPoll {
+                    question: standing.question.clone(),
+                    options: standing
+                        .options
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (label, votes))| ChannelPollOption {
+                            label: label.clone(),
+                            votes: *votes,
+                            selected: standing.my_votes.contains(&index),
                         })
-                    }
-                    _ => None,
-                },
+                        .collect(),
+                    multiple: standing.multiple,
+                }),
                 reactions: live.reactions.clone(),
                 my_reaction: live.my_reaction.clone(),
                 views: live.views_count,
@@ -5844,8 +5851,13 @@ impl LiveBackend {
         selected: &[usize],
     ) {
         let key = (chat_jid.to_owned(), message_id.to_owned());
-        let ballots =
+        // My ballot stands in my_votes alone, so an own
+        // address seeded before my identity was known
+        // never counts beside myself here either.
+        let raw_ballots: Vec<(String, Vec<usize>)> =
             self.message_meta.get(&key).map_or_else(Vec::new, |meta| meta.poll_ballots.clone());
+        let ballots: Vec<(String, Vec<usize>)> =
+            raw_ballots.iter().filter(|(voter, _)| !self.is_own_address(voter)).cloned().collect();
         let Some(message) = self.messages.get_mut(&key) else {
             return;
         };
@@ -5862,7 +5874,7 @@ impl LiveBackend {
         );
         if tally.options == poll.options
             && tally.my_votes == poll.my_votes
-            && tally.ballots == ballots
+            && tally.ballots == raw_ballots
         {
             return;
         }
@@ -5904,6 +5916,7 @@ impl LiveBackend {
             self.message_meta.get(&key).map_or_else(Vec::new, |meta| {
                 meta.event_ballots
                     .iter()
+                    .filter(|(responder, _)| !self.is_own_address(responder))
                     .map(|(responder, answer)| {
                         (responder.clone(), rsvp_to_core(rsvp_from_wire(*answer)))
                     })
@@ -5960,6 +5973,7 @@ impl LiveBackend {
             self.message_meta.get(&key).map_or_else(Vec::new, |meta| {
                 meta.event_ballots
                     .iter()
+                    .filter(|(responder, _)| !self.is_own_address(responder))
                     .map(|(responder, answer)| {
                         (responder.clone(), rsvp_to_core(rsvp_from_wire(*answer)))
                     })
@@ -8384,8 +8398,14 @@ impl BackendPort for LiveBackend {
                 match meta.and_then(|meta| meta.server_id.zip(meta.poll.clone())) {
                     Some(pair) => pair,
                     None => {
+                        // Without the update's server id
+                        // the vote cannot be keyed: fetch
+                        // the newest page and ask for a
+                        // second tap once it lands, the
+                        // egui channel loading rule.
+                        self.fetch_channel_page(&chat_jid);
                         return Err(BackendError::Invalid(
-                            "This poll is still loading. Try again in a moment.",
+                            "Loading this channel's updates. Try the vote again in a moment.",
                         ));
                     }
                 }
@@ -10052,9 +10072,10 @@ impl BackendPort for LiveBackend {
             match meta.and_then(|meta| meta.server_id.zip(meta.poll.clone())) {
                 Some(pair) => pair,
                 None => {
+                    self.fetch_channel_page(&jid);
                     return Err(BackendError::Invalid(
-                        "This poll is still loading. Try again in a moment.",
-                    ))
+                        "Loading this channel's updates. Try the vote again in a moment.",
+                    ));
                 }
             }
         };
@@ -17998,6 +18019,83 @@ mod tests {
         );
         live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
         assert!(cmd_rx.try_recv().is_err(), "no second registration");
+        live.drain_events();
+    }
+
+    #[test]
+    fn own_ballot_never_doubles_and_a_bare_reupsert_keeps_the_tally() {
+        let (mut live, _cmd_rx) = manual();
+        live.own_jid = "10000000009@s.whatsapp.net".to_owned();
+        live.own_lid = "10000000009@lid".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        // Archive tables carrying my own phone address and
+        // LID beside a peer: my ballot stands in my_votes
+        // and my_rsvp alone, never in the voter lists.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, my_votes, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 2), ("No".to_owned(), 1)];
+            *my_votes = vec![0];
+        }
+        poll.poll_ballots = vec![
+            (live.own_jid.clone(), vec![0]),
+            (live.own_lid.clone(), vec![0]),
+            (DM.to_owned(), vec![1]),
+        ];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", false);
+        if let LiveMessageKind::Event { my_rsvp, going, maybe, .. } = &mut event.kind {
+            *my_rsvp = Some(WireRsvp::Going);
+            *going = 2;
+            *maybe = 1;
+        }
+        event.event_ballots = vec![
+            (live.own_jid.clone(), WireRsvp::Going),
+            (live.own_lid.clone(), WireRsvp::Going),
+            (DM.to_owned(), WireRsvp::Maybe),
+        ];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![0]);
+        assert_eq!(standing.voters.len(), 1, "only the peer lists as a voter");
+        let key = (GROUP.to_owned(), "e1".to_owned());
+        assert_eq!(
+            live.message_meta[&key].event_ballots,
+            vec![(DM.to_owned(), WireRsvp::Maybe)],
+            "only the peer lists as a responder"
+        );
+        // A bare creation re-upsert states no tally and no
+        // own answer: the standing counts and answers keep.
+        let mut bare_poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, .. } = &mut bare_poll.kind {
+            *options = vec![("Yes".to_owned(), 0), ("No".to_owned(), 0)];
+        }
+        bare_poll.poll_ballots = Vec::new();
+        live.apply_wire_event(WireEvent::MessageUpsert(bare_poll));
+        let mut bare_event = event_message("e1", false);
+        if let LiveMessageKind::Event { going, .. } = &mut bare_event.kind {
+            *going = 0;
+        }
+        bare_event.event_ballots = Vec::new();
+        live.apply_wire_event(WireEvent::MessageUpsert(bare_event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 2), ("No".to_owned(), 1)]);
+        assert_eq!(standing.my_votes, vec![0]);
+        assert_eq!(standing.voters.len(), 1);
+        let event =
+            messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().event.clone().unwrap();
+        assert_eq!((event.going, event.maybe, event.not_going), (2, 1, 0));
+        assert_eq!(event.my_rsvp, Some(EventRsvp::Going));
+        assert_eq!(live.message_meta[&key].event_ballots, vec![(DM.to_owned(), WireRsvp::Maybe)]);
         live.drain_events();
     }
 

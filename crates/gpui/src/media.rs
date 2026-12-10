@@ -56,9 +56,9 @@ use gpui::{
     ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
-use crate::i18n::Locale;
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{ChatId, Message, StatusId};
+use crate::model::{civil_from_wall_minutes, ChatId, Message, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
@@ -2056,6 +2056,34 @@ impl EventDraft {
     pub fn can_create(&self) -> bool {
         self.validation_error().is_none()
     }
+
+    /// The draft an edit submits: moving the start date
+    /// alone moves an untouched end date by the same
+    /// delta, so the end never lands before the new
+    /// start on a date-only edit, the egui
+    /// `submit_event_edit` rule. An end date the user
+    /// touched, or no end at all, stands as typed.
+    #[must_use]
+    pub fn for_edit_submit(&self, original_start_date: &str, original_end_date: &str) -> Self {
+        let mut draft = self.clone();
+        if draft.end_time.trim().is_empty() || draft.end_date.trim() != original_end_date {
+            return draft;
+        }
+        let (Some(original), Some(moved)) = (
+            event_minutes(original_start_date, "00:00"),
+            event_minutes(&draft.start_date, "00:00"),
+        ) else {
+            return draft;
+        };
+        let delta_days = (moved - original) / 1440;
+        if delta_days != 0 {
+            if let Some(end) = event_minutes(&draft.end_date, "00:00") {
+                let (year, month, day) = civil_from_wall_minutes(end + delta_days * 1440);
+                draft.end_date = format!("{year:04}-{month:02}-{day:02}");
+            }
+        }
+        draft
+    }
 }
 
 // ----------------------------------------------------------------
@@ -2464,6 +2492,12 @@ pub struct EventProps<'a> {
     /// Editing a standing event: "Edit event" over
     /// "Save changes" instead of the create pair.
     pub editing: bool,
+    /// Locale for the title and submit words.
+    pub locale: Locale,
+    /// Whether submit may fire: the draft's own
+    /// validity, or an edit whose untouched end date
+    /// shifts with a moved start date.
+    pub can_submit: bool,
 }
 
 // ----------------------------------------------------------------
@@ -5960,7 +5994,10 @@ pub fn render_event<T: 'static>(
         .flex_col()
         .child(panel_header(
             theme,
-            if props.editing { "Edit event" } else { "Create event" },
+            i18n::t(
+                if props.editing { "event.edit_title" } else { "event.create_title" },
+                props.locale,
+            ),
             MediaAction::CloseEvent,
             cx,
             on_action,
@@ -6096,17 +6133,23 @@ pub fn render_event<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(error_line(
                     theme,
-                    if draft.can_create() { None } else { draft.validation_error() },
+                    if props.can_submit { None } else { draft.validation_error() },
                 ))
-                .child(div().flex().justify_end().child(pill_button(
-                    theme,
-                    "media-event-create",
-                    if props.editing { "Save changes" } else { "Create event" }.to_string(),
-                    draft.can_create(),
-                    MediaAction::CreateEvent,
-                    cx,
-                    on_action,
-                ))),
+                .child(
+                    div().flex().justify_end().child(pill_button(
+                        theme,
+                        "media-event-create",
+                        i18n::t(
+                            if props.editing { "event.save" } else { "event.create" },
+                            props.locale,
+                        )
+                        .to_string(),
+                        props.can_submit,
+                        MediaAction::CreateEvent,
+                        cx,
+                        on_action,
+                    )),
+                ),
         )
 }
 
@@ -6546,6 +6589,35 @@ mod tests {
         );
         assert_eq!(event_minutes("2026-13-01", "09:00"), None);
         assert_eq!(event_minutes("2026-12-10", "24:00"), None);
+        assert_eq!(event_minutes("2026-02-31", "09:00"), None);
+    }
+
+    #[test]
+    fn date_only_edit_shifts_the_untouched_end_date() {
+        let mut draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-12".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-12-10".to_string(),
+            end_time: "21:00".to_string(),
+            ..EventDraft::default()
+        };
+        // The raw draft reads end before start; the edit
+        // submit shifts the untouched end by the same
+        // two days the start moved.
+        assert!(!draft.can_create());
+        let shifted = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(shifted.end_date, "2026-12-12");
+        assert!(shifted.can_create());
+        // A touched end date stands as typed.
+        draft.end_date = "2026-12-11".to_string();
+        let touched = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(touched.end_date, "2026-12-11");
+        // No end time, no shift.
+        draft.end_date = "2026-12-10".to_string();
+        draft.end_time.clear();
+        let open = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(open.end_date, "2026-12-10");
     }
 
     #[test]
