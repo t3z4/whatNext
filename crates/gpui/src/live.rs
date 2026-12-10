@@ -200,7 +200,7 @@ use crate::backend::{
     BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
     BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
-    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
+    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup, GroupActionKind,
     EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
     PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
@@ -751,6 +751,15 @@ struct PendingChannelAction {
     edit_snapshot: Option<((String, String), String)>,
 }
 
+/// One dispatched group write awaiting its answer
+/// event, oldest first. The create names no group yet;
+/// its answering upsert carries the new one, the egui
+/// `create_pending` claim.
+struct PendingGroupAction {
+    kind: GroupActionKind,
+    chat_jid: Option<String>,
+}
+
 struct PendingCommunityAction {
     kind: CommunityActionKind,
     community_jid: Option<String>,
@@ -945,6 +954,7 @@ pub struct LiveBackend {
     group_members_requested: HashSet<String>,
     /// Dispatched community actions awaiting settlement,
     /// oldest first.
+    pending_group_actions: Vec<PendingGroupAction>,
     pending_community_actions: Vec<PendingCommunityAction>,
     /// The description of a create in flight, filed when
     /// `CommunityCreated` registers the community, the
@@ -1045,6 +1055,7 @@ impl LiveBackend {
             group_own_admin: BTreeMap::new(),
             community_details_requested: HashSet::new(),
             group_members_requested: HashSet::new(),
+            pending_group_actions: Vec::new(),
             pending_community_actions: Vec::new(),
             pending_community_create: None,
             pending_invite_preview: None,
@@ -1234,7 +1245,8 @@ impl LiveBackend {
                 // the pending adoption is dropped and the
                 // refusal spoken, so no stale start can
                 // adopt a later call.
-                let settled = self.settle_oldest_community_failure(&message);
+                let settled = self.settle_oldest_community_failure(&message)
+                    || self.settle_oldest_group_failure(&message);
                 if !settled && self.live_call.as_ref().is_some_and(|call| call.call_id.is_none()) {
                     self.live_call = None;
                     self.pending.push(PortEvent::ActionFailed(message.clone()));
@@ -1242,7 +1254,19 @@ impl LiveBackend {
                 self.last_error = Some(message);
             }
             WireEvent::ChatUpsert(chat) => {
+                // A group create settles on its answering
+                // group upsert, the egui claim: only a
+                // group row can be the created group.
+                let created_group = (chat.kind == LiveChatKind::Group
+                    && self
+                        .pending_group_actions
+                        .iter()
+                        .any(|pending| pending.kind == GroupActionKind::Create))
+                .then(|| chat.jid.clone());
                 self.upsert_chat(chat);
+                if let Some(jid) = created_group {
+                    self.settle_group(GroupActionKind::Create, Some(&jid), true, None);
+                }
                 // A join-by-link settles on the joined
                 // roster row, the contract's answer.
                 if self
@@ -3637,6 +3661,40 @@ impl LiveBackend {
             count: 30,
             before: None,
         });
+    }
+
+    /// Queues a group settlement and drops the matching
+    /// pending dispatch, when one stands. A create
+    /// matches on kind alone, its group unknown until
+    /// the answer.
+    fn settle_group(
+        &mut self,
+        kind: GroupActionKind,
+        chat_jid: Option<&str>,
+        success: bool,
+        message: Option<String>,
+    ) {
+        if let Some(at) = self.pending_group_actions.iter().position(|pending| {
+            pending.kind == kind
+                && (kind == GroupActionKind::Create
+                    || pending.chat_jid.as_deref() == chat_jid)
+        }) {
+            self.pending_group_actions.remove(at);
+        }
+        let chat_id = chat_jid.map(|jid| self.ids().chat(jid));
+        self.pending
+            .push(PortEvent::GroupActionSettled { chat_id, action: kind, success, message });
+    }
+
+    /// A generic wire `Error` settles the oldest pending
+    /// group write as failed, the community rule.
+    fn settle_oldest_group_failure(&mut self, message: &str) -> bool {
+        let Some(pending) = self.pending_group_actions.first() else {
+            return false;
+        };
+        let (kind, jid) = (pending.kind, pending.chat_jid.clone());
+        self.settle_group(kind, jid.as_deref(), false, Some(message.to_owned()));
+        true
     }
 
     fn settle_community(
@@ -6084,6 +6142,34 @@ impl BackendPort for LiveBackend {
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
+        Ok(())
+    }
+
+    fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
+        self.poll();
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(BackendError::Invalid("Group name is required."));
+        }
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        // The picks are roster direct chats; their wire
+        // addresses are the participants, never display
+        // names the backend cannot parse.
+        let mut addresses = Vec::new();
+        for id in participants {
+            let jid = self.chat_jid(*id)?;
+            if self.chats[&jid].chat.kind != ChatKind::Direct {
+                return Err(BackendError::Invalid("A participant is not a contact chat."));
+            }
+            addresses.push(jid);
+        }
+        // Dispatch only: the group stands when its
+        // answering upsert lands, the egui rule.
+        self.send(WireCommand::CreateGroup { name: name.to_owned(), participants: addresses })?;
+        self.pending_group_actions
+            .push(PendingGroupAction { kind: GroupActionKind::Create, chat_jid: None });
         Ok(())
     }
 
@@ -9654,6 +9740,79 @@ mod tests {
         assert!(live
             .drain_events()
             .contains(&PortEvent::ActionFailed("report refused".to_owned())));
+    }
+
+    #[test]
+    fn group_create_dispatches_and_settles_on_the_upsert() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        let dm_id = live.chats(ChatFilter::All, "")[0].id;
+        live.drain_events();
+        assert!(live.create_group("  ", &[dm_id]).is_err());
+        assert!(live.create_group("Baru", &[]).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.create_group("Kelas Baru", &[dm_id]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::CreateGroup { ref name, ref participants })
+                if name == "Kelas Baru" && participants == &[DM.to_owned()]
+        ));
+        // A direct-chat upsert never claims the create;
+        // the answering group upsert settles it.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_200,
+        )));
+        assert!(!live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::GroupActionSettled { .. })));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Kelas Baru",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.is_group())
+            .expect("group row")
+            .id;
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                chat_id: Some(id),
+                action: GroupActionKind::Create,
+                success: true,
+                ..
+            } if *id == group_id
+        )));
+
+        // A wire error settles a second create failed,
+        // naming no group.
+        live.create_group("Gagal", &[dm_id]).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::Error {
+            message: "Creating the group failed: refused".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                chat_id: None,
+                action: GroupActionKind::Create,
+                success: false,
+                message: Some(message),
+            } if message.contains("refused")
+        )));
     }
 
     #[test]

@@ -2291,6 +2291,32 @@ impl DemoModel {
         Some(chat_id)
     }
 
+    /// Creates a group chat from picked direct chats: the
+    /// subtitle names the participants and You, the seeded
+    /// groups' form. `None` for a blank subject or a pick
+    /// that is not a direct chat.
+    pub fn create_group(&mut self, name: &str, participants: &[ChatId]) -> Option<ChatId> {
+        let name = name.trim();
+        if name.is_empty() || participants.is_empty() {
+            return None;
+        }
+        let mut names = Vec::new();
+        for id in participants {
+            let chat = self.chat(*id)?;
+            if chat.kind != ChatKind::Direct {
+                return None;
+            }
+            names.push(chat.name.clone());
+        }
+        names.push("You".to_owned());
+        let chat_id = self.next_chat_id();
+        let at = self.tick();
+        let mut chat = Chat::new(chat_id.0, name, ChatKind::Group, &names.join(", "), at);
+        chat.last_activity = at;
+        self.chats.push(chat);
+        Some(chat_id)
+    }
+
     /// Joins a not-yet-joined subgroup: it becomes a roster
     /// group chat under the community. `false` when the
     /// group is not joinable here.

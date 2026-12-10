@@ -38,6 +38,7 @@
 //! | status media fetch | wire `FetchPhoto` / `FetchVideo` addressed to the broadcast, failed only re-asked by the retry gesture |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
+//! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
 //! | group picture | wire `SetGroupPicture` (a community create's photo rides it on the parent) |
 //! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
@@ -240,6 +241,16 @@ pub enum BackendEvent {
     ChannelActionSettled {
         channel_id: Option<ChannelId>,
         action: ChannelActionKind,
+        success: bool,
+        message: Option<String>,
+    },
+    /// A group write settled on the backend: the answer
+    /// event landed (`success`) or the wire refused it.
+    /// `chat_id` names the group the write stood on, or
+    /// the newly created one; a failed create names none.
+    GroupActionSettled {
+        chat_id: Option<ChatId>,
+        action: GroupActionKind,
         success: bool,
         message: Option<String>,
     },
@@ -594,6 +605,12 @@ pub enum ChannelActionKind {
     SetPicture,
     CreatePoll,
     EditPost,
+}
+
+/// Which group write a settlement answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupActionKind {
+    Create,
 }
 
 /// Which community action a settlement answers. The
@@ -1785,6 +1802,20 @@ pub trait BackendPort {
         _text: &str,
     ) -> BackendResult<()> {
         Err(BackendError::Unsupported("edit channel post"))
+    }
+
+    /// Creates a group with the picked direct chats as
+    /// participants. The live adapter sends the wire
+    /// `CreateGroup` with their addresses and files
+    /// nothing locally until the answering group upsert
+    /// lands, the egui create rule; the settlement
+    /// answers [`BackendEvent::GroupActionSettled`]
+    /// either way, and a picked picture rides
+    /// [`BackendPort::set_group_picture`] on the created
+    /// group from there. The demo backend files the
+    /// group at once. The default refuses.
+    fn create_group(&mut self, _name: &str, _participants: &[ChatId]) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create group"))
     }
 
     /// Sets a group's profile picture to the given JPEG
@@ -3699,6 +3730,22 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
+        if name.trim().is_empty() {
+            return Err(BackendError::Invalid("Group name is required."));
+        }
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        let id = self
+            .model
+            .create_group(name, participants)
+            .ok_or(BackendError::Invalid("A participant is not a contact chat."))?;
+        self.push_chat_upsert(id);
+        self.settle_group(Some(id), GroupActionKind::Create, true, None);
+        Ok(())
+    }
+
     fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
         let chat = self.require_chat(chat_id)?;
         if !chat.is_group() {
@@ -4238,6 +4285,16 @@ impl DemoBackend {
             success,
             message,
         });
+    }
+
+    fn settle_group(
+        &mut self,
+        chat_id: Option<ChatId>,
+        action: GroupActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        self.events.push(BackendEvent::GroupActionSettled { chat_id, action, success, message });
     }
 
     fn push_channel_update(&mut self, id: ChannelId) {
@@ -4991,6 +5048,29 @@ mod tests {
         let group = backend.chats(ChatFilter::All, "").into_iter().find(|chat| chat.id == group.id);
         assert!(group.is_some_and(|chat| chat.photo.is_some()));
         assert!(backend.set_group_picture(ChatId(1), vec![0xff, 0xd8, 0xff]).is_err());
+
+        // Group create files the group over the picked
+        // direct chats and settles; blank subjects, no
+        // picks and non-contact picks refuse.
+        assert!(backend.create_group("  ", &[ChatId(1)]).is_err());
+        assert!(backend.create_group("Baru", &[]).is_err());
+        assert!(backend.create_group("Baru", &[group.id]).is_err());
+        backend.create_group("Kelas Baru", &[ChatId(1)]).unwrap();
+        let created = backend
+            .chats(ChatFilter::Groups, "")
+            .into_iter()
+            .find(|chat| chat.name == "Kelas Baru")
+            .expect("created group");
+        assert!(created.subtitle.ends_with(", You"));
+        assert!(backend.drain_events().iter().any(|event| matches!(
+            event,
+            BackendEvent::GroupActionSettled {
+                chat_id: Some(id),
+                action: GroupActionKind::Create,
+                success: true,
+                ..
+            } if *id == created.id
+        )));
 
         // Report accepts over a standing incoming message
         // and refuses a chat with nothing reportable.

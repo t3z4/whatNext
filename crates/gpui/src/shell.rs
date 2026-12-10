@@ -160,6 +160,7 @@ use crate::backend::{
     BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
     BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
     CallPhase as BackendCallPhase, ChannelActionKind, CommunityActionKind, ContactLookup,
+    GroupActionKind,
     DemoBackend, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
@@ -1431,6 +1432,10 @@ pub struct Shell {
     /// ride the pending group create once that write
     /// stands behind the port.
     group_create_picture: Option<Vec<u8>>,
+    /// The picked picture cloned at create dispatch; the
+    /// created settlement sets it on the new group, the
+    /// channel create's pending-picture pattern.
+    pending_group_create_picture: Option<Vec<u8>>,
     /// Emoji picked in the media picker, inserted on the
     /// next frame: the handler has no `Window`, the
     /// composer insertion needs one.
@@ -1639,6 +1644,7 @@ impl Shell {
             pending_channel_create_picture: None,
             community_create_picture: None,
             group_create_picture: None,
+            pending_group_create_picture: None,
             pending_emoji: None,
             recording: None,
             recorder: None,
@@ -1868,6 +1874,9 @@ impl Shell {
                 }
                 BackendEvent::ChannelActionSettled { channel_id, action, success, message } => {
                     self.settle_channel_action(channel_id, action, success, message);
+                }
+                BackendEvent::GroupActionSettled { chat_id, action, success, message } => {
+                    self.settle_group_action(chat_id, action, success, message);
                 }
                 BackendEvent::ChatReported { chat_id } => {
                     // The egui notice names the chat the
@@ -2351,6 +2360,43 @@ impl Shell {
                     if let Some(message) = message {
                         self.pending_notices.push(message);
                     }
+                }
+            }
+        }
+    }
+
+    /// One group write's settlement: a created group
+    /// opens, takes the picked picture and speaks the
+    /// egui created notice; a failed create keeps the
+    /// draft and its picture for a retry, the error
+    /// inline on the info page.
+    fn settle_group_action(
+        &mut self,
+        chat_id: Option<ChatId>,
+        action: GroupActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        match action {
+            GroupActionKind::Create => {
+                if success {
+                    let picture = self.pending_group_create_picture.take();
+                    self.group_create_picture = None;
+                    self.new_chat_state.settle_group_created();
+                    if let Some(id) = chat_id {
+                        if let Some(picture) = picture {
+                            if let Err(error) = self.backend.set_group_picture(id, picture) {
+                                self.pending_notices.push(error.to_string());
+                            }
+                        }
+                        self.pending_open_chat = Some(id);
+                    }
+                    self.pending_notices.push("Group created".to_owned());
+                } else {
+                    self.pending_group_create_picture = None;
+                    self.new_chat_state.settle_group_failed(
+                        message.unwrap_or_else(|| "Creating the group failed".to_owned()),
+                    );
                 }
             }
         }
@@ -6356,8 +6402,42 @@ impl Shell {
             }
             NewChatAction::CreateGroup => {
                 self.new_chat_state.begin_create_group();
-                self.new_chat_state
-                    .settle_group_failed("Creating a group is not available in this build yet");
+                // The picks name picker contacts; the port
+                // create names their roster chats. A pick
+                // with no roster chat behind it cannot be
+                // addressed, so the create refuses inline
+                // instead of sending a display name.
+                let contacts = self.new_chat_props().contacts;
+                let picks = self.new_chat_state.group.participants.clone();
+                let participants: Option<Vec<ChatId>> = picks
+                    .iter()
+                    .map(|pick| {
+                        contacts
+                            .iter()
+                            .find(|contact| &contact.id == pick)
+                            .and_then(|contact| contact.chat_id)
+                    })
+                    .collect();
+                match participants {
+                    Some(participants) => {
+                        self.pending_group_create_picture = self.group_create_picture.clone();
+                        let subject = self.new_chat_state.group.subject.clone();
+                        match self.backend.create_group(&subject, &participants) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                            }
+                            Err(error) => {
+                                self.pending_group_create_picture = None;
+                                self.new_chat_state.settle_group_failed(error.to_string());
+                            }
+                        }
+                    }
+                    None => {
+                        self.new_chat_state.settle_group_failed(
+                            "A picked contact has no chat to add yet",
+                        );
+                    }
+                }
                 cx.notify();
             }
             NewChatAction::SaveBroadcast => {
