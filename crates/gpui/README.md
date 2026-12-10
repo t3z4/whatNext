@@ -1,8 +1,11 @@
 # GPUI rewrite
 
 Full GPUI rewrite of the whatNext interface on branch `gpui`, built
-in batches of 10 to 20 commits. Not wired into the workspace build
-and not shipped yet. PR #624 stays draft until parity is proven.
+in batches of 10 to 20 commits. This crate (`gpui-app`, binary
+`whatNext-gpui`) is a workspace member but not a default member:
+plain `cargo build` still builds the shipping egui app, and the
+GPUI app builds explicitly with `-p gpui-app`. Not shipped yet.
+PR #624 stays draft until parity is proven.
 
 Modules: shell entity, chat list, conversation, composer with IME
 emoji mentions formatting and bidi, virtual lists, primitives
@@ -19,21 +22,21 @@ bottom bar only at true 9:16, WDS light and dark tokens.
 Run the data benchmark without a display:
 
 ```sh
-cargo run --release -- --bench
+cargo run --release -p gpui-app -- --bench
 ```
 
 Run the window:
 
 ```sh
-cargo run --release
+cargo run --release -p gpui-app
 ```
 
 Gate on a worker box, never the coordinator VM:
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+cargo test -p gpui-app
+cargo clippy -p gpui-app --all-targets -- -D warnings
+cargo fmt -p gpui-app -- --check
 ```
 
 Open proof items live in PARITY.md: screenshot pairs per surface,

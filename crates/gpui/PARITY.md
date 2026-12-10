@@ -49,8 +49,7 @@ Main and staging are never touched. PR #624 stays draft.
 - Batch 4: backend port, i18n EN/ID, accessibility, parity harness,
   business surfaces, shell runs from main.
 - Still open: screenshot parity pairs, frame time on a real GPU
-  window, backend wiring to core/store, removing dead-code allowance,
-  moving the crate out of experiments into the workspace.
+  window, backend wiring to core/store, removing dead-code allowance.
 - Batch 5 (11 commits): shell deep wiring, icons/a11y/i18n in lists,
   surfaces unified on theme, search, calls. Gate: 264 tests.
 - Batch 6 (11 commits): status, channels, communities, new chat
@@ -59,3 +58,9 @@ Main and staging are never touched. PR #624 stays draft.
 - Screenshot attempt: release binary under Xvfb on the worker box
   paints black (no GPU paint headless). Screenshot parity still
   needs a real GPU window or the headless GPUI test renderer.
+- Batch 7 (in progress): crate moved from experiments/gpui-spike to
+  crates/gpui as workspace member `gpui-app` (not a default member,
+  binary `whatNext-gpui`, workspace version and metadata). The crate
+  restates the safety lints instead of inheriting the workspace
+  table until its giant render functions ratchet under the clippy
+  thresholds; that ratchet is tracked here as open work.
