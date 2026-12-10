@@ -64,7 +64,7 @@ Main and staging are never touched. PR #624 stays draft.
   offscreen renderer or readback, and the Linux headless
   platform window draws nothing. No stock Linux headless
   renderer exists in the pinned stack.
-- Batch 7 (in progress): crate moved from experiments/gpui-spike to
+- Batch 7: crate moved from experiments/gpui-spike to
   crates/gpui as workspace member `gpui-app` (not a default member,
   binary `whatNext-gpui`, workspace version and metadata). The crate
   restates the safety lints instead of inheriting the workspace
@@ -180,3 +180,15 @@ Main and staging are never touched. PR #624 stays draft.
   app preference (theme, notifications, enter to send, keep
   archived, notification preview) have no wire command and stay
   in the adapter cache for the shell to persist.
+
+- Batch 7 merged into `gpui` (10 Dec 2026): workspace crate move,
+  shell parity audit fixes, headless CPU shots, and the live
+  backend adapter landed as three lane branches merged in order.
+  Combined gate on the coordinator box at the merge head: fmt
+  clean, 367 tests passed, clippy clean with and without
+  `headless-shots`, and the 10-shot capture re-ran painted with
+  zero black and zero translucent pixels. Next batch: shell swap
+  to the live adapter with a public scheme setter for light shell
+  shots, shot coverage for every remaining surface with an
+  independent 1:1 critic pass over the PNGs, WDS SVG icons in
+  place of glyphs, and the giant-function ratchet.
