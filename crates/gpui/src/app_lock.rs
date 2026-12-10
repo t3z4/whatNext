@@ -22,9 +22,7 @@
 //! the [`GateState`], folds [`LockAction`] taps and typed
 //! keys into it, and decides what a passing code opens.
 
-use gpui::{
-    canvas, div, point, prelude::*, px, AnyElement, Context, Div, FontWeight, PathBuilder,
-};
+use gpui::{canvas, div, point, prelude::*, px, AnyElement, Context, Div, FontWeight, PathBuilder};
 
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
