@@ -5603,6 +5603,9 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Opt-in frame cadence probe (frame_probe.rs); a cached
+        // no-op unless its env var armed it for this launch.
+        crate::frame_probe::tick(window);
         // Window bounds are the layout truth: mirror them into
         // the platform state, then paint the mode they imply.
         let viewport = window.viewport_size();

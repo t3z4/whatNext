@@ -23,6 +23,7 @@ pub mod composer;
 pub mod composer_view;
 pub mod connect;
 pub mod conversation;
+pub mod frame_probe;
 pub mod harness;
 pub mod i18n;
 pub mod icons;
