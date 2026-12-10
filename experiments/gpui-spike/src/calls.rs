@@ -5517,7 +5517,7 @@ fn stage_sections<T: 'static>(
     call: &ActiveCall,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> gpui::Stateful<Div> {
     let theme = props.theme;
     let mut sections = div()
         .id("calls-stage-sections")
