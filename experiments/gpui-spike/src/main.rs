@@ -5,7 +5,12 @@
 use gpui::{div, prelude::*, px, rgb, App, Context, QuitMode, Window, WindowOptions};
 use std::time::Instant;
 
+mod chat_list;
 mod composer;
+mod composer_view;
+mod conversation;
+mod info_dock;
+mod platform;
 mod model;
 mod primitives;
 mod surfaces;
