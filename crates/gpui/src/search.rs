@@ -2269,28 +2269,26 @@ fn global_chips<T: 'static>(
             .into_any_element(),
         ),
     }
+    // Both rows wrap inside the panel inset. The kind row
+    // plus the date chip is wider than the 440 panel, so a
+    // single clipped row cut a chip at the right edge
+    // (batch 8 critic); wrapping keeps every chip whole
+    // and reachable, the native search filter behavior at
+    // panel width.
     div()
         .flex_none()
         .px(px(theme.spacing.s4))
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .overflow_hidden()
-                .children(filter_chips),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .overflow_hidden()
-                .children(kind_chips),
-        )
+        .child(chip_row(theme, filter_chips))
+        .child(chip_row(theme, kind_chips))
+}
+
+/// One wrapping chip row: chips keep their native size
+/// and flow onto the next line instead of clipping.
+fn chip_row(theme: Theme, chips: Vec<AnyElement>) -> Div {
+    div().w_full().flex().flex_wrap().items_center().gap(px(theme.spacing.s2)).children(chips)
 }
 
 /// Recent searches and recent chats, the panel an empty
@@ -3694,6 +3692,33 @@ mod tests {
 
     fn message_hit(id: u64, snippet: &str) -> MessageHit {
         MessageHit::new(ChatId(1), MessageId(id), "Alya", snippet)
+    }
+
+    #[test]
+    fn kind_chip_row_is_wider_than_the_panel_and_must_wrap() {
+        // Lower bound per chip: label at a conservative
+        // 6 pt per character plus the s3 padding both
+        // sides, gaps between chips. The kind row plus
+        // the date chip exceeds the inset panel width in
+        // both locales, which is why chip_row wraps; each
+        // single chip still fits one line.
+        let theme = Theme::dark();
+        let inset = WIDTH - 2.0 * theme.spacing.s4;
+        for strings in [Strings::EN, Strings::ID] {
+            let labels: Vec<&str> = KindFilter::ALL
+                .iter()
+                .map(|kind| kind.label(&strings))
+                .chain([strings.search_by_date])
+                .collect();
+            let widths: Vec<f32> = labels
+                .iter()
+                .map(|label| label.chars().count() as f32 * 6.0 + 2.0 * theme.spacing.s3)
+                .collect();
+            let total: f32 =
+                widths.iter().sum::<f32>() + theme.spacing.s2 * (widths.len() - 1) as f32;
+            assert!(total > inset, "kind row {total} must exceed inset {inset}");
+            assert!(widths.iter().all(|width| *width < inset));
+        }
     }
 
     #[test]
