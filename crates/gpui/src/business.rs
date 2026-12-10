@@ -2015,11 +2015,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icons::element_resting(
-            icon,
-            icons::SIZE_MENU,
-            theme.colors.text_primary,
-        ))
+        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
@@ -2113,11 +2109,7 @@ fn search_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .cursor_pointer()
-        .child(icons::element_resting(
-            Icon::Search,
-            icons::SIZE_MENU,
-            colors.text_secondary,
-        ))
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_secondary))
         .child(
             div()
                 .flex_1()
@@ -2140,11 +2132,7 @@ fn search_field<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .child(icons::element_resting(
-                    Icon::X,
-                    icons::SIZE_ROW,
-                    colors.text_secondary,
-                ))
+                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, BusinessAction::ClearSearch(target), cx);
                 })),
@@ -2413,11 +2401,7 @@ fn nav_row<T: 'static>(
                     )
                 }),
         )
-        .child(icons::element_resting(
-            Icon::ChevronRight,
-            icons::SIZE_MENU,
-            colors.text_faint,
-        ));
+        .child(icons::element_resting(Icon::ChevronRight, icons::SIZE_MENU, colors.text_faint));
     if enabled {
         row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())).on_click(cx.listener(
             move |this, _event, _window, cx| {
@@ -2485,11 +2469,7 @@ fn empty_state(theme: Theme, icon: Icon, title: &'static str, body: &'static str
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    icon,
-                    icons::SIZE_LARGE,
-                    colors.text_secondary,
-                )),
+                .child(icons::element_resting(icon, icons::SIZE_LARGE, colors.text_secondary)),
         )
         .child(
             div()
@@ -4021,11 +4001,7 @@ fn identity_circle<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    icon,
-                    icons::SIZE_MENU,
-                    colors.text_primary,
-                )),
+                .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_primary)),
         )
         .child(
             div()
@@ -4126,9 +4102,7 @@ fn other_profile_body<T: 'static>(
                     .font_weight(FontWeight::MEDIUM)
                     .child("This is a business account."),
             )
-            .child(
-                icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent),
-            ),
+            .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
     );
     if let Some((open, summary)) = &status {
         let expanded = props.state.hours_expanded;
@@ -5125,13 +5099,11 @@ fn label_editor_body<T: 'static>(
                             .items_center()
                             .justify_center()
                             .when(selected, |disc| {
-                                disc.child(
-                                    icons::element_resting(
-                                        Icon::Check,
-                                        icons::SIZE_ROW,
-                                        colors.on_accent,
-                                    ),
-                                )
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_ROW,
+                                    colors.on_accent,
+                                ))
                             }),
                     )
                     .on_click(cx.listener(move |this, _event, _window, cx| {

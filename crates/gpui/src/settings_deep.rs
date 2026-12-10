@@ -2583,11 +2583,7 @@ fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) ->
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icons::element_resting(
-                        Icon::Send,
-                        icons::SIZE_MENU,
-                        colors.on_accent,
-                    )),
+                    .child(icons::element_resting(Icon::Send, icons::SIZE_MENU, colors.on_accent)),
             ),
         )
 }
@@ -3555,11 +3551,7 @@ fn custom_theme_body<T: 'static>(
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .child(icons::element_resting(
-                icon,
-                icons::SIZE_MENU,
-                theme.colors.text_primary,
-            ))
+            .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, SettingsAction::RadiusStep(steps), cx);
             }))
@@ -4332,11 +4324,9 @@ fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
 fn icon_seat(theme: Theme, mark: RowMark) -> Div {
     let seat = div().w(px(24.0)).flex_none().flex().justify_center();
     match mark {
-        RowMark::Vector(icon) => seat.child(icons::element_resting(
-            icon,
-            icons::SIZE_MENU,
-            theme.colors.text_secondary,
-        )),
+        RowMark::Vector(icon) => {
+            seat.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
+        }
         RowMark::Letter(letter) => seat
             .text_color(theme.colors.text_secondary.gpui())
             .text_size(px(theme.type_scale.body))

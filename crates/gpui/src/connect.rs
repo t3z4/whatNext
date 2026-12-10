@@ -168,7 +168,6 @@ pub fn account_menu_height(
     }
 }
 
-
 // ----------------------------------------------------------------
 // Palette: the link page's own in light, the native dark
 // ladder in dark (connect_shell::Palette, ported 1:1)
@@ -1419,11 +1418,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(Color::opaque(0xffffff).gpui())
-                .child(icons::element_resting(
-                    Icon::ChatLines,
-                    icons::SIZE_MENU,
-                    pal.button_green,
-                )),
+                .child(icons::element_resting(Icon::ChatLines, icons::SIZE_MENU, pal.button_green)),
         )
 }
 
@@ -1872,9 +1867,7 @@ fn connect_footer<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .child(
-                    icons::element_resting(Icon::Lock, icons::SIZE_ROW, pal.ink_secondary),
-                )
+                .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, pal.ink_secondary))
                 .child(
                     div()
                         .text_color(pal.ink_secondary.gpui())
@@ -2077,9 +2070,7 @@ fn country_selector<T: 'static>(
                 .text_size(px(15.0))
                 .child(form.country_name.clone()),
         )
-        .child(
-            icons::element_resting(Icon::ChevronDown, icons::SIZE_MENU, pal.ink_secondary),
-        )
+        .child(icons::element_resting(Icon::ChevronDown, icons::SIZE_MENU, pal.ink_secondary))
 }
 
 /// The country picker under the selector: search pill, then
@@ -2102,11 +2093,7 @@ fn country_picker<T: 'static>(
             .gap(px(theme.spacing.s2))
             .rounded_full()
             .bg(theme.colors.bg_search.gpui())
-            .child(icons::element_resting(
-            Icon::Search,
-            icons::SIZE_MENU,
-            pal.ink_faint,
-        ))
+            .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, pal.ink_faint))
             .child(
                 div()
                     .flex_1()
@@ -2160,13 +2147,11 @@ fn country_picker<T: 'static>(
                         .child(format!("+{}", country.dial)),
                 )
                 .when(selected, |row| {
-                    row.child(
-                        icons::element_resting(
-                            Icon::Check,
-                            icons::SIZE_ROW,
-                            pal.button_green,
-                        ),
-                    )
+                    row.child(icons::element_resting(
+                        Icon::Check,
+                        icons::SIZE_ROW,
+                        pal.button_green,
+                    ))
                 }),
         );
     }
@@ -2518,11 +2503,7 @@ pub fn account_switcher<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(colors.accent.gpui())
-                .child(icons::element_resting(
-                    Icon::Check,
-                    icons::SIZE_BADGE,
-                    colors.on_accent,
-                )),
+                .child(icons::element_resting(Icon::Check, icons::SIZE_BADGE, colors.on_accent)),
         );
     let mut rows = div().id("account-switcher-rows").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, slot) in view.others.iter().enumerate() {
@@ -2698,14 +2679,11 @@ fn account_row<T: 'static>(
         .items_center()
         .rounded(px(theme.radius.small))
         .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-        .child(
-            div()
-                .w(px(52.0))
-                .flex_none()
-                .flex()
-                .justify_center()
-                .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
-        )
+        .child(div().w(px(52.0)).flex_none().flex().justify_center().child(icons::element_resting(
+            icon,
+            icons::SIZE_MENU,
+            ink,
+        )))
         .child(
             div()
                 .flex_1()
@@ -2881,11 +2859,7 @@ pub fn connection_banner<T: 'static>(
                 .items_center()
                 .justify_center()
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(icons::element_resting(
-                    Icon::X,
-                    icons::SIZE_ROW,
-                    colors.text_secondary,
-                )),
+                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary)),
         ),
     )
 }
@@ -3219,11 +3193,7 @@ pub fn crash_recovery<T: 'static>(
                         .items_center()
                         .justify_center()
                         .bg(colors.danger.mix(colors.popup, 0.82).gpui())
-                        .child(icons::element_resting(
-                            Icon::Info,
-                            icons::SIZE_MENU,
-                            colors.danger,
-                        )),
+                        .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.danger)),
                 )
                 .child(
                     div()
@@ -3359,11 +3329,7 @@ pub fn bug_center<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(colors.danger.mix(colors.bg_panel, 0.85).gpui())
-                .child(icons::element_resting(
-                    Icon::Info,
-                    icons::SIZE_MENU,
-                    colors.danger,
-                )),
+                .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.danger)),
         )
         .child(
             div()
@@ -3395,11 +3361,7 @@ pub fn bug_center<T: 'static>(
                 .items_center()
                 .justify_center()
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(icons::element_resting(
-                    Icon::X,
-                    icons::SIZE_ROW,
-                    colors.text_secondary,
-                )),
+                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary)),
         );
     let mut panel = div()
         .w(px(view.width))
@@ -3539,11 +3501,7 @@ fn bug_search<T: 'static>(
         .gap(px(theme.spacing.s2))
         .rounded_full()
         .bg(colors.bg_search.gpui())
-        .child(icons::element_resting(
-            Icon::Search,
-            icons::SIZE_MENU,
-            colors.text_faint,
-        ))
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
         .child(
             div()
                 .flex_1()
@@ -3569,11 +3527,7 @@ fn bug_search<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    Icon::X,
-                    icons::SIZE_BADGE,
-                    colors.text_secondary,
-                )),
+                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, colors.text_secondary)),
         );
     }
     pill
