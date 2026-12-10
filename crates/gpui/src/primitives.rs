@@ -35,6 +35,7 @@ use std::time::Duration;
 use gpui::{div, prelude::*, px, Context, Div};
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
+use crate::icons::{self, Icon};
 use crate::theme::Theme;
 
 // ----------------------------------------------------------------
@@ -99,6 +100,11 @@ pub struct MenuItem {
     /// supplies the WDS glyph string; this module draws no icons
     /// of its own.
     pub icon: Option<String>,
+    /// A facade icon for the gutter, painted through the
+    /// shared `icons` paths in the row ink. Stands beside
+    /// the glyph string form; the facade icon wins when
+    /// both stand.
+    pub glyph_icon: Option<Icon>,
     /// Right-aligned shortcut hint. Only for shortcuts that
     /// really exist.
     pub hint: Option<String>,
@@ -119,6 +125,7 @@ impl MenuItem {
         Self {
             label: label.into(),
             icon: None,
+            glyph_icon: None,
             hint: None,
             danger: false,
             disabled: false,
@@ -143,6 +150,13 @@ impl MenuItem {
     #[must_use]
     pub fn icon(mut self, glyph: impl Into<String>) -> Self {
         self.icon = Some(glyph.into());
+        self
+    }
+
+    /// This row with a facade icon in the gutter.
+    #[must_use]
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.glyph_icon = Some(icon);
         self
     }
 
@@ -1012,6 +1026,7 @@ fn menu_row<T: 'static>(
     id_prefix: &'static str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
+    on_hover: Option<PickHandler<T>>,
 ) -> gpui::Stateful<Div> {
     if item.separator {
         return div()
@@ -1051,15 +1066,22 @@ fn menu_row<T: 'static>(
             .when(highlighted, |row| row.bg(wash.gpui()))
             .when(item.pickable(), |row| row.cursor_pointer()),
     );
-    let row = match &item.icon {
-        Some(glyph) => row.child(
+    let row = match (&item.glyph_icon, &item.icon) {
+        (Some(icon), _) => row.child(
+            div()
+                .w(px(label_inset - theme.spacing.s4))
+                .flex()
+                .justify_center()
+                .child(icons::element_resting(*icon, icons::SIZE_MENU, ink)),
+        ),
+        (None, Some(glyph)) => row.child(
             div()
                 .w(px(label_inset - theme.spacing.s4))
                 .flex()
                 .justify_center()
                 .child(glyph.clone()),
         ),
-        None => row.child(div().w(px(label_inset - theme.spacing.s4))),
+        (None, None) => row.child(div().w(px(label_inset - theme.spacing.s4))),
     };
     let row = row.child(div().flex_1().child(item.label.clone()));
     let row = match &item.hint {
@@ -1077,9 +1099,22 @@ fn menu_row<T: 'static>(
         row
     };
     if item.pickable() {
-        row.on_click(cx.listener(move |this, _event, _window, cx| {
+        let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
             on_pick(this, index, cx);
-        }))
+        }));
+        match on_hover {
+            // Hovering a row reports its index, the
+            // submenu rule: the Mute row opens its flyout
+            // and a sibling row drops it.
+            Some(on_hover) => {
+                row.on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                    if *hovered {
+                        on_hover(this, index, cx);
+                    }
+                }))
+            }
+            None => row,
+        }
     } else {
         row
     }
@@ -1111,6 +1146,7 @@ pub fn menu<T: 'static>(
                 id_prefix,
                 cx,
                 on_pick,
+                None,
             )
         })
         .collect();
@@ -1152,6 +1188,38 @@ pub fn context_menu_with_header<T: 'static>(
     on_pick: PickHandler<T>,
     header: Option<Div>,
 ) -> Div {
+    context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, None, header)
+}
+
+/// [`context_menu`] reporting row hovers, for a menu
+/// whose submenu flyout opens on hover and drops when
+/// the pointer moves to a sibling row.
+#[allow(clippy::too_many_arguments)]
+pub fn context_menu_with_hover<T: 'static>(
+    theme: Theme,
+    state: &ContextMenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    on_hover: PickHandler<T>,
+) -> Div {
+    context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, Some(on_hover), None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn context_menu_full<T: 'static>(
+    theme: Theme,
+    state: &ContextMenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    on_hover: Option<PickHandler<T>>,
+    header: Option<Div>,
+) -> Div {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
@@ -1165,6 +1233,7 @@ pub fn context_menu_with_header<T: 'static>(
                 id_prefix,
                 cx,
                 on_pick,
+                on_hover,
             )
         })
         .collect();
@@ -1190,6 +1259,9 @@ pub enum DialogAction {
     Cancel,
     /// The confirming action, last.
     Confirm,
+    /// The dialog's checkbox row flipped; the dialog
+    /// stays open and the caller owns the standing value.
+    ToggleCheckbox,
 }
 
 /// A centered dialog over the tinted WDS scrim: radius 32,
@@ -1203,6 +1275,37 @@ pub fn dialog<T: 'static>(
     theme: Theme,
     title: &str,
     body: &str,
+    cancel_label: &str,
+    confirm_label: &str,
+    confirm_danger: bool,
+    cx: &mut Context<T>,
+    on_action: fn(&mut T, DialogAction, &mut Context<T>),
+) -> Div {
+    dialog_with_checkbox(
+        theme,
+        title,
+        body,
+        None,
+        cancel_label,
+        confirm_label,
+        confirm_danger,
+        cx,
+        on_action,
+    )
+}
+
+/// [`dialog`] with one checkbox row between body and
+/// actions, the clear-chat dialog's keep-starred choice:
+/// a themed box and label, flipped through
+/// [`DialogAction::ToggleCheckbox`] without closing. An
+/// empty body paints no body row, the native dialog's
+/// title-alone form.
+#[allow(clippy::too_many_arguments)]
+pub fn dialog_with_checkbox<T: 'static>(
+    theme: Theme,
+    title: &str,
+    body: &str,
+    checkbox: Option<(&str, bool)>,
     cancel_label: &str,
     confirm_label: &str,
     confirm_danger: bool,
@@ -1232,12 +1335,62 @@ pub fn dialog<T: 'static>(
                     .text_size(px(theme.type_scale.dialog_title))
                     .child(title.to_string()),
             )
-            .child(
-                div()
-                    .text_color(colors.text_secondary.gpui())
-                    .text_size(px(theme.type_scale.dialog_body))
-                    .child(body.to_string()),
-            )
+            .when(!body.is_empty(), |card| {
+                card.child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.dialog_body))
+                        .child(body.to_string()),
+                )
+            })
+            .when_some(checkbox, |card, (label, checked)| {
+                let label = label.to_owned();
+                card.child(
+                    a11y::checkbox(
+                        label.clone(),
+                        if checked { a11y::TriState::On } else { a11y::TriState::Off },
+                    )
+                    .apply(
+                        div()
+                            .id("dialog-checkbox")
+                            .flex()
+                            .items_center()
+                            .gap(px(theme.spacing.s2_5))
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    .size(px(20.0))
+                                    .flex_none()
+                                    .rounded(px(theme.radius.micro))
+                                    .border_1()
+                                    .border_color(
+                                        if checked { colors.accent } else { colors.text_faint }
+                                            .gpui(),
+                                    )
+                                    .when(checked, |box_| box_.bg(colors.accent.gpui()))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(checked, |box_| {
+                                        box_.child(icons::element_resting(
+                                            Icon::Check,
+                                            14.0,
+                                            colors.on_accent,
+                                        ))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_color(colors.text_primary.gpui())
+                                    .text_size(px(theme.type_scale.dialog_body))
+                                    .child(label),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, DialogAction::ToggleCheckbox, cx);
+                    })),
+                )
+            })
             .child(
                 div()
                     .flex()

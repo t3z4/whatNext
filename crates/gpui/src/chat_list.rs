@@ -56,6 +56,7 @@ use crate::icons::{self, Icon};
 use crate::model::{
     format_clock, format_day_label, Chat, ChatFilter, ChatId, DemoModel, MessageStatus, Sender,
 };
+use crate::rowmenu::{self, BulkAction, ChatSelection};
 use crate::theme::{Color, Theme};
 
 /// Chat row height. The theme's 49 pt list avatar plus the
@@ -82,6 +83,9 @@ const TEXT_X: f32 = 68.0;
 pub struct ChatListState {
     /// Scroll position of the row list.
     pub scroll: UniformListScrollHandle,
+    /// The row under the pointer, whose hover chevron
+    /// stands (the native visible door to the row menu).
+    pub hovered: Option<ChatId>,
 }
 
 impl ChatListState {
@@ -95,7 +99,7 @@ impl ChatListState {
 /// Everything the panel can ask its owner to do. The owner
 /// applies the mutation to the model and notifies; this module
 /// never mutates anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ChatListAction {
     /// Open a chat (the owner marks it read, like a native tap).
     OpenChat(ChatId),
@@ -111,6 +115,20 @@ pub enum ChatListAction {
     FocusSearch,
     /// The search clear disc, or the search empty state's link.
     ClearSearch,
+    /// Open the chat-row context menu at a window point:
+    /// a right-click on the row, or its hover chevron.
+    RowMenu(ChatId, f32, f32),
+    /// The pointer entered or left a row; the owner
+    /// stamps [`ChatListState::hovered`] so the hover
+    /// chevron paints on that row alone.
+    HoverRow(Option<ChatId>),
+    /// Toggle one chat in the standing Select chats
+    /// selection instead of opening it.
+    ToggleSelect(ChatId),
+    /// Leave Select chats from the selection bar's close.
+    SelectionClose,
+    /// One bulk action from the selection bar.
+    SelectionBulk(BulkAction),
 }
 
 /// Callback into the caller entity, a plain function pointer so
@@ -128,7 +146,7 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    render_localized(theme, model, state, Locale::default(), cx, on_action)
+    render_localized(theme, model, state, Locale::default(), None, cx, on_action)
 }
 
 /// [`render`] in the caller's locale: core strings and every
@@ -138,11 +156,12 @@ pub fn render_localized<T: 'static>(
     model: &DemoModel,
     state: &ChatListState,
     locale: Locale,
+    selection: Option<&ChatSelection>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let archived = model.filter() == ChatFilter::Archived;
-    let rows: Rc<[RowData]> = snapshot(model, locale).into();
+    let rows: Rc<[RowData]> = snapshot(model, locale, selection, state.hovered).into();
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -155,6 +174,12 @@ pub fn render_localized<T: 'static>(
         .border_color(theme.colors.border.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(header(theme, archived, locale, cx, on_action));
+    // The selection bar stands under the header while
+    // Select chats stands, the egui placement: close, the
+    // live count, and the bulk actions.
+    if let Some(selection) = selection {
+        panel = panel.child(selection_bar(theme, model, selection, locale, cx, on_action));
+    }
     if archived {
         panel = panel.child(archived_explainer(theme, locale));
     } else {
@@ -507,14 +532,37 @@ struct RowData {
     pinned: bool,
     muted: bool,
     selected: bool,
+    /// Select chats stands: a click toggles, the avatar
+    /// wears its check disc, the row menu stays shut.
+    selecting: bool,
+    /// Picked in the standing selection.
+    picked: bool,
+    /// The pointer stands on this row: its hover chevron
+    /// paints at the snippet line's right end.
+    hovered: bool,
 }
 
-fn snapshot(model: &DemoModel, locale: Locale) -> Vec<RowData> {
-    model.visible_chats().into_iter().map(|chat| RowData::from_chat(model, chat, locale)).collect()
+fn snapshot(
+    model: &DemoModel,
+    locale: Locale,
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+) -> Vec<RowData> {
+    model
+        .visible_chats()
+        .into_iter()
+        .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered))
+        .collect()
 }
 
 impl RowData {
-    fn from_chat(model: &DemoModel, chat: &Chat, locale: Locale) -> Self {
+    fn from_chat(
+        model: &DemoModel,
+        chat: &Chat,
+        locale: Locale,
+        selection: Option<&ChatSelection>,
+        hovered: Option<ChatId>,
+    ) -> Self {
         let last = model.last_message(chat.id);
         let preview = match last {
             // Group rows name the sender, first name only, the
@@ -555,6 +603,9 @@ impl RowData {
             pinned: chat.pinned,
             muted: chat.muted,
             selected: model.selected_chat() == Some(chat.id),
+            selecting: selection.is_some(),
+            picked: selection.is_some_and(|selection| selection.contains(chat.id)),
+            hovered: hovered == Some(chat.id),
         }
     }
 }
@@ -615,18 +666,29 @@ fn chat_row<T: 'static>(
     let (hover, selected_fill) = row_washes(theme);
     let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
     let id = row.id;
+    let selecting = row.selecting;
     let description = row.draft.as_deref().unwrap_or(&row.preview);
-    a11y::chat_row(
-        &row.name,
-        Some(description),
-        row.unread,
-        row.muted,
-        row.pinned,
-        row.selected,
-        index + 1,
-        count,
-    )
-    .apply(
+    // While Select chats stands the row is a checkable
+    // pick, not an opener: its node carries the picked
+    // state the check disc paints.
+    let node = if selecting {
+        a11y::checkbox(
+            a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned),
+            if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
+        )
+    } else {
+        a11y::chat_row(
+            &row.name,
+            Some(description),
+            row.unread,
+            row.muted,
+            row.pinned,
+            row.selected,
+            index + 1,
+            count,
+        )
+    };
+    node.apply(
         div()
             .id(("chat-list-row", id.0 as usize))
             // Full panel width with a shrinkable text column:
@@ -642,7 +704,12 @@ fn chat_row<T: 'static>(
             .flex()
             .items_center()
             .rounded(px(theme.radius.small))
-            .when(row.selected, |row| row.bg(selected_fill.gpui()))
+            .when(row.selected && !row.selecting, |row| row.bg(selected_fill.gpui()))
+            .when(row.picked, |row| {
+                // The picked wash: accent at low alpha over
+                // the panel, the egui selection overlay.
+                row.bg(colors.accent.mix(colors.bg_panel, 0.89).gpui())
+            })
             .hover(move |style| style.bg(hover.gpui()))
             .child(avatar(theme, row))
             .child(
@@ -655,11 +722,31 @@ fn chat_row<T: 'static>(
                     .flex_col()
                     .gap(px(theme.spacing.half))
                     .child(title_line(theme, row))
-                    .child(snippet_line(theme, row, locale)),
+                    .child(snippet_line(theme, row, locale, cx, on_action)),
             ),
     )
+    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+        on_action(this, ChatListAction::HoverRow(hovered.then_some(id)), cx);
+    }))
+    .on_mouse_down(
+        gpui::MouseButton::Right,
+        cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+            // A right-click opens the row menu at the
+            // pointer; while Select chats stands the menu
+            // stays shut and the click toggles nothing,
+            // the egui rule.
+            if !selecting {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+            }
+        }),
+    )
     .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, ChatListAction::OpenChat(id), cx);
+        if selecting {
+            on_action(this, ChatListAction::ToggleSelect(id), cx);
+        } else {
+            on_action(this, ChatListAction::OpenChat(id), cx);
+        }
     }))
 }
 
@@ -678,14 +765,40 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
     } else {
         crate::avatar::AvatarKind::Person
     };
-    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
-        theme,
-        &row.name,
-        kind,
-        row.photo.as_deref(),
-        theme.layout.avatar_list,
-        row.avatar_seed,
-    ))
+    let seat =
+        div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
+            theme,
+            &row.name,
+            kind,
+            row.photo.as_deref(),
+            theme.layout.avatar_list,
+            row.avatar_seed,
+        ));
+    if !row.selecting {
+        return seat;
+    }
+    // The check disc over the avatar's lower right while
+    // Select chats stands: accent filled with the check
+    // when picked, panel filled with a faint ring when
+    // not, the egui overlay's 22 pt disc.
+    let colors = theme.colors;
+    div().relative().child(seat).child(
+        div()
+            .absolute()
+            .left(px(TEXT_X / 2.0 + 4.0))
+            .top(px(ROW_H / 2.0 + 4.0))
+            .size(px(22.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if row.picked { colors.accent } else { colors.text_faint }.gpui())
+            .bg(if row.picked { colors.accent } else { colors.bg_panel }.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(row.picked, |disc| {
+                disc.child(icons::element_resting(Icon::Check, 14.0, colors.on_accent))
+            }),
+    )
 }
 
 /// Name, then the timestamp and the muted bell at the right
@@ -723,7 +836,13 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
 
 /// Ticks or draft prefix, the preview, then pin and unread badge
 /// at the right edge, pin stepped left of the badge.
-fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
+fn snippet_line<T: 'static>(
+    theme: Theme,
+    row: &RowData,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Div {
     let colors = theme.colors;
     let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
     if let Some(draft) = &row.draft {
@@ -743,6 +862,43 @@ fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
             line = line.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
         }
         line = line.child(preview_text(theme, row.preview.clone()));
+    }
+    if row.hovered && !row.selecting {
+        // The hover chevron at the snippet line's right
+        // end, the visible door to the same menu a
+        // right-click opens; the pin and badge rest
+        // covered under it while it stands, as in the
+        // reference. Its click anchors the menu under
+        // the chevron and never opens the chat: the
+        // click event carries the point, and the shell
+        // opens the menu instead of the row.
+        let id = row.id;
+        line = line.child(
+            a11y::button(i18n::t("conversation.more_options", locale))
+                .apply(
+                    div()
+                        .id(("chat-list-row-menu", id.0 as usize))
+                        .size(px(24.0))
+                        .flex_none()
+                        .rounded(px(theme.radius.micro))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(icons::element_resting(
+                            Icon::ChevronDown,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
+                )
+                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _window, cx| {
+                    let position = event.position();
+                    let (x, y) = (f32::from(position.x), f32::from(position.y));
+                    on_action(this, ChatListAction::RowMenu(id, x - 12.0, y + 12.0), cx);
+                    cx.stop_propagation();
+                })),
+        );
+        return line;
     }
     if row.pinned {
         line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
@@ -796,6 +952,126 @@ fn badge_label(unread: u32) -> String {
     } else {
         unread.to_string()
     }
+}
+
+/// The selection bar under the header while Select chats
+/// stands: close, the live count, and the bulk actions as
+/// icon buttons at the right edge (archive, mute, mark
+/// read, delete in reading order). The buttons stand only
+/// while something is picked; delete's label arms on the
+/// first click and names the confirmation on the second,
+/// the egui bar's discipline. Escape leaves the mode
+/// through the shell's layer peel.
+fn selection_bar<T: 'static>(
+    theme: Theme,
+    model: &DemoModel,
+    selection: &ChatSelection,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let count = selection.count();
+    let all_archived = rowmenu::selection_all_archived(selection, model.chats());
+    let mut bar = div()
+        .mt(px(theme.spacing.s1))
+        .px(px(theme.spacing.s2))
+        .py(px(theme.spacing.s1))
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_panel_alt.gpui())
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(selection_button(
+            theme,
+            "chat-list-selection-close",
+            Icon::X,
+            i18n::t("common.close", locale).to_owned(),
+            cx,
+            on_action,
+            ChatListAction::SelectionClose,
+        ))
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(theme.type_scale.caption)).child(
+            i18n::tf("conversation.selected_count", locale, &[("count", &count.to_string())]),
+        ));
+    if count > 0 {
+        let delete_label = i18n::t(
+            if selection.delete_armed() {
+                "chats.delete_selected_confirm"
+            } else {
+                "chats.delete_selected"
+            },
+            locale,
+        )
+        .to_owned();
+        bar = bar
+            .child(selection_button(
+                theme,
+                "chat-list-selection-archive",
+                Icon::Archive,
+                i18n::t(rowmenu::archive_label_key(all_archived), locale).to_owned(),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Archive),
+            ))
+            .child(selection_button(
+                theme,
+                "chat-list-selection-mute",
+                Icon::BellOff,
+                i18n::t("chats.mute_selected", locale).to_owned(),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Mute),
+            ))
+            .child(selection_button(
+                theme,
+                "chat-list-selection-read",
+                Icon::CheckCircle,
+                i18n::t("chats.mark_read_selected", locale).to_owned(),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::MarkRead),
+            ))
+            .child(selection_button(
+                theme,
+                "chat-list-selection-delete",
+                Icon::Delete,
+                delete_label,
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Delete),
+            ));
+    }
+    bar
+}
+
+/// One 28 pt icon button of the selection bar.
+#[allow(clippy::too_many_arguments)]
+fn selection_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    icon: Icon,
+    label: String,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+    action: ChatListAction,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    a11y::button(label)
+        .apply(
+            div()
+                .id(id)
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |style| style.bg(colors.bg_search.gpui()))
+                .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_secondary)),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
 }
 
 // ----------------------------------------------------------------
@@ -940,7 +1216,7 @@ mod tests {
     #[test]
     fn snapshot_orders_pinned_first_and_hides_archived() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
         // The model's visible order: pinned Alya, Studio, then by
         // activity; archived Dimas stays behind the entry row.
@@ -953,7 +1229,7 @@ mod tests {
     #[test]
     fn group_preview_names_the_sender_and_outgoing_wears_ticks() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "Citra: Virtual list holds at ten thousand rows.");
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
@@ -965,7 +1241,7 @@ mod tests {
     fn draft_replaces_the_preview() {
         let mut model = DemoModel::demo();
         model.set_draft(ChatId(3), "half typed");
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.draft.as_deref(), Some("half typed"));
     }
@@ -1009,7 +1285,7 @@ mod tests {
     #[test]
     fn snapshot_carries_the_avatar_kind_fact() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None);
         // Studio Slicing and Keluarga are the demo groups;
         // every other visible row is a direct chat, so the
         // facade paints the group glyph only where native

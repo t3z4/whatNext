@@ -4955,3 +4955,65 @@ Main and staging are never touched. PR #624 stays draft.
   everything the four lane entries above name, none
   of it re-proven by this gate, which proves the
   seams and the paint layout only.
+
+- Batch 28 chat row menu and multi-select (surface map
+  A8). The chat list carries the native row menu the
+  egui shell measured: right-click on a row or its hover
+  chevron opens Archive, Mute with the 8 hours / 1 week
+  / always flyout beside the menu (hover opens it, a
+  sibling row drops it, Right enters it, Left and Escape
+  step back), Pin, Mark unread or read, Favorite, Add
+  to list or Change list opening the label checklist
+  (toggles apply at once through the port, the menu
+  stays open until dismissed, an empty label set paints
+  its honest empty row), Block or unblock on direct
+  chats only with no confirm, Clear and Delete behind
+  the native title-alone confirms, the clear dialog
+  carrying the keep-starred checkbox at the user's last
+  choice. Every row settles through the backend port
+  dispatch-first with the adapter's pending-snapshot
+  rollback; timed mute is the new port verb
+  `mute_chat_for` sending the wire `MuteUntil` end the
+  egui arithmetic computes, and no success toast speaks
+  for a flip. Select chats enters from the list kebab
+  only, exactly as native: the bar under the header
+  carries close, the live count and bulk archive (which
+  unarchives an all-archived selection and says so),
+  mute always on the unmuted picks, mark read on the
+  unread picks, and a two-click delete whose arm dies
+  with the mode or an emptied selection; rows toggle
+  with the avatar check disc and picked wash, the row
+  menu stays shut while selecting, the selection prunes
+  to the visible list on every snapshot rebuild, and
+  Escape or the close leaves the mode. Menu rows carry
+  the egui icon set through the primitives gutter, the
+  menu hugs its longest label inside the measured
+  184..=244 box and flips up at the window foot, and
+  every new string resolves through core i18n copied
+  from the egui catalogs (21 keys, EN and ID identical).
+  The capture grows 102 to 106 shots: the row menu and
+  Select chats standing over the shell list in both
+  schemes. Named deviations: the kebab keeps the rows
+  this shell already carried beside the native Select
+  chats slot; a right-click on another row while the
+  menu stands closes it instead of re-anchoring in one
+  gesture; the label checklist rows carry a check hint
+  instead of the egui color dot; the timed mute's local
+  end is not painted or lifted locally, the roster
+  report owns the flag until the server lifts it.
+  Gate once on the lane box (folk-upstash-localsettle27,
+  proud-boxer-80526, resumed and reset to base
+  `422bbba`, patch gzip sha256 verified identical local
+  and box, tree diff sha256 identical after the gate
+  fixes): fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  645 tests passed in both configurations (637 at batch
+  27, 8 new: the rowmenu seam 7 and the timed-mute wire
+  test 1; 1 ignored capture with the feature, 2 ignored
+  doc tests), the 106-shot capture green with
+  `missing_tiles=0` on the row-menu and Select chats
+  pairs, box paused after. Still UNVERIFIED: every wire
+  write against a real linked account (no QR scan in
+  this lane), the menu, flyout, checklist and selection
+  bar in a real GPU window, and hover chevron paint
+  under a real pointer.

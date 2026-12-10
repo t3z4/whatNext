@@ -7040,6 +7040,36 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn mute_chat_for(
+        &mut self,
+        id: ChatId,
+        choice: crate::rowmenu::MuteChoice,
+    ) -> BackendResult<()> {
+        self.poll();
+        let previous = self.chat(id)?.muted;
+        // Dispatch first: the flip below is optimistic,
+        // while the failure event that would roll it back
+        // can only answer a command that left. A timed
+        // choice carries its end on the wire exactly as
+        // the egui apply_mute_for computes it; the roster
+        // seed's muted flag is the local truth until the
+        // server report lifts it at the end.
+        let action = match choice.until_secs(now_unix_seconds()) {
+            Some(until) => ChatAction::MuteUntil(until.saturating_mul(1000)),
+            None => ChatAction::Mute,
+        };
+        let jid = self.chat_action(id, action)?;
+        self.pending_chat_flags
+            .entry((jid.clone(), ChatFlag::Muted))
+            .or_default()
+            .push(previous, true);
+        if let Some(entry) = self.chats.get_mut(&jid) {
+            entry.chat.muted = true;
+        }
+        self.push_chat_upsert(&jid);
+        Ok(())
+    }
+
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()> {
         self.poll();
         if self.chat(id)?.pinned == pinned {
@@ -12701,6 +12731,38 @@ mod tests {
         });
         assert!(!live.messages(chat_id).unwrap()[0].starred);
         assert_eq!(live.last_error(), Some("star refused"));
+    }
+
+    #[test]
+    fn timed_mute_sends_mute_until_and_rolls_back() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.mute_chat_for(chat_id, crate::rowmenu::MuteChoice::Hours8).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::ChatAction { chat_jid, action: ChatAction::MuteUntil(until_ms) }) => {
+                assert_eq!(chat_jid, DM);
+                let now_ms = now_unix_seconds() * 1000;
+                assert!(
+                    until_ms > now_ms + 7 * 3_600_000 && until_ms <= now_ms + 8 * 3_600_000,
+                    "the wire end is eight hours out: {until_ms} against {now_ms}"
+                );
+            }
+            other => panic!("expected MuteUntil, got {other:?}"),
+        }
+        assert!(live.chat(chat_id).unwrap().muted);
+        // A refused timed mute restores the standing flag.
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::MuteUntil(0),
+            message: "mute refused".to_owned(),
+        });
+        assert!(!live.chat(chat_id).unwrap().muted);
+        // Always rides the indefinite action.
+        live.mute_chat_for(chat_id, crate::rowmenu::MuteChoice::Always).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { action: ChatAction::Mute, .. })
+        ));
+        assert!(live.chat(chat_id).unwrap().muted);
     }
 
     #[test]
