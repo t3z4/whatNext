@@ -160,8 +160,8 @@ use crate::backend::{
     BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
     BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
     CallPhase as BackendCallPhase, ChannelActionKind, CommunityActionKind, ContactLookup,
-    GroupActionKind,
-    DemoBackend, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
+    DemoBackend, GroupActionKind, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
+    PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -174,8 +174,8 @@ use crate::conversation::{self, Conversation, ConversationAction, ConversationRo
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
-    self, Disappearing, GalleryItem, GroupDock, GroupField, InfoAction, InfoDockProps,
-    InfoSubpage, MediaCounts, MediaTab, Member, StarredEntry,
+    self, Disappearing, GalleryItem, GroupDock, GroupField, InfoAction, InfoDockProps, InfoSubpage,
+    MediaCounts, MediaTab, Member, StarredEntry,
 };
 use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
@@ -3292,21 +3292,17 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => {
-                            self.toast(ToastKind::Info, error.to_string(), None, cx)
-                        }
+                        Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                     }
                 }
             }
-            ConfirmAction::RemoveGroupPhoto(id) => {
-                match self.backend.remove_group_picture(id) {
-                    Ok(()) => {
-                        self.drain_backend_events();
-                        cx.notify();
-                    }
-                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            ConfirmAction::RemoveGroupPhoto(id) => match self.backend.remove_group_picture(id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
                 }
-            }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -3504,18 +3500,12 @@ impl Shell {
                 if let Some(id) = self.open_chat {
                     let subject = self.group_subject_draft.clone();
                     let description = self.group_description_draft.clone();
-                    match self.backend.update_group_info(
-                        id,
-                        Some(&subject),
-                        Some(&description),
-                    ) {
+                    match self.backend.update_group_info(id, Some(&subject), Some(&description)) {
                         Ok(()) => {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => {
-                            self.toast(ToastKind::Info, error.to_string(), None, cx)
-                        }
+                        Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                     }
                 }
             }
@@ -3538,17 +3528,14 @@ impl Shell {
             }
             InfoAction::AddParticipant(index) => {
                 if let Some(id) = self.open_chat {
-                    if let Some(candidate) = self.group_add_candidates(id).into_iter().nth(index)
-                    {
+                    if let Some(candidate) = self.group_add_candidates(id).into_iter().nth(index) {
                         match self.backend.add_group_participants(id, &[candidate]) {
                             Ok(()) => {
                                 self.drain_backend_events();
                                 self.drawer_subpage = InfoSubpage::Root;
                                 cx.notify();
                             }
-                            Err(error) => {
-                                self.toast(ToastKind::Info, error.to_string(), None, cx)
-                            }
+                            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                         }
                     }
                 }
@@ -3560,27 +3547,24 @@ impl Shell {
                         .group_info(id)
                         .and_then(|info| info.members.into_iter().nth(index))
                     {
-                        match self
-                            .backend
-                            .set_group_member_admin(id, &member.address, !member.admin)
-                        {
+                        match self.backend.set_group_member_admin(
+                            id,
+                            &member.address,
+                            !member.admin,
+                        ) {
                             Ok(()) => {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => {
-                                self.toast(ToastKind::Info, error.to_string(), None, cx)
-                            }
+                            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                         }
                     }
                 }
             }
             InfoAction::RemoveMember(index) => {
                 if let Some(id) = self.open_chat {
-                    let group_name = self
-                        .model()
-                        .chat(id)
-                        .map_or_else(String::new, |chat| chat.name.clone());
+                    let group_name =
+                        self.model().chat(id).map_or_else(String::new, |chat| chat.name.clone());
                     if let Some(member) = self
                         .backend
                         .group_info(id)
@@ -6745,9 +6729,8 @@ impl Shell {
                         }
                     }
                     None => {
-                        self.new_chat_state.settle_group_failed(
-                            "A picked contact has no chat to add yet",
-                        );
+                        self.new_chat_state
+                            .settle_group_failed("A picked contact has no chat to add yet");
                     }
                 }
                 cx.notify();
@@ -8441,17 +8424,13 @@ impl Shell {
                 self.group_create_picture = Some(jpeg);
                 cx.notify();
             }
-            PictureTarget::GroupChange(id) => {
-                match self.backend.set_group_picture(id, jpeg) {
-                    Ok(()) => {
-                        self.drain_backend_events();
-                        cx.notify();
-                    }
-                    Err(error) => {
-                        self.toast(ToastKind::Info, error.to_string(), None, cx)
-                    }
+            PictureTarget::GroupChange(id) => match self.backend.set_group_picture(id, jpeg) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
                 }
-            }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
             PictureTarget::CommunityCreate => {
                 let source = crate::avatar::photo_source(&jpeg);
                 self.communities_state.create_photo_picked = true;
@@ -11480,8 +11459,7 @@ impl Shell {
         props.gallery_photos = &gallery_photos;
         props.starred = &starred;
         props.members = &members;
-        props.description =
-            group_info.as_ref().and_then(|info| info.description.as_deref());
+        props.description = group_info.as_ref().and_then(|info| info.description.as_deref());
         if let Some(info) = &group_info {
             props.group = Some(GroupDock {
                 own_admin: info.own_admin,

@@ -200,9 +200,10 @@ use crate::backend::{
     BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
     BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
-    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup, GroupActionKind, GroupInfo, GroupMember, GroupPermission, GroupPermissions,
-    EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
-    PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
+    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
+    EventDraftFields, GroupActionKind, GroupInfo, GroupMember, GroupPermission, GroupPermissions,
+    InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
+    PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -2159,7 +2160,8 @@ impl LiveBackend {
                     GroupActionKind::MemberAdmin,
                 ] {
                     if self.pending_group_actions.iter().any(|pending| {
-                        pending.kind == kind && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                        pending.kind == kind
+                            && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
                     }) {
                         self.settle_group(kind, Some(&chat_jid), true, None);
                     }
@@ -2266,7 +2268,8 @@ impl LiveBackend {
                 permissions.locked = Some(locked);
                 for kind in [GroupActionKind::SetAnnounce, GroupActionKind::SetLocked] {
                     if self.pending_group_actions.iter().any(|pending| {
-                        pending.kind == kind && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                        pending.kind == kind
+                            && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
                     }) {
                         self.settle_group(kind, Some(&chat_jid), true, None);
                     }
@@ -3808,14 +3811,13 @@ impl LiveBackend {
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group carries participants."));
         }
-        self.send(WireCommand::GroupParticipants {
-            chat_jid: jid.clone(),
-            participants,
-            op,
-        })?;
+        self.send(WireCommand::GroupParticipants { chat_jid: jid.clone(), participants, op })?;
         self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
-        self.pending_group_actions
-            .push(PendingGroupAction { kind, chat_jid: Some(jid), info: None });
+        self.pending_group_actions.push(PendingGroupAction {
+            kind,
+            chat_jid: Some(jid),
+            info: None,
+        });
         Ok(())
     }
 
@@ -3832,14 +3834,17 @@ impl LiveBackend {
     ) {
         if let Some(at) = self.pending_group_actions.iter().position(|pending| {
             pending.kind == kind
-                && (kind == GroupActionKind::Create
-                    || pending.chat_jid.as_deref() == chat_jid)
+                && (kind == GroupActionKind::Create || pending.chat_jid.as_deref() == chat_jid)
         }) {
             self.pending_group_actions.remove(at);
         }
         let chat_id = chat_jid.map(|jid| self.ids().chat(jid));
-        self.pending
-            .push(PortEvent::GroupActionSettled { chat_id, action: kind, success, message });
+        self.pending.push(PortEvent::GroupActionSettled {
+            chat_id,
+            action: kind,
+            success,
+            message,
+        });
     }
 
     /// A generic wire `Error` settles the oldest pending
@@ -6324,8 +6329,11 @@ impl BackendPort for LiveBackend {
         // Dispatch only: the group stands when its
         // answering upsert lands, the egui rule.
         self.send(WireCommand::CreateGroup { name: name.to_owned(), participants: addresses })?;
-        self.pending_group_actions
-            .push(PendingGroupAction { kind: GroupActionKind::Create, chat_jid: None, info: None });
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::Create,
+            chat_jid: None,
+            info: None,
+        });
         Ok(())
     }
 
@@ -6405,9 +6413,8 @@ impl BackendPort for LiveBackend {
         // An empty description keeps the current one,
         // the egui data-loss guard.
         let subject = subject.map(|subject| subject.trim().to_owned());
-        let description = description
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty());
+        let description =
+            description.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
         if subject.is_none() && description.is_none() {
             return Err(BackendError::Invalid("Nothing to save."));
         }
@@ -6441,7 +6448,12 @@ impl BackendPort for LiveBackend {
             }
             addresses.push(jid);
         }
-        self.group_participant_op(chat_id, addresses, ParticipantOp::Add, GroupActionKind::AddParticipants)
+        self.group_participant_op(
+            chat_id,
+            addresses,
+            ParticipantOp::Add,
+            GroupActionKind::AddParticipants,
+        )
     }
 
     fn remove_group_member(&mut self, chat_id: ChatId, address: &str) -> BackendResult<()> {
@@ -10392,18 +10404,15 @@ mod tests {
             announce: false,
             locked: true,
         });
-        live.set_group_permission(group_id, GroupPermission::MemberLinkAdminsOnly, true)
-            .unwrap();
+        live.set_group_permission(group_id, GroupPermission::MemberLinkAdminsOnly, true).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
             Ok(WireCommand::SetGroupMemberLinkMode { admins_only: true, .. })
         ));
         let events = live.drain_events();
-        for kind in [
-            GroupActionKind::SetApproval,
-            GroupActionKind::SetAnnounce,
-            GroupActionKind::SetLocked,
-        ] {
+        for kind in
+            [GroupActionKind::SetApproval, GroupActionKind::SetAnnounce, GroupActionKind::SetLocked]
+        {
             assert!(
                 events.iter().any(|event| matches!(
                     event,

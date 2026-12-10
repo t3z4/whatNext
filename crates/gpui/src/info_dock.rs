@@ -1131,30 +1131,27 @@ fn member_row<T: 'static>(
                     .child("Admin"),
             )
         })
-        .when(
-            props.group.is_some_and(|group| group.own_admin) && !member.is_self,
-            |row_el| {
-                row_el
-                    .child(member_control(
-                        theme,
-                        ("info-member-admin", index),
-                        Icon::Shield,
-                        member.admin,
-                        InfoAction::ToggleMemberAdmin(index),
-                        cx,
-                        on_action,
-                    ))
-                    .child(member_control(
-                        theme,
-                        ("info-member-remove", index),
-                        Icon::Delete,
-                        false,
-                        InfoAction::RemoveMember(index),
-                        cx,
-                        on_action,
-                    ))
-            },
-        )
+        .when(props.group.is_some_and(|group| group.own_admin) && !member.is_self, |row_el| {
+            row_el
+                .child(member_control(
+                    theme,
+                    ("info-member-admin", index),
+                    Icon::Shield,
+                    member.admin,
+                    InfoAction::ToggleMemberAdmin(index),
+                    cx,
+                    on_action,
+                ))
+                .child(member_control(
+                    theme,
+                    ("info-member-remove", index),
+                    Icon::Delete,
+                    false,
+                    InfoAction::RemoveMember(index),
+                    cx,
+                    on_action,
+                ))
+        })
         .id(("info-member", index))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, InfoAction::OpenMember(index), cx);
@@ -1520,7 +1517,6 @@ fn chat_lock_body<T: 'static>(
         ))
 }
 
-
 /// One per-member trailing control (make/remove admin,
 /// remove): a small disc that stops its tap reaching
 /// the row's open action.
@@ -1628,27 +1624,24 @@ fn group_button<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    div()
-        .px(px(theme.layout.drawer_inset_x))
-        .pt(px(theme.spacing.s3))
-        .child(
-            div()
-                .id(id)
-                .h(px(theme.layout.search_pill))
-                .px(px(theme.spacing.s4))
-                .rounded_full()
-                .bg(theme.colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
-                .text_size(px(theme.type_scale.body2))
-                .child(label)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action, cx);
-                })),
-        )
+    div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
+        div()
+            .id(id)
+            .h(px(theme.layout.search_pill))
+            .px(px(theme.spacing.s4))
+            .rounded_full()
+            .bg(theme.colors.bg_search.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
+            .text_size(px(theme.type_scale.body2))
+            .child(label)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            })),
+    )
 }
 
 /// One Everyone / Only admins radio pair under its
@@ -1664,10 +1657,7 @@ fn admins_only_radios<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, title));
+    let mut block = div().flex().flex_col().child(section_label(theme, title));
     for (index, (label, admins_only)) in
         [("Everyone", false), ("Only admins", true)].into_iter().enumerate()
     {
@@ -1706,11 +1696,8 @@ fn group_settings_body<T: 'static>(
         return empty_state(theme, "Group settings will appear here", "");
     };
     let permissions = group.permissions;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, "Photo"))
-        .child(group_button(
+    let mut body =
+        div().flex().flex_col().child(section_label(theme, "Photo")).child(group_button(
             props,
             "info-group-change-photo",
             "Change photo",
@@ -1919,18 +1906,16 @@ fn group_invite_body<T: 'static>(
                 "Anyone with this link can join this group. Reset the link to stop the \
                  old one from working.",
             )),
-        None => div()
-            .flex()
-            .flex_col()
-            .child(section_label(theme, "Invite link"))
-            .child(group_button(
+        None => {
+            div().flex().flex_col().child(section_label(theme, "Invite link")).child(group_button(
                 props,
                 "info-group-show-link",
                 "Show link",
                 InfoAction::FetchInviteLink,
                 cx,
                 on_action,
-            )),
+            ))
+        }
     }
 }
 

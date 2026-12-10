@@ -4140,8 +4140,7 @@ impl BackendPort for DemoBackend {
             info.invite_link =
                 Some(format!("https://chat.whatsapp.com/demo-group-{}-{generation}", chat_id.0));
         }
-        let kind =
-            if reset { GroupActionKind::ResetInvite } else { GroupActionKind::FetchInvite };
+        let kind = if reset { GroupActionKind::ResetInvite } else { GroupActionKind::FetchInvite };
         self.settle_group(Some(chat_id), kind, true, None);
         Ok(())
     }
@@ -5462,7 +5461,6 @@ mod tests {
             } if *id == created.id
         )));
 
-
         // Edit applies the delta; an untouched field keeps
         // its value and a blank name refuses.
         backend.update_channel_info(created.id, None, Some("Info baru")).unwrap();
@@ -5565,15 +5563,13 @@ mod tests {
         assert!(backend.update_group_info(created.id, Some(" "), None).is_err());
         let member = info.members.iter().find(|member| !member.is_self).unwrap().clone();
         backend.set_group_member_admin(created.id, &member.address, true).unwrap();
-        assert!(
-            backend
-                .group_info(created.id)
-                .unwrap()
-                .members
-                .iter()
-                .find(|standing| standing.address == member.address)
-                .is_some_and(|standing| standing.admin)
-        );
+        assert!(backend
+            .group_info(created.id)
+            .unwrap()
+            .members
+            .iter()
+            .find(|standing| standing.address == member.address)
+            .is_some_and(|standing| standing.admin));
         backend.remove_group_member(created.id, &member.address).unwrap();
         assert_eq!(backend.group_info(created.id).unwrap().members.len(), 1);
         assert!(backend.remove_group_member(created.id, &member.address).is_err());
@@ -5582,13 +5578,14 @@ mod tests {
         backend.fetch_group_invite(created.id, false).unwrap();
         let link = backend.group_info(created.id).unwrap().invite_link.unwrap();
         backend.fetch_group_invite(created.id, true).unwrap();
-        assert_ne!(backend.group_info(created.id).unwrap().invite_link.as_deref(), Some(link.as_str()));
+        assert_ne!(
+            backend.group_info(created.id).unwrap().invite_link.as_deref(),
+            Some(link.as_str())
+        );
         backend.set_group_approval(created.id, true).unwrap();
         backend.set_group_announce(created.id, true).unwrap();
         backend.set_group_locked(created.id, true).unwrap();
-        backend
-            .set_group_permission(created.id, GroupPermission::LimitSharing, true)
-            .unwrap();
+        backend.set_group_permission(created.id, GroupPermission::LimitSharing, true).unwrap();
         let permissions = backend.group_info(created.id).unwrap().permissions;
         assert_eq!(permissions.approval, Some(true));
         assert_eq!(permissions.announce, Some(true));
