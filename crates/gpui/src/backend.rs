@@ -681,7 +681,7 @@ mod tests {
         let model_ids: Vec<u32> =
             backend.model().visible_chats().iter().map(|chat| chat.id.0).collect();
         assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "")), model_ids);
-        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "")), vec![1, 2, 3, 4, 5, 7]);
+        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "")), vec![1, 2, 8, 3, 4, 5, 7]);
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Archived, "")), vec![6]);
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Groups, "")), vec![2, 5]);
         // Name search and message-body search, case-insensitive.
@@ -903,7 +903,7 @@ mod tests {
     #[test]
     fn port_is_usable_as_a_trait_object() {
         let mut backend: Box<dyn BackendPort> = Box::new(DemoBackend::demo());
-        assert_eq!(backend.chats(ChatFilter::All, "").len(), 6);
+        assert_eq!(backend.chats(ChatFilter::All, "").len(), 7);
         assert!(backend.send_message(ChatId(1), "via the port").is_ok());
         assert!(!backend.drain_events().is_empty());
     }
@@ -1009,7 +1009,7 @@ mod tests {
         let snapshot = backend.snapshot();
         // Archived chats ride along, messages cover every chat,
         // and the secondary row kinds are all present.
-        assert_eq!(snapshot.chats().len(), 7);
+        assert_eq!(snapshot.chats().len(), 8);
         assert_eq!(snapshot.archived_count(), 1);
         assert_eq!(snapshot.messages_for(ChatId(1)).len(), 5);
         assert_eq!(snapshot.statuses().len(), 4);

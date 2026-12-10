@@ -35,8 +35,9 @@
 //! SVG for ChatPlus, Material glyphs for the rest), core strings
 //! resolve through `i18n` for the caller's locale, interactive
 //! nodes carry `a11y` roles and labels, the avatar paints
-//! through the shared avatar facade (the model carries no
-//! profile photo yet, so the native default form stands),
+//! through the shared avatar facade (a delivered photo as
+//! itself, otherwise the native default form, the Meta AI
+//! gradient flower included),
 //! hover and selected washes are derived from the theme rungs by
 //! [`row_washes`] because the theme table carries no dedicated
 //! row-wash tokens (UNVERIFIED against a native capture), and
@@ -483,6 +484,17 @@ struct RowData {
     /// direct rows the person form; the kind is the chat's
     /// fact, snapshotted with the rest of the row.
     group: bool,
+    /// The Meta AI bot row wears the gradient flower
+    /// avatar; the flag is the chat's fact (bot address in
+    /// live data, the labelled demo fixture in demo data),
+    /// never the display name.
+    meta_ai: bool,
+    /// Encoded profile photo bytes and the avatar tint
+    /// seed, snapshotted with the row so the facade paints
+    /// the delivered picture and a photo-less identity
+    /// keeps its backend seed.
+    photo: Option<crate::model::PhotoBytes>,
+    avatar_seed: u8,
     preview: String,
     /// Delivery ticks for an outgoing last message: icon plus
     /// whether it wears the read blue. A failed send wears the
@@ -530,6 +542,9 @@ impl RowData {
             id: chat.id,
             name: chat.name.clone(),
             group: chat.is_group(),
+            meta_ai: chat.meta_ai,
+            photo: chat.photo.clone(),
+            avatar_seed: chat.avatar_seed,
             preview,
             ticks,
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
@@ -647,25 +662,30 @@ fn chat_row<T: 'static>(
 }
 
 /// The 49 pt avatar in its seat, through the shared facade:
-/// a named person paints one initial letter in the identity
-/// tint pair, a bare number the silhouette, a group the group
-/// glyph in its pair. The model carries no profile photo
-/// yet, so the photo slot stands empty and the native
-/// default form paints; the seat keeps the text column at
-/// [`TEXT_X`] exactly as before.
+/// a delivered profile photo paints as itself, otherwise a
+/// named person paints one initial letter in the identity
+/// tint pair, a bare number the silhouette, a group the
+/// group glyph in its pair, and the Meta AI bot the WDS
+/// flower in its measured gradient. The seat keeps the
+/// text column at [`TEXT_X`] exactly as before.
 fn avatar(theme: Theme, row: &RowData) -> Div {
-    let kind = if row.group {
+    let kind = if row.meta_ai {
+        crate::avatar::AvatarKind::MetaAi
+    } else if row.group {
         crate::avatar::AvatarKind::Group
     } else {
         crate::avatar::AvatarKind::Person
     };
-    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::element(
-        theme,
-        &row.name,
-        kind,
-        None,
-        theme.layout.avatar_list,
-    ))
+    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
+        crate::avatar::seeded_bytes(
+            theme,
+            &row.name,
+            kind,
+            row.photo.as_deref(),
+            theme.layout.avatar_list,
+            row.avatar_seed,
+        ),
+    )
 }
 
 /// Name, then the timestamp and the muted bell at the right
@@ -924,7 +944,7 @@ mod tests {
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
         // The model's visible order: pinned Alya, Studio, then by
         // activity; archived Dimas stays behind the entry row.
-        assert_eq!(ids, vec![1, 2, 3, 4, 5, 7]);
+        assert_eq!(ids, vec![1, 2, 8, 3, 4, 5, 7]);
         assert!(rows[0].pinned && rows[0].selected);
         assert_eq!(rows[0].unread, 2);
         assert_eq!(rows[0].time, "18:40");
@@ -996,6 +1016,10 @@ mod tests {
         // does.
         let groups: Vec<u32> = rows.iter().filter(|row| row.group).map(|row| row.id.0).collect();
         assert_eq!(groups, vec![2, 5]);
+        // Only the labelled demo Meta AI fixture carries
+        // the flag, so only its row wears the flower.
+        let bots: Vec<u32> = rows.iter().filter(|row| row.meta_ai).map(|row| row.id.0).collect();
+        assert_eq!(bots, vec![8]);
     }
 
     #[test]

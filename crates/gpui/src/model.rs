@@ -87,6 +87,16 @@ pub struct Chat {
     /// the backend delivered a picture. Shared, so snapshot
     /// clones never copy the bytes.
     pub photo: Option<PhotoBytes>,
+    /// The Meta AI bot chat. Set from the chat address
+    /// alone by the live adapter ([`is_meta_ai_jid`]: a
+    /// `@bot` address or the classic assistant number, the
+    /// egui `is_bot_chat` rule), never guessed from the
+    /// display name: a contact merely named "Meta AI" on a
+    /// phone-number address is not the bot. The demo
+    /// dataset carries one labelled fixture with the flag
+    /// set so the flower row and header paint through the
+    /// same path a live bot chat takes.
+    pub meta_ai: bool,
     pub unread_count: u32,
     pub pinned: bool,
     pub archived: bool,
@@ -106,6 +116,7 @@ impl Chat {
             about: None,
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
             photo: None,
+            meta_ai: false,
             unread_count: 0,
             pinned: false,
             archived: false,
@@ -119,6 +130,25 @@ impl Chat {
     pub fn is_group(&self) -> bool {
         self.kind == ChatKind::Group
     }
+}
+
+/// The assistant's legacy phone-number address, the egui
+/// `META_AI_CLASSIC_JID`: a Meta AI conversation created
+/// before the bot JID migration lives under it, and native
+/// clients treat the number and the bot address as the
+/// same contact.
+pub const META_AI_CLASSIC_JID: &str = "13135550002@s.whatsapp.net";
+
+/// Whether a chat address is the Meta AI bot: a bot-server
+/// (`@bot`) address or the classic assistant address. The
+/// flag comes from the address alone, the egui
+/// `is_bot_chat` rule: the backend only ever surfaces bots
+/// the server's directory offers this account, so a `@bot`
+/// chat in the roster is the assistant, never a lookalike
+/// contact merely named "Meta AI".
+#[must_use]
+pub fn is_meta_ai_jid(jid: &str) -> bool {
+    jid.ends_with("@bot") || jid == META_AI_CLASSIC_JID
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -428,7 +458,17 @@ impl DemoModel {
         sinta.muted = true;
         sinta.unread_count = 3;
 
-        let chats = vec![alya, studio, bimo, citra, family, dimas, sinta];
+        // Labelled demo fixture for the Meta AI row and
+        // header: the same `meta_ai` flag the live adapter
+        // sets from a bot address, with no canned assistant
+        // reply and no invented preview, so the gradient
+        // flower paints through the one live path and
+        // nothing here pretends to be a real bot
+        // conversation.
+        let mut meta_ai = Chat::new(8, "Meta AI", ChatKind::Direct, "", at(3, 18, 41));
+        meta_ai.meta_ai = true;
+
+        let chats = vec![alya, studio, meta_ai, bimo, citra, family, dimas, sinta];
 
         let mut photo =
             Message::incoming(4, 1, "Alya Prameswari", "the new hero slice", at(3, 18, 39));
@@ -1172,11 +1212,28 @@ mod tests {
     }
 
     #[test]
+    fn meta_ai_flag_comes_from_the_address_not_the_name() {
+        assert!(is_meta_ai_jid("867051314767696@bot"));
+        assert!(is_meta_ai_jid(META_AI_CLASSIC_JID));
+        // A lookalike contact and the classic number's
+        // neighbour are ordinary direct chats.
+        assert!(!is_meta_ai_jid("10000000001@s.whatsapp.net"));
+        assert!(!is_meta_ai_jid("13135550003@s.whatsapp.net"));
+        assert!(!is_meta_ai_jid("120207000000000000@g.us"));
+        // Only the labelled demo fixture carries the flag.
+        let model = DemoModel::demo();
+        let flagged: Vec<u32> =
+            model.chats().iter().filter(|chat| chat.meta_ai).map(|chat| chat.id.0).collect();
+        assert_eq!(flagged, vec![8]);
+    }
+
+    #[test]
     fn visible_chats_pin_first_then_recent_and_hide_archived() {
         let model = DemoModel::demo();
-        // Pinned: Alya (18:40), Studio (17:05). Then Bimo, Citra, Keluarga,
+        // Pinned: Alya (18:40), Studio (17:05). Then the demo
+        // Meta AI fixture (18:41), Bimo, Citra, Keluarga,
         // Sinta by activity. Dimas is archived and hidden.
-        assert_eq!(visible_ids(&model), vec![1, 2, 3, 4, 5, 7]);
+        assert_eq!(visible_ids(&model), vec![1, 2, 8, 3, 4, 5, 7]);
         assert_eq!(model.archived_count(), 1);
     }
 
@@ -1203,7 +1260,7 @@ mod tests {
         model.set_search_query("no such text");
         assert!(model.visible_chats().is_empty());
         model.clear_search();
-        assert_eq!(visible_ids(&model).len(), 6);
+        assert_eq!(visible_ids(&model).len(), 7);
     }
 
     #[test]
@@ -1279,7 +1336,7 @@ mod tests {
         assert_eq!(message.status, MessageStatus::Sent);
         assert_eq!(model.chat_preview(ChatId(7)).as_deref(), Some("On my way."));
         // Sinta is muted but not pinned, so she leads the unpinned rows.
-        assert_eq!(visible_ids(&model), vec![1, 2, 7, 3, 4, 5]);
+        assert_eq!(visible_ids(&model), vec![1, 2, 7, 8, 3, 4, 5]);
         assert_eq!(model.chat(ChatId(7)).unwrap().unread_count, 0);
     }
 
