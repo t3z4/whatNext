@@ -156,6 +156,49 @@ impl MediaTab {
     }
 }
 
+impl MediaTab {
+    /// Whether a message belongs on this tab: photos are
+    /// image messages, docs are document messages, and
+    /// links are text messages carrying a URL (a caption
+    /// URL on a photo stays a photo). The one rule the
+    /// counts, the gallery items, and the gallery bytes
+    /// all share, so they can never disagree.
+    #[must_use]
+    pub fn includes(self, message: &Message) -> bool {
+        match self {
+            Self::Media => message.kind == MessageKind::Image,
+            Self::Links => {
+                message.kind == MessageKind::Text && message.body.contains("http")
+            }
+            Self::Docs => message.kind == MessageKind::Document,
+        }
+    }
+}
+
+/// The messages behind one gallery tab, in conversation
+/// order: the slice the caller builds its gallery items
+/// from, filtered by the same rule the counts use.
+#[must_use]
+pub fn gallery_messages<'a>(messages: &[&'a Message], tab: MediaTab) -> Vec<&'a Message> {
+    messages.iter().copied().filter(|message| tab.includes(message)).collect()
+}
+
+/// The model bytes for a gallery slice, index-aligned
+/// with it: entry `i` is message `i`'s paintable media
+/// bytes (the wire thumbnail, or the full pixels once
+/// the fetch upgraded them), or `None` while unresolved
+/// and always for view-once media. Feed the result to
+/// [`InfoDockProps::gallery_photos`] beside items built
+/// from the same slice, and the drawer tiles paint the
+/// same bytes the conversation tile paints.
+#[must_use]
+pub fn gallery_photos<'a>(messages: &[&'a Message]) -> Vec<Option<&'a [u8]>> {
+    messages
+        .iter()
+        .map(|message| message.paintable_media_bytes().map(|bytes| &bytes[..]))
+        .collect()
+}
+
 /// Disappearing-messages duration, the native four-step set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Disappearing {
@@ -210,11 +253,14 @@ impl MediaCounts {
     pub fn from_messages<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Self {
         let mut counts = Self::default();
         for message in messages {
-            match message.kind {
-                MessageKind::Image => counts.media += 1,
-                MessageKind::Document => counts.docs += 1,
-                MessageKind::Text if message.body.contains("http") => counts.links += 1,
-                _ => {}
+            for tab in MediaTab::ALL {
+                if tab.includes(message) {
+                    match tab {
+                        MediaTab::Media => counts.media += 1,
+                        MediaTab::Links => counts.links += 1,
+                        MediaTab::Docs => counts.docs += 1,
+                    }
+                }
             }
         }
         counts
@@ -361,8 +407,10 @@ pub struct InfoDockProps<'a> {
     pub gallery_items: &'a [GalleryItem<'a>],
     /// Encoded photo bytes for the media tab's tiles,
     /// index-aligned with `gallery_items`: entry `i` is
-    /// item `i`'s model thumbnail bytes, or `None` while
-    /// they are unresolved. The slice may be shorter than
+    /// item `i`'s model media bytes, or `None` while
+    /// they are unresolved. Build it with
+    /// [`gallery_photos`] over the same slice the items
+    /// came from. The slice may be shorter than
     /// `gallery_items` (missing entries paint the labelled
     /// placeholder tile); links and docs rows ignore it.
     pub gallery_photos: &'a [Option<&'a [u8]>],
@@ -1609,6 +1657,28 @@ mod tests {
         assert!(gallery_photo_bytes(&photos, 1).is_none());
         assert!(gallery_photo_bytes(&photos, 7).is_none());
         assert!(gallery_photo_bytes(&[], 0).is_none());
+    }
+
+    #[test]
+    fn gallery_slice_and_photos_stay_aligned_with_the_counts() {
+        let model = crate::model::DemoModel::demo();
+        let messages = model.messages_for(crate::model::ChatId(1));
+        let counts = MediaCounts::from_messages(messages.iter().copied());
+        for tab in MediaTab::ALL {
+            let slice = gallery_messages(&messages, tab);
+            assert_eq!(slice.len(), counts.of(tab), "{tab:?} slice matches its count");
+            assert_eq!(gallery_photos(&slice).len(), slice.len());
+        }
+        // The demo photo's labelled model bytes are the
+        // media tile's bytes, the same field the
+        // conversation tile paints.
+        let slice = gallery_messages(&messages, MediaTab::Media);
+        assert_eq!(gallery_photos(&slice), vec![Some(crate::model::DEMO_PHOTO_PNG)]);
+        // View-once never hands bytes to a drawer tile,
+        // even with bytes on the message by mistake.
+        let mut once = slice[0].clone();
+        once.view_once = true;
+        assert_eq!(gallery_photos(&[&once]), vec![None]);
     }
 
     #[test]
