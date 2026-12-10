@@ -54,15 +54,21 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 48 shots, the shell in both schemes on desktop
-//! and mobile plus 22 module surfaces in both schemes (chat list,
+//! report: 68 shots, the shell in both schemes on desktop
+//! and mobile plus 32 module surfaces in both schemes (chat list,
 //! conversation, settings root and the account, privacy,
-//! chats and notifications sub-pages, status, channels,
+//! chats, notifications, storage, shortcuts, help, theme and
+//! app-lock sub-pages, status, channels,
 //! communities, calls, new chat, search with a standing
 //! query, media gallery and viewer, business, connect, the
-//! info drawer root and media sub-page, the drawer-push
-//! desktop composition, and the composer with its emoji
-//! picker and attach menu standing over the conversation).
+//! info drawer root, media sub-page and group root, the
+//! drawer-push desktop composition, the composer with its emoji
+//! picker and attach menu standing over the conversation, a
+//! primitives sheet, the account switcher, the update dialog
+//! in its up-to-date state, and the generic location slicing
+//! the shell still routes to). The video transport seek pair
+//! stands unshot: the demo model carries no video item, and
+//! inventing one would paint fixture data as if it were real.
 //! The test platform window has a fixed scale factor
 //! of 2.0, so PNG device pixels are twice the logical size
 //! on each axis (a 1440x900 shell shot is a 2880x1800 PNG).
@@ -1053,13 +1059,15 @@ mod driver {
     use crate::media::{self, MediaAction};
     use crate::model::{ChatKind, DemoModel, MessageKind, Sender};
     use crate::new_chat::{self, NewChatAction, NewChatState};
-    use crate::platform::ConnectState;
+    use crate::platform::{ConnectState, UpdatePhase, UpdateState};
+    use crate::primitives;
     use crate::search::{self, SearchAction, SearchState};
     use crate::settings_deep::{
         self, SettingsAction, SettingsDeepProps, SettingsDeepState, SettingsPage,
     };
     use crate::shell;
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
+    use crate::surfaces;
     use crate::theme::{Scheme, Theme};
 
     /// Every surface the driver composes from public module
@@ -1097,10 +1105,20 @@ mod driver {
         DrawerPush,
         ComposerEmoji,
         ComposerAttach,
+        SettingsStorage,
+        SettingsShortcuts,
+        SettingsHelp,
+        SettingsTheme,
+        SettingsAppLock,
+        InfoDockGroup,
+        Primitives,
+        AccountSwitcher,
+        UpdateDialog,
+        Location,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 22] = [
+        const ALL: [(Self, &'static str, f32); 32] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1123,6 +1141,16 @@ mod driver {
             (Self::DrawerPush, "drawer-push", 1440.0),
             (Self::ComposerEmoji, "composer-emoji", 1000.0),
             (Self::ComposerAttach, "composer-attach", 1000.0),
+            (Self::SettingsStorage, "settings-storage", 440.0),
+            (Self::SettingsShortcuts, "settings-shortcuts", 440.0),
+            (Self::SettingsHelp, "settings-help", 440.0),
+            (Self::SettingsTheme, "settings-theme", 440.0),
+            (Self::SettingsAppLock, "settings-app-lock", 440.0),
+            (Self::InfoDockGroup, "info-dock-group", info_dock::WIDTH),
+            (Self::Primitives, "primitives", 440.0),
+            (Self::AccountSwitcher, "account-switcher", 440.0),
+            (Self::UpdateDialog, "update-dialog", 1000.0),
+            (Self::Location, "location", 440.0),
         ];
     }
 
@@ -1289,6 +1317,11 @@ mod driver {
                     ShotKind::SettingsPrivacy => SettingsPage::Privacy,
                     ShotKind::SettingsChats => SettingsPage::Chats,
                     ShotKind::SettingsNotifications => SettingsPage::Notifications,
+                    ShotKind::SettingsStorage => SettingsPage::Storage,
+                    ShotKind::SettingsShortcuts => SettingsPage::Shortcuts,
+                    ShotKind::SettingsHelp => SettingsPage::Help,
+                    ShotKind::SettingsTheme => SettingsPage::ThemePicker,
+                    ShotKind::SettingsAppLock => SettingsPage::AppLockSetup,
                     _ => SettingsPage::Root,
                 },
                 ..SettingsDeepState::default()
@@ -1725,24 +1758,45 @@ mod driver {
             subpage: info_dock::InfoSubpage,
             cx: &mut Context<Self>,
         ) -> gpui::AnyElement {
+            self.info_dock_for(subpage, false, cx)
+        }
+
+        fn info_dock_for(
+            &self,
+            subpage: info_dock::InfoSubpage,
+            group: bool,
+            cx: &mut Context<Self>,
+        ) -> gpui::AnyElement {
             // Root and media sub-page stand on the same
             // chat, the direct chat that carries the demo
             // photo, counted from the same messages: the
             // root entry row and the gallery behind it then
             // agree instead of the root printing 0 over a
             // one-item sub-page (batch 9 finding).
-            let chat = self
-                .model
-                .chats()
-                .iter()
-                .find(|chat| {
-                    self.model
-                        .messages_for(chat.id)
-                        .iter()
-                        .any(|message| message.kind == MessageKind::Image)
-                })
-                .or_else(|| self.model.chats().first())
-                .expect("demo model carries chats");
+            // The group root stands on the first demo group,
+            // whose subtitle carries its member names, so the
+            // member rows paint from demo data; the direct
+            // root keeps the photo-carrying chat above.
+            let chat = if group {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| chat.is_group())
+                    .or_else(|| self.model.chats().first())
+                    .expect("demo model carries chats")
+            } else {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| {
+                        self.model
+                            .messages_for(chat.id)
+                            .iter()
+                            .any(|message| message.kind == MessageKind::Image)
+                    })
+                    .or_else(|| self.model.chats().first())
+                    .expect("demo model carries chats")
+            };
             let messages = self.model.messages_for(chat.id);
             let counts = info_dock::MediaCounts::from_messages(messages.iter().copied());
             let gallery_owned: Vec<(String, String)> = messages
@@ -1792,6 +1846,140 @@ mod driver {
         }
     }
 
+    impl ShotView {
+        /// The shared primitives on one sheet: context menu,
+        /// open combobox, slider, tooltip and toast, stacked
+        /// in flow over the panel fill. The labels are the
+        /// fixture wording the primitive tests already carry
+        /// (the chat context menu rows); this shot proves the
+        /// primitive anatomy paints, not a native surface.
+        fn primitives_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let items = [
+                primitives::MenuItem::new("Contact info"),
+                primitives::MenuItem::separator(),
+                primitives::MenuItem::new("Mute notifications").disabled(),
+                primitives::MenuItem::new("Clear chat"),
+                primitives::MenuItem::danger("Delete chat"),
+            ];
+            let mut menu_state = primitives::ContextMenuState::new();
+            menu_state.open_at(0.0, 0.0);
+            menu_state.menu.highlighted = Some(0);
+            let options = vec!["Light".to_owned(), "Dark".to_owned()];
+            let combobox_state = primitives::ComboboxState {
+                open: true,
+                query: String::new(),
+                highlighted: 0,
+                selected: Some(usize::from(theme.scheme == Scheme::Dark)),
+            };
+            let slider_state = primitives::SliderState::new(0.0, 100.0, 1.0, 50.0);
+            let toast = primitives::Toast {
+                kind: primitives::ToastKind::Info,
+                text: "Chat archived".to_owned(),
+                action_label: Some("Undo".to_owned()),
+                created_ms: 0,
+            };
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(theme.spacing.s5))
+                .p(px(theme.spacing.s5))
+                .bg(theme.colors.bg_panel.gpui())
+                .child(primitives::context_menu(
+                    theme,
+                    &menu_state,
+                    &items,
+                    256.0,
+                    "shot-context-menu",
+                    cx,
+                    ignore_pick,
+                ))
+                .child(primitives::combobox(
+                    theme,
+                    &combobox_state,
+                    &options,
+                    "Theme",
+                    256.0,
+                    "shot-combobox",
+                    cx,
+                    ignore_pick,
+                ))
+                .child(primitives::slider(theme, &slider_state, 256.0))
+                .child(primitives::tooltip(theme, "Archive chat"))
+                .child(primitives::toast(theme, &toast, cx, ignore_toast))
+                .into_any_element()
+        }
+
+        /// The account switcher as the shell anchors it over
+        /// the demo session: the demo profile in the header,
+        /// no other stored accounts, exit-demo standing in
+        /// for log out. The same snapshot mapping the shell
+        /// applies, at panel width.
+        fn account_switcher_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let strings = ConnectStrings::default();
+            let current = connect::AccountSlotView {
+                id: "demo".to_owned(),
+                label: self.model.settings.profile_name.clone(),
+                subtitle: connect::phase_label(&self.connect_state.phase, &strings),
+                initial: self.model.settings.profile_name.chars().next().unwrap_or('Y').to_string(),
+                unread: 0,
+            };
+            let view = connect::AccountSwitcherView {
+                current: &current,
+                others: &[],
+                can_log_out: false,
+                demo_active: true,
+                app_lock_enabled: false,
+                window_width: 440.0,
+                window_height: 900.0,
+            };
+            div()
+                .size_full()
+                .relative()
+                .bg(theme.colors.bg_panel.gpui())
+                .child(
+                    div().absolute().left(px(theme.spacing.s3)).bottom(px(theme.spacing.s3)).child(
+                        connect::account_switcher(theme, &view, &strings, cx, ignore_connect),
+                    ),
+                )
+                .into_any_element()
+        }
+
+        /// The update dialog in the one state that needs no
+        /// invented release: the running build is current, so
+        /// the dialog paints its up-to-date wording over the
+        /// scrim at conversation width. An offer shot would
+        /// have to fabricate a version and notes.
+        fn update_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let strings = ConnectStrings::default();
+            let state = UpdateState { phase: UpdatePhase::UpToDate, ..UpdateState::default() };
+            let view = connect::UpdateView {
+                state: &state,
+                current_version: env!("CARGO_PKG_VERSION"),
+                notes: None,
+                staged_installer: false,
+                system_package: false,
+                dialog_open: true,
+            };
+            let dialog = connect::update_dialog(theme, &view, &strings, cx, ignore_connect)
+                .expect("up-to-date dialog paints");
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.colors.bg_panel.gpui())
+                .child(dialog)
+                .into_any_element()
+        }
+    }
+
+    fn ignore_pick(_: &mut ShotView, _: usize, _: &mut Context<ShotView>) {}
+    fn ignore_toast(_: &mut ShotView, _: &mut Context<ShotView>) {}
     fn ignore_chat(_: &mut ShotView, _: ChatListAction, _: &mut Context<ShotView>) {}
     fn ignore_conversation(_: &mut ShotView, _: ConversationAction, _: &mut Context<ShotView>) {}
     fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
@@ -1819,7 +2007,12 @@ mod driver {
                 | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
                 | ShotKind::SettingsChats
-                | ShotKind::SettingsNotifications => {
+                | ShotKind::SettingsNotifications
+                | ShotKind::SettingsStorage
+                | ShotKind::SettingsShortcuts
+                | ShotKind::SettingsHelp
+                | ShotKind::SettingsTheme
+                | ShotKind::SettingsAppLock => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
                     props.profile_name = &self.model.settings.profile_name;
                     props.about = &self.model.settings.about;
@@ -2026,6 +2219,19 @@ mod driver {
                 }
                 ShotKind::ComposerEmoji => self.composer_overlay_element(true, cx),
                 ShotKind::ComposerAttach => self.composer_overlay_element(false, cx),
+                ShotKind::InfoDockGroup => {
+                    self.info_dock_for(info_dock::InfoSubpage::Root, true, cx)
+                }
+                ShotKind::Primitives => self.primitives_element(cx),
+                ShotKind::AccountSwitcher => self.account_switcher_element(cx),
+                ShotKind::UpdateDialog => self.update_dialog_element(cx),
+                // The generic slicing the shell still routes
+                // location to; shooting it names that honestly
+                // instead of dressing it as a deep page.
+                ShotKind::Location => {
+                    surfaces::render(surfaces::Surface::Location, theme.scheme == Scheme::Dark)
+                        .into_any_element()
+                }
             };
             div()
                 .size_full()
@@ -2089,7 +2295,7 @@ mod driver {
     /// (light and dark, desktop and mobile framing) plus
     /// each module surface in light and dark. Writes one
     /// PNG per shot into `out_dir` and returns the measured
-    /// report for each: 4 shell shots and 22 surfaces times
+    /// report for each: 4 shell shots and 32 surfaces times
     /// 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
@@ -2145,7 +2351,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 48);
+        assert_eq!(reports.len(), 68);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

@@ -94,12 +94,19 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 48 PNGs: shell (light and dark, desktop and mobile) plus 22
+That writes 68 PNGs: shell (light and dark, desktop and mobile) plus 32
 module surfaces in light and dark (chat list, conversation,
-settings root and sub-pages, status, channels, communities,
-calls, new chat, search, media gallery and viewer, business,
-connect, info drawer, drawer-push composition, composer emoji
-picker and attach menu)
+settings root and the account, privacy, chats, notifications,
+storage, shortcuts, help, theme and app-lock sub-pages, status,
+channels, communities, calls, new chat, search, media gallery
+and viewer, business, connect, info drawer root, media
+sub-page and group root, drawer-push composition, composer
+emoji picker and attach menu, a primitives sheet, the account
+switcher, the update dialog in its up-to-date state, and the
+generic location slicing the shell still routes to; the video
+transport seek pair stands unshot because the demo model
+carries no video item and inventing one would paint fixture
+data as if it were real)
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. The capture runs as a plain debug
