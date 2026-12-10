@@ -2495,3 +2495,41 @@ Main and staging are never touched. PR #624 stays draft.
   a real linked account (no QR scan in this lane),
   the reply pill and viewers sheet in a real GPU
   window, and GPU-window compositing.
+- Batch 19 settings wire lane (archive, clear and
+  delete all chats, silent daily update check): the
+  chat-history rows now open the shell confirm dialog
+  worded with the standing count before touching any
+  chat, archiving covering the unarchived list and
+  the danger rows covering archived chats too, then
+  dispatch one per-chat port verb per chat
+  (`set_archived`, `clear_chat`, `delete_chat`) and
+  toast the accepted count with any refusal named,
+  never claiming a live erasure before its backend
+  confirmation event. The update last-check stamp
+  and the auto-check opt-out persist in the slot
+  settings document under the egui
+  `update_last_check` and `update_auto_check` keys,
+  the stamp moving only on a completed check; a live
+  launch whose stamp is at least a day old runs the
+  silent check (no checking or up-to-date toast, no
+  offer dialog, a failure resetting to idle
+  unstamped), and the Help page carries the
+  Automatic checks switch. Gate on the lane box
+  (folk-upstash-settings19, curious-gull-26000,
+  cloned at `48375ff`, patch sha256 verified before
+  applying, formatted files and Cargo.lock synced
+  back hash-identical): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 510 tests passed in both
+  configurations (1 ignored capture with the
+  feature). Still honestly unavailable: update
+  download behind a standing offer, test
+  notification OS posting, own-profile and about
+  editing surfaces, backup, export chat, manage
+  storage, change number, two-step verification,
+  account info report, delete account, wallpaper
+  photo picker, gradient stop editing, and the app
+  lock code change. Still UNVERIFIED: every new
+  live wire path against a real linked account (no
+  QR scan in this lane) and the silent check against
+  the real release endpoint from a GPU window.

@@ -1161,6 +1161,21 @@ enum ConfirmAction {
     RemoveGroupMember,
     /// Remove the group's photo.
     RemoveGroupPhoto(ChatId),
+    /// Settings chat history: archive every chat that
+    /// is not archived yet.
+    ArchiveAllChats,
+    /// Settings chat history: clear every chat.
+    ClearAllChats,
+    /// Settings chat history: delete every chat.
+    DeleteAllChats,
+}
+
+/// One settings chat-history sweep over every chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AllChats {
+    Archive,
+    Clear,
+    Delete,
 }
 
 /// Which business save stands in flight, so its
@@ -1388,6 +1403,10 @@ pub struct Shell {
     /// the backdrop close it while the offer (and the
     /// rail dot) stand, the egui dialog rule.
     update_dialog_open: bool,
+    /// The standing check came from the silent daily
+    /// gate: its checking and up-to-date phases paint
+    /// no toast, only a standing offer announces.
+    update_check_silent: bool,
     /// The standing offer's release notes, for the
     /// dialog body. `None` until a check lands one.
     update_notes: Option<String>,
@@ -1633,6 +1652,7 @@ impl Shell {
             ceremony: connect::PasskeyCeremony::default(),
             account_open: false,
             update_dialog_open: false,
+            update_check_silent: false,
             update_notes: None,
             bug_open: false,
             bug_filter: IssueFilter::default(),
@@ -1694,12 +1714,17 @@ impl Shell {
                 let _ = shell.backend.mark_read(id);
             }
         }
+        // The persisted stamp seeds the update machine,
+        // so the daily gate reads the last completed
+        // check across launches, not this process.
+        shell.platform.update.last_check_unix = shell.backend.settings().update_last_check;
         shell.drain_backend_events();
         shell.refresh_view();
         shell.refresh_rows(RowsRefresh::Reset);
         shell.sync_composer(cx);
         if mode == ShellMode::Live {
             shell.start_poll_timer(cx);
+            shell.maybe_silent_update_check(cx);
         }
         shell
     }
@@ -3200,6 +3225,11 @@ impl Shell {
             ConfirmAction::RemoveGroupPhoto(_) => {
                 unreachable!("group photo confirm has its own path")
             }
+            ConfirmAction::ArchiveAllChats
+            | ConfirmAction::ClearAllChats
+            | ConfirmAction::DeleteAllChats => {
+                unreachable!("all-chats confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -3284,6 +3314,9 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::ArchiveAllChats => self.run_all_chats(AllChats::Archive, cx),
+            ConfirmAction::ClearAllChats => self.run_all_chats(AllChats::Clear, cx),
+            ConfirmAction::DeleteAllChats => self.run_all_chats(AllChats::Delete, cx),
             ConfirmAction::DeleteBusiness => self.run_business_delete(cx),
             ConfirmAction::RemoveGroupMember => {
                 if let Some((chat_id, address, _name)) = self.group_remove_member.take() {
@@ -3313,6 +3346,106 @@ impl Shell {
                 }
             },
         }
+    }
+
+    /// The settings chat-history confirm: worded for the
+    /// whole list, with the standing count, before any
+    /// chat is touched. An empty scope says so instead
+    /// of opening a dialog that would do nothing.
+    fn confirm_all_chats(&mut self, kind: AllChats, cx: &mut Context<Self>) {
+        let count = self.all_chats_scope(kind).len();
+        if count == 0 {
+            let what = match kind {
+                AllChats::Archive => "No chats to archive",
+                AllChats::Clear => "No chats to clear",
+                AllChats::Delete => "No chats to delete",
+            };
+            self.toast(ToastKind::Info, what, None, cx);
+            return;
+        }
+        let (title, body, label, danger, action) = match kind {
+            AllChats::Archive => (
+                "Archive all chats?".to_owned(),
+                format!("{count} chats will move to Archived. You can unarchive them at any time."),
+                "Archive all",
+                false,
+                ConfirmAction::ArchiveAllChats,
+            ),
+            AllChats::Clear => (
+                "Clear all chats?".to_owned(),
+                format!(
+                    "All messages in {count} chats will be cleared. The chats stay in your list."
+                ),
+                "Clear all",
+                true,
+                ConfirmAction::ClearAllChats,
+            ),
+            AllChats::Delete => (
+                "Delete all chats?".to_owned(),
+                format!("{count} chats will be deleted from your chat list."),
+                "Delete all",
+                true,
+                ConfirmAction::DeleteAllChats,
+            ),
+        };
+        self.open_confirm(&title, &body, label, danger, action, cx);
+    }
+
+    /// The chats one all-chats action covers, read fresh
+    /// from the port: archiving covers the unarchived
+    /// list, clearing and deleting cover archived chats
+    /// too, so nothing hides from the danger rows.
+    fn all_chats_scope(&self, kind: AllChats) -> Vec<ChatId> {
+        let unarchived: Vec<ChatId> =
+            self.backend.chats(ChatFilter::All, "").into_iter().map(|chat| chat.id).collect();
+        let archived: Vec<ChatId> =
+            self.backend.chats(ChatFilter::Archived, "").into_iter().map(|chat| chat.id).collect();
+        all_chats_ids(&unarchived, &archived, kind)
+    }
+
+    /// Runs a confirmed all-chats action through the
+    /// per-chat port verbs, one dispatch per chat, the
+    /// same transitions the single-chat rows make. The
+    /// toast counts what the port accepted and names
+    /// refusals plainly; a live clear or delete still
+    /// settles on its backend confirmation event, so
+    /// the wording claims the dispatch, not the erasure.
+    fn run_all_chats(&mut self, kind: AllChats, cx: &mut Context<Self>) {
+        let ids = self.all_chats_scope(kind);
+        let total = ids.len();
+        let mut accepted = 0usize;
+        let mut first_error: Option<String> = None;
+        for id in ids {
+            let result = match kind {
+                AllChats::Archive => self.backend.set_archived(id, true),
+                AllChats::Clear => self.backend.clear_chat(id, false),
+                AllChats::Delete => self.backend.delete_chat(id),
+            };
+            match result {
+                Ok(()) => accepted += 1,
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error.to_string());
+                    }
+                }
+            }
+        }
+        self.drain_backend_events();
+        self.refresh_rows(RowsRefresh::Reset);
+        let verb = match kind {
+            AllChats::Archive => "Archiving",
+            AllChats::Clear => "Clearing",
+            AllChats::Delete => "Deleting",
+        };
+        let text = if accepted == total {
+            format!("{verb} {total} chats")
+        } else if let Some(error) = first_error {
+            format!("{verb} {accepted} of {total} chats; {error}")
+        } else {
+            format!("{verb} {accepted} of {total} chats")
+        };
+        self.toast(ToastKind::Info, text, None, cx);
+        cx.notify();
     }
 
     // -- module action handlers ---------------------------------------------
@@ -3700,6 +3833,7 @@ impl Shell {
         settings.notify_calls = state.notify_calls;
         settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
+        settings.update_auto_check = state.update_auto_check;
         // A list audience has no coarse model value and
         // its write already went through the privacy
         // port; folding it to contacts here would send a
@@ -3967,6 +4101,18 @@ impl Shell {
                 self.on_update_entry(cx);
                 return;
             }
+            SettingsAction::ArchiveAllChats => {
+                self.confirm_all_chats(AllChats::Archive, cx);
+                return;
+            }
+            SettingsAction::ClearAllChats => {
+                self.confirm_all_chats(AllChats::Clear, cx);
+                return;
+            }
+            SettingsAction::DeleteAllChats => {
+                self.confirm_all_chats(AllChats::Delete, cx);
+                return;
+            }
             // The Help rows open their real pages, the
             // egui help page's addresses: WhatsApp's own
             // pages for the service, this project's
@@ -4035,9 +4181,6 @@ impl Shell {
             SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
             SettingsAction::BackUpNow => "Chat backup",
             SettingsAction::ExportChat => "Export chat",
-            SettingsAction::ArchiveAllChats => "Archive all chats",
-            SettingsAction::ClearAllChats => "Clear all chats",
-            SettingsAction::DeleteAllChats => "Delete all chats",
             SettingsAction::SendTestNotification => "Test notification",
             SettingsAction::ManageStorage => "Manage storage",
             SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
@@ -10658,11 +10801,34 @@ impl Shell {
     /// wired in this shell yet, so the dialog primary
     /// says so instead of pretending.
     fn start_update_check(&mut self, cx: &mut Context<Self>) {
+        self.start_update_check_kind(true, cx);
+    }
+
+    /// The silent once-a-day check on launch, the egui
+    /// startup rule: only when the user has not opted
+    /// out and the persisted stamp is at least a day
+    /// old. A standing offer raises the rail dot only,
+    /// never the dialog, and a failure resets quietly
+    /// without stamping, so the next launch retries.
+    fn maybe_silent_update_check(&mut self, cx: &mut Context<Self>) {
+        let settings = self.backend.settings();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        if platform::auto_check_due(settings.update_auto_check, settings.update_last_check, now) {
+            self.start_update_check_kind(false, cx);
+        }
+    }
+
+    fn start_update_check_kind(&mut self, manual: bool, cx: &mut Context<Self>) {
         if !self.platform.update.start_check() {
-            self.toast(ToastKind::Info, "Update already in progress", None, cx);
+            if manual {
+                self.toast(ToastKind::Info, "Update already in progress", None, cx);
+            }
             return;
         }
         self.update_dialog_open = false;
+        self.update_check_silent = !manual;
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
@@ -10677,14 +10843,31 @@ impl Shell {
                         let offered = offered_version(&release, env!("CARGO_PKG_VERSION"));
                         shell.update_notes = offered.as_ref().map(|_| release.notes.clone());
                         shell.platform.update.check_completed(offered, now);
-                        shell.update_dialog_open =
-                            matches!(shell.platform.update.phase, platform::UpdatePhase::Available);
+                        // Stamp only a completed check, and
+                        // persist it through the settings
+                        // port so the daily gate survives
+                        // the process, the egui rule.
+                        let mut settings = shell.backend.settings();
+                        settings.update_last_check = now;
+                        let _ = shell.backend.update_settings(settings);
+                        shell.drain_backend_events();
+                        shell.update_dialog_open = manual
+                            && matches!(
+                                shell.platform.update.phase,
+                                platform::UpdatePhase::Available
+                            );
                     }
                     Err(message) => {
-                        shell.platform.update.fail(platform::UpdateFailure::new(
-                            platform::UpdateErrorKind::Network,
-                            message,
-                        ));
+                        if manual {
+                            shell.platform.update.fail(platform::UpdateFailure::new(
+                                platform::UpdateErrorKind::Network,
+                                message,
+                            ));
+                        } else {
+                            // Silent failure: back to idle,
+                            // no toast, no stamp.
+                            shell.platform.update.phase = platform::UpdatePhase::Idle;
+                        }
                     }
                 }
                 cx.notify();
@@ -12121,6 +12304,14 @@ impl Shell {
                 .into_any_element(),
             );
         }
+        if self.update_check_silent
+            && matches!(
+                self.platform.update.phase,
+                platform::UpdatePhase::Checking | platform::UpdatePhase::UpToDate
+            )
+        {
+            return None;
+        }
         connect::update_toast(theme, &view, &strings, cx, Self::on_connect_action).map(|toast| {
             deferred(div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(toast))
                 .with_priority(4)
@@ -12418,6 +12609,17 @@ impl Render for Shell {
 /// Seed the deep settings state from the backend settings,
 /// so the pages open on the standing values instead of the
 /// module defaults where the model already has an answer.
+/// The scope one all-chats sweep covers: archiving
+/// takes the unarchived list only, clearing and
+/// deleting take archived chats too.
+fn all_chats_ids(unarchived: &[ChatId], archived: &[ChatId], kind: AllChats) -> Vec<ChatId> {
+    let mut ids = unarchived.to_vec();
+    if kind != AllChats::Archive {
+        ids.extend_from_slice(archived);
+    }
+    ids
+}
+
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
     SettingsDeepState {
@@ -12435,6 +12637,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         notify_calls: settings.notify_calls,
         notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
+        update_auto_check: settings.update_auto_check,
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,
             Privacy::MyContacts => settings_deep::Audience::MyContacts,
@@ -12869,6 +13072,25 @@ mod tests {
         assert_eq!(stepped_chat(&visible, None, 1), Some(ChatId(1)));
         assert_eq!(stepped_chat(&visible, Some(ChatId(9)), 1), Some(ChatId(1)));
         assert_eq!(stepped_chat(&[], Some(ChatId(1)), 1), None);
+    }
+
+    #[test]
+    fn all_chats_scope_covers_archived_only_for_danger_rows() {
+        let unarchived = [ChatId(1), ChatId(2)];
+        let archived = [ChatId(3)];
+        assert_eq!(
+            all_chats_ids(&unarchived, &archived, AllChats::Archive),
+            [ChatId(1), ChatId(2)]
+        );
+        assert_eq!(
+            all_chats_ids(&unarchived, &archived, AllChats::Clear),
+            [ChatId(1), ChatId(2), ChatId(3)]
+        );
+        assert_eq!(
+            all_chats_ids(&unarchived, &archived, AllChats::Delete),
+            [ChatId(1), ChatId(2), ChatId(3)]
+        );
+        assert!(all_chats_ids(&[], &[], AllChats::Delete).is_empty());
     }
 
     #[test]

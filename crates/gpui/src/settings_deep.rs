@@ -780,6 +780,8 @@ pub enum SettingToggle {
     GradientEnabled,
     /// App lock: standing on/off switch.
     AppLockEnabled,
+    /// Help: silent once-a-day update check on launch.
+    UpdateAutoCheck,
 }
 
 // ----------------------------------------------------------------
@@ -909,6 +911,8 @@ pub struct SettingsDeepState {
     pub pin_len: usize,
     /// App lock: password prompt instead of the PIN keypad.
     pub pin_use_password: bool,
+    /// Help: automatic update checks switch.
+    pub update_auto_check: bool,
 }
 
 impl Default for SettingsDeepState {
@@ -971,6 +975,7 @@ impl Default for SettingsDeepState {
             app_lock_stage: AppLockStage::Idle,
             pin_len: 0,
             pin_use_password: false,
+            update_auto_check: true,
         }
     }
 }
@@ -1031,6 +1036,7 @@ impl SettingsDeepState {
             SettingToggle::CustomThemeEnabled => self.custom_theme_enabled,
             SettingToggle::GradientEnabled => self.gradient_enabled,
             SettingToggle::AppLockEnabled => self.app_lock_enabled,
+            SettingToggle::UpdateAutoCheck => self.update_auto_check,
         }
     }
 
@@ -1060,6 +1066,7 @@ impl SettingsDeepState {
             SettingToggle::CustomThemeEnabled => &mut self.custom_theme_enabled,
             SettingToggle::GradientEnabled => &mut self.gradient_enabled,
             SettingToggle::AppLockEnabled => &mut self.app_lock_enabled,
+            SettingToggle::UpdateAutoCheck => &mut self.update_auto_check,
         };
         *slot = !*slot;
     }
@@ -3357,6 +3364,15 @@ fn help_body<T: 'static>(
                 String::new()
             },
             SettingsAction::CheckForUpdates,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-help-auto-check",
+            "Automatic checks",
+            "Check for a new version once a day on launch",
+            SettingToggle::UpdateAutoCheck,
             cx,
             on_action,
         ),
