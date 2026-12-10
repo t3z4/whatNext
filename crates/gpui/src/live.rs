@@ -16891,7 +16891,9 @@ mod tests {
         assert!(doc.contains("local_sticker_favorites"), "local favorites survive: {doc}");
         assert!(doc.contains('9'), "the favorite itself survives: {doc}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
 
+    #[test]
     fn remote_access_units_ride_through_and_a_keyframe_supersedes_the_queue() {
         let (mut live, _cmd_rx) = manual();
         let au = |keyframe: bool, byte: u8| WireEvent::CallVideoAu {
