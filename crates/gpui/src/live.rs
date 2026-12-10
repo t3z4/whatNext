@@ -2741,23 +2741,6 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
-            WireEvent::ChannelReactionSet { .. } => {
-                // Settlement authority for channel reactions
-                // is the channel settlement lane, keyed by
-                // (channel JID, server ID): it owns the
-                // pending queue and the rollback snapshot.
-                // This lane routes picks to that verb and
-                // keeps no second snapshot here, so the
-                // optimistic tally simply stands confirmed.
-            }
-            WireEvent::ChannelReactionFailed { message, .. } => {
-                // The rollback itself is the settlement
-                // lane's, from its (JID, server ID) queue;
-                // until that lane integrates, the failure
-                // still speaks instead of passing silently.
-                self.last_error = Some(message.clone());
-                self.pending.push(PortEvent::ActionFailed(message));
-            }
             WireEvent::MessageDeletedForMe { chat_jid, message_id } => {
                 pop_pending(
                     &mut self.pending_delete_for_me,
@@ -8946,7 +8929,8 @@ impl BackendPort for LiveBackend {
             message.reactions = new_tally;
             message.my_reaction = next.clone();
         }
-        if let Some(chat_id) = self.ids().chats.get(&jid).copied() {
+        let chat_id = self.ids().chats.get(&jid).copied();
+        if let Some(chat_id) = chat_id {
             if let Ok(raw) = post_id.parse::<u64>() {
                 self.pending.push(PortEvent::MessageReactionChanged {
                     chat_id,
