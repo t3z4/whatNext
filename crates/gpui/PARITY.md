@@ -3990,3 +3990,68 @@ Main and staging are never touched. PR #624 stays draft.
   API-checked only, not behavior-proven. The tray
   checkbox stays open on close-to-tray residence alone,
   which still waits on a gpui-ce window hide API.
+
+- Batch 24 integration (merges `df34817` convvideo,
+  `836d80a` fullscreen, `74aa480` relink, `4f95d27`
+  macos, seam fix `5ee861c`, on base `c07740b`): the
+  four lanes land whole. This file conflicted at
+  every merge and resolved as a union keeping every
+  lane entry above. The convvideo and fullscreen
+  lanes both touched `media.rs`, `shell.rs` and
+  `shots.rs`: one `locale` field stands on the
+  gallery and viewer props beside convvideo's
+  `playback`, the viewer close drops the conversation
+  player and leaves fullscreen, and the conversation
+  transport now carries the real fullscreen state
+  with its toggle wired to the same window toggle
+  the viewer header and the status transport take,
+  so the fullscreen seat the convvideo lane left
+  open is closed in code. The relink merge met the
+  fullscreen latch in the render pass and both
+  stand. The seam the batch 24 critic named is
+  fixed after the relink merge: an account reset on
+  respawn latches the fullscreen exit for the next
+  pass holding the window instead of stranding the
+  fresh connect screen fullscreen, drops the
+  conversation player with its viewer, and closes
+  the bug center and the update dialog (the update
+  offer itself is device state and stands), with a
+  seam test on the exit decision and the latch.
+  Seams checked after: the core tables stand at 594
+  keys each and the status tables at 68 each, sorted,
+  no duplicate, key-identical, with
+  `viewer.fullscreen` and `viewer.exit_fullscreen`
+  in both locales; view-once video stays sealed end
+  to end; no fake viewer transport stands and
+  `ViewerSeekBy` is gone; `Cargo.lock` is unchanged
+  (tray-icon was already locked) beside the macOS
+  manifest section. Gate once on the macos lane box
+  (folk-upstash-win23, well-shrew-21724, resumed;
+  clone reset to `c07740b`, binary patch gzip sha256
+  `d2ade96093871e8fd85a1be4e03509e51338fa5a85ef01dee66955ec8688d083`
+  verified identical local and box, key file hashes
+  identical after applying; `libudev-dev` installed
+  on the box for the app build scripts): fmt clean,
+  clippy `--all-targets -D warnings` clean for
+  gpui-app with and without `headless-shots` and for
+  app plus video, gpui-app 568 tests passed in both
+  configurations (554 before, 4 convvideo, 4
+  fullscreen, 5 relink, 1 seam; 1 ignored capture
+  with the feature, 2 ignored doc tests), video 20
+  passed, app 1696 passed with 5 ignored and no
+  failure, the headless capture wrote 69 shots exit
+  0, and the integrated
+  `x86_64-pc-windows-gnu` check of gpui-app exits 0
+  (mingw linker, zig cc wrapper at `-j 2`; only the
+  pre-existing manifest lints warnings). Still
+  UNVERIFIED, combined: live conversation video
+  playback, live log out and relink against a real
+  linked account, GPU window fullscreen and restore
+  per platform, the macOS tray compile of gpui-app
+  as a whole and every macOS runtime path, every
+  Windows runtime path, GIF looping inside the
+  conversation tile, the opened receipt after a
+  phone-side view-once view, and the Indonesian
+  paint on a real desktop window. The batch 25
+  atlas, asset-cache and Indonesian shots lanes are
+  not in this tree.
