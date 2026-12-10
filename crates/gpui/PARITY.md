@@ -64,3 +64,32 @@ Main and staging are never touched. PR #624 stays draft.
   restates the safety lints instead of inheriting the workspace
   table until its giant render functions ratchet under the clippy
   thresholds; that ratchet is tracked here as open work.
+- Batch 7 shell parity audit (7 fix commits on
+  `fix/gpui-shell-parity-gaps`): two-pane list panel capped at
+  the fixed native 440 pt (the platform share rule still grows
+  past it; the shell no longer paints that growth, and drawer
+  placement measures the painted zone); rail trimmed to the
+  native five destinations plus settings and profile (media,
+  business and search stay reachable from the kebab and
+  shortcuts), invented rail and kebab theme toggles removed
+  (appearance lives in settings), portrait bottom tab says
+  Updates; focus stops scoped to the painted layout (portrait
+  bottom bar, connect whole-window, no conversation stops
+  without an open chat, full-screen drawer replaces the
+  pages) with focus rings on the bottom bar and profile;
+  menu, dialog, combobox, slider and toast primitives stamp
+  accessibility role, label and state, and the dialog card
+  yields on narrow windows instead of overflowing; chat list
+  avatar fallback paints from theme tokens, no raw palette;
+  conversation stream margin follows the pane width clamp and
+  the invented header presence dot is gone; mention popup
+  caps at the chat list width and composer toggles carry
+  toggle state only where they toggle. Still open after this
+  audit: screenshot parity pairs, WDS SVG icons in place of
+  glyphs, profile photos or the native default avatar
+  silhouette in place of initials, the bubble tail painting,
+  menu container role (the render helper return type keeps it
+  unstamped) and the slider node (its render signature
+  carries no id or label for the caller to stamp), toast fill and light search rung UNVERIFIED
+  against native captures, and the platform share rule itself
+  (another lane owns `platform.rs`).

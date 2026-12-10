@@ -53,8 +53,22 @@ use crate::theme::Theme;
 
 /// Stream side margin at desktop widths: the egui stream clamps
 /// 5.5 percent of the pane into 14..=72, which lands near here on a
-/// full conversation pane.
+/// full conversation pane. The shell feeds the real pane width
+/// through [`Conversation::with_pane_width`]; this constant is
+/// only the unknown-width fallback.
 const STREAM_MARGIN: f32 = 63.0;
+
+/// The stream side margin for a pane of `pane_width` points:
+/// 5.5 percent clamped into 14..=72, the egui stream rule. A
+/// fixed desktop margin would crush bubbles in a single-pane
+/// phone window or beside a push drawer.
+#[must_use]
+pub fn stream_margin_for_width(pane_width: f32) -> f32 {
+    if !pane_width.is_finite() || pane_width <= 0.0 {
+        return STREAM_MARGIN;
+    }
+    (pane_width * 0.055).clamp(14.0, 72.0)
+}
 /// Widest a bubble may grow, however wide the stream gets.
 const MAX_BUBBLE_W: f32 = 620.0;
 /// Bubble inner padding, horizontal and vertical.
@@ -292,6 +306,8 @@ pub struct Conversation<'a> {
     pub unread_below: u32,
     /// Locale core strings and accessibility labels resolve in.
     pub locale: Locale,
+    /// Stream side margin for the pane width the shell paints.
+    pub stream_margin: f32,
 }
 
 impl<'a> Conversation<'a> {
@@ -312,6 +328,7 @@ impl<'a> Conversation<'a> {
             show_scroll_pill: false,
             unread_below: 0,
             locale: Locale::default(),
+            stream_margin: STREAM_MARGIN,
         }
     }
 
@@ -320,6 +337,14 @@ impl<'a> Conversation<'a> {
     #[must_use]
     pub fn with_locale(mut self, locale: Locale) -> Self {
         self.locale = locale;
+        self
+    }
+
+    /// The same pane at a known width, so the stream margin
+    /// follows the egui clamp instead of the desktop fallback.
+    #[must_use]
+    pub fn with_pane_width(mut self, pane_width: f32) -> Self {
+        self.stream_margin = stream_margin_for_width(pane_width);
         self
     }
 
@@ -334,9 +359,10 @@ impl<'a> Conversation<'a> {
 
         let weak = cx.entity().downgrade();
         let rows = self.rows.clone();
+        let margin = self.stream_margin;
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            row_element(theme, row, locale, &weak, on_action).into_any_element()
+            row_element(theme, row, locale, margin, &weak, on_action).into_any_element()
         })
         .flex_1()
         .w_full();
@@ -348,17 +374,12 @@ impl<'a> Conversation<'a> {
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
             .child(header(theme, chat, self.typing, locale, cx, on_action))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(stream)
-                    .when(self.show_scroll_pill, |pane| {
-                        pane.child(scroll_pill(theme, self.unread_below, locale, cx, on_action))
-                    }),
-            )
+            .child(div().relative().flex_1().flex().flex_col().child(stream).when(
+                self.show_scroll_pill,
+                |pane| {
+                    pane.child(scroll_pill(theme, self.unread_below, locale, margin, cx, on_action))
+                },
+            ))
     }
 }
 
@@ -461,40 +482,22 @@ fn header<T: 'static>(
         .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
-/// Header avatar: initials on the search rung until profile photos
-/// land, with the native presence dot for an online direct chat.
+/// Header avatar: initials on the search rung until profile
+/// photos land. No presence dot: WhatsApp shows online state
+/// as the subtitle text only, never as a badge on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> Div {
     let colors = theme.colors;
-    let online = !chat.is_group() && chat.subtitle == "online";
     div()
-        .relative()
         .size(px(theme.layout.avatar_header))
         .flex_none()
-        .child(
-            div()
-                .size_full()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(colors.bg_search.gpui())
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child(initials(&chat.name)),
-        )
-        .when(online, |disc| {
-            disc.child(
-                div()
-                    .absolute()
-                    .right(px(0.0))
-                    .bottom(px(0.0))
-                    .size(px(12.0))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(colors.bg_panel.gpui())
-                    .bg(colors.accent.gpui()),
-            )
-        })
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.bg_search.gpui())
+        .text_color(colors.text_primary.gpui())
+        .text_size(px(theme.type_scale.body))
+        .child(initials(&chat.name))
 }
 
 /// First letters of the first two words, the native fallback disc.
@@ -520,24 +523,25 @@ fn row_element<T: 'static>(
     theme: Theme,
     row: &ConversationRow,
     locale: Locale,
+    margin: f32,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
     match row {
-        ConversationRow::DateChip(label) => system_row(theme, date_chip(theme, label)),
-        ConversationRow::EncryptionNotice => system_row(theme, encryption_card(theme)),
-        ConversationRow::Message(row) => message_row(theme, row, locale, weak, on_action),
-        ConversationRow::Typing(_name) => typing_row(theme),
+        ConversationRow::DateChip(label) => system_row(theme, margin, date_chip(theme, label)),
+        ConversationRow::EncryptionNotice => system_row(theme, margin, encryption_card(theme)),
+        ConversationRow::Message(row) => message_row(theme, row, locale, margin, weak, on_action),
+        ConversationRow::Typing(_name) => typing_row(theme, margin),
     }
 }
 
 /// Centered system row with the stream's breathing room.
-fn system_row(theme: Theme, chip: Div) -> Div {
+fn system_row(theme: Theme, margin: f32, chip: Div) -> Div {
     div()
         .w_full()
         .flex()
         .justify_center()
-        .px(px(STREAM_MARGIN))
+        .px(px(margin))
         .pt(px(theme.spacing.s3))
         .pb(px(theme.spacing.s1))
         .child(chip)
@@ -587,9 +591,9 @@ fn encryption_card(theme: Theme) -> Div {
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.
-fn typing_row(theme: Theme) -> Div {
+fn typing_row(theme: Theme, margin: f32) -> Div {
     let colors = theme.colors;
-    div().w_full().flex().px(px(STREAM_MARGIN)).pt(px(RUN_GAP)).pb(px(theme.spacing.s4)).child(
+    div().w_full().flex().px(px(margin)).pt(px(RUN_GAP)).pb(px(theme.spacing.s4)).child(
         div()
             .px(px(theme.spacing.s3))
             .py(px(theme.spacing.s2_5))
@@ -611,6 +615,7 @@ fn message_row<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
+    margin: f32,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -635,7 +640,7 @@ fn message_row<T: 'static>(
     div()
         .w_full()
         .flex()
-        .px(px(STREAM_MARGIN))
+        .px(px(margin))
         .pt(px(top))
         .pb(px(bottom))
         .when(outgoing, |row| row.justify_end())
@@ -1025,6 +1030,7 @@ fn scroll_pill<T: 'static>(
     theme: Theme,
     unread_below: u32,
     locale: Locale,
+    margin: f32,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
@@ -1046,7 +1052,7 @@ fn scroll_pill<T: 'static>(
         div()
             .id("conversation-scroll-pill")
             .absolute()
-            .right(px(STREAM_MARGIN))
+            .right(px(margin))
             .bottom(px(theme.spacing.s4))
             .size(px(SCROLL_PILL))
             .rounded_full()
@@ -1209,6 +1215,17 @@ mod tests {
             rows,
             vec![ConversationRow::DateChip("Today".to_owned()), ConversationRow::EncryptionNotice,]
         );
+    }
+
+    #[test]
+    fn stream_margin_follows_the_pane_width_clamp() {
+        // Phone single-pane and drawer-narrowed panes keep a
+        // small margin instead of the desktop 63.
+        assert!((stream_margin_for_width(360.0) - 19.8).abs() < 0.01);
+        assert!((stream_margin_for_width(936.0) - 51.48).abs() < 0.01);
+        assert_eq!(stream_margin_for_width(200.0), 14.0);
+        assert_eq!(stream_margin_for_width(2000.0), 72.0);
+        assert_eq!(stream_margin_for_width(f32::NAN), STREAM_MARGIN);
     }
 
     #[test]

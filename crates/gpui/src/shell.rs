@@ -15,8 +15,10 @@
 //! [`Platform`] through `Context::observe_window_bounds`, so the
 //! breakpoint decision and the painted tree can never disagree:
 //!
-//! * two-pane: 64 pt rail, list panel (440 pt floor, growing at
-//!   the platform share), conversation zone; the info drawer is
+//! * two-pane: 64 pt rail, list panel fixed at the native
+//!   440 pt (yielding only when the window cannot hold it
+//!   beside the conversation floor), conversation zone; the
+//!   info drawer is
 //!   a push column that wraps the conversation narrower, and
 //!   only overlays it when the zone is under the conversation
 //!   minimum (`platform::drawer_layout` decides, this module
@@ -227,6 +229,18 @@ impl NavItem {
     }
 }
 
+/// The bottom-bar label for a destination. The phone shell
+/// folds Status and Channels into one Updates tab (the
+/// portrait page stacks both), so the tab says Updates even
+/// though the rail stop it shares says Status.
+fn bottom_label(item: NavItem, locale: Locale) -> &'static str {
+    if item.destination == Destination::Surface(Surface::Status) {
+        i18n::try_t("nav.updates", locale).unwrap_or("Updates")
+    } else {
+        item.label(locale)
+    }
+}
+
 const NAV_ITEMS: &[NavItem] = &[
     NavItem {
         destination: Destination::Chats,
@@ -267,30 +281,6 @@ const NAV_ITEMS: &[NavItem] = &[
         glyph: "\u{260e}",
         id: "nav-calls",
         bottom_bar: true,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Media),
-        label_key: "profile.media",
-        fallback: "Media",
-        glyph: "\u{25a3}",
-        id: "nav-media",
-        bottom_bar: false,
-    },
-    NavItem {
-        destination: Destination::Business,
-        label_key: "business.tools",
-        fallback: "Business tools",
-        glyph: "\u{25a6}",
-        id: "nav-business",
-        bottom_bar: false,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Search),
-        label_key: "profile.search",
-        fallback: "Search",
-        glyph: "\u{2315}",
-        id: "nav-search",
-        bottom_bar: false,
     },
 ];
 
@@ -908,23 +898,6 @@ impl Shell {
         cx.notify();
     }
 
-    fn toggle_scheme(&mut self, cx: &mut Context<Self>) {
-        let mut settings = self.backend.settings();
-        settings.theme = match settings.theme {
-            crate::model::Theme::Dark => crate::model::Theme::Light,
-            crate::model::Theme::Light => crate::model::Theme::Dark,
-        };
-        let _ = self.backend.update_settings(settings);
-        self.drain_backend_events();
-        self.settings_state.theme_choice = match self.scheme {
-            Scheme::Dark => ThemeChoice::Dark,
-            Scheme::Light => ThemeChoice::Light,
-        };
-        let scheme = self.scheme;
-        self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
-        cx.notify();
-    }
-
     fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         if self.open_chat.is_none() {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
@@ -992,7 +965,6 @@ impl Shell {
                 MenuItem::new(self.label("business.tools", "Business tools")),
                 MenuItem::new(self.label("profile.media", "Media, links and docs")),
                 MenuItem::separator(),
-                MenuItem::new(if self.scheme.is_dark() { "Theme: Dark" } else { "Theme: Light" }),
                 MenuItem::new(self.label("settings.panel_shortcuts", "Keyboard shortcuts")),
                 MenuItem::new(self.label("nav.settings", "Settings")),
                 MenuItem::new(self.label("connect.linked_devices", "Linked devices")),
@@ -1094,11 +1066,10 @@ impl Shell {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
             }
-            (MenuKind::ListKebab, 5) => self.toggle_scheme(cx),
-            (MenuKind::ListKebab, 6) => self.open_dialog(DialogKind::Shortcuts, cx),
-            (MenuKind::ListKebab, 7) => self.go(Destination::Surface(Surface::Settings), cx),
-            (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
-            (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
+            (MenuKind::ListKebab, 5) => self.open_dialog(DialogKind::Shortcuts, cx),
+            (MenuKind::ListKebab, 6) => self.go(Destination::Surface(Surface::Settings), cx),
+            (MenuKind::ListKebab, 7) => self.go(Destination::Connect, cx),
+            (MenuKind::ListKebab, 8) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
@@ -4325,15 +4296,6 @@ impl Shell {
             .bg(colors.bg_app.gpui())
             .children(items)
             .child(div().flex_1())
-            .child(self.rail_action(
-                theme,
-                "nav-theme",
-                if self.scheme.is_dark() { "Light theme" } else { "Dark theme" },
-                "\u{25d0}",
-                self.scheme.is_dark(),
-                cx,
-                |shell, cx| shell.toggle_scheme(cx),
-            ))
             .child(self.nav_button(
                 theme,
                 NavItem {
@@ -4362,6 +4324,9 @@ impl Shell {
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
                 .cursor_pointer()
+                .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
+                    disc.border_2().border_color(colors.accent.gpui())
+                })
                 .child(initial)
                 .on_click(cx.listener(|shell, _event, _window, cx| {
                     shell.account_open = !shell.account_open;
@@ -4417,35 +4382,6 @@ impl Shell {
             }))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn rail_action(
-        &mut self,
-        theme: Theme,
-        id: &'static str,
-        label: &'static str,
-        glyph: &'static str,
-        pressed: bool,
-        cx: &mut Context<Self>,
-        action: fn(&mut Self, &mut Context<Self>),
-    ) -> gpui::Stateful<Div> {
-        let colors = theme.colors;
-        a11y::toggle_button(label, pressed)
-            .with_accessibility_id(id)
-            .apply(div().id(id))
-            .size(px(48.0))
-            .flex_none()
-            .rounded(px(theme.radius.panel))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(20.0))
-            .cursor_pointer()
-            .hover(move |style| style.bg(colors.bg_search.gpui()))
-            .child(glyph)
-            .on_click(cx.listener(move |shell, _event, _window, cx| action(shell, cx)))
-    }
-
     /// The phone bottom bar: only the true 9:16 portrait mode
     /// paints it, in the nav-bar tokens, never the rail fill.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -4467,7 +4403,8 @@ impl Shell {
             .map(|(index, item)| {
                 let active = self.destination == item.destination;
                 let badge = self.badge(item.destination);
-                a11y::tab(item.label(self.locale), active, index + 1, size)
+                let focused = self.focus_stop.as_deref() == Some(item.id);
+                a11y::tab(bottom_label(item, self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id)
                     .apply(div().id(item.id))
                     .flex_1()
@@ -4488,6 +4425,9 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
+                            .when(focused, |pill| {
+                                pill.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .text_color(
                                 if active {
                                     colors.nav_selected_glyph
@@ -4511,7 +4451,7 @@ impl Shell {
                                 if active { colors.text_primary } else { colors.text_secondary }
                                     .gpui(),
                             )
-                            .child(item.label(self.locale)),
+                            .child(bottom_label(item, self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
                         shell.go(item.destination, cx);
@@ -4645,7 +4585,8 @@ impl Shell {
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
-        let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone());
+        let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone())
+            .with_pane_width(self.conversation_pane_width());
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
         let mut column = div().flex_1().h_full().flex().flex_col().bg(theme.colors.bg_chat.gpui());
         if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
@@ -4669,6 +4610,31 @@ impl Shell {
             )
         } else {
             column
+        }
+    }
+
+    /// The width the conversation column actually paints at,
+    /// so the stream margin follows the pane instead of a
+    /// desktop constant: the zone beside the panel minus a
+    /// push drawer in two-pane mode, the page minus rail and
+    /// back rail in single-pane, the full page in portrait.
+    fn conversation_pane_width(&self) -> f32 {
+        let window = self.platform.window.width;
+        match self.platform.mode {
+            LayoutMode::TwoPane => {
+                let zone = conversation_zone_width(window, self.platform.mode);
+                let placement = platform::drawer_layout(
+                    zone,
+                    self.platform.mode,
+                    self.platform.drawer_open && self.open_chat.is_some(),
+                );
+                match placement {
+                    DrawerPlacement::Push { width } => (zone - width).max(0.0),
+                    _ => zone,
+                }
+            }
+            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH - 48.0).max(0.0),
+            LayoutMode::Portrait => window.max(0.0),
         }
     }
 
@@ -4749,8 +4715,7 @@ impl Shell {
                 .flex()
                 .child(self.status_placeholder_element(theme, cx));
         }
-        let zone_width =
-            platform::conversation_zone_width(self.platform.window.width, self.platform.mode);
+        let zone_width = conversation_zone_width(self.platform.window.width, self.platform.mode);
         let placement = platform::drawer_layout(
             zone_width,
             self.platform.mode,
@@ -5274,6 +5239,9 @@ impl Shell {
         let mut registry = FocusRegistry::new();
         for entry in focus_entries(
             self.destination,
+            self.platform.mode,
+            self.mobile_page,
+            self.open_chat.is_some(),
             self.locale,
             self.dialog.is_some(),
             self.menu.is_some(),
@@ -5340,7 +5308,7 @@ impl Render for Shell {
         } else {
             match mode {
                 LayoutMode::TwoPane => {
-                    let panel_width = platform::list_panel_width(self.platform.window.width);
+                    let panel_width = two_pane_panel_width(self.platform.window.width);
                     div()
                         .size_full()
                         .flex()
@@ -5555,6 +5523,36 @@ fn scheme_of(theme: crate::model::Theme) -> Scheme {
     }
 }
 
+/// The two-pane list panel width the shell paints: the native
+/// fixed 440 pt, never the platform share growth past it (a
+/// 1920 pt window keeps a 440 pt list, like the native client;
+/// the panel is not draggable and does not stretch). Below the
+/// width that holds 440 beside the conversation floor the
+/// platform yielding rule still applies, so a narrow two-pane
+/// window keeps a usable conversation instead of clipping it.
+fn two_pane_panel_width(window_width: f32) -> f32 {
+    platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
+}
+
+/// The conversation zone beside the painted panel. Computed
+/// from the painted widths, not the platform share rule, so
+/// drawer placement measures the zone that is actually on
+/// screen at wide windows.
+fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
+    let width = match mode {
+        LayoutMode::TwoPane => {
+            window_width - platform::RAIL_WIDTH - two_pane_panel_width(window_width)
+        }
+        LayoutMode::SinglePane => window_width - platform::RAIL_WIDTH,
+        LayoutMode::Portrait => window_width,
+    };
+    if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 /// The nav stop id for a destination, when the rail paints
 /// one. Connect stands whole-window and has no rail stop.
 fn nav_id(destination: Destination) -> Option<&'static str> {
@@ -5565,13 +5563,20 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
     }
 }
 
-/// Focus stops for one frame, in registry order: rail
-/// destinations, the standing panel, conversation and
-/// composer, the drawer, then the open overlay. A dialog
-/// stop traps traversal inside the registry itself.
+/// Focus stops for one frame, in registry order, scoped to
+/// what the layout actually paints: the rail (or the portrait
+/// bottom bar, never both), the standing panel, the
+/// conversation and composer only while a chat stands open on
+/// screen, the drawer, then the open overlay. A dialog stop
+/// traps traversal inside the registry itself. Stops for
+/// surfaces the frame does not paint would let Tab walk
+/// invisible controls, so they are not registered at all.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    chat_open: bool,
     locale: Locale,
     dialog_open: bool,
     menu_open: bool,
@@ -5580,25 +5585,52 @@ fn focus_entries(
     account_open: bool,
     drawer_open: bool,
 ) -> Vec<FocusEntry> {
-    let mut entries: Vec<FocusEntry> = NAV_ITEMS
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            FocusEntry::new(item.id, item.label(locale), FocusGroup::Rail, index as i32)
-        })
-        .collect();
-    entries.push(FocusEntry::new(
-        "nav-settings",
-        i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
-        FocusGroup::Rail,
-        NAV_ITEMS.len() as i32,
-    ));
-    entries.push(FocusEntry::new(
-        "nav-profile",
-        i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
-        FocusGroup::Rail,
-        NAV_ITEMS.len() as i32 + 1,
-    ));
+    let mut entries: Vec<FocusEntry> = Vec::new();
+    let connect = destination == Destination::Connect;
+    if !connect && mode == LayoutMode::Portrait && mobile_page == MobilePage::Panel && !drawer_open
+    {
+        // The bottom bar replaces the rail on the panel page
+        // (it leaves while a conversation or the drawer
+        // stands): its five tabs are the navigation stops, in
+        // painted order.
+        let mut order = 0;
+        for item in NAV_ITEMS.iter().filter(|item| item.bottom_bar) {
+            entries.push(FocusEntry::new(
+                item.id,
+                bottom_label(*item, locale),
+                FocusGroup::Rail,
+                order,
+            ));
+            order += 1;
+        }
+        entries.push(FocusEntry::new(
+            "bottom-settings",
+            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
+            FocusGroup::Rail,
+            order,
+        ));
+    } else if !connect {
+        for (index, item) in NAV_ITEMS.iter().enumerate() {
+            entries.push(FocusEntry::new(
+                item.id,
+                item.label(locale),
+                FocusGroup::Rail,
+                index as i32,
+            ));
+        }
+        entries.push(FocusEntry::new(
+            "nav-settings",
+            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
+            FocusGroup::Rail,
+            NAV_ITEMS.len() as i32,
+        ));
+        entries.push(FocusEntry::new(
+            "nav-profile",
+            i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
+            FocusGroup::Rail,
+            NAV_ITEMS.len() as i32 + 1,
+        ));
+    }
     let (panel_id, panel_label, panel_group) = match destination {
         Destination::Chats => ("chat-list", "Chats", FocusGroup::ChatList),
         Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
@@ -5619,10 +5651,27 @@ fn focus_entries(
         Destination::Surface(_) => ("surface-panel", "Panel", FocusGroup::ChatList),
         Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
     };
-    entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
-    entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
-    entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
-    if drawer_open {
+    // Single-pane pages take turns: the panel stop stands only
+    // on the panel page, and a full-screen drawer replaces
+    // both pages. Two-pane paints panel and conversation side
+    // by side, except Status, whose right side is the share
+    // placeholder with no conversation or composer.
+    let drawer_full_screen = drawer_open && mode.is_single_pane() && chat_open;
+    let panel_painted =
+        connect || (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel);
+    if panel_painted && !drawer_full_screen {
+        entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
+    }
+    let conversation_painted = chat_open
+        && !connect
+        && destination != Destination::Surface(Surface::Status)
+        && !drawer_full_screen
+        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation);
+    if conversation_painted {
+        entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
+        entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
+    }
+    if drawer_open && chat_open && !connect {
         entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
     }
     if menu_open {
@@ -5782,31 +5831,51 @@ mod tests {
         let chats = NAV_ITEMS[0];
         assert_eq!(chats.label(Locale::En), "Chats");
         assert_ne!(chats.label(Locale::Id), "Chats");
-        // A destination without a catalog key keeps its
-        // source wording instead of painting the key.
-        let business = NAV_ITEMS
-            .iter()
-            .find(|item| item.destination == Destination::Business)
-            .expect("business nav item");
-        assert_eq!(business.label(Locale::Id), "Business tools");
-        assert_eq!(nav_id(Destination::Business), Some("nav-business"));
         assert_eq!(nav_id(Destination::Connect), None);
+        // Media, business tools and global search are not rail
+        // stops in the native shell; they stay reachable from
+        // the chat-list kebab and the search shortcuts.
+        assert_eq!(nav_id(Destination::Business), None);
+        assert_eq!(nav_id(Destination::Surface(Surface::Media)), None);
+        assert_eq!(nav_id(Destination::Surface(Surface::Search)), None);
+        let rail: Vec<&str> = NAV_ITEMS.iter().map(|item| item.label(Locale::En)).collect();
+        assert_eq!(rail, ["Chats", "Status", "Channels", "Communities", "Calls"]);
     }
 
     #[test]
     fn focus_registry_traps_on_dialog_and_walks_the_rail() {
         let mut registry = FocusRegistry::new();
-        for entry in
-            focus_entries(Destination::Chats, Locale::En, false, false, false, false, false, false)
-        {
+        for entry in focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
             registry.register(entry).expect("valid focus entry");
         }
         assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
         assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-status"));
         let mut trapped = FocusRegistry::new();
-        for entry in
-            focus_entries(Destination::Chats, Locale::En, true, false, false, false, false, false)
-        {
+        for entry in focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
             trapped.register(entry).expect("valid focus entry");
         }
         assert!(trapped.is_trapped());
@@ -5825,8 +5894,19 @@ mod tests {
             (Destination::Surface(Surface::Search), "search-panel"),
             (Destination::NewChat, "new-chat-panel"),
         ] {
-            let entries =
-                focus_entries(destination, Locale::En, false, false, false, false, false, false);
+            let entries = focus_entries(
+                destination,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            );
             assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
     }
@@ -5840,12 +5920,110 @@ mod tests {
     }
 
     #[test]
+    fn two_pane_panel_stays_at_the_fixed_native_width() {
+        // Desktop and wide windows: 440 exactly, no share growth.
+        assert_eq!(two_pane_panel_width(1440.0), 440.0);
+        assert_eq!(two_pane_panel_width(1920.0), 440.0);
+        assert_eq!(two_pane_panel_width(2560.0), 440.0);
+        // Narrow two-pane still yields so the conversation
+        // keeps its 440 floor beside the 64 rail.
+        assert_eq!(two_pane_panel_width(900.0), 396.0);
+        assert_eq!(conversation_zone_width(900.0, LayoutMode::TwoPane), 440.0);
+        // The zone the drawer measures is the painted remainder.
+        assert_eq!(conversation_zone_width(1920.0, LayoutMode::TwoPane), 1416.0);
+        assert_eq!(conversation_zone_width(480.0, LayoutMode::SinglePane), 416.0);
+        assert_eq!(conversation_zone_width(405.0, LayoutMode::Portrait), 405.0);
+        assert_eq!(conversation_zone_width(f32::NAN, LayoutMode::TwoPane), 0.0);
+    }
+
+    #[test]
+    fn focus_stops_match_the_painted_layout() {
+        let ids = |entries: Vec<FocusEntry>| {
+            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+        };
+        // Portrait: bottom-bar tabs, no rail stops, and no
+        // conversation stops while the panel page stands.
+        let portrait = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::Portrait,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert_eq!(
+            portrait,
+            [
+                "nav-chats",
+                "nav-status",
+                "nav-communities",
+                "nav-calls",
+                "bottom-settings",
+                "chat-list"
+            ]
+        );
+        // No chat open: no conversation or composer stop.
+        let idle = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            false,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert!(!idle.iter().any(|id| id == "conversation" || id == "composer"));
+        // Connect stands whole-window: only its own stop.
+        let connect = ids(focus_entries(
+            Destination::Connect,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert_eq!(connect, ["connect-screen"]);
+        // A full-screen drawer replaces both single-pane pages.
+        let drawer = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::SinglePane,
+            MobilePage::Conversation,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ));
+        assert!(drawer.iter().any(|id| id == "info-drawer"));
+        assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
+    }
+
+    #[test]
     fn bottom_bar_is_the_native_five() {
         let bottom: Vec<&str> = NAV_ITEMS
             .iter()
             .filter(|item| item.bottom_bar)
-            .map(|item| item.label(Locale::En))
+            .map(|item| bottom_label(*item, Locale::En))
             .collect();
-        assert_eq!(bottom, ["Chats", "Status", "Communities", "Calls"]);
+        // Plus Settings appended by the bar itself: the native
+        // five, with Status folded into Updates.
+        assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
     }
 }

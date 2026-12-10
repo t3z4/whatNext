@@ -66,6 +66,7 @@ use gpui::{
     Pixels, Point, Role, UTF16Selection, Window,
 };
 
+use crate::a11y;
 use crate::composer::{
     Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome, TextDirection,
 };
@@ -248,6 +249,14 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let wrapped_outside =
         text[..selection.start].ends_with(marker) && text[selection.end..].starts_with(marker);
     wrapped_inside || wrapped_outside
+}
+
+/// Widest the mention popup may grow: the chat list width.
+/// The popup itself is full pane width up to this cap, so a
+/// narrow single-pane conversation never clips it.
+#[must_use]
+pub fn mention_popup_max_width(theme: Theme) -> f32 {
+    theme.layout.chat_list
 }
 
 /// Candidates matching the active mention query, in caller order.
@@ -1070,13 +1079,13 @@ impl ComposerView {
         glyph: &'static str,
         label: &'static str,
         active: bool,
+        toggles: bool,
     ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label)
-            .aria_selected(active)
+        // Only the emoji button is a toggle; a selected state
+        // on a plain button is invalid accessibility state.
+        let node = if toggles { a11y::toggle_button(label, active) } else { a11y::button(label) };
+        node.apply(div().id(id))
             .size(px(theme.layout.composer))
             .flex_none()
             .rounded_full()
@@ -1118,11 +1127,8 @@ impl ComposerView {
             .shadow_lg()
             .children(buttons.into_iter().enumerate().map(|(index, (format, glyph, label))| {
                 let active = format_active(&self.state, format);
-                div()
-                    .id(("composer-format", index))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(active)
+                a11y::toggle_button(label, active)
+                    .apply(div().id(("composer-format", index)))
                     .min_w(px(theme.layout.hit_target_min))
                     .h(px(theme.layout.hit_target_min))
                     .px(px(theme.spacing.s2))
@@ -1225,7 +1231,8 @@ impl ComposerView {
                 .absolute()
                 .left_0()
                 .bottom(px(theme.layout.composer + theme.spacing.s2))
-                .w(px(theme.layout.chat_list))
+                .w_full()
+                .max_w(px(mention_popup_max_width(theme)))
                 .max_h(px(theme.layout.composer * 6.0))
                 .overflow_y_scroll()
                 .flex()
@@ -1343,54 +1350,48 @@ impl ComposerView {
             div().flex().flex_col().children(lines)
         };
 
-        div()
-            .id("composer-field")
-            .role(Role::MultilineTextInput)
-            .aria_label(accessibility.label)
-            .aria_value(accessibility.value)
-            .aria_description(accessibility.hint)
-            .aria_placeholder(self.state.config().placeholder.clone())
-            .relative()
-            .flex_1()
-            .min_h(px(theme.layout.composer))
-            .max_h(px(theme.layout.composer * 5.0))
-            .overflow_y_scroll()
-            .rounded(px(theme.radius.panel))
-            .bg(colors.bg_panel_alt.gpui())
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s3))
-            .cursor_text()
-            .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
-            .child(content)
-            .child(
-                canvas(
-                    |_bounds, _window, _cx| {},
-                    move |bounds, _state, window, cx| {
-                        *field_bounds.borrow_mut() = Some(bounds);
-                        window.handle_input(
-                            &focus_handle,
-                            ElementInputHandler::new(bounds, view),
-                            cx,
-                        );
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+        a11y::multiline_input(
+            accessibility.label,
+            accessibility.value,
+            self.state.config().placeholder.clone(),
+        )
+        .with_description(accessibility.hint)
+        .apply(div().id("composer-field"))
+        .relative()
+        .flex_1()
+        .min_h(px(theme.layout.composer))
+        .max_h(px(theme.layout.composer * 5.0))
+        .overflow_y_scroll()
+        .rounded(px(theme.radius.sheet))
+        .bg(colors.bg_panel_alt.gpui())
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .cursor_text()
+        .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
+        .child(content)
+        .child(
+            canvas(
+                |_bounds, _window, _cx| {},
+                move |bounds, _state, window, cx| {
+                    *field_bounds.borrow_mut() = Some(bounds);
+                    window.handle_input(&focus_handle, ElementInputHandler::new(bounds, view), cx);
+                },
             )
-            .on_click(cx.listener(|this, _event, window, cx| {
-                this.focus(window, cx);
-            }))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .on_click(cx.listener(|this, _event, window, cx| {
+            this.focus(window, cx);
+        }))
     }
 
     fn primary_button(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let send = primary_action(&self.state) == PrimaryAction::Send;
-        div()
-            .id("composer-primary")
-            .role(Role::Button)
-            .aria_label(if send { "Send message" } else { "Record voice message" })
+        a11y::button(if send { "Send message" } else { "Record voice message" })
+            .apply(div().id("composer-primary"))
             .size(px(theme.layout.composer))
             .flex_none()
             .rounded_full()
@@ -1481,6 +1482,7 @@ impl Render for ComposerView {
                             "\u{263a}",
                             "Emoji",
                             self.emoji_open,
+                            true,
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
@@ -1491,10 +1493,19 @@ impl Render for ComposerView {
                         )),
                     )
                     .child(
-                        self.icon_button(theme, "composer-attach", "\u{ff0b}", "Attach", false)
-                            .on_click(cx.listener(|_this, _event, _window, cx| {
+                        self.icon_button(
+                            theme,
+                            "composer-attach",
+                            "\u{ff0b}",
+                            "Attach",
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |_this, _event, _window, cx| {
                                 cx.emit(ComposerEvent::AttachRequested);
-                            })),
+                            },
+                        )),
                     )
                     .child(self.field(theme, window, cx))
                     .child(self.primary_button(theme, cx)),
@@ -1530,6 +1541,14 @@ mod tests {
         assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
         assert_eq!(filter_mentions(&candidates, "").len(), 2);
         assert!(filter_mentions(&candidates, "zzz").is_empty());
+    }
+
+    #[test]
+    fn mention_popup_caps_at_the_chat_list_width() {
+        // Full pane width up to this cap in render, so narrow
+        // panes shrink the popup instead of clipping it.
+        assert_eq!(mention_popup_max_width(Theme::dark()), 440.0);
+        assert_eq!(mention_popup_max_width(Theme::light()), 440.0);
     }
 
     #[test]
