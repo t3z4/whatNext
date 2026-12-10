@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The channel, list and about emoji popups answer the
+  pointer like the composer emoji grid
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
