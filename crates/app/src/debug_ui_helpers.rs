@@ -179,3 +179,146 @@ pub(super) fn trace_media_summary(
         _ => return None,
     })
 }
+
+use crate::state::{App, Screen, QA_SURFACES};
+
+impl App {
+    /// Mutating dev-protocol actions are a test surface, not a
+    /// remote control for a real account: demo mode and the fake
+    /// backend only. A real linked session refuses them.
+    fn require_demo_or_fake(&self, action: &str) -> Result<(), String> {
+        let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
+        if fake || !self.session.live_mode {
+            Ok(())
+        } else {
+            Err(format!(
+                "{action} is refused on a real linked account; use --demo or --fake-backend"
+            ))
+        }
+    }
+
+    pub(crate) fn dev_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: &str,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        match action {
+            "state" => serde_json::from_str(&self.state_dump_json())
+                .map_err(|e| format!("state dump did not round-trip: {e}")),
+            "surfaces" => Ok(serde_json::json!({"surfaces": QA_SURFACES})),
+            "navigate" => {
+                let name = req["screen"].as_str().ok_or("navigate needs a screen name")?;
+                let screen = Screen::parse(name)
+                    .ok_or_else(|| format!("unknown screen {name}; see surfaces"))?;
+                self.shell.screen = screen;
+                Ok(serde_json::json!({"screen": screen.name()}))
+            }
+            "select_chat" => {
+                let chat_id = req["chat_id"].as_u64().ok_or("select_chat needs a chat_id")?;
+                if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.chatlist.selected_chat = chat_id;
+                self.shell.conversation_open = true;
+                Ok(serde_json::json!({"selected_chat": chat_id}))
+            }
+            "search" => {
+                let query = req["query"].as_str().ok_or("search needs a query")?;
+                if query.is_empty() || query.len() > 256 {
+                    return Err("query must be 1 to 256 bytes".to_owned());
+                }
+                let needle = query.to_lowercase();
+                // Counts only: matching bodies never leave the app.
+                let matches = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .flat_map(|chat| chat.messages.iter())
+                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .count();
+                Ok(serde_json::json!({"matches": matches}))
+            }
+            "archive" => {
+                self.require_demo_or_fake("archive")?;
+                let chat_id = req["chat_id"].as_u64().ok_or("archive needs a chat_id")?;
+                let archived =
+                    req["archived"].as_bool().ok_or("archive needs an archived bool")?;
+                let chat = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| c.id == chat_id)
+                    .ok_or_else(|| format!("no chat with id {chat_id} in the list"))?;
+                let (pinned, muted) = (chat.pinned, chat.muted);
+                self.apply_chat_action(chat_id, archived, pinned, muted);
+                Ok(serde_json::json!({"chat_id": chat_id, "archived": archived}))
+            }
+            "send_text" => {
+                self.require_demo_or_fake("send_text")?;
+                let chat_id = req["chat_id"].as_u64().ok_or("send_text needs a chat_id")?;
+                let text = req["text"].as_str().ok_or("send_text needs text")?;
+                if text.is_empty() || text.len() > 4096 {
+                    return Err("text must be 1 to 4096 bytes".to_owned());
+                }
+                // Fake-backend live mode only: demo mode has no
+                // backend to answer, and a real account is refused
+                // by the gate above.
+                let jid = self
+                    .live_jid(chat_id)
+                    .ok_or("send_text needs a fake-backend live session")?;
+                let dispatched = self.send_backend_outcome(backend::BackendCommand::SendText {
+                    chat_jid: jid,
+                    send_id: None,
+                    body: text.to_owned(),
+                    mentions: Vec::new(),
+                    quoted: None,
+                    ephemeral_secs: 0,
+                });
+                if !dispatched {
+                    return Err("backend command channel closed".to_owned());
+                }
+                Ok(serde_json::json!({"chat_id": chat_id, "sent": true}))
+            }
+            "assert_state" => {
+                let field = req["field"].as_str().ok_or("assert_state needs a field")?;
+                let expected = req.get("equals").ok_or("assert_state needs equals")?;
+                let state: serde_json::Value = serde_json::from_str(&self.state_dump_json())
+                    .map_err(|e| format!("state dump did not round-trip: {e}"))?;
+                let actual = state
+                    .get(field)
+                    .ok_or_else(|| format!("unknown state field {field}"))?;
+                Ok(serde_json::json!({
+                    "field": field,
+                    "ok": actual == expected,
+                    "actual": actual,
+                }))
+            }
+            "export_bundle" => {
+                self.shell.debug.include_bodies = false;
+                self.export_debug_bundle();
+                Ok(serde_json::json!({
+                    "bundle": backend::data_dir().join("debug").join("whatNext-debug-bundle.zip").display().to_string()
+                }))
+            }
+            "screenshot" => {
+                let path = dev_protocol_dir().join("screenshot.png");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |image| {
+                        if let Some(png) = encode_png(&image) {
+                            let _ = write_private(&path, &png);
+                        }
+                    }),
+                ));
+                Ok(serde_json::json!({
+                    "screenshot": dev_protocol_dir().join("screenshot.png").display().to_string(),
+                    "note": "written on the next frame"
+                }))
+            }
+            other => Err(format!(
+                "unknown action {other}; actions: state, surfaces, navigate, select_chat, search, archive, send_text, assert_state, export_bundle, screenshot"
+            )),
+        }
+    }
+
+}
