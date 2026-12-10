@@ -1743,7 +1743,7 @@ impl StatusState {
                 self.create_menu_open = false;
                 // The pick is the caller's; a post in flight
                 // eats the tap so no file swaps under it.
-                !self.composer.as_ref().is_some_and(|composer| composer.posting)
+                self.composer.as_ref().is_some_and(|composer| composer.posting)
             }
             StatusAction::OpenPrivacy => {
                 self.page = Page::Privacy;
