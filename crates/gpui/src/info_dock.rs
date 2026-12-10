@@ -431,9 +431,9 @@ fn header<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let (glyph, action) = match props.subpage.parent() {
-        None => ("\u{2715}", InfoAction::Close),
-        Some(_) => ("\u{2190}", InfoAction::Back),
+    let (icon, action) = match props.subpage.parent() {
+        None => (Icon::X, InfoAction::Close),
+        Some(_) => (Icon::ArrowBack, InfoAction::Back),
     };
     div()
         .h(px(theme.layout.header))
@@ -449,11 +449,13 @@ fn header<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(theme.colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.heading))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(glyph)
+                .child(icons::element_resting(
+                    icon,
+                    icons::SIZE_MENU,
+                    theme.colors.text_primary,
+                ))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 })),
@@ -492,7 +494,7 @@ fn identity<T: 'static>(
     let theme = props.theme;
     let initial =
         props.chat.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
-    let glyph = if props.chat.is_group() { "\u{25cd}".to_string() } else { initial };
+    let group = props.chat.is_group();
     div()
         .flex()
         .flex_col()
@@ -510,7 +512,14 @@ fn identity<T: 'static>(
                 .justify_center()
                 .text_color(theme.colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.title))
-                .child(glyph),
+                .when(group, |disc| {
+                    disc.child(icons::element_resting(
+                        Icon::Group,
+                        icons::SIZE_DISPLAY,
+                        theme.colors.text_secondary,
+                    ))
+                })
+                .when(!group, |disc| disc.child(initial)),
         )
         .child(
             div()
@@ -535,7 +544,7 @@ fn identity<T: 'static>(
                 .child(action_circle(
                     props,
                     "info-action-audio",
-                    "\u{260e}",
+                    Icon::Phone,
                     "Audio",
                     InfoAction::AudioCall,
                     cx,
@@ -544,7 +553,7 @@ fn identity<T: 'static>(
                 .child(action_circle(
                     props,
                     "info-action-video",
-                    "\u{25a3}",
+                    Icon::Videocam,
                     "Video",
                     InfoAction::VideoCall,
                     cx,
@@ -553,7 +562,7 @@ fn identity<T: 'static>(
                 .child(action_circle(
                     props,
                     "info-action-search",
-                    "\u{2315}",
+                    Icon::Search,
                     "Search",
                     InfoAction::SearchInChat,
                     cx,
@@ -562,13 +571,13 @@ fn identity<T: 'static>(
         )
 }
 
-/// One action circle: accent glyph on the chip rung, label
+/// One action circle: accent icon on the chip rung, label
 /// under it, the native identity-row anatomy.
 #[allow(clippy::too_many_arguments)]
 fn action_circle<T: 'static>(
     props: &InfoDockProps<'_>,
     id: &'static str,
-    glyph: &'static str,
+    icon: Icon,
     label: &'static str,
     action: InfoAction,
     cx: &mut Context<T>,
@@ -589,11 +598,9 @@ fn action_circle<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.heading))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(glyph)
+                .child(icons::element_resting(icon, 24.0, theme.colors.accent))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 })),
@@ -619,7 +626,7 @@ fn contact_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred),
+            RowSpec::nav("info-starred", Icon::Star, "Starred messages", InfoSubpage::Starred),
             cx,
             on_action,
         )
@@ -630,7 +637,7 @@ fn contact_sections<T: 'static>(
             props,
             RowSpec::toggle(
                 "info-mute",
-                "\u{266a}",
+                Icon::BellOff,
                 "Mute notifications",
                 props.chat.muted,
                 InfoAction::ToggleMute,
@@ -648,7 +655,7 @@ fn contact_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat),
+            RowSpec::danger("info-clear", Icon::Cancel, "Clear chat", InfoAction::ClearChat),
             cx,
             on_action,
         )
@@ -662,7 +669,7 @@ fn contact_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::danger("info-block", "\u{2298}", block_label, InfoAction::ToggleBlock),
+            RowSpec::danger("info-block", Icon::Block, block_label, InfoAction::ToggleBlock),
             cx,
             on_action,
         )
@@ -673,7 +680,7 @@ fn contact_sections<T: 'static>(
             props,
             RowSpec::danger(
                 "info-report",
-                "\u{26e8}",
+                Icon::BackHand,
                 format!("Report {}", props.chat.name),
                 InfoAction::Report,
             ),
@@ -685,7 +692,7 @@ fn contact_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::danger("info-delete", "\u{2715}", "Delete chat", InfoAction::DeleteChat),
+            RowSpec::danger("info-delete", Icon::Delete, "Delete chat", InfoAction::DeleteChat),
             cx,
             on_action,
         )
@@ -710,7 +717,7 @@ fn group_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred),
+            RowSpec::nav("info-starred", Icon::Star, "Starred messages", InfoSubpage::Starred),
             cx,
             on_action,
         )
@@ -721,7 +728,7 @@ fn group_sections<T: 'static>(
             props,
             RowSpec::nav(
                 "info-notifications",
-                "\u{266a}",
+                Icon::Bell,
                 "Notification settings",
                 InfoSubpage::Notifications,
             ),
@@ -740,7 +747,7 @@ fn group_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat),
+            RowSpec::danger("info-clear", Icon::Cancel, "Clear chat", InfoAction::ClearChat),
             cx,
             on_action,
         )
@@ -749,7 +756,7 @@ fn group_sections<T: 'static>(
     sections.push(
         row(
             props,
-            RowSpec::danger("info-exit", "\u{21aa}", "Exit group", InfoAction::ExitGroup),
+            RowSpec::danger("info-exit", Icon::LogOut, "Exit group", InfoAction::ExitGroup),
             cx,
             on_action,
         )
@@ -766,7 +773,7 @@ fn media_entry_row<T: 'static>(
 ) -> AnyElement {
     let mut spec = RowSpec::nav(
         "info-media",
-        "\u{25a3}",
+        Icon::Image,
         "Media, links and docs",
         InfoSubpage::Media(MediaTab::Media),
     );
@@ -781,7 +788,7 @@ fn disappearing_row<T: 'static>(
 ) -> AnyElement {
     let mut spec = RowSpec::nav(
         "info-disappearing",
-        "\u{25f7}",
+        Icon::Timer,
         "Disappearing messages",
         InfoSubpage::Disappearing,
     );
@@ -794,7 +801,7 @@ fn chat_lock_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    let mut spec = RowSpec::nav("info-chat-lock", "\u{26e8}", "Chat lock", InfoSubpage::ChatLock);
+    let mut spec = RowSpec::nav("info-chat-lock", Icon::Lock, "Chat lock", InfoSubpage::ChatLock);
     spec.subtitle = Some(if props.locked { "On" } else { "Off" }.to_string());
     row(props, spec, cx, on_action)
 }
@@ -805,7 +812,7 @@ fn encryption_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let mut spec =
-        RowSpec::nav("info-encryption", "\u{26bf}", "Encryption", InfoSubpage::Encryption);
+        RowSpec::nav("info-encryption", Icon::Key, "Encryption", InfoSubpage::Encryption);
     spec.subtitle = Some("Messages are end-to-end encrypted".to_string());
     row(props, spec, cx, on_action)
 }
@@ -818,7 +825,7 @@ fn favorite_row<T: 'static>(
     let label = if props.chat.favorite { "Remove from favorites" } else { "Add to favorites" };
     row(
         props,
-        RowSpec::action("info-favorite", "\u{2665}", label, InfoAction::ToggleFavorite),
+        RowSpec::action("info-favorite", Icon::Heart, label, InfoAction::ToggleFavorite),
         cx,
         on_action,
     )
@@ -978,6 +985,7 @@ fn media_body<T: 'static>(
                         // the vector image mark; the caption
                         // rides only in the accessible label.
                         div()
+                            .id(("info-gallery-tile", index))
                             .size(px(gallery_tile_size(theme)))
                             .flex_none()
                             .rounded(px(theme.radius.micro))
@@ -998,7 +1006,6 @@ fn media_body<T: 'static>(
                                 icons::SIZE_LARGE,
                                 theme.colors.text_faint,
                             ))
-                            .id(("info-gallery-tile", index))
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, InfoAction::OpenGalleryItem(index), cx);
                             }))
@@ -1020,7 +1027,7 @@ fn media_body<T: 'static>(
             for (index, item) in props.gallery_items.iter().enumerate() {
                 let mut spec = RowSpec::action(
                     "info-gallery-row",
-                    if tab == MediaTab::Links { "\u{221e}" } else { "\u{25a4}" },
+                    if tab == MediaTab::Links { Icon::Link } else { Icon::Document },
                     item.title.to_string(),
                     InfoAction::OpenGalleryItem(index),
                 );
@@ -1092,7 +1099,7 @@ fn notifications_body<T: 'static>(
         props,
         RowSpec::toggle(
             "info-mute",
-            "\u{266a}",
+            Icon::BellOff,
             "Mute notifications",
             props.chat.muted,
             InfoAction::ToggleMute,
@@ -1162,9 +1169,11 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.title))
-                .child("\u{26bf}"),
+                .child(icons::element_resting(
+                    Icon::Key,
+                    icons::SIZE_DISPLAY,
+                    theme.colors.accent,
+                )),
         )
         .child(
             div()
@@ -1217,7 +1226,7 @@ fn chat_lock_body<T: 'static>(
             props,
             RowSpec::toggle(
                 "info-chat-lock-toggle",
-                "\u{26e8}",
+                Icon::Lock,
                 "Chat lock",
                 props.locked,
                 InfoAction::ToggleChatLock,
@@ -1250,7 +1259,7 @@ struct RowSpec {
     /// Suffix for repeated rows (gallery list), keeping ids
     /// unique without leaking a string per row.
     id_index: Option<usize>,
-    glyph: &'static str,
+    icon: Icon,
     label: String,
     subtitle: Option<String>,
     trailing: Trailing,
@@ -1261,14 +1270,14 @@ struct RowSpec {
 impl RowSpec {
     fn action(
         id: &'static str,
-        glyph: &'static str,
+        icon: Icon,
         label: impl Into<String>,
         action: InfoAction,
     ) -> Self {
         Self {
             id,
             id_index: None,
-            glyph,
+            icon,
             label: label.into(),
             subtitle: None,
             trailing: Trailing::None,
@@ -1279,33 +1288,33 @@ impl RowSpec {
 
     fn nav(
         id: &'static str,
-        glyph: &'static str,
+        icon: Icon,
         label: impl Into<String>,
         page: InfoSubpage,
     ) -> Self {
         Self {
             trailing: Trailing::Chevron,
-            ..Self::action(id, glyph, label, InfoAction::OpenSubpage(page))
+            ..Self::action(id, icon, label, InfoAction::OpenSubpage(page))
         }
     }
 
     fn toggle(
         id: &'static str,
-        glyph: &'static str,
+        icon: Icon,
         label: impl Into<String>,
         on: bool,
         action: InfoAction,
     ) -> Self {
-        Self { trailing: Trailing::Toggle(on), ..Self::action(id, glyph, label, action) }
+        Self { trailing: Trailing::Toggle(on), ..Self::action(id, icon, label, action) }
     }
 
     fn danger(
         id: &'static str,
-        glyph: &'static str,
+        icon: Icon,
         label: impl Into<String>,
         action: InfoAction,
     ) -> Self {
-        Self { danger: true, ..Self::action(id, glyph, label, action) }
+        Self { danger: true, ..Self::action(id, icon, label, action) }
     }
 }
 
@@ -1336,9 +1345,7 @@ fn row<T: 'static>(
                 .w(px(22.0))
                 .flex()
                 .justify_center()
-                .text_color(icon_ink.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child(spec.glyph),
+                .child(icons::element_resting(spec.icon, icons::SIZE_MENU, icon_ink)),
         )
         .child(
             div()
@@ -1393,10 +1400,11 @@ fn row<T: 'static>(
 }
 
 fn chevron(theme: Theme) -> Div {
-    div()
-        .text_color(theme.colors.text_faint.gpui())
-        .text_size(px(theme.type_scale.heading))
-        .child("\u{203a}")
+    div().child(icons::element_resting(
+        Icon::ChevronRight,
+        icons::SIZE_ROW,
+        theme.colors.text_faint,
+    ))
 }
 
 /// The native switch: accent track when on, search-rung

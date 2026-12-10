@@ -501,3 +501,19 @@ Main and staging are never touched. PR #624 stays draft.
     with the flex chain allowed to shrink to zero minimum,
     so the header new-chat disc stands inside the right
     edge on a 405 pt phone instead of clipping.
+  - Gate repair and glyph migration: the drawer tile now
+    takes its element id before its button role (the lane
+    head did not compile), the shell paint width is
+    rustfmt clean, and the remaining unicode icon glyphs
+    in `media.rs` and `info_dock.rs` paint WDS and
+    Material vector paths through the icon facade: gallery
+    header, search, empty states, grid and row marks,
+    viewer play and pause, attach rows, staged and sticker
+    marks, location discs and zoom, contact and poll
+    controls, the drawer header, identity action circles,
+    every dock row icon and the encryption disc. Still
+    glyphs, recorded as gaps: the emoji category selector
+    and skin tone row (the facade carries no paw, food,
+    sport, travel or flag outline, and the tones are emoji
+    content) and the viewer ten-second seek pair (no
+    replay-10 or forward-10 outline in the facade yet).

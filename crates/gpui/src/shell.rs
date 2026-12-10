@@ -4736,8 +4736,7 @@ impl Shell {
         // measure follows the panel the shell actually
         // paints, or the header discs clip at the right
         // edge. Wider surfaces keep 440 exactly.
-        let paint_width =
-            panel_paint_width(width, self.platform.mode, self.platform.window.width);
+        let paint_width = panel_paint_width(width, self.platform.mode, self.platform.window.width);
         let mut list_theme = theme;
         list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
         let content: gpui::AnyElement = match self.destination {
