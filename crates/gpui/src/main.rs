@@ -268,15 +268,14 @@ fn main() {
         // bundle plus register_url_scheme respectively).
         desktop::sync_protocol_handler();
     }
-    gpui_platform::application()
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        // The macOS delivery: gpui-ce's delegate hands the
-        // URLs here, cold launch and running app alike,
-        // and the shell poll drains the queue through the
-        // same validation as an argv link. On Linux and
-        // Windows the pinned platform never invokes this.
-        .on_open_urls(|urls| desktop::queue_open_urls(urls))
-        .run(move |cx: &mut App| {
+    let app = gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed);
+    // The macOS delivery: gpui-ce's delegate hands the
+    // URLs here, cold launch and running app alike, and
+    // the shell poll drains the queue through the same
+    // validation as an argv link. On Linux and Windows
+    // the pinned platform never invokes this.
+    app.on_open_urls(|urls| desktop::queue_open_urls(urls));
+    app.run(move |cx: &mut App| {
             // Before the window opens and any text lays
             // out: a fallback shaped first can enter
             // GPUI's layout cache, and there is no epoch

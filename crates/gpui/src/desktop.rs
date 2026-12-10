@@ -877,8 +877,8 @@ mod tests {
     }
 
     fn temp_slot(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("whatNext-gpui-{tag}-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatNext-gpui-{tag}-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -951,8 +951,7 @@ mod tests {
         let data = temp_slot("desktop-install");
         let exec = std::path::Path::new("/home/user/whatNext-gpui");
         ensure_desktop_integration_in(&data, exec);
-        let entry =
-            std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
+        let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
         assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
         for (size, bytes) in icon_payloads() {
@@ -969,8 +968,7 @@ mod tests {
         // A moved binary repairs its entry on the next
         // launch; a steady state rewrites nothing.
         ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatNext-gpui"));
-        let entry =
-            std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
+        let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
         assert!(entry.contains("Exec=/opt/whatNext-gpui %u\n"));
         let _ = std::fs::remove_dir_all(&data);
     }

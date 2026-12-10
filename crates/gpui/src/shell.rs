@@ -3523,8 +3523,7 @@ impl Shell {
             // drain stays on the poll cadence (`collect`).
             self.deep_link_queue.extend(desktop::take_open_urls());
             if collect && self.mode == ShellMode::Live {
-                self.deep_link_queue
-                    .extend(desktop::drain_link_inbox(&desktop::gpui_slot_dir()));
+                self.deep_link_queue.extend(desktop::drain_link_inbox(&desktop::gpui_slot_dir()));
             }
         }
         if self.deep_link_queue.is_empty() && !self.platform.pending_link.is_held() {
