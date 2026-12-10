@@ -27,6 +27,12 @@
 //!   from its roster chat row, a community's unread count is the
 //!   sum of its subgroup chats, and a call's peer name is the chat
 //!   title when the roster knows it, else the raw JID.
+//! * Profile facts ride the model: the own profile answer
+//!   fills the settings name, About and photo, a contact
+//!   About answer fills `Chat::about`, and avatar bytes fill
+//!   `Chat::photo`. Both contact fetches are lazy, through
+//!   [`BackendPort::request_contact_details`], once per
+//!   identity per session until the wire reports a change.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references and
 //!   thumbnails, poll and event payloads beyond a text label,
@@ -316,6 +322,14 @@ pub struct LiveBackend {
     settings: Settings,
     privacy: BTreeMap<String, String>,
     search: Option<ArchiveSearch>,
+    /// Identities whose About fetch already left this
+    /// session; an answer (even an empty one) settles it.
+    about_requested: HashSet<String>,
+    /// Identities whose avatar fetch already left, or whose
+    /// lookup settled as missing. Cleared when the wire
+    /// reports a change or an unanswerable lookup, so the
+    /// next display may ask again.
+    avatar_requested: HashSet<String>,
 }
 
 impl LiveBackend {
@@ -346,6 +360,8 @@ impl LiveBackend {
             settings: Settings::default(),
             privacy: BTreeMap::new(),
             search: None,
+            about_requested: HashSet::new(),
+            avatar_requested: HashSet::new(),
         }
     }
 
@@ -388,12 +404,25 @@ impl LiveBackend {
         self.send(WireCommand::ConnectQr)
     }
 
-    /// Asks the wire for the channel and community lists. The
+    /// Asks the wire for the channel and community lists and
+    /// a fresh own-profile read (name, About, photo). The
     /// answers arrive as events and fill the cache; call after
-    /// connecting, the way the egui app fetches on link.
+    /// connecting, the way the egui app fetches on link. The
+    /// backend also answers the profile unasked at connect;
+    /// asking again is the refresh that keeps the settings
+    /// surface on the server's copy, not a launch-time guess.
     pub fn request_lists(&mut self) -> BackendResult<()> {
         self.send(WireCommand::FetchChannels)?;
-        self.send(WireCommand::FetchParticipatingCommunities)
+        self.send(WireCommand::FetchParticipatingCommunities)?;
+        self.send(WireCommand::FetchOwnProfile)
+    }
+
+    /// Whether an archive search closure is attached, so a
+    /// host can log which search source stands behind the
+    /// shell instead of guessing from the feature set.
+    #[must_use]
+    pub fn has_archive_search(&self) -> bool {
+        self.search.is_some()
     }
 
     fn ids(&self) -> MutexGuard<'_, Ids> {
@@ -645,8 +674,71 @@ impl LiveBackend {
                     self.settings.profile_name = profile.name;
                 }
                 self.settings.about = profile.about;
+                self.settings.profile_photo = profile.photo.map(Arc::from);
                 let snapshot = self.settings.clone();
                 self.pending.push(PortEvent::SettingsChanged(snapshot));
+            }
+            WireEvent::OwnProfileSaveFailed { message } => {
+                self.last_error = Some(message);
+            }
+            WireEvent::ContactAbout { chat_jid, about } => {
+                self.apply_contact_about(&chat_jid, Some(about));
+            }
+            WireEvent::ContactInfo { chat_jid, info } => {
+                // The answer may name the person under another
+                // address form than the chat row holds; match
+                // any disclosed form before giving up.
+                let about = info.as_ref().and_then(|info| info.about.clone());
+                let forms: Vec<String> = info
+                    .map(|info| {
+                        [Some(info.jid), info.pn_jid, info.lid]
+                            .into_iter()
+                            .flatten()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let target = forms
+                    .iter()
+                    .find(|form| self.chats.contains_key(form.as_str()))
+                    .cloned()
+                    .unwrap_or(chat_jid);
+                self.apply_contact_about(&target, about);
+            }
+            WireEvent::AvatarBytes { jid, bytes, .. } => {
+                self.avatar_requested.insert(jid.clone());
+                let photo: crate::model::PhotoBytes = Arc::from(bytes);
+                if jid == self.own_jid {
+                    self.settings.profile_photo = Some(photo.clone());
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(snapshot));
+                }
+                self.update_chat(&jid, |chat| chat.photo = Some(photo));
+            }
+            WireEvent::AvatarMissing { jid } => {
+                // Settled negative: keep the default form and
+                // do not ask again this session.
+                self.avatar_requested.insert(jid.clone());
+                self.update_chat(&jid, |chat| chat.photo = None);
+            }
+            WireEvent::AvatarUnavailable { jid } => {
+                // Nothing cached either way; the next display
+                // may retry through request_contact_details.
+                self.avatar_requested.remove(&jid);
+            }
+            WireEvent::AvatarChanged { jid } => {
+                let was_requested = self.avatar_requested.remove(&jid);
+                self.update_chat(&jid, |chat| chat.photo = None);
+                if was_requested {
+                    // The identity is on screen already; refresh
+                    // now instead of painting the stale default
+                    // form until the next navigation.
+                    let community =
+                        self.chats.get(&jid).is_some_and(|entry| entry.is_parent);
+                    if self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_ok()
+                    {
+                        self.avatar_requested.insert(jid);
+                    }
+                }
             }
             WireEvent::PrivacyState(state) => {
                 self.apply_privacy(state);
@@ -659,6 +751,12 @@ impl LiveBackend {
             // feeding the rest through here.
             _ => {}
         }
+    }
+
+    fn apply_contact_about(&mut self, chat_jid: &str, about: Option<String>) {
+        self.about_requested.insert(chat_jid.to_owned());
+        let about = about.filter(|about| !about.trim().is_empty());
+        self.update_chat(chat_jid, |chat| chat.about = about);
     }
 
     fn update_chat(&mut self, chat_jid: &str, change: impl FnOnce(&mut Chat)) {
@@ -678,6 +776,8 @@ impl LiveBackend {
         let id = self.ids().chat(&live.jid);
         let previous = self.chats.get(&live.jid);
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
+        let about = previous.and_then(|entry| entry.chat.about.clone());
+        let photo = previous.and_then(|entry| entry.chat.photo.clone());
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
         let mut entry = ChatEntry {
@@ -693,6 +793,8 @@ impl LiveBackend {
                     ChatKind::Direct
                 },
                 subtitle: String::new(),
+                about,
+                photo,
                 unread_count: live.unread,
                 pinned: live.pinned,
                 archived: live.archived,
@@ -730,6 +832,8 @@ impl LiveBackend {
                     name: live.chat_jid.clone(),
                     kind: ChatKind::Direct,
                     subtitle: String::new(),
+                    about: None,
+                    photo: None,
                     unread_count: 0,
                     pinned: false,
                     archived: false,
@@ -1621,15 +1725,17 @@ impl BackendPort for LiveBackend {
         // archived, preview in notifications) are local app
         // preferences the backend contract has no command for,
         // and stay in this cache for the shell to persist.
-        if settings.profile_name != self.settings.profile_name
-            || settings.about != self.settings.about
-        {
+        let name_changed = settings.profile_name != self.settings.profile_name;
+        let about_changed = settings.about != self.settings.about;
+        let photo_changed = settings.profile_photo != self.settings.profile_photo;
+        if name_changed || about_changed || photo_changed {
             self.send(WireCommand::UpdateOwnProfile {
-                name: Some(settings.profile_name.clone()),
-                about: Some(settings.about.clone()),
+                name: name_changed.then(|| settings.profile_name.clone()),
+                about: about_changed.then(|| settings.about.clone()),
                 about_emoji: None,
                 about_expiry_secs: None,
-                photo: None,
+                photo: photo_changed
+                    .then(|| settings.profile_photo.as_ref().map(|bytes| bytes.to_vec())),
             })?;
         }
         if settings.last_seen_privacy != self.settings.last_seen_privacy {
@@ -1652,6 +1758,36 @@ impl BackendPort for LiveBackend {
         self.settings = settings;
         let snapshot = self.settings.clone();
         self.pending.push(PortEvent::SettingsChanged(snapshot));
+        Ok(())
+    }
+
+    fn request_contact_details(&mut self, id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self
+            .ids()
+            .chat_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.chats.contains_key(jid))
+            .ok_or(BackendError::UnknownChat(id))?;
+        let (is_direct, community) = self
+            .chats
+            .get(&jid)
+            .map_or((false, false), |entry| (entry.wire_kind == LiveChatKind::Dm, entry.is_parent));
+        if is_direct && !self.about_requested.contains(&jid) {
+            self.send(WireCommand::FetchContactAbout { chat_jid: jid.clone() })?;
+            self.about_requested.insert(jid.clone());
+        }
+        if !self.avatar_requested.contains(&jid) {
+            if let Err(error) =
+                self.send(WireCommand::FetchAvatar { jid: jid.clone(), community })
+            {
+                // The About ask above may already have left;
+                // it stays marked, this one retries later.
+                return Err(error);
+            }
+            self.avatar_requested.insert(jid);
+        }
         Ok(())
     }
 
@@ -2227,6 +2363,97 @@ mod tests {
         // Theme is a local preference: stored, no wire command.
         assert_eq!(live.settings().theme, crate::model::Theme::Light);
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn own_profile_photo_and_about_land_in_settings() {
+        let (mut live, cmd_rx) = manual();
+        live.request_lists().unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchChannels)));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchParticipatingCommunities)
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnProfile)));
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: "Building whatNext".to_owned(),
+            username: None,
+            photo: Some(vec![0xff, 0xd8, 0xff]),
+        }));
+        let settings = live.settings();
+        assert_eq!(settings.about, "Building whatNext");
+        assert_eq!(settings.profile_photo.as_deref(), Some(&[0xff, 0xd8, 0xff][..]));
+
+        // A photo-only edit sends exactly the photo field.
+        let mut changed = settings;
+        changed.profile_photo = None;
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile {
+                name: None,
+                about: None,
+                photo: Some(None),
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn contact_details_fetch_once_and_land_about_and_photo() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchContactAbout { ref chat_jid }) if chat_jid == DM
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchAvatar { ref jid, community: false }) if jid == DM
+        ));
+        // Second display asks nothing again.
+        live.request_contact_details(chat_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.apply_wire_event(WireEvent::ContactAbout {
+            chat_jid: DM.to_owned(),
+            about: "Available".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            picture_id: Some("pic-1".to_owned()),
+            bytes: vec![1, 2, 3],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about.as_deref(), Some("Available"));
+        assert_eq!(chat.photo.as_deref(), Some(&[1, 2, 3][..]));
+
+        // A roster upsert keeps the fetched facts.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_900,
+        )));
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about.as_deref(), Some("Available"));
+        assert!(chat.photo.is_some());
+
+        // A change on the wire drops the stale photo and
+        // refetches because the identity was requested.
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert!(live.chat(chat_id).unwrap().photo.is_none());
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchAvatar { ref jid, .. }) if jid == DM
+        ));
+        // An unanswerable lookup clears the mark for a retry.
+        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.request_contact_details(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchAvatar { .. })));
     }
 
     #[test]

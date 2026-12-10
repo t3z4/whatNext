@@ -31,7 +31,7 @@
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
-//! | [`Settings`] | own profile plus privacy commands |
+//! | [`Settings`] | own profile (name, About, photo) plus privacy commands |
 //! | [`SearchHit`] | store `SearchHit` |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -230,6 +230,18 @@ pub trait BackendPort {
     /// needs one. The demo backend stands linked, so the default
     /// is a no-op; the live adapter sends its connect command.
     fn connect(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks the backend for one chat identity's public
+    /// details: the contact About and the profile photo.
+    /// Answers land in the chat snapshot (`Chat::about`,
+    /// `Chat::photo`) with a [`BackendEvent::ChatUpserted`].
+    /// The demo backend carries its details already, so the
+    /// default is a no-op; the live adapter fetches each
+    /// identity at most once per session until the wire
+    /// says the picture changed.
+    fn request_contact_details(&mut self, _id: ChatId) -> BackendResult<()> {
         Ok(())
     }
 

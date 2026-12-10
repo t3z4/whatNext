@@ -10,6 +10,7 @@
 //! previews, and tests fully deterministic.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
 const MINUTES_PER_DAY: i64 = 24 * 60;
@@ -44,6 +45,12 @@ pub enum ChatKind {
     Group,
 }
 
+/// Encoded profile-photo bytes (JPEG as the server serves
+/// them) shared by reference: snapshots clone chats every
+/// frame, so the bytes ride behind an `Arc` and a clone is
+/// a refcount, never a copy of the picture.
+pub type PhotoBytes = Arc<[u8]>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chat {
     pub id: ChatId,
@@ -51,6 +58,13 @@ pub struct Chat {
     pub kind: ChatKind,
     /// Presence line for direct chats, member summary for groups.
     pub subtitle: String,
+    /// The contact's About / text status. `None` until a
+    /// backend answer lands (or when none is set or visible);
+    /// presence is never relabelled as About.
+    pub about: Option<String>,
+    /// The identity's profile photo, once fetched. `None`
+    /// paints the native default avatar form.
+    pub photo: Option<PhotoBytes>,
     pub unread_count: u32,
     pub pinned: bool,
     pub archived: bool,
@@ -67,6 +81,8 @@ impl Chat {
             name: name.to_owned(),
             kind,
             subtitle: subtitle.to_owned(),
+            about: None,
+            photo: None,
             unread_count: 0,
             pinned: false,
             archived: false,
@@ -278,6 +294,9 @@ pub enum Privacy {
 pub struct Settings {
     pub profile_name: String,
     pub about: String,
+    /// The signed-in account's own profile photo, once the
+    /// backend profile answer carries one.
+    pub profile_photo: Option<PhotoBytes>,
     pub theme: Theme,
     pub notifications_enabled: bool,
     pub message_preview_in_notifications: bool,
@@ -292,6 +311,7 @@ impl Default for Settings {
         Self {
             profile_name: "You".to_owned(),
             about: "Hey there! I am using whatNext.".to_owned(),
+            profile_photo: None,
             theme: Theme::Dark,
             notifications_enabled: true,
             message_preview_in_notifications: true,
@@ -338,6 +358,7 @@ impl DemoModel {
         let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
 
         let mut alya = Chat::new(1, "Alya Prameswari", ChatKind::Direct, "online", at(3, 18, 40));
+        alya.about = Some("Slicing interfaces, one panel at a time.".to_owned());
         alya.pinned = true;
         alya.favorite = true;
         alya.unread_count = 2;
@@ -354,9 +375,11 @@ impl DemoModel {
             "last seen today at 16:12",
             at(3, 16, 12),
         );
+        bimo.about = Some("Available".to_owned());
         bimo.favorite = true;
 
         let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
+        citra.about = Some("Busy".to_owned());
         citra.unread_count = 1;
 
         let mut family =

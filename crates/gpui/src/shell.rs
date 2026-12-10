@@ -130,11 +130,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window, WindowOptions,
+    FontWeight, ImageFormat, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription,
+    Task, Window, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -156,7 +158,7 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
-    Privacy, Sender, StatusId,
+    PhotoBytes, Privacy, Sender, StatusId,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -186,6 +188,28 @@ pub fn register(cx: &mut App) {
 #[must_use]
 pub fn window_options() -> WindowOptions {
     platform::main_window_options(WindowPlacement::default())
+}
+
+/// Encoded profile-photo bytes as a GPUI image source, or
+/// `None` when the bytes carry no format this shell can name
+/// (the avatar facade then paints the native default form,
+/// never a broken-image mark). The format is sniffed from
+/// the magic bytes because the wire carries no mime type.
+fn photo_source(photo: Option<&PhotoBytes>) -> Option<(PhotoBytes, ImageSource)> {
+    let bytes = photo?;
+    let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        ImageFormat::Jpeg
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        ImageFormat::Png
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        ImageFormat::Webp
+    } else if bytes.starts_with(b"GIF8") {
+        ImageFormat::Gif
+    } else {
+        return None;
+    };
+    let source = ImageSource::Image(Arc::new(gpui::Image::from_bytes(format, bytes.to_vec())));
+    Some((bytes.clone(), source))
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +463,12 @@ pub struct Shell {
     /// drained events say the backend moved, with shell-local
     /// state stamped in (see `refresh_view`).
     view: DemoModel,
+    /// The own profile photo as a paintable source, rebuilt
+    /// only when the snapshot bytes change: the avatar
+    /// facade takes an `ImageSource`, the model carries
+    /// encoded bytes, and decoding is GPUI's asset loader
+    /// work once the source identity is stable.
+    own_photo: Option<(PhotoBytes, ImageSource)>,
     /// Chat list filter chip; shell-local until the port
     /// grows filter vocabulary.
     filter: ChatFilter,
@@ -553,8 +583,9 @@ pub struct Shell {
 
 impl Shell {
     /// The demo shell: deterministic data for tests, headless
-    /// shots and the default launch until the pairing surface
-    /// is ready to be the front door.
+    /// shots and the explicit `--demo` launch. The binary's
+    /// default launch is [`Shell::live`]; demo data is never
+    /// the final source a plain launch paints.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo)
     }
@@ -606,10 +637,12 @@ impl Shell {
             }),
         ];
 
+        let own_photo = photo_source(view.settings.profile_photo.as_ref());
         let mut shell = Self {
             backend,
             mode,
             view,
+            own_photo,
             filter: ChatFilter::All,
             search_query: String::new(),
             drafts: HashMap::new(),
@@ -820,6 +853,10 @@ impl Shell {
                 view.toggle_reaction(*id, toggle);
             }
         }
+        if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.profile_photo.as_ref()
+        {
+            self.own_photo = photo_source(view.settings.profile_photo.as_ref());
+        }
         self.view = view;
     }
 
@@ -1002,6 +1039,21 @@ impl Shell {
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        if destination == Destination::NewChat {
+            // The picker rows paint About and photos; ask the
+            // backend for each direct identity once (the live
+            // adapter deduplicates, the demo answers locally).
+            let ids: Vec<ChatId> = self
+                .view
+                .chats()
+                .iter()
+                .filter(|chat| chat.kind == ChatKind::Direct)
+                .map(|chat| chat.id)
+                .collect();
+            for id in ids {
+                let _ = self.backend.request_contact_details(id);
+            }
+        }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
         // The settings root search paints a query but has
@@ -1102,6 +1154,9 @@ impl Shell {
         // tap transition; the drain rebuilds the snapshot
         // with the selection stamped in.
         let _ = self.backend.mark_read(id);
+        // The conversation header and info dock paint this
+        // identity's About and photo.
+        let _ = self.backend.request_contact_details(id);
         self.drain_backend_events();
         self.refresh_view();
         self.destination = Destination::Chats;
@@ -2716,7 +2771,7 @@ impl Shell {
                     name: chat.name.clone(),
                     phone: String::new(),
                     username: String::new(),
-                    about: String::new(),
+                    about: chat.about.clone().unwrap_or_default(),
                     chat_id: Some(chat.id),
                     saved: false,
                     blocked: self.blocked_chats.contains(&chat.id),
@@ -4582,9 +4637,9 @@ impl Shell {
                 })
                 .child(crate::avatar::element(
                     theme,
-                    "",
+                    &self.view.settings.profile_name,
                     crate::avatar::AvatarKind::Own,
-                    None,
+                    self.own_photo.as_ref().map(|(_, source)| source),
                     40.0,
                 ))
                 .on_click(cx.listener(|shell, _event, _window, cx| {
