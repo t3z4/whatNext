@@ -1884,10 +1884,7 @@ mod tests {
 
     #[test]
     fn grapheme_cap_truncates_on_cluster_boundary() {
-        let config = ComposerConfig {
-            max_graphemes: Some(3),
-            ..Default::default()
-        };
+        let config = ComposerConfig { max_graphemes: Some(3), ..Default::default() };
         let mut composer = ComposerState::with_config(config);
         composer.insert_text("ab\u{1f600}cd");
         assert_eq!(composer.text(), "ab\u{1f600}");

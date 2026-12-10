@@ -400,22 +400,16 @@ pub fn render<T: 'static>(
         .text_color(theme.colors.text_primary.gpui())
         .child(div().w(px(1.0)).h_full().bg(theme.colors.border.gpui()))
         .child(
-            div()
-                .flex_1()
-                .h_full()
-                .flex()
-                .flex_col()
-                .child(header(props, cx, on_action))
-                .child(
-                    div()
-                        .id("info-dock-scroll")
-                        .flex_1()
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .pb(px(theme.spacing.s6))
-                        .child(body),
-                ),
+            div().flex_1().h_full().flex().flex_col().child(header(props, cx, on_action)).child(
+                div()
+                    .id("info-dock-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .pb(px(theme.spacing.s6))
+                    .child(body),
+            ),
         )
 }
 
@@ -487,13 +481,8 @@ fn identity<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let initial = props
-        .chat
-        .name
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_default();
+    let initial =
+        props.chat.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     let glyph = if props.chat.is_group() { "\u{25cd}".to_string() } else { initial };
     div()
         .flex()
@@ -534,9 +523,33 @@ fn identity<T: 'static>(
                 .gap(px(theme.spacing.s6))
                 .pt(px(theme.spacing.s4))
                 .pb(px(theme.spacing.s2))
-                .child(action_circle(props, "info-action-audio", "\u{260e}", "Audio", InfoAction::AudioCall, cx, on_action))
-                .child(action_circle(props, "info-action-video", "\u{25a3}", "Video", InfoAction::VideoCall, cx, on_action))
-                .child(action_circle(props, "info-action-search", "\u{2315}", "Search", InfoAction::SearchInChat, cx, on_action)),
+                .child(action_circle(
+                    props,
+                    "info-action-audio",
+                    "\u{260e}",
+                    "Audio",
+                    InfoAction::AudioCall,
+                    cx,
+                    on_action,
+                ))
+                .child(action_circle(
+                    props,
+                    "info-action-video",
+                    "\u{25a3}",
+                    "Video",
+                    InfoAction::VideoCall,
+                    cx,
+                    on_action,
+                ))
+                .child(action_circle(
+                    props,
+                    "info-action-search",
+                    "\u{2315}",
+                    "Search",
+                    InfoAction::SearchInChat,
+                    cx,
+                    on_action,
+                )),
         )
 }
 
@@ -576,11 +589,7 @@ fn action_circle<T: 'static>(
                     on_action(this, action, cx);
                 })),
         )
-        .child(
-            div()
-                .text_size(px(theme.type_scale.body2))
-                .child(label),
-        )
+        .child(div().text_size(px(theme.type_scale.body2)).child(label))
 }
 
 fn contact_sections<T: 'static>(
@@ -599,8 +608,13 @@ fn contact_sections<T: 'static>(
     // Native contact order: starred, mute toggle,
     // disappearing, chat lock, encryption.
     sections.push(
-        row(props, RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
     sections.push(
         row(
@@ -623,8 +637,13 @@ fn contact_sections<T: 'static>(
     sections.push(separator(theme).into_any_element());
     sections.push(favorite_row(props, cx, on_action).into_any_element());
     sections.push(
-        row(props, RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
     let block_label = if props.blocked {
         format!("Unblock {}", props.chat.name)
@@ -632,21 +651,36 @@ fn contact_sections<T: 'static>(
         format!("Block {}", props.chat.name)
     };
     sections.push(
-        row(props, RowSpec::danger("info-block", "\u{2298}", block_label, InfoAction::ToggleBlock), cx, on_action)
-            .into_any_element(),
-    );
-    sections.push(
         row(
             props,
-            RowSpec::danger("info-report", "\u{26e8}", format!("Report {}", props.chat.name), InfoAction::Report),
+            RowSpec::danger("info-block", "\u{2298}", block_label, InfoAction::ToggleBlock),
             cx,
             on_action,
         )
         .into_any_element(),
     );
     sections.push(
-        row(props, RowSpec::danger("info-delete", "\u{2715}", "Delete chat", InfoAction::DeleteChat), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::danger(
+                "info-report",
+                "\u{26e8}",
+                format!("Report {}", props.chat.name),
+                InfoAction::Report,
+            ),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
+    );
+    sections.push(
+        row(
+            props,
+            RowSpec::danger("info-delete", "\u{2715}", "Delete chat", InfoAction::DeleteChat),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
 }
 
@@ -658,14 +692,20 @@ fn group_sections<T: 'static>(
 ) {
     let theme = props.theme;
     sections.push(section_label(theme, "Description").into_any_element());
-    sections.push(prose(theme, props.description.unwrap_or("No description yet.")).into_any_element());
+    sections
+        .push(prose(theme, props.description.unwrap_or("No description yet.")).into_any_element());
     sections.push(media_entry_row(props, cx, on_action).into_any_element());
     sections.push(separator(theme).into_any_element());
     // Native group order: starred, notification settings,
     // encryption, disappearing, chat lock.
     sections.push(
-        row(props, RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
     sections.push(
         row(
@@ -689,12 +729,22 @@ fn group_sections<T: 'static>(
     sections.push(separator(theme).into_any_element());
     sections.push(favorite_row(props, cx, on_action).into_any_element());
     sections.push(
-        row(props, RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
     sections.push(
-        row(props, RowSpec::danger("info-exit", "\u{21aa}", "Exit group", InfoAction::ExitGroup), cx, on_action)
-            .into_any_element(),
+        row(
+            props,
+            RowSpec::danger("info-exit", "\u{21aa}", "Exit group", InfoAction::ExitGroup),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
     );
 }
 
@@ -745,7 +795,8 @@ fn encryption_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    let mut spec = RowSpec::nav("info-encryption", "\u{26bf}", "Encryption", InfoSubpage::Encryption);
+    let mut spec =
+        RowSpec::nav("info-encryption", "\u{26bf}", "Encryption", InfoSubpage::Encryption);
     spec.subtitle = Some("Messages are end-to-end encrypted".to_string());
     row(props, spec, cx, on_action)
 }
@@ -794,12 +845,8 @@ fn member_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let initial = member
-        .name
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_default();
+    let initial =
+        member.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     div()
         .min_h(px(56.0))
         .px(px(theme.layout.drawer_inset_x))
@@ -882,7 +929,9 @@ fn media_body<T: 'static>(
                 .py(px(theme.spacing.s1_5))
                 .rounded_full()
                 .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }.gpui())
-                .text_color(if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
+                .text_color(
+                    if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+                )
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .child(format!("{} {}", candidate.label(), props.counts.of(candidate)))
@@ -892,17 +941,14 @@ fn media_body<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .gap(px(theme.spacing.s2))
-                .px(px(theme.layout.drawer_inset_x))
-                .py(px(theme.spacing.s3))
-                .children(chips),
-        );
+    let mut body = div().flex().flex_col().child(
+        div()
+            .flex()
+            .gap(px(theme.spacing.s2))
+            .px(px(theme.layout.drawer_inset_x))
+            .py(px(theme.spacing.s3))
+            .children(chips),
+    );
     if props.gallery_items.is_empty() {
         let (title, caption) = tab.empty();
         return body.child(empty_state(theme, title, caption));
@@ -1010,11 +1056,7 @@ fn starred_body<T: 'static>(
                         .text_size(px(theme.type_scale.caption))
                         .child(format!("{}  \u{b7}  {}", entry.sender, entry.meta)),
                 )
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .child(entry.snippet.to_string()),
-                )
+                .child(div().text_size(px(theme.type_scale.body2)).child(entry.snippet.to_string()))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, InfoAction::OpenStarred(index), cx);
                 })),
@@ -1157,7 +1199,13 @@ fn chat_lock_body<T: 'static>(
         .child(div().h(px(theme.spacing.s3)))
         .child(row(
             props,
-            RowSpec::toggle("info-chat-lock-toggle", "\u{26e8}", "Chat lock", props.locked, InfoAction::ToggleChatLock),
+            RowSpec::toggle(
+                "info-chat-lock-toggle",
+                "\u{26e8}",
+                "Chat lock",
+                props.locked,
+                InfoAction::ToggleChatLock,
+            ),
             cx,
             on_action,
         ))
@@ -1195,7 +1243,12 @@ struct RowSpec {
 }
 
 impl RowSpec {
-    fn action(id: &'static str, glyph: &'static str, label: impl Into<String>, action: InfoAction) -> Self {
+    fn action(
+        id: &'static str,
+        glyph: &'static str,
+        label: impl Into<String>,
+        action: InfoAction,
+    ) -> Self {
         Self {
             id,
             id_index: None,
@@ -1208,18 +1261,34 @@ impl RowSpec {
         }
     }
 
-    fn nav(id: &'static str, glyph: &'static str, label: impl Into<String>, page: InfoSubpage) -> Self {
+    fn nav(
+        id: &'static str,
+        glyph: &'static str,
+        label: impl Into<String>,
+        page: InfoSubpage,
+    ) -> Self {
         Self {
             trailing: Trailing::Chevron,
             ..Self::action(id, glyph, label, InfoAction::OpenSubpage(page))
         }
     }
 
-    fn toggle(id: &'static str, glyph: &'static str, label: impl Into<String>, on: bool, action: InfoAction) -> Self {
+    fn toggle(
+        id: &'static str,
+        glyph: &'static str,
+        label: impl Into<String>,
+        on: bool,
+        action: InfoAction,
+    ) -> Self {
         Self { trailing: Trailing::Toggle(on), ..Self::action(id, glyph, label, action) }
     }
 
-    fn danger(id: &'static str, glyph: &'static str, label: impl Into<String>, action: InfoAction) -> Self {
+    fn danger(
+        id: &'static str,
+        glyph: &'static str,
+        label: impl Into<String>,
+        action: InfoAction,
+    ) -> Self {
         Self { danger: true, ..Self::action(id, glyph, label, action) }
     }
 }
@@ -1261,7 +1330,12 @@ fn row<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
-                .child(div().text_color(ink.gpui()).text_size(px(theme.type_scale.body)).child(spec.label))
+                .child(
+                    div()
+                        .text_color(ink.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .child(spec.label),
+                )
                 .when_some(spec.subtitle, |block, subtitle| {
                     block.child(
                         div()
@@ -1322,10 +1396,12 @@ fn switch(theme: Theme, on: bool) -> Div {
         .when(on, |track| track.justify_end())
         .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
         .child(
-            div()
-                .size(px(18.0))
-                .rounded_full()
-                .bg(if on { theme.colors.on_accent } else { theme.colors.text_secondary }.gpui()),
+            div().size(px(18.0)).rounded_full().bg(if on {
+                theme.colors.on_accent
+            } else {
+                theme.colors.text_secondary
+            }
+            .gpui()),
         )
 }
 

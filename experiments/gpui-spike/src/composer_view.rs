@@ -245,8 +245,8 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let inner = &text[selection.clone()];
     let wrapped_inside =
         inner.len() > marker.len() * 2 && inner.starts_with(marker) && inner.ends_with(marker);
-    let wrapped_outside = text[..selection.start].ends_with(marker)
-        && text[selection.end..].starts_with(marker);
+    let wrapped_outside =
+        text[..selection.start].ends_with(marker) && text[selection.end..].starts_with(marker);
     wrapped_inside || wrapped_outside
 }
 
@@ -258,10 +258,7 @@ pub fn filter_mentions<'a>(
     query: &str,
 ) -> Vec<&'a MentionCandidate> {
     let query = query.to_lowercase();
-    candidates
-        .iter()
-        .filter(|candidate| candidate.name.to_lowercase().contains(&query))
-        .collect()
+    candidates.iter().filter(|candidate| candidate.name.to_lowercase().contains(&query)).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -425,9 +422,15 @@ impl ComposerView {
         !self.mention_candidates().is_empty()
     }
 
-    fn complete_highlighted_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn complete_highlighted_mention(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let candidates = self.mention_candidates();
-        let Some(candidate) = candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1))) else {
+        let Some(candidate) =
+            candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
+        else {
             return false;
         };
         let name = candidate.name.clone();
@@ -504,7 +507,13 @@ impl ComposerView {
     // moves to the next logical grapheme. ComposerState movement
     // is logical, so the mapping flips here, once.
 
-    fn move_horizontal(&mut self, visual_left: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn move_horizontal(
+        &mut self,
+        visual_left: bool,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rtl = self.state.cursor_line_direction() == TextDirection::Rtl;
         if visual_left != rtl {
             self.state.move_left(extend);
@@ -514,7 +523,13 @@ impl ComposerView {
         self.after_selection(window, cx);
     }
 
-    fn move_word(&mut self, visual_left: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn move_word(
+        &mut self,
+        visual_left: bool,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rtl = self.state.cursor_line_direction() == TextDirection::Rtl;
         if visual_left != rtl {
             self.state.move_word_left(extend);
@@ -545,13 +560,23 @@ impl ComposerView {
         }
     }
 
-    fn on_delete_word_backward(&mut self, _: &DeleteWordBackward, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_delete_word_backward(
+        &mut self,
+        _: &DeleteWordBackward,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.state.delete_word_backward() {
             self.after_edit(window, cx);
         }
     }
 
-    fn on_delete_word_forward(&mut self, _: &DeleteWordForward, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_delete_word_forward(
+        &mut self,
+        _: &DeleteWordForward,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.state.delete_word_forward() {
             self.after_edit(window, cx);
         }
@@ -616,11 +641,21 @@ impl ComposerView {
         self.move_word(false, false, window, cx);
     }
 
-    fn on_select_word_left(&mut self, _: &SelectWordLeft, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_word_left(
+        &mut self,
+        _: &SelectWordLeft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.move_word(true, true, window, cx);
     }
 
-    fn on_select_word_right(&mut self, _: &SelectWordRight, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_word_right(
+        &mut self,
+        _: &SelectWordRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.move_word(false, true, window, cx);
     }
 
@@ -634,17 +669,32 @@ impl ComposerView {
         self.after_selection(window, cx);
     }
 
-    fn on_select_line_start(&mut self, _: &SelectLineStart, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_line_start(
+        &mut self,
+        _: &SelectLineStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.move_line_start(true);
         self.after_selection(window, cx);
     }
 
-    fn on_select_line_end(&mut self, _: &SelectLineEnd, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_line_end(
+        &mut self,
+        _: &SelectLineEnd,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.move_line_end(true);
         self.after_selection(window, cx);
     }
 
-    fn on_document_start(&mut self, _: &DocumentStart, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_document_start(
+        &mut self,
+        _: &DocumentStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.move_document_start(false);
         self.after_selection(window, cx);
     }
@@ -654,12 +704,22 @@ impl ComposerView {
         self.after_selection(window, cx);
     }
 
-    fn on_select_document_start(&mut self, _: &SelectDocumentStart, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_document_start(
+        &mut self,
+        _: &SelectDocumentStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.move_document_start(true);
         self.after_selection(window, cx);
     }
 
-    fn on_select_document_end(&mut self, _: &SelectDocumentEnd, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_select_document_end(
+        &mut self,
+        _: &SelectDocumentEnd,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.move_document_end(true);
         self.after_selection(window, cx);
     }
@@ -699,7 +759,12 @@ impl ComposerView {
         self.paste_payload(payload, window, cx);
     }
 
-    fn on_complete_mention(&mut self, _: &CompleteMention, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_complete_mention(
+        &mut self,
+        _: &CompleteMention,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Tab only completes while the popup is open; otherwise it
         // propagates so focus traversal keeps working.
         if !self.complete_highlighted_mention(window, cx) {
@@ -741,11 +806,21 @@ impl ComposerView {
         self.toggle_format(Format::Italic, window, cx);
     }
 
-    fn on_toggle_strikethrough(&mut self, _: &ToggleStrikethrough, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_toggle_strikethrough(
+        &mut self,
+        _: &ToggleStrikethrough,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.toggle_format(Format::Strikethrough, window, cx);
     }
 
-    fn on_toggle_monospace(&mut self, _: &ToggleMonospace, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_toggle_monospace(
+        &mut self,
+        _: &ToggleMonospace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.toggle_format(Format::Monospace, window, cx);
     }
 
@@ -792,8 +867,7 @@ impl ComposerView {
         let char_width = theme.type_scale.body * 0.5;
         Point {
             x: bounds.origin.x + px(theme.spacing.s4 + column as f32 * char_width),
-            y: bounds.origin.y
-                + px(theme.spacing.s3 + line as f32 * theme.type_scale.leading_body),
+            y: bounds.origin.y + px(theme.spacing.s3 + line as f32 * theme.type_scale.leading_body),
         }
     }
 
@@ -925,7 +999,6 @@ impl EntityInputHandler for ComposerView {
         Some(self.state.text()[..byte.min(self.state.text().len())].encode_utf16().count())
     }
 
-
     fn set_selected_text_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -936,7 +1009,11 @@ impl EntityInputHandler for ComposerView {
         self.changed(cx);
     }
 
-    fn text_length_utf16(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+    fn text_length_utf16(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
         Some(self.state.text_length_utf16())
     }
 }
@@ -1013,7 +1090,11 @@ impl ComposerView {
             .child(glyph)
     }
 
-    fn formatting_toolbar(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn formatting_toolbar(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let buttons = [
             (Format::Bold, "B", "Bold"),
@@ -1051,9 +1132,11 @@ impl ComposerView {
                     .justify_center()
                     .cursor_pointer()
                     .text_size(px(theme.type_scale.body2))
-                    .text_color(
-                        if active { colors.accent.gpui() } else { colors.text_primary.gpui() },
-                    )
+                    .text_color(if active {
+                        colors.accent.gpui()
+                    } else {
+                        colors.text_primary.gpui()
+                    })
                     .when(active, |button| button.bg(colors.chip_active.gpui()))
                     .child(glyph)
                     .on_click(cx.listener(move |this, _event, window, cx| {
@@ -1062,7 +1145,11 @@ impl ComposerView {
             }))
     }
 
-    fn mention_popup(&self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
+    fn mention_popup(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
         let candidates = self.mention_candidates();
         if candidates.is_empty() {
             return None;
@@ -1156,12 +1243,7 @@ impl ComposerView {
     /// One visual line with selection wash, marked-text underline
     /// and caret. Segments split at every range edge inside the
     /// line; empty segments still render so the caret has a home.
-    fn text_line(
-        &self,
-        theme: Theme,
-        line_range: Range<usize>,
-        focused: bool,
-    ) -> gpui::Div {
+    fn text_line(&self, theme: Theme, line_range: Range<usize>, focused: bool) -> gpui::Div {
         let colors = theme.colors;
         let text = self.state.text();
         let selection = self.state.selection();
@@ -1193,10 +1275,11 @@ impl ComposerView {
             if start == end {
                 continue;
             }
-            let selected = selection.start <= start && end <= selection.end && selection.start != selection.end;
-            let composing = marked
-                .as_ref()
-                .is_some_and(|range| range.start <= start && end <= range.end);
+            let selected = selection.start <= start
+                && end <= selection.end
+                && selection.start != selection.end;
+            let composing =
+                marked.as_ref().is_some_and(|range| range.start <= start && end <= range.end);
             segments.push(
                 div()
                     .text_color(colors.text_primary.gpui())
@@ -1225,7 +1308,12 @@ impl ComposerView {
             .children(segments)
     }
 
-    fn field(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn field(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let focused = window.focused(cx) == Some(self.focus_handle.clone());
         let accessibility = self.state.accessibility();
@@ -1272,9 +1360,7 @@ impl ComposerView {
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s3))
             .cursor_text()
-            .when(focused, |field| {
-                field.border_1().border_color(colors.focus_ring.gpui())
-            })
+            .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
             .child(content)
             .child(
                 canvas(
@@ -1329,11 +1415,7 @@ impl ComposerView {
 /// The text caret: a 2 pt accent bar at line height. Blink is a
 /// shell concern (animation timer); resting state is visible.
 fn caret(theme: Theme) -> gpui::Div {
-    div()
-        .w(px(2.0))
-        .h(px(theme.type_scale.leading_body))
-        .flex_none()
-        .bg(theme.colors.accent.gpui())
+    div().w(px(2.0)).h(px(theme.type_scale.leading_body)).flex_none().bg(theme.colors.accent.gpui())
 }
 
 impl Render for ComposerView {
@@ -1385,9 +1467,7 @@ impl Render for ComposerView {
             .on_action(cx.listener(Self::on_toggle_strikethrough))
             .on_action(cx.listener(Self::on_toggle_monospace))
             .on_action(cx.listener(Self::on_toggle_formatting_toolbar))
-            .when(self.formatting_visible, |root| {
-                root.child(self.formatting_toolbar(theme, cx))
-            })
+            .when(self.formatting_visible, |root| root.child(self.formatting_toolbar(theme, cx)))
             .when_some(self.mention_popup(theme, cx), |root, popup| root.child(popup))
             .child(
                 div()
@@ -1395,12 +1475,20 @@ impl Render for ComposerView {
                     .items_end()
                     .gap(px(theme.spacing.s2))
                     .child(
-                        self.icon_button(theme, "composer-emoji", "\u{263a}", "Emoji", self.emoji_open)
-                            .on_click(cx.listener(|this, _event, _window, cx| {
+                        self.icon_button(
+                            theme,
+                            "composer-emoji",
+                            "\u{263a}",
+                            "Emoji",
+                            self.emoji_open,
+                        )
+                        .on_click(cx.listener(
+                            |this, _event, _window, cx| {
                                 this.emoji_open = !this.emoji_open;
                                 cx.emit(ComposerEvent::EmojiToggled(this.emoji_open));
                                 cx.notify();
-                            })),
+                            },
+                        )),
                     )
                     .child(
                         self.icon_button(theme, "composer-attach", "\u{ff0b}", "Attach", false)
@@ -1437,10 +1525,8 @@ mod tests {
 
     #[test]
     fn mention_filter_is_case_insensitive_substring() {
-        let candidates = vec![
-            MentionCandidate::new("Rifan", ""),
-            MentionCandidate::new("Bella", ""),
-        ];
+        let candidates =
+            vec![MentionCandidate::new("Rifan", ""), MentionCandidate::new("Bella", "")];
         assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
         assert_eq!(filter_mentions(&candidates, "").len(), 2);
         assert!(filter_mentions(&candidates, "zzz").is_empty());
@@ -1449,9 +1535,6 @@ mod tests {
     #[test]
     fn clipboard_text_payload_round_trips() {
         let item = ClipboardItem::new_string("hello".to_owned());
-        assert_eq!(
-            payload_from_item(&item),
-            Some(ClipboardPayload::Text("hello".to_owned()))
-        );
+        assert_eq!(payload_from_item(&item), Some(ClipboardPayload::Text("hello".to_owned())));
     }
 }

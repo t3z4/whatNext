@@ -161,10 +161,7 @@ pub fn build_rows(
     for message in messages {
         let day = message.sent_at.div_euclid(24 * 60);
         if last_day != Some(day) {
-            rows.push(ConversationRow::DateChip(format_day_label(
-                message.sent_at,
-                now_minutes,
-            )));
+            rows.push(ConversationRow::DateChip(format_day_label(message.sent_at, now_minutes)));
             last_day = Some(day);
             if !notice_placed {
                 rows.push(ConversationRow::EncryptionNotice);
@@ -172,8 +169,7 @@ pub fn build_rows(
             }
         }
         let first_in_run = previous.is_none_or(|prev| {
-            prev.sender != message.sender
-                || prev.sent_at.div_euclid(24 * 60) != day
+            prev.sender != message.sender || prev.sent_at.div_euclid(24 * 60) != day
         });
         let sender_name = match (&message.sender, chat.is_group(), first_in_run) {
             (Sender::Other(name), true, true) => Some(name.clone()),
@@ -192,10 +188,7 @@ pub fn build_rows(
     if !notice_placed {
         // An empty conversation still opens on the notice, under
         // today's chip, like the native pane.
-        rows.push(ConversationRow::DateChip(format_day_label(
-            now_minutes,
-            now_minutes,
-        )));
+        rows.push(ConversationRow::DateChip(format_day_label(now_minutes, now_minutes)));
         rows.push(ConversationRow::EncryptionNotice);
     }
     if let Some(name) = typing {
@@ -216,11 +209,9 @@ fn resolve_quote(messages: &[&Message], id: MessageId) -> Quote {
         },
         // The original is outside the loaded window; say so instead
         // of inventing a body.
-        None => Quote {
-            id,
-            sender: String::new(),
-            preview: "Original message unavailable".to_owned(),
-        },
+        None => {
+            Quote { id, sender: String::new(), preview: "Original message unavailable".to_owned() }
+        }
     }
 }
 
@@ -294,11 +285,7 @@ impl<'a> Conversation<'a> {
 
     /// Builds the pane: header, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
-    pub fn render<T: 'static>(
-        self,
-        cx: &mut Context<T>,
-        on_action: ConversationHandler<T>,
-    ) -> Div {
+    pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
         let theme = self.theme;
         let Some(chat) = self.chat else {
             return empty_pane(theme);
@@ -328,12 +315,7 @@ impl<'a> Conversation<'a> {
                     .flex_col()
                     .child(stream)
                     .when(self.show_scroll_pill, |pane| {
-                        pane.child(scroll_pill(
-                            theme,
-                            self.unread_below,
-                            cx,
-                            on_action,
-                        ))
+                        pane.child(scroll_pill(theme, self.unread_below, cx, on_action))
                     }),
             )
     }
@@ -351,16 +333,9 @@ fn header<T: 'static>(
     on_action: ConversationHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let presence = if typing.is_some() {
-        "typing\u{2026}".to_owned()
-    } else {
-        chat.subtitle.clone()
-    };
-    let presence_color = if typing.is_some() {
-        colors.accent
-    } else {
-        colors.text_secondary
-    };
+    let presence =
+        if typing.is_some() { "typing\u{2026}".to_owned() } else { chat.subtitle.clone() };
+    let presence_color = if typing.is_some() { colors.accent } else { colors.text_secondary };
 
     let identity = div()
         .id("conversation-identity")
@@ -494,9 +469,7 @@ fn row_element<T: 'static>(
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => system_row(theme, date_chip(theme, label)),
-        ConversationRow::EncryptionNotice => {
-            system_row(theme, encryption_card(theme))
-        }
+        ConversationRow::EncryptionNotice => system_row(theme, encryption_card(theme)),
         ConversationRow::Message(row) => message_row(theme, row, weak, on_action),
         ConversationRow::Typing(_name) => typing_row(theme),
     }
@@ -559,24 +532,18 @@ fn encryption_card(theme: Theme) -> Div {
 /// Typing indicator: an incoming bubble carrying three dots.
 fn typing_row(theme: Theme) -> Div {
     let colors = theme.colors;
-    div()
-        .w_full()
-        .flex()
-        .px(px(STREAM_MARGIN))
-        .pt(px(RUN_GAP))
-        .pb(px(theme.spacing.s4))
-        .child(
-            div()
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s2_5))
-                .rounded(px(theme.radius.bubble))
-                .rounded_tl(px(0.0))
-                .bg(colors.bubble_in.gpui())
-                .shadow_sm()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child("\u{2022}\u{2022}\u{2022}"),
-        )
+    div().w_full().flex().px(px(STREAM_MARGIN)).pt(px(RUN_GAP)).pb(px(theme.spacing.s4)).child(
+        div()
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s2_5))
+            .rounded(px(theme.radius.bubble))
+            .rounded_tl(px(0.0))
+            .bg(colors.bubble_in.gpui())
+            .shadow_sm()
+            .text_color(colors.text_secondary.gpui())
+            .text_size(px(theme.type_scale.body))
+            .child("\u{2022}\u{2022}\u{2022}"),
+    )
 }
 
 // ----------------------------------------------------------------
@@ -593,11 +560,7 @@ fn message_row<T: 'static>(
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if message.reaction.is_some() {
-        REACTION_CLEARANCE
-    } else {
-        0.0
-    };
+    let bottom = if message.reaction.is_some() { REACTION_CLEARANCE } else { 0.0 };
 
     let bubble = bubble(theme, row, weak, on_action);
     let line = if failed {
@@ -687,12 +650,7 @@ fn bubble<T: 'static>(
 /// The tail approximation: a small fused notch past the squared
 /// sender corner, in the bubble's own fill.
 fn tail_notch(outgoing: bool, fill: crate::theme::Color) -> Div {
-    let notch = div()
-        .absolute()
-        .top(px(0.0))
-        .w(px(7.0))
-        .h(px(9.0))
-        .bg(fill.gpui());
+    let notch = div().absolute().top(px(0.0)).w(px(7.0)).h(px(9.0)).bg(fill.gpui());
     if outgoing {
         notch.right(px(-7.0))
     } else {
@@ -710,12 +668,7 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
         .bg(fill.mix(colors.bg_chat, 0.45).gpui())
         .flex()
         .overflow_hidden()
-        .child(
-            div()
-                .w(px(3.0))
-                .flex_none()
-                .bg(colors.accent.gpui()),
-        )
+        .child(div().w(px(3.0)).flex_none().bg(colors.accent.gpui()))
         .child(
             div()
                 .flex_1()
@@ -790,18 +743,11 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
     let bars: Vec<_> = (0..28)
         .map(|index| {
             let height = 6.0 + ((index * 7 + 3) % 17) as f32;
-            div()
-                .w(px(3.0))
-                .h(px(height))
-                .rounded_full()
-                .bg(colors.text_faint.gpui())
+            div().w(px(3.0)).h(px(height)).rounded_full().bg(colors.text_faint.gpui())
         })
         .collect();
-    let duration = if message.body.is_empty() {
-        "Voice message".to_owned()
-    } else {
-        message.body.clone()
-    };
+    let duration =
+        if message.body.is_empty() { "Voice message".to_owned() } else { message.body.clone() };
     div()
         .w(px(VOICE_W))
         .flex()
@@ -826,13 +772,7 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .children(bars),
-                )
+                .child(div().flex().items_center().gap(px(2.0)).children(bars))
                 .child(
                     div()
                         .text_color(colors.text_secondary.gpui())
@@ -844,11 +784,7 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
 
 fn document_body(theme: Theme, message: &Message) -> Div {
     let colors = theme.colors;
-    let name = if message.body.is_empty() {
-        "Document".to_owned()
-    } else {
-        message.body.clone()
-    };
+    let name = if message.body.is_empty() { "Document".to_owned() } else { message.body.clone() };
     div()
         .flex()
         .items_center()
@@ -888,11 +824,7 @@ fn document_body(theme: Theme, message: &Message) -> Div {
 
 fn location_body(theme: Theme, message: &Message) -> Div {
     let colors = theme.colors;
-    let label = if message.body.is_empty() {
-        "Location".to_owned()
-    } else {
-        message.body.clone()
-    };
+    let label = if message.body.is_empty() { "Location".to_owned() } else { message.body.clone() };
     div()
         .flex()
         .flex_col()
@@ -924,11 +856,7 @@ fn meta_line(theme: Theme, message: &Message) -> Div {
     let colors = theme.colors;
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
-    let meta_color = if failed {
-        colors.danger
-    } else {
-        colors.text_faint
-    };
+    let meta_color = if failed { colors.danger } else { colors.text_faint };
     let mut line = div()
         .flex()
         .justify_end()
@@ -1190,10 +1118,7 @@ mod tests {
         let rows = build_rows(&chat, &[], model.now_minutes(), None);
         assert_eq!(
             rows,
-            vec![
-                ConversationRow::DateChip("Today".to_owned()),
-                ConversationRow::EncryptionNotice,
-            ]
+            vec![ConversationRow::DateChip("Today".to_owned()), ConversationRow::EncryptionNotice,]
         );
     }
 
@@ -1204,13 +1129,7 @@ mod tests {
         assert_eq!(initials("  "), "?");
         let theme = Theme::dark();
         assert_eq!(tick_glyph(MessageStatus::Sent, theme).0, "\u{2713}");
-        assert_eq!(
-            tick_glyph(MessageStatus::Read, theme).1,
-            theme.colors.tick_read
-        );
-        assert_eq!(
-            tick_glyph(MessageStatus::Delivered, theme).1,
-            theme.colors.text_faint
-        );
+        assert_eq!(tick_glyph(MessageStatus::Read, theme).1, theme.colors.tick_read);
+        assert_eq!(tick_glyph(MessageStatus::Delivered, theme).1, theme.colors.text_faint);
     }
 }

@@ -78,8 +78,7 @@ pub const CHAT_MIN_WIDTH: f32 = 550.0;
 pub const CHAT_FLOOR_WIDTH: f32 = 440.0;
 /// Below this width (rail plus both narrow floors, 804) the
 /// shell goes single-pane instead of crushing both panes.
-pub const SINGLE_PANE_BREAKPOINT: f32 =
-    RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
+pub const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
 /// The phone-shape gate: height must clear width by this
 /// factor before a single-pane window counts as a true 9:16
 /// phone (16/9 is 1.7778; the 1.75 cutoff leaves rounding
@@ -209,10 +208,7 @@ pub struct WindowSize {
 
 impl Default for WindowSize {
     fn default() -> Self {
-        Self {
-            width: DEFAULT_WINDOW_WIDTH,
-            height: DEFAULT_WINDOW_HEIGHT,
-        }
+        Self { width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT }
     }
 }
 
@@ -224,11 +220,7 @@ impl WindowSize {
     pub fn sanitized(width: f32, height: f32) -> Self {
         let fallback = Self::default();
         Self {
-            width: if width.is_finite() {
-                width.max(MIN_WINDOW_WIDTH)
-            } else {
-                fallback.width
-            },
+            width: if width.is_finite() { width.max(MIN_WINDOW_WIDTH) } else { fallback.width },
             height: if height.is_finite() {
                 height.max(MIN_WINDOW_HEIGHT)
             } else {
@@ -257,12 +249,7 @@ pub struct WindowPlacement {
 
 impl Default for WindowPlacement {
     fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            size: WindowSize::default(),
-            maximized: false,
-        }
+        Self { x: 0.0, y: 0.0, size: WindowSize::default(), maximized: false }
     }
 }
 
@@ -281,10 +268,7 @@ impl WindowPlacement {
     }
 
     fn bounds(self) -> Bounds<gpui::Pixels> {
-        Bounds::new(
-            point(px(self.x), px(self.y)),
-            size(px(self.size.width), px(self.size.height)),
-        )
+        Bounds::new(point(px(self.x), px(self.y)), size(px(self.size.width), px(self.size.height)))
     }
 }
 
@@ -485,10 +469,7 @@ impl ShortcutAction {
     /// [`ShortcutGate::decision`]).
     #[must_use]
     pub const fn switches_screen(self) -> bool {
-        matches!(
-            self,
-            Self::FocusSearch | Self::OpenSettings | Self::NewGroup
-        )
+        matches!(self, Self::FocusSearch | Self::OpenSettings | Self::NewGroup)
     }
 }
 
@@ -566,32 +547,188 @@ const fn call_shortcut(
 /// backed action here stay absent rather than bound to
 /// nothing.
 pub const SHORTCUTS: &[Shortcut] = &[
-    main_shortcut("shortcut_mark_unread", "shortcuts.mark_unread", "Ctrl+Alt+Shift+U", "secondary-alt-shift-u", ShortcutAction::MarkUnread),
-    main_shortcut("shortcut_mute", "shortcuts.mute", "Ctrl+Alt+Shift+M", "secondary-alt-shift-m", ShortcutAction::ToggleMute),
-    main_shortcut("shortcut_archive", "shortcuts.archive", "Ctrl+Alt+Shift+E", "secondary-alt-shift-e", ShortcutAction::ToggleArchive),
-    main_shortcut("shortcut_pin", "shortcuts.pin", "Ctrl+Alt+Shift+P", "secondary-alt-shift-p", ShortcutAction::TogglePin),
-    main_shortcut("shortcut_search", "shortcuts.search", "Ctrl+Alt+/", "secondary-alt-/", ShortcutAction::FocusSearch),
-    main_shortcut("shortcut_search_chat", "shortcuts.search_chat", "Ctrl+Shift+F", "secondary-shift-f", ShortcutAction::SearchChat),
-    main_shortcut("shortcut_new_chat", "shortcuts.new_chat", "Ctrl+Alt+N", "secondary-alt-n", ShortcutAction::NewChat),
-    main_shortcut("shortcut_next_chat", "shortcuts.next_chat", "Ctrl+Alt+Shift+]", "secondary-alt-shift-]", ShortcutAction::NextChat),
-    main_shortcut("shortcut_prev_chat", "shortcuts.prev_chat", "Ctrl+Alt+Shift+[", "secondary-alt-shift-[", ShortcutAction::PrevChat),
-    main_shortcut("shortcut_close_chat", "shortcuts.close_chat", "Escape", "escape", ShortcutAction::CloseChat),
-    main_shortcut("shortcut_new_group", "shortcuts.new_group", "Ctrl+Alt+Shift+N", "secondary-alt-shift-n", ShortcutAction::NewGroup),
-    main_shortcut("shortcut_profile_about", "shortcuts.profile_about", "Ctrl+Alt+P", "secondary-alt-p", ShortcutAction::ProfileAbout),
-    main_shortcut("shortcut_voice_speed_up", "shortcuts.voice_speed_up", "Shift+.", "shift-.", ShortcutAction::VoiceSpeedUp),
-    main_shortcut("shortcut_voice_speed_down", "shortcuts.voice_speed_down", "Shift+,", "shift-,", ShortcutAction::VoiceSpeedDown),
-    main_shortcut("shortcut_open_settings", "shortcuts.open_settings", "Ctrl+Alt+,", "secondary-alt-,", ShortcutAction::OpenSettings),
-    main_shortcut("shortcut_emoji_panel", "shortcuts.emoji_panel", "Ctrl+Alt+E", "secondary-alt-e", ShortcutAction::EmojiPanel),
-    main_shortcut("shortcut_sticker_panel", "shortcuts.sticker_panel", "Ctrl+Alt+S", "secondary-alt-s", ShortcutAction::StickerPanel),
-    main_shortcut("shortcut_chat_info", "shortcuts.chat_info", "Alt+I", "alt-i", ShortcutAction::ChatInfo),
-    main_shortcut("shortcut_block", "shortcuts.block", "Ctrl+Shift+B", "secondary-shift-b", ShortcutAction::BlockChat),
-    main_shortcut("shortcut_attach_options", "shortcuts.attach_options", "Alt+A", "alt-a", ShortcutAction::AttachOptions),
-    main_shortcut("shortcut_send_ptt", "shortcuts.send_ptt", "Ctrl+Enter", "secondary-enter", ShortcutAction::SendPtt),
-    main_shortcut("shortcut_edit_last", "shortcuts.edit_last", "Ctrl+ArrowUp", "secondary-up", ShortcutAction::EditLastMessage),
-    call_shortcut("shortcut_call_camera", "shortcuts.call_camera", "Ctrl+Alt+V", "secondary-alt-v", ShortcutAction::CallCamera),
-    call_shortcut("shortcut_call_mute", "shortcuts.call_mute", "Ctrl+Alt+M", "secondary-alt-m", ShortcutAction::CallMute),
-    call_shortcut("shortcut_call_hand", "shortcuts.call_hand", "Ctrl+Alt+H", "secondary-alt-h", ShortcutAction::CallHand),
-    call_shortcut("shortcut_call_end", "shortcuts.call_end", "Ctrl+Alt+W", "secondary-alt-w", ShortcutAction::CallEnd),
+    main_shortcut(
+        "shortcut_mark_unread",
+        "shortcuts.mark_unread",
+        "Ctrl+Alt+Shift+U",
+        "secondary-alt-shift-u",
+        ShortcutAction::MarkUnread,
+    ),
+    main_shortcut(
+        "shortcut_mute",
+        "shortcuts.mute",
+        "Ctrl+Alt+Shift+M",
+        "secondary-alt-shift-m",
+        ShortcutAction::ToggleMute,
+    ),
+    main_shortcut(
+        "shortcut_archive",
+        "shortcuts.archive",
+        "Ctrl+Alt+Shift+E",
+        "secondary-alt-shift-e",
+        ShortcutAction::ToggleArchive,
+    ),
+    main_shortcut(
+        "shortcut_pin",
+        "shortcuts.pin",
+        "Ctrl+Alt+Shift+P",
+        "secondary-alt-shift-p",
+        ShortcutAction::TogglePin,
+    ),
+    main_shortcut(
+        "shortcut_search",
+        "shortcuts.search",
+        "Ctrl+Alt+/",
+        "secondary-alt-/",
+        ShortcutAction::FocusSearch,
+    ),
+    main_shortcut(
+        "shortcut_search_chat",
+        "shortcuts.search_chat",
+        "Ctrl+Shift+F",
+        "secondary-shift-f",
+        ShortcutAction::SearchChat,
+    ),
+    main_shortcut(
+        "shortcut_new_chat",
+        "shortcuts.new_chat",
+        "Ctrl+Alt+N",
+        "secondary-alt-n",
+        ShortcutAction::NewChat,
+    ),
+    main_shortcut(
+        "shortcut_next_chat",
+        "shortcuts.next_chat",
+        "Ctrl+Alt+Shift+]",
+        "secondary-alt-shift-]",
+        ShortcutAction::NextChat,
+    ),
+    main_shortcut(
+        "shortcut_prev_chat",
+        "shortcuts.prev_chat",
+        "Ctrl+Alt+Shift+[",
+        "secondary-alt-shift-[",
+        ShortcutAction::PrevChat,
+    ),
+    main_shortcut(
+        "shortcut_close_chat",
+        "shortcuts.close_chat",
+        "Escape",
+        "escape",
+        ShortcutAction::CloseChat,
+    ),
+    main_shortcut(
+        "shortcut_new_group",
+        "shortcuts.new_group",
+        "Ctrl+Alt+Shift+N",
+        "secondary-alt-shift-n",
+        ShortcutAction::NewGroup,
+    ),
+    main_shortcut(
+        "shortcut_profile_about",
+        "shortcuts.profile_about",
+        "Ctrl+Alt+P",
+        "secondary-alt-p",
+        ShortcutAction::ProfileAbout,
+    ),
+    main_shortcut(
+        "shortcut_voice_speed_up",
+        "shortcuts.voice_speed_up",
+        "Shift+.",
+        "shift-.",
+        ShortcutAction::VoiceSpeedUp,
+    ),
+    main_shortcut(
+        "shortcut_voice_speed_down",
+        "shortcuts.voice_speed_down",
+        "Shift+,",
+        "shift-,",
+        ShortcutAction::VoiceSpeedDown,
+    ),
+    main_shortcut(
+        "shortcut_open_settings",
+        "shortcuts.open_settings",
+        "Ctrl+Alt+,",
+        "secondary-alt-,",
+        ShortcutAction::OpenSettings,
+    ),
+    main_shortcut(
+        "shortcut_emoji_panel",
+        "shortcuts.emoji_panel",
+        "Ctrl+Alt+E",
+        "secondary-alt-e",
+        ShortcutAction::EmojiPanel,
+    ),
+    main_shortcut(
+        "shortcut_sticker_panel",
+        "shortcuts.sticker_panel",
+        "Ctrl+Alt+S",
+        "secondary-alt-s",
+        ShortcutAction::StickerPanel,
+    ),
+    main_shortcut(
+        "shortcut_chat_info",
+        "shortcuts.chat_info",
+        "Alt+I",
+        "alt-i",
+        ShortcutAction::ChatInfo,
+    ),
+    main_shortcut(
+        "shortcut_block",
+        "shortcuts.block",
+        "Ctrl+Shift+B",
+        "secondary-shift-b",
+        ShortcutAction::BlockChat,
+    ),
+    main_shortcut(
+        "shortcut_attach_options",
+        "shortcuts.attach_options",
+        "Alt+A",
+        "alt-a",
+        ShortcutAction::AttachOptions,
+    ),
+    main_shortcut(
+        "shortcut_send_ptt",
+        "shortcuts.send_ptt",
+        "Ctrl+Enter",
+        "secondary-enter",
+        ShortcutAction::SendPtt,
+    ),
+    main_shortcut(
+        "shortcut_edit_last",
+        "shortcuts.edit_last",
+        "Ctrl+ArrowUp",
+        "secondary-up",
+        ShortcutAction::EditLastMessage,
+    ),
+    call_shortcut(
+        "shortcut_call_camera",
+        "shortcuts.call_camera",
+        "Ctrl+Alt+V",
+        "secondary-alt-v",
+        ShortcutAction::CallCamera,
+    ),
+    call_shortcut(
+        "shortcut_call_mute",
+        "shortcuts.call_mute",
+        "Ctrl+Alt+M",
+        "secondary-alt-m",
+        ShortcutAction::CallMute,
+    ),
+    call_shortcut(
+        "shortcut_call_hand",
+        "shortcuts.call_hand",
+        "Ctrl+Alt+H",
+        "secondary-alt-h",
+        ShortcutAction::CallHand,
+    ),
+    call_shortcut(
+        "shortcut_call_end",
+        "shortcuts.call_end",
+        "Ctrl+Alt+W",
+        "secondary-alt-w",
+        ShortcutAction::CallEnd,
+    ),
 ];
 
 /// The registry row for an action, for dialog and tooltip
@@ -832,16 +969,8 @@ impl TrayState {
     #[must_use]
     pub const fn menu(&self) -> [TrayMenuItem; 2] {
         [
-            TrayMenuItem {
-                action: TrayAction::Open,
-                label_key: "shell.tray_open",
-                enabled: true,
-            },
-            TrayMenuItem {
-                action: TrayAction::Quit,
-                label_key: "shell.tray_quit",
-                enabled: true,
-            },
+            TrayMenuItem { action: TrayAction::Open, label_key: "shell.tray_open", enabled: true },
+            TrayMenuItem { action: TrayAction::Quit, label_key: "shell.tray_quit", enabled: true },
         ]
     }
 
@@ -852,8 +981,7 @@ impl TrayState {
     pub fn hide_proven_failed(&self, now_ms: u64) -> bool {
         match self.hidden_since_ms {
             Some(since) => {
-                self.window_visible
-                    && now_ms.saturating_sub(since) >= TRAY_HIDE_VERIFY_GRACE_MS
+                self.window_visible && now_ms.saturating_sub(since) >= TRAY_HIDE_VERIFY_GRACE_MS
             }
             None => false,
         }
@@ -971,14 +1099,7 @@ pub struct NotifySettings {
 
 impl Default for NotifySettings {
     fn default() -> Self {
-        Self {
-            messages: true,
-            groups: true,
-            status: true,
-            calls: true,
-            sound: true,
-            preview: true,
-        }
+        Self { messages: true, groups: true, status: true, calls: true, sound: true, preview: true }
     }
 }
 
@@ -1101,10 +1222,7 @@ pub fn preview_text(body: &str) -> Option<String> {
         return None;
     }
     if collapsed.chars().count() > NOTIFICATION_PREVIEW_MAX_CHARS {
-        let cut: String = collapsed
-            .chars()
-            .take(NOTIFICATION_PREVIEW_MAX_CHARS - 1)
-            .collect();
+        let cut: String = collapsed.chars().take(NOTIFICATION_PREVIEW_MAX_CHARS - 1).collect();
         Some(format!("{}\u{2026}", cut.trim_end()))
     } else {
         Some(collapsed)
@@ -1458,10 +1576,7 @@ pub fn parse_link(raw: &str) -> Option<LinkAction> {
         return Some(LinkAction::JoinGroup { code });
     }
     let (scheme, rest) = raw.split_once("://")?;
-    if !DEEP_LINK_SCHEMES
-        .iter()
-        .any(|s| s.eq_ignore_ascii_case(scheme))
-    {
+    if !DEEP_LINK_SCHEMES.iter().any(|s| s.eq_ignore_ascii_case(scheme)) {
         return None;
     }
     // No query and no fragment: there are no valid keys,
@@ -1693,9 +1808,7 @@ impl AutostartState {
     #[must_use]
     pub const fn reconcile(&self) -> AutostartReconcile {
         match (self.desired, self.registered) {
-            (true, Some(true)) | (false, Some(false)) | (false, None) => {
-                AutostartReconcile::None
-            }
+            (true, Some(true)) | (false, Some(false)) | (false, None) => AutostartReconcile::None,
             (true, _) => AutostartReconcile::Register,
             (false, Some(true)) => AutostartReconcile::Unregister,
         }
@@ -1761,10 +1874,7 @@ pub struct UpdateFailure {
 impl UpdateFailure {
     #[must_use]
     pub fn new(kind: UpdateErrorKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
+        Self { kind, message: message.into() }
     }
 }
 
@@ -2095,10 +2205,7 @@ impl BugLog {
     }
 
     fn record(&mut self, kind: BugKind, message: &str, severity: Severity, now_unix: i64) {
-        if let Some(pos) = self
-            .entries
-            .iter()
-            .position(|e| e.kind == kind && e.message == message)
+        if let Some(pos) = self.entries.iter().position(|e| e.kind == kind && e.message == message)
         {
             let mut entry = self.entries.remove(pos);
             entry.count += 1;
@@ -2157,10 +2264,7 @@ impl BugLog {
         if self.opened {
             0
         } else {
-            self.entries
-                .iter()
-                .filter(|e| e.state == IssueState::New)
-                .count()
+            self.entries.iter().filter(|e| e.state == IssueState::New).count()
         }
     }
 
@@ -2175,11 +2279,7 @@ impl BugLog {
     pub fn set_state(&mut self, index: usize, state: IssueState, fixed_in: Option<String>) {
         if let Some(entry) = self.entries.get_mut(index) {
             entry.state = state;
-            entry.fixed_in = if state == IssueState::Fixed {
-                fixed_in
-            } else {
-                None
-            };
+            entry.fixed_in = if state == IssueState::Fixed { fixed_in } else { None };
         }
     }
 
@@ -2211,16 +2311,8 @@ impl BugLog {
     /// Counts for the summary line: total, new, critical.
     #[must_use]
     pub fn summary_counts(&self) -> (usize, usize, usize) {
-        let new = self
-            .entries
-            .iter()
-            .filter(|e| e.state == IssueState::New)
-            .count();
-        let critical = self
-            .entries
-            .iter()
-            .filter(|e| e.severity == Severity::Critical)
-            .count();
+        let new = self.entries.iter().filter(|e| e.state == IssueState::New).count();
+        let critical = self.entries.iter().filter(|e| e.severity == Severity::Critical).count();
         (self.entries.len(), new, critical)
     }
 }
@@ -2387,9 +2479,7 @@ impl ConnectState {
         }
         self.qr_payload = None;
         self.pair_code = None;
-        self.passkey = Some(PasskeyStage::AwaitingAssertion {
-            request_options_json,
-        });
+        self.passkey = Some(PasskeyStage::AwaitingAssertion { request_options_json });
         self.phase = ConnectPhase::PasskeyRequired;
         true
     }
@@ -2458,10 +2548,7 @@ impl ConnectState {
 pub fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
     let mut tiles = [None; 8];
     if let Some(code) = code {
-        for (tile, c) in tiles
-            .iter_mut()
-            .zip(code.chars().filter(|c| c.is_ascii_alphanumeric()))
-        {
+        for (tile, c) in tiles.iter_mut().zip(code.chars().filter(|c| c.is_ascii_alphanumeric())) {
             *tile = Some(c.to_ascii_uppercase());
         }
     }
@@ -2493,11 +2580,7 @@ pub struct Platform {
 impl Platform {
     #[must_use]
     pub fn new(window: WindowSize) -> Self {
-        Self {
-            mode: window.layout_mode(),
-            window,
-            ..Self::default()
-        }
+        Self { mode: window.layout_mode(), window, ..Self::default() }
     }
 
     /// A resize landed: the mode follows the size, and the
@@ -2600,12 +2683,18 @@ mod tests {
     fn drawer_push_overlay_and_full_screen() {
         // Desktop zone: push column, conversation shrinks.
         let push = drawer_layout(656.0, LayoutMode::TwoPane, true);
-        assert_eq!(push, DrawerPlacement::Push { width: (656.0 * DRAWER_ZONE_SHARE).min(DRAWER_WIDTH) });
+        assert_eq!(
+            push,
+            DrawerPlacement::Push { width: (656.0 * DRAWER_ZONE_SHARE).min(DRAWER_WIDTH) }
+        );
         assert!(push.pushes_conversation());
         assert_eq!(conversation_width(656.0, push), 656.0 - push.width());
         // At the chat minimum the drawer is still a column.
         assert!(!drawer_overlays(CHAT_MIN_WIDTH));
-        assert!(matches!(drawer_layout(CHAT_MIN_WIDTH, LayoutMode::TwoPane, true), DrawerPlacement::Push { .. }));
+        assert!(matches!(
+            drawer_layout(CHAT_MIN_WIDTH, LayoutMode::TwoPane, true),
+            DrawerPlacement::Push { .. }
+        ));
         // One point under the minimum it overlays, list intact.
         assert!(drawer_overlays(CHAT_MIN_WIDTH - 1.0));
         let overlay = drawer_layout(500.0, LayoutMode::TwoPane, true);
@@ -2658,7 +2747,10 @@ mod tests {
         let modal = ShortcutGate { modal_open: true, ..open };
         assert_eq!(modal.decision(ShortcutAction::NewChat), ShortcutDecision::Suppress);
         let dialog = ShortcutGate { shortcuts_dialog_open: true, ..open };
-        assert_eq!(dialog.decision(ShortcutAction::CloseChat), ShortcutDecision::CloseShortcutsDialog);
+        assert_eq!(
+            dialog.decision(ShortcutAction::CloseChat),
+            ShortcutDecision::CloseShortcutsDialog
+        );
         assert_eq!(dialog.decision(ShortcutAction::NewChat), ShortcutDecision::Suppress);
         // Connect gate suppresses only screen switches.
         let gate = ShortcutGate { connect_gate: true, ..open };
@@ -2909,7 +3001,8 @@ mod tests {
         assert!(state.desired);
         assert_eq!(state.last_error.as_deref(), Some("denied"));
         // A failed silent reconcile keeps the setting.
-        let mut silent = AutostartState { desired: true, registered: Some(false), last_error: None };
+        let mut silent =
+            AutostartState { desired: true, registered: Some(false), last_error: None };
         silent.record_failure("io".to_owned(), false);
         assert!(silent.desired);
     }
@@ -3079,7 +3172,16 @@ mod tests {
         let tiles = pair_code_tiles(Some("abcd-1234"));
         assert_eq!(
             tiles,
-            [Some('A'), Some('B'), Some('C'), Some('D'), Some('1'), Some('2'), Some('3'), Some('4')]
+            [
+                Some('A'),
+                Some('B'),
+                Some('C'),
+                Some('D'),
+                Some('1'),
+                Some('2'),
+                Some('3'),
+                Some('4')
+            ]
         );
         assert_eq!(pair_code_tiles(Some("AB"))[2], None);
     }
