@@ -89,6 +89,7 @@ Main and staging are never touched. PR #624 stays draft.
   glyphs, profile photos or the native default avatar
   silhouette in place of initials, the bubble tail painting,
   menu container role (the render helper return type keeps it
-  unstamped), toast fill and light search rung UNVERIFIED
+  unstamped) and the slider node (its render signature
+  carries no id or label for the caller to stamp), toast fill and light search rung UNVERIFIED
   against native captures, and the platform share rule itself
   (another lane owns `platform.rs`).

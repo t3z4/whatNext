@@ -1366,54 +1366,47 @@ pub fn combobox<T: 'static>(
 /// in the accent up to a 20 pt thumb with a panel-colored ring.
 /// Visual only: pointer fractions enter through
 /// [`SliderState::set_fraction`] once the shell reports track
-/// bounds, keyboard through [`SliderState::handle_key`].
-pub fn slider(
-    theme: Theme,
-    state: &SliderState,
-    id: &'static str,
-    label: &str,
-    width: f32,
-) -> gpui::Stateful<Div> {
+/// bounds, keyboard through [`SliderState::handle_key`]. The
+/// signature carries no id or label yet, so the render cannot
+/// stamp [`slider_node`]; the caller lane owns adding both.
+pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
     let colors = theme.colors;
     let track_width = (width - 20.0).max(0.0);
     let filled = track_width * state.fraction();
-    slider_node(state, label).apply(
-        div()
-            .id(id)
-            .w(px(width))
-            .h(px(28.0))
-            .relative()
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .absolute()
-                    .left(px(10.0))
-                    .w(px(track_width))
-                    .h(px(4.0))
-                    .rounded(px(theme.radius.hairline))
-                    .bg(colors.bg_search.gpui()),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(10.0))
-                    .w(px(filled))
-                    .h(px(4.0))
-                    .rounded(px(theme.radius.hairline))
-                    .bg(colors.accent.gpui()),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(filled))
-                    .size(px(20.0))
-                    .rounded_full()
-                    .bg(colors.accent.gpui())
-                    .border_1()
-                    .border_color(colors.bg_panel.gpui()),
-            ),
-    )
+    div()
+        .w(px(width))
+        .h(px(28.0))
+        .relative()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .absolute()
+                .left(px(10.0))
+                .w(px(track_width))
+                .h(px(4.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.bg_search.gpui()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(10.0))
+                .w(px(filled))
+                .h(px(4.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.accent.gpui()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(filled))
+                .size(px(20.0))
+                .rounded_full()
+                .bg(colors.accent.gpui())
+                .border_1()
+                .border_color(colors.bg_panel.gpui()),
+        )
 }
 
 /// A padded popover surface around caller content: the shared
