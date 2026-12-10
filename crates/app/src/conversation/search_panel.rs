@@ -138,7 +138,7 @@ impl App {
                             .size()
                             .x
                     });
-                    let reserve = strip_reserve(label_w, label.is_some());
+                    let reserve = strip_reserve(label_w, label.is_some(), ui.spacing().item_spacing.x);
                     self.draw_search_field(ui, t, reserve);
                     ui.add_space(SP_2);
                     if let Some(label) = label {
@@ -391,6 +391,14 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<(usize, usize)> {
         while i + consumed < text_chars.len() && folded.len() < query_chars.len() {
             folded.extend(text_chars[i + consumed].to_lowercase());
             consumed += 1;
+            // A candidate whose folded prefix already
+            // differs can never match; building the rest
+            // of its window only burns paint time on a
+            // long pasted query.
+            let shared = folded.len().min(query_chars.len());
+            if folded[..shared] != query_chars[..shared] {
+                break;
+            }
         }
         let matches = consumed > 0
             && folded.len() >= query_chars.len()
@@ -405,12 +413,16 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// What the strip reserves beside the field: the gap, the
-/// count label when one shows, the two step arrows and the
-/// close button, each at the size it draws.
-fn strip_reserve(label_w: f32, has_label: bool) -> f32 {
+/// What the strip reserves beside the field: the explicit
+/// gaps, the count label when one shows, the two step
+/// arrows and the close button, each at the size it
+/// draws, plus the automatic item spacing the row puts
+/// between its widgets (the field, the spacers, the
+/// label, the arrows and the close button).
+fn strip_reserve(label_w: f32, has_label: bool, item_spacing: f32) -> f32 {
     let label = if has_label { label_w + SP_1 } else { 0.0 };
-    SP_2 + label + 32.0 + 32.0 + 32.0
+    let gaps = if has_label { 6.0 } else { 4.0 } * item_spacing;
+    SP_2 + label + 32.0 + 32.0 + 32.0 + gaps
 }
 
 /// The match count as plain secondary text beside the
@@ -588,15 +600,15 @@ mod tests {
     #[test]
     fn strip_reserve_follows_the_label_shown() {
         assert!(
-            strip_reserve(0.0, false) < strip_reserve(30.0, true),
+            strip_reserve(0.0, false, 8.0) < strip_reserve(30.0, true, 8.0),
             "a count label reserves its own width"
         );
         assert!(
-            strip_reserve(30.0, true) < strip_reserve(90.0, true),
+            strip_reserve(30.0, true, 8.0) < strip_reserve(90.0, true, 8.0),
             "the wider no-results line reserves more than a short count"
         );
         assert_eq!(
-            strip_reserve(90.0, true) - strip_reserve(30.0, true),
+            strip_reserve(90.0, true, 8.0) - strip_reserve(30.0, true, 8.0),
             60.0,
             "the reserve grows by exactly the label growth"
         );
