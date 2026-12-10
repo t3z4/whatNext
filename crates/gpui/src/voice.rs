@@ -43,6 +43,24 @@ pub const MAX_RECORDING_SECS: u64 = 300;
 pub const EDIT_WINDOW_MINUTES: i64 = 15;
 /// Bars the voice bubble and the recording bar paint.
 pub const WAVEFORM_BARS: usize = 28;
+
+/// The seek fraction for a pointer x inside the waveform
+/// strip, the egui `voice_seek_fraction`: the strip's own
+/// left edge is the note's start, its right edge the end,
+/// and a pointer outside either end clamps to that end. An
+/// empty or non-finite strip seeks nowhere and answers
+/// the start, never a fraction past the note.
+#[must_use]
+pub fn seek_fraction_for(pointer_x: f32, strip_left: f32, strip_width: f32) -> f32 {
+    if !pointer_x.is_finite()
+        || !strip_left.is_finite()
+        || !strip_width.is_finite()
+        || strip_width <= 0.0
+    {
+        return 0.0;
+    }
+    ((pointer_x - strip_left) / strip_width).clamp(0.0, 1.0)
+}
 /// WhatsApp voice notes are 48 kHz mono Opus.
 const TARGET_RATE: u32 = 48_000;
 /// Opus frame length used for encoding: 20 ms at 48 kHz.
@@ -1299,6 +1317,33 @@ mod tests {
         player.seek_fraction(0.0);
         assert_eq!(player.position_secs(), 0.0);
         assert!(!player.is_ended());
+        // A waveform seek lands on the real position and
+        // keeps the paused state, the egui seek rule:
+        // seeking is not resuming.
+        player.seek_fraction(0.5);
+        assert!((player.position_secs() - 1.0).abs() < 0.01, "half of 2 s");
+        assert!(!player.is_playing(), "seeking while paused stays paused");
+        std::thread::sleep(Duration::from_millis(60));
+        assert!((player.position_secs() - 1.0).abs() < 0.01, "paused at the seek point");
+        // Seeking to the very end finishes the note, and
+        // seeking back revives it without resuming.
+        player.seek_fraction(1.0);
+        assert!(player.is_ended());
+        player.seek_fraction(0.25);
+        assert!(!player.is_ended());
+        assert!((player.position_secs() - 0.5).abs() < 0.01);
+        assert!(!player.is_playing());
+    }
+
+    #[test]
+    fn seek_fraction_clamps_to_the_strip() {
+        assert_eq!(seek_fraction_for(60.0, 60.0, 0.0), 0.0, "an empty strip seeks nowhere");
+        assert_eq!(seek_fraction_for(100.0, 100.0, 200.0), 0.0);
+        assert_eq!(seek_fraction_for(200.0, 100.0, 200.0), 0.5);
+        assert_eq!(seek_fraction_for(300.0, 100.0, 200.0), 1.0);
+        assert_eq!(seek_fraction_for(40.0, 100.0, 200.0), 0.0, "before the strip clamps");
+        assert_eq!(seek_fraction_for(400.0, 100.0, 200.0), 1.0, "past the strip clamps");
+        assert_eq!(seek_fraction_for(f32::NAN, 100.0, 200.0), 0.0);
     }
 
     #[test]

@@ -42,11 +42,12 @@
 //! is UNVERIFIED against a native screenshot pair until the shell
 //! wires this pane in.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ListAlignment, ListState,
-    ObjectFit, Stateful, StyledImage,
+    canvas, div, img, list, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
+    ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -107,7 +108,7 @@ const VOICE_W: f32 = 280.0;
 /// What the pane asks its owner to do. One enum, one callback: the
 /// owner maps these onto menus, calls, the info drawer and scroll
 /// requests, and this module never learns how.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConversationAction {
     /// Avatar or name tapped: open contact/group info.
     OpenInfo,
@@ -127,6 +128,12 @@ pub enum ConversationAction {
     /// A voice bubble's speed pill tapped: cycle the
     /// per-message playback rate.
     VoiceSpeed(MessageId),
+    /// A voice bubble's waveform pressed or dragged:
+    /// seek to this fraction of the note, the egui
+    /// waveform scrubber. The owner moves the real
+    /// playhead; a note with no session begins at the
+    /// sought position.
+    VoiceSeek(MessageId, f32),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
 }
@@ -1081,6 +1088,33 @@ fn voice_body<T: 'static>(
     let colors = theme.colors;
     let message = &row.message;
     let outgoing = message.is_outgoing();
+    // A view-once voice note is never served to a linked
+    // device, the native rule the backend enforces: the
+    // bubble is the sealed special row, not a player, so
+    // there is no play disc, waveform or seek to offer
+    // and nothing here can ask for its bytes. The egui
+    // `paint_view_once_special_row` anatomy: the
+    // looks-one glyph in the accent, the sentence beside
+    // it.
+    if message.view_once {
+        return div()
+            .w(px(VOICE_W))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2_5))
+            .py(px(theme.spacing.s1))
+            .child(icons::element_resting(Icon::LooksOne, icons::SIZE_CONTROL, colors.accent))
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .line_height(px(theme.type_scale.leading_body))
+                    .child(
+                        "View once voice message. For your privacy, it opens only on your phone.",
+                    ),
+            );
+    }
     // The wire waveform when the note carried one, flat
     // bars when it did not: a waveform is never invented
     // for a note that stated none. Bars the playhead
@@ -1142,6 +1176,10 @@ fn voice_body<T: 'static>(
             )
             .on_click(move |_event, _window, app| {
                 let _ = weak_play.update(app, |this, cx| {
+                    // The disc is the gesture, not the
+                    // bubble under it: the message menu
+                    // must not open over the playback.
+                    cx.stop_propagation();
                     on_action(this, ConversationAction::VoicePlay(id), cx);
                 });
             });
@@ -1170,11 +1208,97 @@ fn voice_body<T: 'static>(
                 )
                 .on_click(move |_event, _window, app| {
                     let _ = weak_speed.update(app, |this, cx| {
+                        cx.stop_propagation();
                         on_action(this, ConversationAction::VoiceSpeed(id), cx);
                     });
                 }),
         )
     });
+    // The waveform is the scrubber, the egui strip: a
+    // press seeks to the pointer's fraction of the bars
+    // and a drag keeps seeking until release, so the
+    // playhead lands exactly on the bars the user sees.
+    // The strip's painted bounds ride a canvas overlay
+    // (the composer field's bounds capture), replaced
+    // with the element tree each render; the drag state
+    // is the move event's own pressed button, which
+    // survives the re-render each seek dispatch causes.
+    let strip_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+    let seek_at = {
+        let strip_bounds = Rc::clone(&strip_bounds);
+        let weak = weak.clone();
+        move |pointer_x: f32, app: &mut gpui::App| {
+            let Some(bounds) = *strip_bounds.borrow() else { return };
+            let fraction = crate::voice::seek_fraction_for(
+                pointer_x,
+                f32::from(bounds.origin.x),
+                f32::from(bounds.size.width),
+            );
+            let _ = weak.update(app, |this, cx| {
+                on_action(this, ConversationAction::VoiceSeek(id, fraction), cx);
+            });
+        }
+    };
+    let waveform = {
+        let painted_bounds = Rc::clone(&strip_bounds);
+        let press_bounds = Rc::clone(&strip_bounds);
+        let press_seek = seek_at.clone();
+        let drag_seek = seek_at.clone();
+        let weak_click = weak.clone();
+        a11y::slider(
+            "Seek voice message",
+            a11y::NumericValue {
+                value: f64::from(row.voice_progress),
+                min: 0.0,
+                max: 1.0,
+                step: None,
+            },
+            a11y::Axis::Horizontal,
+        )
+        .apply(
+            div()
+                .id(("voice-wave", id.0 as usize))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .h(px(24.0))
+                .cursor_pointer()
+                .children(bars)
+                .child(
+                    canvas(
+                        |_bounds, _window, _cx| {},
+                        move |bounds, _state, _window, _cx| {
+                            *painted_bounds.borrow_mut() = Some(bounds);
+                        },
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+        )
+        .on_mouse_down(MouseButton::Left, move |event, _window, app| {
+            // A press that lands before the strip has
+            // painted has no fraction to seek to; it
+            // still owns the gesture, never the bubble.
+            if press_bounds.borrow().is_none() {
+                return;
+            }
+            press_seek(f32::from(event.position.x), app);
+        })
+        .on_mouse_move(move |event, _window, app| {
+            if event.pressed_button == Some(MouseButton::Left) {
+                drag_seek(f32::from(event.position.x), app);
+            }
+        })
+        .on_click(move |_event, _window, app| {
+            // The seek already dispatched on the press;
+            // the click that follows must not open the
+            // bubble's message menu over it.
+            let _ = weak_click.update(app, |_this, cx| cx.stop_propagation());
+        })
+    };
     let unplayed_dot = !outgoing && !played;
     div()
         .w(px(VOICE_W))
@@ -1189,14 +1313,7 @@ fn voice_body<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .child(div().flex().items_center().gap(px(2.0)).children(bars))
-                        .child(speed_pill),
-                )
+                .child(div().flex().items_center().gap(px(2.0)).child(waveform).child(speed_pill))
                 .child(
                     div()
                         .flex()

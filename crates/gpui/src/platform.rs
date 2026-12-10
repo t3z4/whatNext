@@ -2516,6 +2516,122 @@ impl BugLog {
         let critical = self.entries.iter().filter(|e| e.severity == Severity::Critical).count();
         (self.entries.len(), new, critical)
     }
+
+    /// The GitHub-ready markdown bundle for the whole
+    /// log, the egui `bundle_markdown` class: one header
+    /// with counts, then each issue as a heading, a field
+    /// table and the report in a code fence. Every field
+    /// the raw notice supplied is scrubbed here, so the
+    /// copied or exported bundle carries no phone number,
+    /// chat identifier or secret the entry message held.
+    /// This log records no origin, area or cause, so the
+    /// table states only what it knows: fingerprint,
+    /// kind, severity, state, occurrences and the
+    /// sighting window, never an invented subsystem.
+    #[must_use]
+    pub fn bundle_markdown(&self, version: &str) -> String {
+        let scrub = core::crash::scrub_for_display;
+        let critical = self.entries.iter().filter(|e| e.severity == Severity::Critical).count();
+        let mut out = format!(
+            "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
+             reports contain no phone numbers, chat identifiers, message contents, or \
+             contact names. Please check once more before submitting.\n\nwhatNext {}.\n\n",
+            self.entries.len(),
+            critical,
+            scrub(version),
+        );
+        if self.entries.is_empty() {
+            out.push_str("No errors recorded.\n");
+        }
+        for entry in &self.entries {
+            let kind = match entry.kind {
+                BugKind::Error => "error",
+                BugKind::Crash => "crash",
+            };
+            out.push_str(&format!(
+                "## {}\n\n\
+                 | Field | Value |\n\
+                 |---|---|\n\
+                 | Fingerprint | `{}` |\n\
+                 | Kind | {} |\n\
+                 | Severity | {} |\n\
+                 | State | {}{} |\n\
+                 | Occurrences | {} |\n\
+                 | First seen (unix) | {} |\n\
+                 | Last seen (unix) | {} |\n\n\
+                 ```text\n{}\n```\n\n",
+                scrub(&entry.message),
+                entry.fingerprint(),
+                kind,
+                entry.severity.as_str(),
+                entry.state.as_str(),
+                entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
+                entry.count,
+                entry.first_unix,
+                entry.last_unix,
+                scrub(entry.message.trim_end()),
+            ));
+        }
+        out
+    }
+}
+
+impl BugEntry {
+    /// Stable identity of one issue: FNV-1a over the
+    /// dedupe identity (kind and message), hex, the egui
+    /// fingerprint. Carries no identifier itself.
+    #[must_use]
+    pub fn fingerprint(&self) -> String {
+        let identity = format!("{:?}|{}", self.kind, self.message);
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in identity.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        format!("{hash:016x}")
+    }
+}
+
+/// Writes a bug bundle to `bug-reports/` under the data
+/// dir, owner-only on Unix, and returns its path: the
+/// egui `export_bundle`, same directory and file name,
+/// so a bundle exported from either shell lands in the
+/// same place under the same name shape.
+pub fn export_bug_bundle(
+    markdown: &str,
+    data_dir: &std::path::Path,
+    stamp_unix: i64,
+) -> std::io::Result<std::path::PathBuf> {
+    let dir = data_dir.join("bug-reports");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("whatnext-bug-bundle-{stamp_unix}.md"));
+    write_owner_only(&path, markdown.as_bytes())?;
+    Ok(path)
+}
+
+/// Writes `bytes` to `path`, owner-only from creation on
+/// Unix (0600 open mode, asserted again after the write
+/// for a file that already existed at the path): a bug
+/// bundle must never sit at default permissions, not
+/// even for the window between a plain write and a later
+/// chmod. The egui `write_owner_only`.
+fn write_owner_only(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -3563,6 +3679,53 @@ mod tests {
         }
         assert_eq!(storm.entries().len(), MAX_BUG_ENTRIES);
         assert_eq!(storm.entries()[0].message, format!("failure {}", MAX_BUG_ENTRIES + 9));
+    }
+
+    #[test]
+    fn bug_bundle_is_github_ready_scrubbed_and_exports_to_a_file() {
+        let mut log = BugLog::new();
+        log.log_error(
+            "Send to 6281234567890@s.whatsapp.net failed token=zzz999888",
+            Severity::High,
+            10,
+        );
+        log.load_crash_once(Some(("panic in sync", 5)));
+        let bundle = log.bundle_markdown("0.2.0");
+        assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
+        assert!(bundle.contains("2 issue(s), 1 critical"), "{bundle}");
+        assert!(bundle.contains("| Fingerprint |"), "{bundle}");
+        assert!(bundle.contains("| Severity | critical |"), "{bundle}");
+        assert!(bundle.contains("| Occurrences | 1 |"), "{bundle}");
+        assert!(!bundle.contains("6281234567890"), "identifier leaked: {bundle}");
+        assert!(!bundle.contains("@s.whatsapp.net"), "JID leaked: {bundle}");
+        assert!(!bundle.contains("zzz999888"), "secret leaked: {bundle}");
+        // The fingerprint is stable for the same issue
+        // and differs for another.
+        let mut again = BugLog::new();
+        again.log_error(
+            "Send to 6281234567890@s.whatsapp.net failed token=zzz999888",
+            Severity::Low,
+            99,
+        );
+        assert_eq!(again.entries()[0].fingerprint(), log.entries()[1].fingerprint());
+        assert_ne!(again.entries()[0].fingerprint(), log.entries()[0].fingerprint());
+        // Export writes the same bundle to a real file
+        // under bug-reports/, owner-only on Unix.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-bug-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = export_bug_bundle(&bundle, &dir, 1_700_000_000).unwrap();
+        assert_eq!(path, dir.join("bug-reports").join("whatnext-bug-bundle-1700000000.md"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bundle);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the bundle file is owner-only");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        // An empty log still bundles honestly.
+        assert!(BugLog::new().bundle_markdown("0.2.0").contains("No errors recorded."));
     }
 
     // -- Connect -------------------------------------------------------------
