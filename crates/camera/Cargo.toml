@@ -20,7 +20,7 @@ libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_Foundation"] }
-windows-core = "0.62"
+windows-core = "0.101"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Direct AVFoundation capture (macos.rs): the objc2 family of
