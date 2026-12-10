@@ -1,9 +1,10 @@
 //! The one avatar facade every GPUI surface paints through:
 //! a profile photo when the model carries one, otherwise the
 //! native WhatsApp default form for the identity kind. No
-//! surface draws its own initial disc any more; chat list and
-//! channels adopt this facade in their own lanes (example in
-//! the batch 10 PARITY entry).
+//! surface draws its own initial disc any more: chat list,
+//! channels, the conversation header and group sender
+//! column, and the connect account switcher adopted the
+//! facade in batch 11, the surfaces batch 10 left behind.
 //!
 //! The default forms are the settled egui construction
 //! (`crates/ui-kit/src/widgets/avatars.rs`), which records the
@@ -20,6 +21,12 @@
 //!   neutral gray pair, with no hue;
 //! * Meta AI paints the WDS flower in its measured gradient
 //!   ([`crate::icons::element_meta_ai`]) on the neutral disc.
+//!   No surface paints it yet: the GPUI chat model carries
+//!   no Meta AI flag (the egui model drives its row and
+//!   header from `chat.meta_ai`) and the shell rail carries
+//!   no Meta AI stop, so there is no honest caller for
+//!   [`AvatarKind::MetaAi`] until one of those lands; the
+//!   kind is never guessed from a display name.
 //!
 //! The tint pairs live in [`crate::theme`]. Which slot an
 //! identity lands in is UNVERIFIED against native (the egui

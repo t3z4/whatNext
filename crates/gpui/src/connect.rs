@@ -78,9 +78,9 @@
 //! chat mark because no WhatsApp logo asset ships in the
 //! facade, and the banner warning carries the info mark
 //! because the bundled Material subset has no warning glyph.
-//! Avatars are initial
-//! discs, not profile photos; the QR centre carries a plain
-//! disc where the egui shell paints the brand texture; font
+//! Account avatars paint through the shared facade as the
+//! own-account silhouette (no profile photo source stands
+//! yet); the QR centre carries a plain disc where the egui shell paints the brand texture; font
 //! weights need the bundled families registered before the
 //! medium and semibold steps paint as measured; the loading
 //! screen's wording and the offline banner's title have no
@@ -1017,7 +1017,10 @@ pub struct AccountSlotView {
     /// Subtitle under the header label (number, status line,
     /// demo line), pre-formatted by the caller.
     pub subtitle: String,
-    /// Avatar initial when no photo paints.
+    /// Avatar initial, kept for the caller's snapshot: the
+    /// own-account avatar paints the native silhouette
+    /// through the shared facade, so no initial paints
+    /// until a profile photo source stands.
     pub initial: String,
     /// Unread count for the switch row badge; zero hides it.
     pub unread: u32,
@@ -1329,21 +1332,12 @@ fn loading_bar(theme: Theme, width: f32, phase: f32) -> Div {
         )
 }
 
-/// An avatar initial disc, the stand-in until profile photos
-/// paint through the asset pipeline.
-fn avatar_disc(theme: Theme, diameter: f32, initial: &str) -> Div {
-    div()
-        .size(px(diameter))
-        .flex_none()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.colors.accent.gpui())
-        .text_color(theme.colors.on_accent.gpui())
-        .text_size(px((diameter * 0.42).max(10.0)))
-        .font_weight(FontWeight::MEDIUM)
-        .child(initial.to_owned())
+/// An own-account avatar through the shared facade: the
+/// silhouette in the neutral gray pair, the egui account
+/// menu's `paint_own_avatar` construction, until a profile
+/// photo source stands behind the switcher.
+fn avatar_disc(theme: Theme, diameter: f32, label: &str) -> gpui::AnyElement {
+    crate::avatar::element(theme, label, crate::avatar::AvatarKind::Own, None, diameter)
 }
 
 /// The eight code tiles in two rows of four: 52 pt tiles at
@@ -2467,7 +2461,7 @@ pub fn account_switcher<T: 'static>(
         .gap(px(theme.spacing.s3))
         .px(px(theme.spacing.s2))
         .py(px(theme.spacing.s2))
-        .child(avatar_disc(theme, 34.0, &current.initial))
+        .child(avatar_disc(theme, 34.0, &current.label))
         .child(
             div()
                 .flex_1()
@@ -2626,7 +2620,7 @@ fn account_switch_row<T: 'static>(
         .child(div().w(px(52.0)).flex_none().flex().justify_center().child(avatar_disc(
             theme,
             28.0,
-            &slot.initial,
+            &slot.label,
         )))
         .child(
             div()

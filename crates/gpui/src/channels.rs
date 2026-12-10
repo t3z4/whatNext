@@ -78,7 +78,7 @@
 //! caller-supplied, an empty list renders its native empty
 //! state, a fetch in flight renders loading rows and never
 //! the empty text, and a failure says so with its retry.
-//! A channel with no photo keeps the initials disc, a post
+//! A channel with no photo keeps the channel glyph disc, a post
 //! with no view count paints none (the egui shell draws no
 //! view counts; none reach it), and the follower sample
 //! is labelled a sample while the caller says it is one.
@@ -486,7 +486,7 @@ pub struct ChannelEntry {
     /// "Yesterday"), empty when unknown.
     pub last_time_label: String,
     /// The channel photo, when fetched; `None` keeps the
-    /// initials disc, never a fake photo.
+    /// channel glyph disc, never a fake photo.
     pub photo: Option<ImageSource>,
     /// The channel sits in favorites.
     pub favorite: bool,
@@ -2167,61 +2167,21 @@ fn create_row<T: 'static>(
     node.apply(row)
 }
 
-/// Avatar: the caller's photo when fetched, else initials
-/// on the tile rung. Never a fake photo, and the initials
-/// are decorative to assistive tech (the row names the
-/// channel).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    let colors = theme.colors;
-    match photo {
-        Some(source) => {
-            let loading = theme;
-            let fallback_name = crate::conversation::initials(name);
-            img(source.clone())
-                .w(px(size))
-                .h(px(size))
-                .flex_none()
-                .rounded_full()
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(size * 0.38))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(fallback_name.clone())
-                        .into_any_element()
-                })
-                .into_any_element()
-        }
-        None => div()
-            .size(px(size))
-            .flex_none()
-            .rounded_full()
-            .bg(colors.bg_tile.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(size * 0.38))
-            .font_weight(FontWeight::MEDIUM)
-            .child(crate::conversation::initials(name))
-            .into_any_element(),
-    }
+/// Avatar through the shared facade: the caller's photo
+/// when fetched, else the native default form for the kind
+/// (the channel glyph in the neutral pair for a channel,
+/// one initial letter in the tint pair for a person, the
+/// silhouette for a bare number). Never a fake photo, and
+/// the mark is decorative to assistive tech (the row names
+/// the identity).
+fn avatar(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::element(theme, name, kind, photo, size)
 }
 
 /// The verified badge beside a channel name, the accent
@@ -2524,6 +2484,29 @@ fn nav_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
+    nav_row_seated(theme, id, icon, title, subtitle, danger, false, action, cx, on_action)
+}
+
+/// [`nav_row`] with the glyph centred in the avatar seat:
+/// the Find channels door stands under the followed rows,
+/// so its glyph takes the avatar's centre and its label
+/// lines up with the channel names and the create row
+/// below it, the same seat the create row's plus disc
+/// already keeps. Without the seat the glyph sat at the
+/// row inset, left of every avatar above it.
+#[allow(clippy::too_many_arguments)]
+fn nav_row_seated<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    icon: Icon,
+    title: String,
+    subtitle: Option<String>,
+    danger: bool,
+    avatar_seat: bool,
+    action: ChannelsAction,
+    cx: &mut Context<T>,
+    on_action: ChannelsHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
     let node = a11y::button(title.clone());
@@ -2534,15 +2517,31 @@ fn nav_row<T: 'static>(
         .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s4))
+        .gap(px(if avatar_seat { theme.spacing.s3 } else { theme.spacing.s4 }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(icons::element(
-            icon,
-            icons::SIZE_MENU,
-            if danger { colors.danger } else { colors.text_secondary },
-            false,
-        ))
+        .child(if avatar_seat {
+            div()
+                .w(px(theme.layout.avatar_list))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(
+                    icon,
+                    icons::SIZE_MENU,
+                    if danger { colors.danger } else { colors.text_secondary },
+                    false,
+                ))
+                .into_any_element()
+        } else {
+            icons::element(
+                icon,
+                icons::SIZE_MENU,
+                if danger { colors.danger } else { colors.text_secondary },
+                false,
+            )
+        })
         .child(
             div()
                 .flex_1()
@@ -2933,7 +2932,13 @@ fn followed_row<T: 'static>(
         .when(selected, |row| row.bg(colors.bg_search.gpui()))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_list))
+        .child(avatar(
+            theme,
+            &entry.name,
+            crate::avatar::AvatarKind::Channel,
+            entry.photo.as_ref(),
+            theme.layout.avatar_list,
+        ))
         .child(
             div()
                 .flex_1()
@@ -3093,13 +3098,14 @@ fn followed_body<T: 'static>(
             on_action,
         ));
     }
-    body = body.child(divider(theme)).child(nav_row(
+    body = body.child(divider(theme)).child(nav_row_seated(
         theme,
         "channels-find-door",
         Icon::Search,
         s("channels.find", locale).to_owned(),
         Some(s("channels.find_caption", locale).to_owned()),
         false,
+        true,
         ChannelsAction::OpenPage(ChannelsPage::Directory),
         cx,
         on_action,
@@ -3175,7 +3181,13 @@ fn directory_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_list))
+        .child(avatar(
+            theme,
+            &entry.name,
+            crate::avatar::AvatarKind::Channel,
+            entry.photo.as_ref(),
+            theme.layout.avatar_list,
+        ))
         .child(
             div()
                 .flex_1()
@@ -3398,7 +3410,13 @@ fn create_photo_disc<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
         .child(match &draft.photo {
-            Some(source) => avatar(theme, &draft.name, Some(source), CREATE_PHOTO_DISC),
+            Some(source) => avatar(
+                theme,
+                &draft.name,
+                crate::avatar::AvatarKind::Channel,
+                Some(source),
+                CREATE_PHOTO_DISC,
+            ),
             None => div()
                 .flex()
                 .items_center()
@@ -3612,7 +3630,13 @@ fn channel_header<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
-        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_header))
+        .child(avatar(
+            theme,
+            &entry.name,
+            crate::avatar::AvatarKind::Channel,
+            entry.photo.as_ref(),
+            theme.layout.avatar_header,
+        ))
         .child(
             div()
                 .flex_1()
@@ -4243,7 +4267,13 @@ fn person_row(theme: Theme, person: &Person, position: usize, total: usize) -> S
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &person.name, person.photo.as_ref(), 40.0))
+        .child(avatar(
+            theme,
+            &person.name,
+            crate::avatar::AvatarKind::Person,
+            person.photo.as_ref(),
+            40.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -4323,7 +4353,13 @@ fn info_body<T: 'static>(
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s3))
-            .child(avatar(theme, &entry.name, entry.photo.as_ref(), INFO_AVATAR))
+            .child(avatar(
+                theme,
+                &entry.name,
+                crate::avatar::AvatarKind::Channel,
+                entry.photo.as_ref(),
+                INFO_AVATAR,
+            ))
             .child(name_line(theme, entry, theme.type_scale.heading, FontWeight::SEMIBOLD))
             .child(
                 div()
@@ -4850,7 +4886,13 @@ fn report_body<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_header))
+                .child(avatar(
+                    theme,
+                    &entry.name,
+                    crate::avatar::AvatarKind::Channel,
+                    entry.photo.as_ref(),
+                    theme.layout.avatar_header,
+                ))
                 .child(
                     div()
                         .flex_1()
