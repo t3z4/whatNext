@@ -2046,9 +2046,13 @@ impl EventDraft {
         if !self.end_time.trim().is_empty() {
             let end_date =
                 if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
+            // A malformed end reads as the format
+            // refusal, only an end at or before the
+            // start as the order one, the egui split.
             match event_minutes(end_date, &self.end_time) {
                 Some(end) if end > start => {}
-                _ => return Some("event.error_end"),
+                Some(_) => return Some("event.error_end"),
+                None => return Some("event.error_start"),
             }
         }
         None
@@ -6643,6 +6647,31 @@ mod tests {
         };
         assert_eq!(draft.validation_error(), None);
         assert!(draft.can_create());
+    }
+
+    #[test]
+    fn malformed_end_reads_as_format_not_order() {
+        // The egui split: an end that does not parse
+        // is the format refusal, only an end at or
+        // before the start is the order one.
+        let mut draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-10".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-13-40".to_string(),
+            end_time: "21:00".to_string(),
+            ..EventDraft::default()
+        };
+        assert_eq!(draft.validation_error(), Some("event.error_start"));
+        draft.end_date = "2026-12-10".to_string();
+        draft.end_time = "not-a-time".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_start"));
+        draft.end_time = "19:00".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_end"));
+        draft.end_time = "18:00".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_end"));
+        draft.end_time = "21:00".to_string();
+        assert_eq!(draft.validation_error(), None);
     }
 
     #[test]

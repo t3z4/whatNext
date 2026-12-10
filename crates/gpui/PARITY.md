@@ -5069,8 +5069,9 @@ Main and staging are never touched. PR #624 stays draft.
   `validate_event_draft` rule; the pending poll vote,
   event answer, event edit and channel vote
   snapshots and the registered-secret ledger release
-  with the ended session (logout, connection lost,
-  crash), the egui `release_in_flight_state` rule, so
+  with the ended session (logout, crash; a lost
+  connection keeps them, corrected in round three
+  below), the egui `release_in_flight_state` rule, so
   no later failure spends a dead snapshot and a
   restarted backend hears the archive secrets again;
   standing preservation is whole or not at all, only
@@ -5109,3 +5110,35 @@ Main and staging are never touched. PR #624 stays draft.
   secret re-registration for a poll archived in an
   earlier session end to end, and an edit across the
   autumn fold hour.
+
+- Batch 28 poll and event critique fix, round three
+  (over `0ae0b63`). Two gaps from the third
+  independent critique close: a lost connection no
+  longer releases the pending poll vote, event answer,
+  event edit and channel vote snapshots or the
+  registered-secret ledger, because the backend
+  reconnects on the same link and a write dispatched
+  before the drop still answers with its failure
+  event, so the snapshot stands for that settlement
+  and the rollback runs; only logout and crash
+  release them, the egui rule. And a malformed event
+  end date or time reads as the format refusal
+  (`event.error_start`), only an end at or before the
+  start as the order one (`event.error_end`), the
+  egui `validate_event_draft` split. Gate once on
+  the worker box (kind-vervet-54406, resumed warm,
+  patch gzip sha256 verified identical local and box
+  before applying, tree pulled back with the sha256
+  verified so the commit is the gated tree plus this
+  entry): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 658 gpui-app tests passed
+  in both configurations (656 at the round two head,
+  2 net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 106 PNG, every report at
+  `missing_tiles=0`. Still UNVERIFIED: the live wire
+  against a real account (no QR was scanned in this
+  lane), a real GPU window, and the arrival order of
+  a vote failure against a connection drop on the
+  real wire.

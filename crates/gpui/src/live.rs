@@ -2197,7 +2197,13 @@ impl LiveBackend {
                 self.pending.push(PortEvent::LoggedOut);
             }
             WireEvent::ConnectionLost { reason } => {
-                self.release_rich_session_state();
+                // Not the end of the session: the backend
+                // reconnects on the same link and a write
+                // dispatched before the drop still answers
+                // with its failure event, so the pending
+                // rich snapshots and the secret ledger stand
+                // for that settlement, the egui rule.
+                // Only logout and crash release them.
                 self.connected = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
@@ -18349,6 +18355,42 @@ mod tests {
             cmd_rx.try_iter().any(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })),
             "the next session registers the archive secret again"
         );
+        live.drain_events();
+    }
+
+    #[test]
+    fn connection_lost_keeps_the_pending_vote_for_its_failure() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let poll_id = live
+            .messages(chat_id)
+            .unwrap()
+            .iter()
+            .find(|m| m.kind == MessageKind::Poll)
+            .map(|m| m.id)
+            .unwrap();
+        live.vote_poll(poll_id, 1).unwrap();
+        let _ = cmd_rx.try_recv();
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![1]);
+        // The drop is not the end of the session: the
+        // backend reconnects and the vote dispatched
+        // before it still answers, so the snapshot and
+        // the secret ledger stand.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "dropped".to_owned() });
+        assert!(!live.pending_poll_votes.is_empty());
+        assert!(!live.registered_secrets.is_empty());
+        // The failure after the drop spends the kept
+        // snapshot and rolls the ballot back whole.
+        live.apply_wire_event(WireEvent::PollVoteFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "p1".to_owned(),
+            message: "vote failed".to_owned(),
+        });
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert!(standing.my_votes.is_empty());
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
         live.drain_events();
     }
 
