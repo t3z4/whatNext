@@ -31,8 +31,12 @@
 //! Contact: media entry, starred, mute, disappearing, chat
 //! lock, encryption, favorite, clear, block, report, delete.
 //! Group: description, media entry, starred, notification
-//! settings, encryption, disappearing, chat lock, members,
-//! favorite, clear, exit. There is no group report row:
+//! settings, encryption, disappearing, chat lock, members
+//! (the Add member row leading, per-member admin and
+//! remove controls for own admins), favorite, clear,
+//! exit, then the management rows (group settings and
+//! invite link) drilling inside the dock, the egui order.
+//! There is no group report row:
 //! reports in this client are per message, matching the egui
 //! dock's ruling.
 
@@ -86,6 +90,15 @@ pub enum InfoSubpage {
     Encryption,
     /// Chat lock page.
     ChatLock,
+    /// Group settings page: photo, name and description,
+    /// add participant, invite link, approval, mode and
+    /// permission choices, the egui card.
+    GroupSettings,
+    /// Group invite link page.
+    GroupInvite,
+    /// Add participant picker: roster contacts who are
+    /// not members yet, a tap adds.
+    AddParticipants,
 }
 
 impl InfoSubpage {
@@ -106,6 +119,9 @@ impl InfoSubpage {
             Self::Disappearing => "Disappearing messages",
             Self::Encryption => "Encryption",
             Self::ChatLock => "Chat lock",
+            Self::GroupSettings => "Group settings",
+            Self::GroupInvite => "Invite link",
+            Self::AddParticipants => "Add participant",
         }
     }
 
@@ -289,6 +305,61 @@ pub struct Member<'a> {
     pub subtitle: &'a str,
     /// Carries the admin badge.
     pub admin: bool,
+    /// This account's own row: no admin or remove
+    /// controls stand on it.
+    pub is_self: bool,
+}
+
+/// A group's permission standings as the settings page
+/// paints them; `None` is unreported and paints no
+/// standing choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GroupPermissions {
+    pub approval: Option<bool>,
+    pub announce: Option<bool>,
+    pub locked: Option<bool>,
+    pub member_add_admins_only: Option<bool>,
+    pub member_link_admins_only: Option<bool>,
+    pub no_frequently_forwarded: Option<bool>,
+    pub allow_admin_reports: Option<bool>,
+    pub limit_sharing: Option<bool>,
+}
+
+/// Which boolean permission a settings switch writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupPermission {
+    MemberAddAdminsOnly,
+    MemberLinkAdminsOnly,
+    NoFrequentlyForwarded,
+    AllowAdminReports,
+    LimitSharing,
+}
+
+/// The group settings page's painted fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupField {
+    Subject,
+    Description,
+}
+
+/// The group management data behind the dock: own role,
+/// invite link, permissions, the info drafts and the
+/// add-participant candidates. `None` on the props
+/// hides every management row (broadcast lists).
+#[derive(Debug, Clone, Copy)]
+pub struct GroupDock<'a> {
+    pub own_admin: bool,
+    pub members_loaded: bool,
+    pub member_count: usize,
+    pub invite_link: Option<&'a str>,
+    pub permissions: GroupPermissions,
+    pub subject: &'a str,
+    pub description_draft: &'a str,
+    pub focused_field: Option<GroupField>,
+    pub add_candidates: &'a [Member<'a>],
+    /// A photo stands on the group, so Remove photo
+    /// offers.
+    pub has_photo: bool,
 }
 
 /// One starred-message row on the starred sub-page.
@@ -359,6 +430,37 @@ pub enum InfoAction {
     DeleteChat,
     /// Exit group row, groups only (danger tail).
     ExitGroup,
+    /// A group settings field was tapped for editing.
+    FocusGroupField(GroupField),
+    /// Save group info button.
+    SaveGroupInfo,
+    /// Change photo button on the settings page.
+    ChangeGroupPhoto,
+    /// Remove photo button on the settings page.
+    RemoveGroupPhoto,
+    /// An add-participant candidate was tapped. Index
+    /// into the caller's candidate slice.
+    AddParticipant(usize),
+    /// Make or remove admin on a member row. Index into
+    /// the caller's member slice.
+    ToggleMemberAdmin(usize),
+    /// Remove a member row. Index into the caller's
+    /// member slice; the caller confirms.
+    RemoveMember(usize),
+    /// Show link button on the invite page.
+    FetchInviteLink,
+    /// Copy link button on the invite page.
+    CopyInviteLink,
+    /// Reset link button on the invite page.
+    ResetInviteLink,
+    /// Approve new members switch.
+    ToggleApproval,
+    /// Who can send messages radio.
+    SetAnnounce(bool),
+    /// Who can edit group info radio.
+    SetLocked(bool),
+    /// A permission radio or switch.
+    SetGroupPermission(GroupPermission, bool),
 }
 
 /// The trailing danger row each kind closes with.
@@ -426,6 +528,9 @@ pub struct InfoDockProps<'a> {
     /// session has one. `None` prints the pending line and
     /// never a fabricated code.
     pub security_code: Option<&'a str>,
+    /// Group management data; `None` hides the
+    /// management rows and pages.
+    pub group: Option<GroupDock<'a>>,
 }
 
 impl<'a> InfoDockProps<'a> {
@@ -447,6 +552,7 @@ impl<'a> InfoDockProps<'a> {
             locked: false,
             blocked: false,
             security_code: None,
+            group: None,
         }
     }
 }
@@ -474,6 +580,11 @@ pub fn render<T: 'static>(
         InfoSubpage::Disappearing => disappearing_body(props, cx, on_action).into_any_element(),
         InfoSubpage::Encryption => encryption_body(props).into_any_element(),
         InfoSubpage::ChatLock => chat_lock_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::GroupSettings => group_settings_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::GroupInvite => group_invite_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::AddParticipants => {
+            add_participants_body(props, cx, on_action).into_any_element()
+        }
     };
     div()
         .w(px(WIDTH))
@@ -830,6 +941,39 @@ fn group_sections<T: 'static>(
         )
         .into_any_element(),
     );
+    // Management rows drill inside the dock, the egui
+    // placement after the bottom action group.
+    if props.group.is_some() {
+        sections.push(separator(theme).into_any_element());
+        sections.push(
+            row(
+                props,
+                RowSpec::nav(
+                    "info-group-settings",
+                    Icon::Settings,
+                    "Group settings",
+                    InfoSubpage::GroupSettings,
+                ),
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+        sections.push(
+            row(
+                props,
+                RowSpec::nav(
+                    "info-group-invite",
+                    Icon::Link,
+                    "Invite link",
+                    InfoSubpage::GroupInvite,
+                ),
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+    }
 }
 
 /// The "Media, links and docs" entry: total count trailing,
@@ -908,10 +1052,25 @@ fn members_section<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, &format!("{} members", props.members.len())));
+    let label = match props.group {
+        Some(group) if group.members_loaded => format!("{} members", group.member_count),
+        _ => "Members".to_owned(),
+    };
+    let mut block = div().flex().flex_col().child(section_label(theme, &label));
+    // The native Add member row leads the list.
+    if props.group.is_some() {
+        block = block.child(row(
+            props,
+            RowSpec::nav(
+                "info-add-member",
+                Icon::PersonAdd,
+                "Add member",
+                InfoSubpage::AddParticipants,
+            ),
+            cx,
+            on_action,
+        ));
+    }
     if props.members.is_empty() {
         block = block.child(empty_state(theme, "Members will appear here", ""));
     }
@@ -972,6 +1131,30 @@ fn member_row<T: 'static>(
                     .child("Admin"),
             )
         })
+        .when(
+            props.group.is_some_and(|group| group.own_admin) && !member.is_self,
+            |row_el| {
+                row_el
+                    .child(member_control(
+                        theme,
+                        ("info-member-admin", index),
+                        Icon::Shield,
+                        member.admin,
+                        InfoAction::ToggleMemberAdmin(index),
+                        cx,
+                        on_action,
+                    ))
+                    .child(member_control(
+                        theme,
+                        ("info-member-remove", index),
+                        Icon::Delete,
+                        false,
+                        InfoAction::RemoveMember(index),
+                        cx,
+                        on_action,
+                    ))
+            },
+        )
         .id(("info-member", index))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, InfoAction::OpenMember(index), cx);
@@ -1337,6 +1520,470 @@ fn chat_lock_body<T: 'static>(
         ))
 }
 
+
+/// One per-member trailing control (make/remove admin,
+/// remove): a small disc that stops its tap reaching
+/// the row's open action.
+fn member_control<T: 'static>(
+    theme: Theme,
+    id: (&'static str, usize),
+    icon: Icon,
+    active: bool,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .size(px(theme.layout.hit_target_min))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icons::element_resting(
+            icon,
+            icons::SIZE_ROW,
+            if active { theme.colors.accent } else { theme.colors.text_secondary },
+        ))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_action(this, action, cx);
+        }))
+        .into_any_element()
+}
+
+/// A labeled painted field on the group settings page:
+/// caption, then the value or placeholder in the search
+/// rung; a tap asks the caller for focus, the
+/// communities field anatomy.
+fn group_field<T: 'static>(
+    props: &InfoDockProps<'_>,
+    id: &'static str,
+    label: &'static str,
+    value: &str,
+    field: GroupField,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
+    let empty = value.is_empty();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1_5))
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s3))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(label),
+        )
+        .child(
+            div()
+                .id(id)
+                .min_h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(
+                    if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
+                )
+                .cursor_pointer()
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(
+                            if empty {
+                                theme.colors.text_secondary
+                            } else {
+                                theme.colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .child(if empty { label.to_owned() } else { value.to_owned() }),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::FocusGroupField(field), cx);
+                })),
+        )
+}
+
+/// A secondary button row on the group pages.
+fn group_button<T: 'static>(
+    props: &InfoDockProps<'_>,
+    id: &'static str,
+    label: &'static str,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div()
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s3))
+        .child(
+            div()
+                .id(id)
+                .h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
+                .text_size(px(theme.type_scale.body2))
+                .child(label)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                })),
+        )
+}
+
+/// One Everyone / Only admins radio pair under its
+/// title, the egui permission anatomy. An unreported
+/// standing selects neither.
+fn admins_only_radios<T: 'static>(
+    props: &InfoDockProps<'_>,
+    id: &'static str,
+    title: &'static str,
+    current: Option<bool>,
+    action: fn(bool) -> InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, title));
+    for (index, (label, admins_only)) in
+        [("Everyone", false), ("Only admins", true)].into_iter().enumerate()
+    {
+        let selected = current == Some(admins_only);
+        block = block.child(
+            div()
+                .id((id, index))
+                .min_h(px(ROW_H))
+                .px(px(theme.layout.drawer_inset_x))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(radio(theme, selected))
+                .child(div().text_size(px(theme.type_scale.body)).child(label))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action(admins_only), cx);
+                })),
+        );
+    }
+    block
+}
+
+/// Group settings page, the egui card order: photo,
+/// name and description, add participant, invite link,
+/// approval, mode radios, and the admin-only
+/// permission choices.
+fn group_settings_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let Some(group) = props.group else {
+        return empty_state(theme, "Group settings will appear here", "");
+    };
+    let permissions = group.permissions;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, "Photo"))
+        .child(group_button(
+            props,
+            "info-group-change-photo",
+            "Change photo",
+            InfoAction::ChangeGroupPhoto,
+            cx,
+            on_action,
+        ));
+    if group.has_photo {
+        body = body.child(group_button(
+            props,
+            "info-group-remove-photo",
+            "Remove photo",
+            InfoAction::RemoveGroupPhoto,
+            cx,
+            on_action,
+        ));
+    }
+    body = body
+        .child(group_field(
+            props,
+            "info-group-subject",
+            "Name",
+            group.subject,
+            GroupField::Subject,
+            cx,
+            on_action,
+        ))
+        .child(group_field(
+            props,
+            "info-group-description",
+            "Description",
+            group.description_draft,
+            GroupField::Description,
+            cx,
+            on_action,
+        ))
+        .child(prose(theme, "Leave the description empty to keep the current one."))
+        .child(group_button(
+            props,
+            "info-group-save",
+            "Save group info",
+            InfoAction::SaveGroupInfo,
+            cx,
+            on_action,
+        ))
+        .child(separator(theme))
+        .child(row(
+            props,
+            RowSpec::nav(
+                "info-group-add",
+                Icon::PersonAdd,
+                "Add participant",
+                InfoSubpage::AddParticipants,
+            ),
+            cx,
+            on_action,
+        ))
+        .child(row(
+            props,
+            RowSpec::nav(
+                "info-group-invite-row",
+                Icon::Link,
+                "Invite link",
+                InfoSubpage::GroupInvite,
+            ),
+            cx,
+            on_action,
+        ))
+        .child(separator(theme))
+        .child(row(
+            props,
+            RowSpec::toggle(
+                "info-group-approval",
+                Icon::PersonAdd,
+                "Approve new members",
+                permissions.approval.unwrap_or(false),
+                InfoAction::ToggleApproval,
+            ),
+            cx,
+            on_action,
+        ))
+        .child(admins_only_radios(
+            props,
+            "info-group-announce",
+            "Who can send messages",
+            permissions.announce,
+            InfoAction::SetAnnounce,
+            cx,
+            on_action,
+        ))
+        .child(admins_only_radios(
+            props,
+            "info-group-locked",
+            "Who can edit group info",
+            permissions.locked,
+            InfoAction::SetLocked,
+            cx,
+            on_action,
+        ));
+    // Permission choices stand for admins only, the egui
+    // gate; a non-admin is never offered a choice the
+    // server would reject.
+    if group.own_admin {
+        body = body
+            .child(admins_only_radios(
+                props,
+                "info-group-add-mode",
+                "Who can add members",
+                permissions.member_add_admins_only,
+                |admins_only| {
+                    InfoAction::SetGroupPermission(
+                        GroupPermission::MemberAddAdminsOnly,
+                        admins_only,
+                    )
+                },
+                cx,
+                on_action,
+            ))
+            .child(admins_only_radios(
+                props,
+                "info-group-link-mode",
+                "Who can share the invite link",
+                permissions.member_link_admins_only,
+                |admins_only| {
+                    InfoAction::SetGroupPermission(
+                        GroupPermission::MemberLinkAdminsOnly,
+                        admins_only,
+                    )
+                },
+                cx,
+                on_action,
+            ));
+        for (id, label, value, permission) in [
+            (
+                "info-group-no-forwarded",
+                "Block frequently forwarded messages",
+                permissions.no_frequently_forwarded,
+                GroupPermission::NoFrequentlyForwarded,
+            ),
+            (
+                "info-group-admin-reports",
+                "Send for admin review",
+                permissions.allow_admin_reports,
+                GroupPermission::AllowAdminReports,
+            ),
+            (
+                "info-group-limit-sharing",
+                "Limit sharing outside this group",
+                permissions.limit_sharing,
+                GroupPermission::LimitSharing,
+            ),
+        ] {
+            body = body.child(row(
+                props,
+                RowSpec::toggle(
+                    id,
+                    Icon::Shield,
+                    label,
+                    value.unwrap_or(false),
+                    InfoAction::SetGroupPermission(permission, !value.unwrap_or(false)),
+                ),
+                cx,
+                on_action,
+            ));
+        }
+    }
+    body
+}
+
+/// Invite link page: the link as text with copy and
+/// reset, or the Show link fetch while none stands,
+/// the egui page without its QR (the link itself is
+/// the shareable form here).
+fn group_invite_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let link = props.group.and_then(|group| group.invite_link);
+    match link {
+        Some(link) => div()
+            .flex()
+            .flex_col()
+            .child(section_label(theme, "Invite link"))
+            .child(prose(theme, link))
+            .child(group_button(
+                props,
+                "info-group-copy-link",
+                "Copy link",
+                InfoAction::CopyInviteLink,
+                cx,
+                on_action,
+            ))
+            .child(group_button(
+                props,
+                "info-group-reset-link",
+                "Reset link",
+                InfoAction::ResetInviteLink,
+                cx,
+                on_action,
+            ))
+            .child(div().h(px(theme.spacing.s3)))
+            .child(prose(
+                theme,
+                "Anyone with this link can join this group. Reset the link to stop the \
+                 old one from working.",
+            )),
+        None => div()
+            .flex()
+            .flex_col()
+            .child(section_label(theme, "Invite link"))
+            .child(group_button(
+                props,
+                "info-group-show-link",
+                "Show link",
+                InfoAction::FetchInviteLink,
+                cx,
+                on_action,
+            )),
+    }
+}
+
+/// Add participant page: roster contacts who are not
+/// members yet; a tap adds that contact.
+fn add_participants_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let candidates = props.group.map_or(&[][..], |group| group.add_candidates);
+    let mut body = div().flex().flex_col().child(section_label(theme, "Add participant"));
+    if candidates.is_empty() {
+        body = body.child(empty_state(theme, "No contacts to add", ""));
+    }
+    for (index, candidate) in candidates.iter().enumerate() {
+        body = body.child(
+            div()
+                .id(("info-add-candidate", index))
+                .min_h(px(56.0))
+                .px(px(theme.layout.drawer_inset_x))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(crate::avatar::element(
+                    theme,
+                    candidate.name,
+                    crate::avatar::AvatarKind::Person,
+                    None,
+                    theme.layout.avatar_header,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme.type_scale.body))
+                        .child(candidate.name.to_string()),
+                )
+                .child(icons::element_resting(
+                    Icon::PersonAdd,
+                    icons::SIZE_MENU,
+                    theme.colors.accent,
+                ))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::AddParticipant(index), cx);
+                })),
+        );
+    }
+    body
+}
+
 // ----------------------------------------------------------------
 // Row primitives
 // ----------------------------------------------------------------
@@ -1593,6 +2240,9 @@ mod tests {
         assert_eq!(InfoSubpage::Root.title(ChatKind::Direct), "Contact info");
         assert_eq!(InfoSubpage::Root.title(ChatKind::Group), "Group info");
         assert_eq!(InfoSubpage::Root.parent(), None);
+        assert_eq!(InfoSubpage::GroupSettings.title(ChatKind::Group), "Group settings");
+        assert_eq!(InfoSubpage::GroupInvite.title(ChatKind::Group), "Invite link");
+        assert_eq!(InfoSubpage::AddParticipants.title(ChatKind::Group), "Add participant");
         for page in [
             InfoSubpage::Media(MediaTab::Links),
             InfoSubpage::Starred,
@@ -1600,6 +2250,9 @@ mod tests {
             InfoSubpage::Disappearing,
             InfoSubpage::Encryption,
             InfoSubpage::ChatLock,
+            InfoSubpage::GroupSettings,
+            InfoSubpage::GroupInvite,
+            InfoSubpage::AddParticipants,
         ] {
             assert_eq!(page.parent(), Some(InfoSubpage::Root));
         }

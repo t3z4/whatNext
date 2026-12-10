@@ -1349,6 +1349,18 @@ impl DemoModel {
     /// Files picture bytes on one chat row, the demo
     /// counterpart of a confirmed group picture write.
     /// `false` for an unknown chat.
+    /// Clears one chat row's picture, the demo
+    /// counterpart of a confirmed picture removal.
+    pub fn clear_chat_photo(&mut self, id: ChatId) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.photo = None;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn set_chat_photo(&mut self, id: ChatId, photo: PhotoBytes) -> bool {
         match self.chat_mut(id) {
             Some(chat) => {

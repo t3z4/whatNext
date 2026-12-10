@@ -6576,6 +6576,15 @@ impl BackendPort for LiveBackend {
         self.send(WireCommand::SetGroupPicture { chat_jid: jid, image: Some(image) })
     }
 
+    fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+        }
+        self.send(WireCommand::SetGroupPicture { chat_jid: jid, image: None })
+    }
+
     fn report_chat(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
@@ -10350,6 +10359,14 @@ mod tests {
             live.group_info(group_id).unwrap().invite_link.as_deref(),
             Some("https://chat.whatsapp.com/abc")
         );
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::FetchInvite,
+                success: true,
+                ..
+            }
+        )));
         live.fetch_group_invite(group_id, true).unwrap();
         assert!(live.group_info(group_id).unwrap().invite_link.is_none());
         let _ = cmd_rx.try_recv();
@@ -10383,7 +10400,6 @@ mod tests {
         ));
         let events = live.drain_events();
         for kind in [
-            GroupActionKind::FetchInvite,
             GroupActionKind::SetApproval,
             GroupActionKind::SetAnnounce,
             GroupActionKind::SetLocked,

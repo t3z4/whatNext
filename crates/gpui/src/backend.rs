@@ -2023,6 +2023,13 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("set group picture"))
     }
 
+    /// Removes a group's profile picture (wire
+    /// `SetGroupPicture` with no image, settled like
+    /// the set). The demo clears the row's bytes.
+    fn remove_group_picture(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove group picture"))
+    }
+
     /// Reports a chat to WhatsApp. The report names the
     /// chat's latest incoming message, the egui dock
     /// rule: the dock names no message, so that message
@@ -4196,6 +4203,15 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        if !self.require_chat(chat_id)?.is_group() {
+            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+        }
+        self.model.clear_chat_photo(chat_id);
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
     fn report_chat(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.require_chat(chat_id)?;
         let reportable = self
@@ -5446,51 +5462,6 @@ mod tests {
             } if *id == created.id
         )));
 
-        // Group management applies locally: members,
-        // info, invite and permissions read back whole.
-        let info = backend.group_info(created.id).expect("group info");
-        assert!(info.members_loaded && info.own_admin);
-        assert_eq!(info.members.len(), 2);
-        assert!(info.members.iter().any(|member| member.is_self && member.admin));
-        backend.update_group_info(created.id, Some("Kelas Pagi"), Some("Info kelas")).unwrap();
-        assert_eq!(backend.chat(created.id).unwrap().name, "Kelas Pagi");
-        assert_eq!(
-            backend.group_info(created.id).unwrap().description.as_deref(),
-            Some("Info kelas")
-        );
-        assert!(backend.update_group_info(created.id, Some(" "), None).is_err());
-        let member = info.members.iter().find(|member| !member.is_self).unwrap().clone();
-        backend.set_group_member_admin(created.id, &member.address, true).unwrap();
-        assert!(
-            backend
-                .group_info(created.id)
-                .unwrap()
-                .members
-                .iter()
-                .find(|standing| standing.address == member.address)
-                .is_some_and(|standing| standing.admin)
-        );
-        backend.remove_group_member(created.id, &member.address).unwrap();
-        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 1);
-        assert!(backend.remove_group_member(created.id, &member.address).is_err());
-        backend.add_group_participants(created.id, &[ChatId(1)]).unwrap();
-        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 2);
-        backend.fetch_group_invite(created.id, false).unwrap();
-        let link = backend.group_info(created.id).unwrap().invite_link.unwrap();
-        backend.fetch_group_invite(created.id, true).unwrap();
-        assert_ne!(backend.group_info(created.id).unwrap().invite_link.as_deref(), Some(link.as_str()));
-        backend.set_group_approval(created.id, true).unwrap();
-        backend.set_group_announce(created.id, true).unwrap();
-        backend.set_group_locked(created.id, true).unwrap();
-        backend
-            .set_group_permission(created.id, GroupPermission::LimitSharing, true)
-            .unwrap();
-        let permissions = backend.group_info(created.id).unwrap().permissions;
-        assert_eq!(permissions.approval, Some(true));
-        assert_eq!(permissions.announce, Some(true));
-        assert_eq!(permissions.locked, Some(true));
-        assert_eq!(permissions.limit_sharing, Some(true));
-        assert!(backend.group_info(ChatId(1)).is_none());
 
         // Edit applies the delta; an untouched field keeps
         // its value and a blank name refuses.
@@ -5552,6 +5523,7 @@ mod tests {
             .expect("demo group");
         backend.set_group_picture(group.id, vec![0xff, 0xd8, 0xff]).unwrap();
         let group = backend.chats(ChatFilter::All, "").into_iter().find(|chat| chat.id == group.id);
+        let seeded_group_id = group.as_ref().map(|chat| chat.id);
         assert!(group.is_some_and(|chat| chat.photo.is_some()));
         assert!(backend.set_group_picture(ChatId(1), vec![0xff, 0xd8, 0xff]).is_err());
 
@@ -5560,7 +5532,7 @@ mod tests {
         // picks and non-contact picks refuse.
         assert!(backend.create_group("  ", &[ChatId(1)]).is_err());
         assert!(backend.create_group("Baru", &[]).is_err());
-        assert!(backend.create_group("Baru", &[group.id]).is_err());
+        assert!(backend.create_group("Baru", &[seeded_group_id.unwrap()]).is_err());
         backend.create_group("Kelas Baru", &[ChatId(1)]).unwrap();
         let created = backend
             .chats(ChatFilter::Groups, "")
@@ -5577,6 +5549,52 @@ mod tests {
                 ..
             } if *id == created.id
         )));
+
+        // Group management applies locally: members,
+        // info, invite and permissions read back whole.
+        let info = backend.group_info(created.id).expect("group info");
+        assert!(info.members_loaded && info.own_admin);
+        assert_eq!(info.members.len(), 2);
+        assert!(info.members.iter().any(|member| member.is_self && member.admin));
+        backend.update_group_info(created.id, Some("Kelas Pagi"), Some("Info kelas")).unwrap();
+        assert_eq!(backend.chat(created.id).unwrap().name, "Kelas Pagi");
+        assert_eq!(
+            backend.group_info(created.id).unwrap().description.as_deref(),
+            Some("Info kelas")
+        );
+        assert!(backend.update_group_info(created.id, Some(" "), None).is_err());
+        let member = info.members.iter().find(|member| !member.is_self).unwrap().clone();
+        backend.set_group_member_admin(created.id, &member.address, true).unwrap();
+        assert!(
+            backend
+                .group_info(created.id)
+                .unwrap()
+                .members
+                .iter()
+                .find(|standing| standing.address == member.address)
+                .is_some_and(|standing| standing.admin)
+        );
+        backend.remove_group_member(created.id, &member.address).unwrap();
+        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 1);
+        assert!(backend.remove_group_member(created.id, &member.address).is_err());
+        backend.add_group_participants(created.id, &[ChatId(1)]).unwrap();
+        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 2);
+        backend.fetch_group_invite(created.id, false).unwrap();
+        let link = backend.group_info(created.id).unwrap().invite_link.unwrap();
+        backend.fetch_group_invite(created.id, true).unwrap();
+        assert_ne!(backend.group_info(created.id).unwrap().invite_link.as_deref(), Some(link.as_str()));
+        backend.set_group_approval(created.id, true).unwrap();
+        backend.set_group_announce(created.id, true).unwrap();
+        backend.set_group_locked(created.id, true).unwrap();
+        backend
+            .set_group_permission(created.id, GroupPermission::LimitSharing, true)
+            .unwrap();
+        let permissions = backend.group_info(created.id).unwrap().permissions;
+        assert_eq!(permissions.approval, Some(true));
+        assert_eq!(permissions.announce, Some(true));
+        assert_eq!(permissions.locked, Some(true));
+        assert_eq!(permissions.limit_sharing, Some(true));
+        assert!(backend.group_info(ChatId(1)).is_none());
 
         // Report accepts over a standing incoming message
         // and refuses a chat with nothing reportable.

@@ -174,8 +174,8 @@ use crate::conversation::{self, Conversation, ConversationAction, ConversationRo
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
-    self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts, MediaTab,
-    Member, StarredEntry,
+    self, Disappearing, GalleryItem, GroupDock, GroupField, InfoAction, InfoDockProps,
+    InfoSubpage, MediaCounts, MediaTab, Member, StarredEntry,
 };
 use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
@@ -365,6 +365,8 @@ enum PictureTarget {
     ChannelChange(ChannelId),
     /// The new group page's photo circle.
     GroupCreate,
+    /// An open group's photo, set at once.
+    GroupChange(ChatId),
     /// The create community page's photo step.
     CommunityCreate,
 }
@@ -838,6 +840,8 @@ enum TextTarget {
     /// An attach draft's field (poll, event, location
     /// name), named by the media module's vocabulary.
     Media(media::FieldId),
+    /// A group settings field in the info dock.
+    GroupInfo(GroupField),
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1152,6 +1156,11 @@ enum ConfirmAction {
     /// The business editor delete the shell staged in
     /// `business_delete` (quick reply or label).
     DeleteBusiness,
+    /// The member removal the shell staged in
+    /// `group_remove_member`.
+    RemoveGroupMember,
+    /// Remove the group's photo.
+    RemoveGroupPhoto(ChatId),
 }
 
 /// Which business save stands in flight, so its
@@ -1390,6 +1399,15 @@ pub struct Shell {
     focus_stop: Option<String>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
+    /// Group settings drafts, seeded from the open
+    /// group when the dock first paints it and reseeded
+    /// when the open group changes.
+    group_subject_draft: String,
+    group_description_draft: String,
+    group_draft_chat: Option<ChatId>,
+    /// A member removal waiting on its confirm dialog:
+    /// group, member address, member name.
+    group_remove_member: Option<(ChatId, String, String)>,
     disappearing: HashMap<ChatId, Disappearing>,
     locked_chats: HashSet<ChatId>,
     blocked_chats: HashSet<ChatId>,
@@ -1624,6 +1642,10 @@ impl Shell {
             focus_stop: Some("nav-chats".to_owned()),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
+            group_subject_draft: String::new(),
+            group_description_draft: String::new(),
+            group_draft_chat: None,
+            group_remove_member: None,
             disappearing: HashMap::new(),
             locked_chats: HashSet::new(),
             blocked_chats: HashSet::new(),
@@ -2806,6 +2828,25 @@ impl Shell {
         cx.notify();
     }
 
+    /// Seed the group settings drafts from the open
+    /// group when they stand for another chat.
+    fn seed_group_drafts(&mut self) {
+        if let Some(id) = self.open_chat {
+            if self.group_draft_chat != Some(id) {
+                if let Some(chat) = self.model().chat(id).filter(|chat| chat.is_group()) {
+                    let name = chat.name.clone();
+                    self.group_draft_chat = Some(id);
+                    self.group_subject_draft = name;
+                    self.group_description_draft = self
+                        .backend
+                        .group_info(id)
+                        .and_then(|info| info.description)
+                        .unwrap_or_default();
+                }
+            }
+        }
+    }
+
     fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         if self.open_chat.is_none() {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
@@ -2814,6 +2855,15 @@ impl Shell {
         self.platform.drawer_open = !self.platform.drawer_open;
         if self.platform.drawer_open {
             self.drawer_subpage = InfoSubpage::Root;
+            // A group dock reads the member record; ask
+            // for it on open, fetch-once in the adapter.
+            if let Some(id) = self.open_chat {
+                if self.model().chat(id).is_some_and(|chat| chat.is_group()) {
+                    let _ = self.backend.request_group_info(id);
+                    self.drain_backend_events();
+                    self.seed_group_drafts();
+                }
+            }
         }
         cx.notify();
     }
@@ -3144,6 +3194,12 @@ impl Shell {
             ConfirmAction::DeleteBusiness => {
                 unreachable!("business confirm has its own path")
             }
+            ConfirmAction::RemoveGroupMember => {
+                unreachable!("member removal confirm has its own path")
+            }
+            ConfirmAction::RemoveGroupPhoto(_) => {
+                unreachable!("group photo confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -3229,6 +3285,28 @@ impl Shell {
                 }
             },
             ConfirmAction::DeleteBusiness => self.run_business_delete(cx),
+            ConfirmAction::RemoveGroupMember => {
+                if let Some((chat_id, address, _name)) = self.group_remove_member.take() {
+                    match self.backend.remove_group_member(chat_id, &address) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx)
+                        }
+                    }
+                }
+            }
+            ConfirmAction::RemoveGroupPhoto(id) => {
+                match self.backend.remove_group_picture(id) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -3316,6 +3394,21 @@ impl Shell {
             }
             InfoAction::OpenSubpage(page) => {
                 self.drawer_subpage = page;
+                if page == InfoSubpage::GroupSettings {
+                    self.seed_group_drafts();
+                }
+                // Opening the invite page fetches the
+                // link when none stands, the egui rule.
+                if page == InfoSubpage::GroupInvite {
+                    if let Some(id) = self.open_chat {
+                        let standing =
+                            self.backend.group_info(id).and_then(|info| info.invite_link);
+                        if standing.is_none() {
+                            let _ = self.backend.fetch_group_invite(id, false);
+                            self.drain_backend_events();
+                        }
+                    }
+                }
                 cx.notify();
             }
             InfoAction::AudioCall => self.start_open_chat_call(false, cx),
@@ -3370,7 +3463,25 @@ impl Shell {
                     self.go(Destination::Surface(Surface::Media), cx);
                 }
             }
-            InfoAction::OpenMember(_) => {}
+            InfoAction::OpenMember(index) => {
+                // A member with a roster direct chat opens
+                // it, the egui Message action; the self
+                // row and members without a chat stand.
+                if let Some(id) = self.open_chat {
+                    if let Some(member) = self
+                        .backend
+                        .group_info(id)
+                        .and_then(|info| info.members.into_iter().nth(index))
+                    {
+                        if let Some(chat_id) = member.chat_id.filter(|_| !member.is_self) {
+                            self.platform.drawer_open = false;
+                            self.activate_chat(chat_id, cx);
+                            return;
+                        }
+                    }
+                }
+                cx.notify();
+            }
             InfoAction::ToggleFavorite => {
                 if let Some(id) = self.open_chat {
                     let favorite = self.model().chat(id).is_some_and(|chat| chat.favorite);
@@ -3384,7 +3495,199 @@ impl Shell {
             InfoAction::Report => self.confirm_open_chat(ConfirmAction::ReportChat, cx),
             InfoAction::DeleteChat => self.confirm_open_chat(ConfirmAction::DeleteChat, cx),
             InfoAction::ExitGroup => self.confirm_open_chat(ConfirmAction::ExitGroup, cx),
+            InfoAction::FocusGroupField(field) => {
+                self.text_target = TextTarget::GroupInfo(field);
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            InfoAction::SaveGroupInfo => {
+                if let Some(id) = self.open_chat {
+                    let subject = self.group_subject_draft.clone();
+                    let description = self.group_description_draft.clone();
+                    match self.backend.update_group_info(
+                        id,
+                        Some(&subject),
+                        Some(&description),
+                    ) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx)
+                        }
+                    }
+                }
+            }
+            InfoAction::ChangeGroupPhoto => {
+                if let Some(id) = self.open_chat {
+                    self.prompt_picture(PictureTarget::GroupChange(id), cx);
+                }
+            }
+            InfoAction::RemoveGroupPhoto => {
+                if let Some(id) = self.open_chat {
+                    self.open_confirm(
+                        "Remove group photo?",
+                        "",
+                        "Remove",
+                        true,
+                        ConfirmAction::RemoveGroupPhoto(id),
+                        cx,
+                    );
+                }
+            }
+            InfoAction::AddParticipant(index) => {
+                if let Some(id) = self.open_chat {
+                    if let Some(candidate) = self.group_add_candidates(id).into_iter().nth(index)
+                    {
+                        match self.backend.add_group_participants(id, &[candidate]) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                                self.drawer_subpage = InfoSubpage::Root;
+                                cx.notify();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Info, error.to_string(), None, cx)
+                            }
+                        }
+                    }
+                }
+            }
+            InfoAction::ToggleMemberAdmin(index) => {
+                if let Some(id) = self.open_chat {
+                    if let Some(member) = self
+                        .backend
+                        .group_info(id)
+                        .and_then(|info| info.members.into_iter().nth(index))
+                    {
+                        match self
+                            .backend
+                            .set_group_member_admin(id, &member.address, !member.admin)
+                        {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                                cx.notify();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Info, error.to_string(), None, cx)
+                            }
+                        }
+                    }
+                }
+            }
+            InfoAction::RemoveMember(index) => {
+                if let Some(id) = self.open_chat {
+                    let group_name = self
+                        .model()
+                        .chat(id)
+                        .map_or_else(String::new, |chat| chat.name.clone());
+                    if let Some(member) = self
+                        .backend
+                        .group_info(id)
+                        .and_then(|info| info.members.into_iter().nth(index))
+                    {
+                        let title = format!("Remove {} from {group_name}?", member.label);
+                        self.group_remove_member = Some((id, member.address, member.label));
+                        self.open_confirm(
+                            &title,
+                            "",
+                            "Remove",
+                            true,
+                            ConfirmAction::RemoveGroupMember,
+                            cx,
+                        );
+                    }
+                }
+            }
+            InfoAction::FetchInviteLink => {
+                self.group_write(cx, |backend, id| backend.fetch_group_invite(id, false))
+            }
+            InfoAction::ResetInviteLink => {
+                self.group_write(cx, |backend, id| backend.fetch_group_invite(id, true))
+            }
+            InfoAction::CopyInviteLink => {
+                if let Some(link) = self
+                    .open_chat
+                    .and_then(|id| self.backend.group_info(id))
+                    .and_then(|info| info.invite_link)
+                {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                    self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                }
+            }
+            InfoAction::ToggleApproval => {
+                let enabled = self
+                    .open_chat
+                    .and_then(|id| self.backend.group_info(id))
+                    .and_then(|info| info.permissions.approval)
+                    .unwrap_or(false);
+                self.group_write(cx, |backend, id| backend.set_group_approval(id, !enabled))
+            }
+            InfoAction::SetAnnounce(announce) => {
+                self.group_write(cx, |backend, id| backend.set_group_announce(id, announce))
+            }
+            InfoAction::SetLocked(locked) => {
+                self.group_write(cx, |backend, id| backend.set_group_locked(id, locked))
+            }
+            InfoAction::SetGroupPermission(permission, enabled) => {
+                let permission = match permission {
+                    info_dock::GroupPermission::MemberAddAdminsOnly => {
+                        crate::backend::GroupPermission::MemberAddAdminsOnly
+                    }
+                    info_dock::GroupPermission::MemberLinkAdminsOnly => {
+                        crate::backend::GroupPermission::MemberLinkAdminsOnly
+                    }
+                    info_dock::GroupPermission::NoFrequentlyForwarded => {
+                        crate::backend::GroupPermission::NoFrequentlyForwarded
+                    }
+                    info_dock::GroupPermission::AllowAdminReports => {
+                        crate::backend::GroupPermission::AllowAdminReports
+                    }
+                    info_dock::GroupPermission::LimitSharing => {
+                        crate::backend::GroupPermission::LimitSharing
+                    }
+                };
+                self.group_write(cx, |backend, id| {
+                    backend.set_group_permission(id, permission, enabled)
+                })
+            }
         }
+    }
+
+    /// One group management write on the open chat:
+    /// dispatch, drain its settlement, speak a refusal.
+    fn group_write(
+        &mut self,
+        cx: &mut Context<Self>,
+        write: impl FnOnce(
+            &mut Box<dyn BackendPort>,
+            ChatId,
+        ) -> Result<(), crate::backend::BackendError>,
+    ) {
+        if let Some(id) = self.open_chat {
+            match write(&mut self.backend, id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
+                }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            }
+        }
+    }
+
+    /// Roster direct chats who are not members of the
+    /// group yet, the add-participant candidates in
+    /// roster order.
+    fn group_add_candidates(&self, group_id: ChatId) -> Vec<ChatId> {
+        let members = self.backend.group_info(group_id).map_or_else(Vec::new, |info| {
+            info.members.iter().filter_map(|member| member.chat_id).collect::<Vec<_>>()
+        });
+        self.model()
+            .chats()
+            .iter()
+            .filter(|chat| chat.kind == ChatKind::Direct && !members.contains(&chat.id))
+            .map(|chat| chat.id)
+            .collect()
     }
 
     // -- deep settings ------------------------------------------------------
@@ -8138,6 +8441,17 @@ impl Shell {
                 self.group_create_picture = Some(jpeg);
                 cx.notify();
             }
+            PictureTarget::GroupChange(id) => {
+                match self.backend.set_group_picture(id, jpeg) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx)
+                    }
+                }
+            }
             PictureTarget::CommunityCreate => {
                 let source = crate::avatar::photo_source(&jpeg);
                 self.communities_state.create_photo_picked = true;
@@ -10028,6 +10342,7 @@ impl Shell {
                 cx.notify();
             }
             TextTarget::InChatSearch => self.on_search_action(SearchAction::InChatNext, cx),
+            TextTarget::GroupInfo(_) => self.on_info_action(InfoAction::SaveGroupInfo, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -10193,6 +10508,10 @@ impl Shell {
                 self.search_state.in_chat.set_query(text);
                 self.refresh_in_chat_matches();
             }
+            TextTarget::GroupInfo(field) => match field {
+                GroupField::Subject => edit(&mut self.group_subject_draft),
+                GroupField::Description => edit(&mut self.group_description_draft),
+            },
             TextTarget::Media(field) => match field {
                 media::FieldId::Caption => edit(&mut self.staged_caption),
                 media::FieldId::ForwardSearch => edit(&mut self.forward_state.query),
@@ -11104,14 +11423,56 @@ impl Shell {
             .iter()
             .map(|(sender, meta, snippet)| StarredEntry { sender, meta, snippet })
             .collect();
-        let members: Vec<Member<'_>> = if chat.is_group() {
-            chat.subtitle
-                .split(", ")
-                .map(|name| Member { name, subtitle: "", admin: false })
+        // Group members paint from the port record,
+        // never the subtitle: admin badges, labels and
+        // the self row are the backend's facts. The
+        // painted list caps at the egui 200.
+        let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
+        let member_owned: Vec<(String, String, bool, bool)> = group_info
+            .as_ref()
+            .map(|info| {
+                info.members
+                    .iter()
+                    .take(200)
+                    .map(|member| {
+                        let name = if member.is_self {
+                            "You".to_owned()
+                        } else if member.label.is_empty() {
+                            "Unknown".to_owned()
+                        } else {
+                            member.label.clone()
+                        };
+                        (
+                            name,
+                            member.member_label.clone().unwrap_or_default(),
+                            member.admin,
+                            member.is_self,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let members: Vec<Member<'_>> = member_owned
+            .iter()
+            .map(|(name, subtitle, admin, is_self)| Member {
+                name,
+                subtitle,
+                admin: *admin,
+                is_self: *is_self,
+            })
+            .collect();
+        let candidate_owned: Vec<String> = if chat.is_group() {
+            self.group_add_candidates(chat.id)
+                .iter()
+                .filter_map(|id| self.model().chat(*id).map(|chat| chat.name.clone()))
                 .collect()
         } else {
             Vec::new()
         };
+        let candidates: Vec<Member<'_>> = candidate_owned
+            .iter()
+            .map(|name| Member { name, subtitle: "", admin: false, is_self: false })
+            .collect();
         let mut props = InfoDockProps::new(theme, chat);
         props.subpage = self.drawer_subpage;
         props.counts = counts;
@@ -11119,6 +11480,34 @@ impl Shell {
         props.gallery_photos = &gallery_photos;
         props.starred = &starred;
         props.members = &members;
+        props.description =
+            group_info.as_ref().and_then(|info| info.description.as_deref());
+        if let Some(info) = &group_info {
+            props.group = Some(GroupDock {
+                own_admin: info.own_admin,
+                members_loaded: info.members_loaded,
+                member_count: info.members.len(),
+                invite_link: info.invite_link.as_deref(),
+                permissions: info_dock::GroupPermissions {
+                    approval: info.permissions.approval,
+                    announce: info.permissions.announce,
+                    locked: info.permissions.locked,
+                    member_add_admins_only: info.permissions.member_add_admins_only,
+                    member_link_admins_only: info.permissions.member_link_admins_only,
+                    no_frequently_forwarded: info.permissions.no_frequently_forwarded,
+                    allow_admin_reports: info.permissions.allow_admin_reports,
+                    limit_sharing: info.permissions.limit_sharing,
+                },
+                subject: &self.group_subject_draft,
+                description_draft: &self.group_description_draft,
+                focused_field: match self.text_target {
+                    TextTarget::GroupInfo(field) => Some(field),
+                    _ => None,
+                },
+                add_candidates: &candidates,
+                has_photo: chat.photo.is_some(),
+            });
+        }
         props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();
         props.locked = self.locked_chats.contains(&chat.id);
         props.blocked = self.blocked_chats.contains(&chat.id);
