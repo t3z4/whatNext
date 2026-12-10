@@ -1676,3 +1676,706 @@ impl BackendPort for LiveBackend {
         std::mem::take(&mut self.pending)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{channel, Receiver as MpscReceiver};
+
+    const DM: &str = "10000000001@s.whatsapp.net";
+    const GROUP: &str = "120207000000000000@g.us";
+    const CHANNEL: &str = "120207111111111111@newsletter";
+    const COMMUNITY: &str = "120207222222222222@g.us";
+
+    fn manual() -> (LiveBackend, MpscReceiver<WireCommand>) {
+        let (cmd_tx, cmd_rx) = channel();
+        let (_evt_tx, evt_rx) = channel();
+        (
+            LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }),
+            cmd_rx,
+        )
+    }
+
+    fn live_chat(jid: &str, title: &str, kind: LiveChatKind, timestamp: i64) -> LiveChat {
+        LiveChat {
+            jid: jid.to_owned(),
+            title: title.to_owned(),
+            kind,
+            preview: String::new(),
+            preview_sender: None,
+            timestamp,
+            unread: 0,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+        }
+    }
+
+    fn seeded() -> (LiveBackend, MpscReceiver<WireCommand>, ChatId) {
+        let (mut live, cmd_rx) = manual();
+        let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        dm.unread = 2;
+        dm.preview = "Sure, I will send the notes".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(dm));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_300,
+            false,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        live.drain_events();
+        (live, cmd_rx, chat_id)
+    }
+
+    #[test]
+    fn chat_and_message_upserts_map_to_snapshots() {
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        dm.unread = 2;
+        dm.pinned = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(dm));
+        let mut group = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_200);
+        group.unread = 5;
+        group.muted = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(group));
+        // Broadcast rows never become chats.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            STATUS_BROADCAST_JID,
+            "Status",
+            LiveChatKind::Broadcast,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "hello there",
+            1_700_000_300,
+            false,
+        )));
+        let mut photo = LiveMessage::text("m2", DM, None, "", 1_700_000_360, true);
+        photo.kind = LiveMessageKind::Media {
+            media: MediaKind::Photo,
+            caption: "the slice".to_owned(),
+            seconds: 0,
+            size_bytes: 10,
+        };
+        photo.delivery = Some(DeliveryState::Read);
+        photo.starred = true;
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+
+        assert!(live.is_connected());
+        assert_eq!(live.account(), Some("me"));
+        let chats = live.chats(ChatFilter::All, "");
+        assert_eq!(chats.len(), 2);
+        // Pinned first, then recent.
+        assert_eq!(chats[0].name, "Sarah Miller");
+        assert_eq!(chats[0].kind, ChatKind::Direct);
+        assert_eq!(chats[0].unread_count, 2);
+        assert_eq!(chats[0].last_activity, 1_700_000_300 / 60);
+        assert_eq!(chats[1].kind, ChatKind::Group);
+        // Muted group unread stays out of the badge.
+        assert_eq!(live.unread_badge_count(), 2);
+        assert_eq!(live.chats(ChatFilter::Groups, "").len(), 1);
+        assert_eq!(live.chats(ChatFilter::All, "sarah").len(), 1);
+        assert_eq!(live.chats(ChatFilter::All, "hello").len(), 1);
+
+        let messages = live.messages(chats[0].id).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].sender, Sender::Other("Sarah Miller".to_owned()));
+        assert_eq!(messages[0].status, MessageStatus::Delivered);
+        assert_eq!(messages[1].kind, MessageKind::Image);
+        assert_eq!(messages[1].body, "the slice");
+        assert_eq!(messages[1].status, MessageStatus::Read);
+        assert!(messages[1].starred);
+
+        let events = live.drain_events();
+        assert_eq!(events[0], PortEvent::Connected);
+        assert!(events.iter().any(|e| matches!(e, PortEvent::MessageReceived(_))));
+        assert!(live.drain_events().is_empty());
+    }
+
+    #[test]
+    fn message_for_unknown_chat_is_kept_under_its_jid() {
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah".to_owned()),
+            "first contact",
+            1_700_000_300,
+            false,
+        )));
+        let chats = live.chats(ChatFilter::All, "");
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].name, DM);
+        // The roster row later names it, same port id.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let chats = live.chats(ChatFilter::All, "");
+        assert_eq!(chats[0].id, live.chats(ChatFilter::All, "")[0].id);
+        assert_eq!(chats[0].name, "Sarah Miller");
+    }
+
+    #[test]
+    fn receipts_reactions_and_message_edits_apply() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "mine",
+            DM,
+            None,
+            "on my way",
+            1_700_000_400,
+            true,
+        )));
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["mine".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: None,
+        });
+        // A stale receipt never moves a message backwards.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["mine".to_owned()],
+            kind: ReceiptKind::Sent,
+            at: 1_700_000_600,
+            actor: None,
+        });
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: DM.to_owned(),
+            emoji: "❤".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::StarChanged {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            starred: true,
+        });
+        live.apply_wire_event(WireEvent::MessageEdited {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            new_body: "edited body".to_owned(),
+        });
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages[0].body, "edited body");
+        assert_eq!(messages[0].reaction, Some('❤'));
+        assert!(messages[0].starred);
+        assert_eq!(messages[1].status, MessageStatus::Read);
+
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
+        live.apply_wire_event(WireEvent::TypingReceived {
+            chat_jid: DM.to_owned(),
+            typing: true,
+        });
+        assert_eq!(live.chat(chat_id).unwrap().subtitle, "typing...");
+        live.apply_wire_event(WireEvent::TypingReceived {
+            chat_jid: DM.to_owned(),
+            typing: false,
+        });
+        assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
+
+        live.apply_wire_event(WireEvent::FavoritesSync { chat_jids: vec![DM.to_owned()] });
+        assert!(live.chat(chat_id).unwrap().favorite);
+        live.apply_wire_event(WireEvent::MessageDeletedForMe {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn chat_mutations_send_exact_wire_commands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+
+        live.set_archived(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { ref chat_jid, action: ChatAction::Archive })
+                if chat_jid == DM
+        ));
+        assert!(live.chat(chat_id).unwrap().archived);
+        assert_eq!(live.archived_count(), 1);
+        // Same value again: no command, no event.
+        live.drain_events();
+        live.set_archived(chat_id, true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(live.drain_events().is_empty());
+
+        live.set_muted(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { action: ChatAction::Mute, .. })
+        ));
+        live.set_pinned(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { action: ChatAction::Pin, .. })
+        ));
+        live.set_favorite(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { action: ChatAction::Favorite, .. })
+        ));
+
+        live.mark_read(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::MarkAsRead { chat_jid, message_ids, .. }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_ids, vec!["m1".to_owned()]);
+            }
+            other => panic!("expected MarkAsRead, got {other:?}"),
+        }
+        assert_eq!(live.chat(chat_id).unwrap().unread_count, 0);
+        assert_eq!(live.messages(chat_id).unwrap()[0].status, MessageStatus::Read);
+
+        live.mark_unread(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatUnread { .. })));
+        assert_eq!(live.chat(chat_id).unwrap().unread_count, 1);
+
+        assert_eq!(live.set_muted(ChatId(99), true), Err(BackendError::UnknownChat(ChatId(99))));
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn pin_limit_is_enforced_before_the_wire() {
+        let (mut live, cmd_rx) = manual();
+        for index in 0..4 {
+            let jid = format!("1000000000{index}@s.whatsapp.net");
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                &jid,
+                &format!("Chat {index}"),
+                LiveChatKind::Dm,
+                1_700_000_000 + index,
+            )));
+        }
+        let ids: Vec<ChatId> =
+            live.chats(ChatFilter::All, "").iter().map(|chat| chat.id).collect();
+        for id in &ids[..3] {
+            live.set_pinned(*id, true).unwrap();
+        }
+        assert_eq!(live.set_pinned(ids[3], true), Err(BackendError::PinLimitReached));
+        // Three pin commands left, the refused fourth did not.
+        let mut commands = 0;
+        while cmd_rx.try_recv().is_ok() {
+            commands += 1;
+        }
+        assert_eq!(commands, 3);
+    }
+
+    #[test]
+    fn send_and_delete_translate_with_minted_ids() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        assert_eq!(live.send_message(chat_id, "   "), Err(BackendError::EmptyMessage));
+        assert!(cmd_rx.try_recv().is_err());
+
+        let id = live.send_message(chat_id, "  hello wire  ").unwrap();
+        let wire_id = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { chat_jid, send_id, body, .. }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(body, "hello wire");
+                send_id.expect("adapter mints the send id")
+            }
+            other => panic!("expected SendText, got {other:?}"),
+        };
+        assert_eq!(wire_id.len(), 22);
+        let messages = live.messages(chat_id).unwrap();
+        let sent = messages.iter().find(|message| message.id == id).unwrap();
+        assert_eq!(sent.body, "hello wire");
+        assert_eq!(sent.sender, Sender::Me);
+        assert_eq!(live.chat(chat_id).unwrap().unread_count, 0);
+
+        // The wire echo upserts under the same id, no duplicate.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            wire_id,
+            DM,
+            None,
+            "hello wire",
+            1_700_000_700,
+            true,
+        )));
+        assert_eq!(
+            live.messages(chat_id).unwrap().iter().filter(|m| m.body == "hello wire").count(),
+            1
+        );
+
+        live.delete_message(id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DeleteMessageForMe { ref chat_jid, from_me: true, .. })
+                if chat_jid == DM
+        ));
+        assert!(live.messages(chat_id).unwrap().iter().all(|m| m.id != id));
+        assert_eq!(live.delete_message(id), Err(BackendError::UnknownMessage(id)));
+    }
+
+    #[test]
+    fn status_channel_community_and_call_mapping() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: "st1".to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "studio light".to_owned(),
+                timestamp: 1_700_000_300,
+                from_me: false,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        // Own status stays out of the snapshot list.
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: "mine".to_owned(),
+                author_jid: "10000000000@s.whatsapp.net".to_owned(),
+                author_name: None,
+                body: "my day".to_owned(),
+                timestamp: 1_700_000_400,
+                from_me: true,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        assert_eq!(live.statuses().len(), 1);
+        assert_eq!(live.unseen_status_count(), 1);
+        let status_id = live.statuses()[0].id;
+        live.mark_status_seen(status_id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::MarkAsRead { chat_jid, sender_jid, message_ids }) => {
+                assert_eq!(chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(sender_jid.as_deref(), Some(DM));
+                assert_eq!(message_ids, vec!["st1".to_owned()]);
+            }
+            other => panic!("expected status receipt, got {other:?}"),
+        }
+        assert_eq!(live.unseen_status_count(), 0);
+        // Once-guard: no second receipt.
+        live.mark_status_seen(status_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+
+        // Channel facts merge with the roster row.
+        let mut roster = live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_100);
+        roster.unread = 4;
+        roster.preview = "Announcement".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(roster));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: "Local news".to_owned(),
+                followers: 12_480,
+                verified: true,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 1_600_000_000,
+            }],
+        });
+        let channels = live.channels();
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].unread_count, 4);
+        assert_eq!(channels[0].last_post, "Announcement");
+        assert_eq!(channels[0].followers, 12_480);
+        assert_eq!(live.channel_unread_count(), 4);
+        // Channel unread is not double-counted in the chat badge.
+        assert_eq!(live.unread_badge_count(), 0);
+        live.set_channel_muted(channels[0].id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetChannelMuted { muted: true, .. })
+        ));
+        assert_eq!(live.channel_unread_count(), 0);
+        live.mark_channel_read(channels[0].id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
+        assert_eq!(live.channels()[0].unread_count, 0);
+
+        // Community unread derives from subgroup chats.
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Informatika 26".to_owned()),
+                description: Some("Announcements".to_owned()),
+                participant_count: Some(114),
+            }],
+        });
+        let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
+        subgroup.unread = 3;
+        subgroup.parent_jid = Some(COMMUNITY.to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
+        let communities = live.communities();
+        assert_eq!(communities.len(), 1);
+        assert_eq!(communities[0].member_count, 114);
+        assert_eq!(communities[0].unread_count, 3);
+        live.mark_community_read(communities[0].id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::MarkChatRead { ref chat_jid }) if chat_jid == GROUP
+        ));
+        assert_eq!(live.communities()[0].unread_count, 0);
+
+        // Calls: history record plus a missed signal, peer named
+        // from the roster.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::CallHistoryRecord {
+            record: CallRecord {
+                id: 7,
+                call_id: "call-1".to_owned(),
+                chat_jid: DM.to_owned(),
+                video: true,
+                outgoing: false,
+                missed: false,
+                duration_secs: 754,
+                started_at: 1_700_000_000,
+            },
+        });
+        live.apply_wire_event(WireEvent::CallMissed {
+            call_id: "call-2".to_owned(),
+            chat_jid: DM.to_owned(),
+            at: 1_700_000_100,
+        });
+        let calls = live.calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].direction, CallDirection::Missed);
+        assert_eq!(calls[0].duration_seconds, None);
+        assert_eq!(calls[1].peer, "Sarah Miller");
+        assert_eq!(calls[1].kind, CallKind::Video);
+        assert_eq!(calls[1].duration_seconds, Some(754));
+        assert_eq!(live.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn settings_round_trip_through_profile_and_privacy() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: "Hey there".to_owned(),
+            username: None,
+            photo: None,
+        }));
+        let mut privacy = BTreeMap::new();
+        privacy.insert("last".to_owned(), "contacts".to_owned());
+        privacy.insert("readreceipts".to_owned(), "none".to_owned());
+        live.apply_wire_event(WireEvent::PrivacyState(privacy));
+        let settings = live.settings();
+        assert_eq!(settings.profile_name, "Rifan");
+        assert_eq!(settings.about, "Hey there");
+        assert_eq!(settings.last_seen_privacy, Privacy::MyContacts);
+        assert!(!settings.read_receipts);
+
+        let mut changed = settings;
+        changed.profile_name = "Rifan T".to_owned();
+        changed.last_seen_privacy = Privacy::Nobody;
+        changed.read_receipts = true;
+        changed.theme = crate::model::Theme::Light;
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "last" && value == "none"
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "readreceipts" && value == "all"
+        ));
+        // Theme is a local preference: stored, no wire command.
+        assert_eq!(live.settings().theme, crate::model::Theme::Light);
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn search_falls_back_to_cache_without_archive() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let hits = live.search_messages("notes");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chat_id, chat_id);
+        assert_eq!(hits[0].chat_name, "Sarah Miller");
+        assert!(live.search_messages("  ").is_empty());
+        assert!(live.search_messages("absent").is_empty());
+    }
+
+    #[test]
+    fn search_uses_archive_closure_and_interns_hits() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let live = live.with_search(Arc::new(|query, limit| {
+            assert_eq!(query, "notes");
+            assert_eq!(limit, SEARCH_LIMIT);
+            // Newest first, as the store answers.
+            vec![
+                ArchiveHit {
+                    chat_jid: GROUP.to_owned(),
+                    message_id: "g9".to_owned(),
+                    sender: "Mike".to_owned(),
+                    body: "newer notes".to_owned(),
+                    timestamp: 1_700_001_000,
+                    from_me: false,
+                },
+                ArchiveHit {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    sender: "Sarah Miller".to_owned(),
+                    body: "older notes".to_owned(),
+                    timestamp: 1_700_000_300,
+                    from_me: false,
+                },
+            ]
+        }));
+        let hits = live.search_messages("notes");
+        assert_eq!(hits.len(), 2);
+        // Port order is oldest first.
+        assert_eq!(hits[0].message.body, "older notes");
+        assert_eq!(hits[0].chat_id, chat_id);
+        assert_eq!(hits[0].chat_name, "Sarah Miller");
+        // A chat the roster has not named yet still gets a
+        // stable id and its JID as the honest name.
+        assert_eq!(hits[1].chat_name, GROUP);
+        let again = live.search_messages("notes");
+        assert_eq!(again[1].chat_id, hits[1].chat_id);
+        assert_eq!(again[1].message.id, hits[1].message.id);
+    }
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn search_reads_a_real_in_memory_store() {
+        let store = Arc::new(store::Store::open_in_memory().unwrap());
+        store
+            .upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300))
+            .unwrap();
+        store
+            .upsert_message(
+                &LiveMessage::text(
+                    "m1",
+                    DM,
+                    Some("Sarah Miller".to_owned()),
+                    "archived notes here",
+                    1_700_000_300,
+                    false,
+                ),
+                0,
+            )
+            .unwrap();
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let live = live.with_search(store_search(store));
+        let hits = live.search_messages("archived");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chat_name, "Sarah Miller");
+        assert_eq!(hits[0].message.body, "archived notes here");
+        assert!(live.search_messages("absent").is_empty());
+    }
+
+    #[test]
+    fn fake_backend_drives_the_adapter_end_to_end() {
+        let config = backend::BackendConfig {
+            data_dir: std::env::temp_dir().join("whatnext-gpui-live-test"),
+            account_id: "test".to_owned(),
+            db_key: [0; 32],
+        };
+        let channels = backend::spawn_backend(
+            || Box::new(backend::FakeBackend::auto()),
+            config,
+            Arc::new(|| {}),
+        );
+        let mut live = LiveBackend::new(channels);
+        live.connect().unwrap();
+
+        // The fake links and plays its roster immediately; poll
+        // with a bound instead of sleeping a fixed amount.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while live.chats(ChatFilter::All, "").is_empty() {
+            live.poll();
+            assert!(std::time::Instant::now() < deadline, "fake roster never arrived");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(live.is_connected());
+        let chats = live.chats(ChatFilter::All, "");
+        let sarah = chats
+            .iter()
+            .find(|chat| chat.name.contains("Sarah Miller"))
+            .expect("scripted DM is in the roster")
+            .clone();
+        assert!(!live.messages(sarah.id).unwrap().is_empty());
+        assert!(!live.statuses().is_empty(), "scripted statuses arrived");
+
+        live.request_lists().unwrap();
+        while live.channels().is_empty() || live.communities().is_empty() {
+            live.poll();
+            assert!(std::time::Instant::now() < deadline, "channel/community lists never arrived");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let sent_id = live.send_message(sarah.id, "hello from the gpui adapter").unwrap();
+        while !live
+            .messages(sarah.id)
+            .unwrap()
+            .iter()
+            .any(|message| message.id == sent_id && message.status == MessageStatus::Delivered)
+        {
+            live.poll();
+            assert!(std::time::Instant::now() < deadline, "send receipt never arrived");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Dropping the adapter closes the command channel and
+        // the supervised worker ends cleanly.
+        drop(live);
+    }
+}
