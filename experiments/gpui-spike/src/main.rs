@@ -1,8 +1,15 @@
 use gpui::{div, prelude::*, px, rgb, App, Context, QuitMode, Window, WindowOptions};
 use std::time::Instant;
 
+mod composer;
+mod model;
+mod primitives;
+mod surfaces;
+mod theme;
+mod r#virtual;
+
 struct Chat { name: String, preview: String, time: String, unread: u32 }
-struct Spike { chats: Vec<Chat>, dark: bool, menu: bool, selected: usize }
+struct Spike { chats: Vec<Chat>, dark: bool, menu: bool, selected: usize, surface: Option<surfaces::Surface>, composer: composer::ComposerState, model: model::DemoModel }
 
 fn make_chats() -> Vec<Chat> {
     (0..10_000).map(|i| Chat {
@@ -23,6 +30,10 @@ fn bench() {
     let mut total = 0f32;
     for i in 0..100_000 { total += 34.0 + (i % 5) as f32 * 19.0; }
     println!("bubble_height_100k_ms={:.3} total={}", t.elapsed().as_secs_f64() * 1000.0, total);
+    let heights = r#virtual::synthetic_bubble_heights(100_000, 42);
+    let mut list = r#virtual::VariableList::from_heights(heights, 64.0);
+    let report = r#virtual::benchmark_window_queries(&mut list, 10_000, 800.0, 200.0);
+    println!("virtual_window_per_query_ns={:.1} checksum={}", report.per_query_ns(), report.checksum);
 }
 
 impl Render for Spike {
@@ -95,7 +106,7 @@ fn main() {
     if std::env::args().any(|a| a == "--bench") { bench(); return; }
     gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Spike {
-            chats: make_chats(), dark: true, menu: false, selected: 0,
+            chats: make_chats(), dark: true, menu: false, selected: 0, surface: None, composer: composer::ComposerState::default(), model: model::DemoModel::demo(),
         })).unwrap();
         cx.activate(true);
     });
