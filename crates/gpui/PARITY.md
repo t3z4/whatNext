@@ -4921,3 +4921,37 @@ Main and staging are never touched. PR #624 stays draft.
   business surface's own hours paint, which still
   calls the English wrappers until its locale lane
   lands.
+
+- Batch 27 integration gate (the four lanes above
+  merged over batch 26 `e41748a`, message menu then
+  local settlement then call video then info drawer
+  i18n). The merged seams needed two fixes before
+  the gate stood: the message-menu lane's stub
+  channel reaction arms stood unreachable past the
+  settlement lane's real ones and went, and the
+  conversation menu pick now settles by channel JID
+  through the one pending queue, so a post opened
+  from the chat list reacts before the channels
+  roster ever listed it. Gate once on the worker box
+  (well-shrew-21724, resumed warm, tree transferred
+  as a binary patch from the box base with the gzip
+  sha256 verified identical local and box before
+  applying): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 637 gpui-app tests passed in
+  both configurations (590 at batch 26, 47 net new:
+  the message menu 24, local settlement 12, call
+  video 9, the info drawer 2, one moved test
+  re-added under its own name; 1 ignored capture
+  with the feature, 2 ignored doc tests in both),
+  27 video tests, 1696 app tests passed with 5
+  ignored on the pre-seam-fix tree (the seam fix
+  touches gpui alone, outside the app package), the
+  capture run writing 102 PNG (76 English, 26
+  Indonesian, every report at `missing_tiles=0`),
+  and `cargo check -p gpui-app --target
+  x86_64-pc-windows-gnu` clean with the mingw
+  linker and C++ compiler. Still UNVERIFIED:
+  everything the four lane entries above name, none
+  of it re-proven by this gate, which proves the
+  seams and the paint layout only.
