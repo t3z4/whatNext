@@ -3053,7 +3053,11 @@ impl LiveBackend {
                             self.settings.about_emoji =
                                 pending.about_emoji.clone().unwrap_or_default();
                             self.settings.about_expiry_secs = pending.about_expiry_secs;
-                            self.persist_local_settings();
+                            // Best effort like the egui
+                            // persist: the save already
+                            // settled on the wire, and no OS
+                            // state rides on this write.
+                            let _ = self.persist_local_settings();
                         }
                     }
                 }
