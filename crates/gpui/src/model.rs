@@ -58,10 +58,23 @@ id_type!(CallId, u32);
 // Chats and messages
 // ---------------------------------------------------------------------------
 
+/// Which kind of conversation a chat is, the wire
+/// `LiveChatKind` vocabulary whole: a channel roster row
+/// and a broadcast list are their own kinds, never
+/// relabelled direct or group. (Core's `ChatKind` folds
+/// broadcast into its direct shape; the port model keeps
+/// the wire distinction so surfaces can slice the native
+/// broadcast row instead of guessing from the address.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatKind {
     Direct,
     Group,
+    /// A channel / newsletter (`@newsletter`).
+    Channel,
+    /// A broadcast list (`<id>@broadcast`, never the
+    /// status address): one-to-many, sent by this
+    /// account, its preview naming the author.
+    Broadcast,
 }
 
 /// Encoded profile-photo bytes (JPEG as the server serves
@@ -133,6 +146,16 @@ impl Chat {
     pub fn is_group(&self) -> bool {
         self.kind == ChatKind::Group
     }
+
+    #[must_use]
+    pub fn is_channel(&self) -> bool {
+        self.kind == ChatKind::Channel
+    }
+
+    #[must_use]
+    pub fn is_broadcast(&self) -> bool {
+        self.kind == ChatKind::Broadcast
+    }
 }
 
 /// The assistant's legacy phone-number address, the egui
@@ -160,8 +183,13 @@ pub enum Sender {
     Other(String),
 }
 
+/// Delivery rung of an outgoing message, core
+/// `Delivery` whole. `Sending` is the pending echo
+/// before the server confirms: surfaces paint the
+/// native clock there, never a sent tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageStatus {
+    Sending,
     Sent,
     Delivered,
     Read,
@@ -311,6 +339,12 @@ pub struct StatusUpdate {
     pub posted_at: i64,
     pub seen: bool,
     pub author_muted: bool,
+    /// This account posted it. Own updates live apart
+    /// from the feed (`DemoModel::own_statuses`, the
+    /// native My status row), never inside it: they carry
+    /// no seen state of their own and never count toward
+    /// the unseen badge.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,6 +453,7 @@ pub struct DemoModel {
     chats: Vec<Chat>,
     messages: Vec<Message>,
     statuses: Vec<StatusUpdate>,
+    own_statuses: Vec<StatusUpdate>,
     channels: Vec<Channel>,
     communities: Vec<Community>,
     calls: Vec<Call>,
@@ -582,6 +617,7 @@ impl DemoModel {
                 posted_at: at(3, 17, 50),
                 seen: false,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(2),
@@ -590,6 +626,7 @@ impl DemoModel {
                 posted_at: at(3, 15, 20),
                 seen: false,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(3),
@@ -598,6 +635,7 @@ impl DemoModel {
                 posted_at: at(3, 8, 5),
                 seen: true,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(4),
@@ -606,8 +644,23 @@ impl DemoModel {
                 posted_at: at(2, 19, 0),
                 seen: false,
                 author_muted: true,
+                own: false,
             },
         ];
+
+        // Labelled demo fixture for the My status row:
+        // one own update, apart from the feed above, in
+        // the same shape the live adapter files a
+        // `from_me` wire status under.
+        let own_statuses = vec![StatusUpdate {
+            id: StatusId(5),
+            author: "You".to_owned(),
+            caption: "GPUI vocabulary, one rung at a time".to_owned(),
+            posted_at: at(3, 16, 0),
+            seen: true,
+            author_muted: false,
+            own: true,
+        }];
 
         let channels = vec![
             Channel {
@@ -682,6 +735,7 @@ impl DemoModel {
             chats,
             messages,
             statuses,
+            own_statuses,
             channels,
             communities,
             calls,
@@ -698,19 +752,23 @@ impl DemoModel {
     /// Builds a model from port snapshot rows. The shell renders
     /// from this shape whichever backend stands behind the port,
     /// so a live snapshot and the demo dataset share one render
-    /// contract. Selection, filter, search and drafts start
-    /// empty: those are shell-local state the shell stamps in
-    /// after taking the snapshot, never backend data.
+    /// contract. Per-chat drafts ride along as port data, so a
+    /// snapshot's chat list paints the native draft preview
+    /// without the shell stamping anything in. Selection,
+    /// filter and search start empty: those stay shell-local
+    /// state the shell stamps in after taking the snapshot.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         chats: Vec<Chat>,
         messages: Vec<Message>,
         statuses: Vec<StatusUpdate>,
+        own_statuses: Vec<StatusUpdate>,
         channels: Vec<Channel>,
         communities: Vec<Community>,
         calls: Vec<Call>,
         settings: Settings,
+        drafts: BTreeMap<ChatId, String>,
         now_minutes: i64,
     ) -> Self {
         let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
@@ -718,6 +776,7 @@ impl DemoModel {
             chats,
             messages,
             statuses,
+            own_statuses,
             channels,
             communities,
             calls,
@@ -725,7 +784,7 @@ impl DemoModel {
             selected_chat: None,
             search_query: String::new(),
             filter: ChatFilter::All,
-            drafts: BTreeMap::new(),
+            drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
             now_minutes,
             next_message_id,
         }
@@ -992,6 +1051,26 @@ impl DemoModel {
         self.drafts.get(&chat_id).map_or("", String::as_str)
     }
 
+    /// Every standing per-chat draft, keyed by chat. The
+    /// map only ever holds real text: an empty draft is
+    /// removed, never stored.
+    #[must_use]
+    pub fn drafts(&self) -> &BTreeMap<ChatId, String> {
+        &self.drafts
+    }
+
+    /// The draft text a chat row previews in place of the
+    /// last-message snippet, the native draft row: the
+    /// accent "Draft: " prefix is the surface's, this is
+    /// the text after it. `None` when no draft stands or
+    /// the draft is blank, the egui row-state rule, so a
+    /// whitespace-only composer never replaces a preview.
+    #[must_use]
+    pub fn draft_preview(&self, chat_id: ChatId) -> Option<&str> {
+        let draft = self.draft(chat_id);
+        (!draft.trim().is_empty()).then_some(draft)
+    }
+
     /// Stores a composer draft per chat; an empty draft is removed so the
     /// map only ever holds real text.
     pub fn set_draft(&mut self, chat_id: ChatId, draft: &str) {
@@ -1073,10 +1152,40 @@ impl DemoModel {
         Some(id)
     }
 
-    pub fn toggle_starred(&mut self, id: MessageId) -> bool {
+    /// One message by id, whichever chat it lives in.
+    #[must_use]
+    pub fn message(&self, id: MessageId) -> Option<&Message> {
+        self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// Stars or unstars a message, the write the port's
+    /// star vocabulary carries. Returns `false` for an
+    /// unknown id and leaves state untouched.
+    pub fn set_starred(&mut self, id: MessageId, starred: bool) -> bool {
         match self.messages.iter_mut().find(|m| m.id == id) {
             Some(message) => {
-                message.starred = !message.starred;
+                message.starred = starred;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn toggle_starred(&mut self, id: MessageId) -> bool {
+        match self.message(id) {
+            Some(message) => self.set_starred(id, !message.starred),
+            None => false,
+        }
+    }
+
+    /// Sets my reaction on a message, or clears it with
+    /// `None`, the write the port's reaction vocabulary
+    /// carries (the wire `React` command's empty emoji).
+    /// Returns `false` for an unknown id.
+    pub fn set_reaction(&mut self, id: MessageId, reaction: Option<char>) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.reaction = reaction;
                 true
             }
             None => false,
@@ -1085,11 +1194,10 @@ impl DemoModel {
 
     /// Sets a reaction, or clears it when the same one is chosen again.
     pub fn toggle_reaction(&mut self, id: MessageId, reaction: char) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.message(id) {
             Some(message) => {
-                message.reaction =
-                    if message.reaction == Some(reaction) { None } else { Some(reaction) };
-                true
+                let next = if message.reaction == Some(reaction) { None } else { Some(reaction) };
+                self.set_reaction(id, next)
             }
             None => false,
         }
@@ -1125,6 +1233,16 @@ impl DemoModel {
                 .then_with(|| a.id.cmp(&b.id))
         });
         statuses
+    }
+
+    /// This account's own status updates, newest first,
+    /// apart from the feed: the native My status surface
+    /// reads these, the feed never contains them.
+    #[must_use]
+    pub fn own_statuses(&self) -> Vec<&StatusUpdate> {
+        let mut own: Vec<&StatusUpdate> = self.own_statuses.iter().collect();
+        own.sort_by(|a, b| b.posted_at.cmp(&a.posted_at).then_with(|| a.id.cmp(&b.id)));
+        own
     }
 
     #[must_use]
@@ -1274,6 +1392,21 @@ mod tests {
         // Sinta by activity. Dimas is archived and hidden.
         assert_eq!(visible_ids(&model), vec![1, 2, 8, 3, 4, 5, 7]);
         assert_eq!(model.archived_count(), 1);
+    }
+
+    #[test]
+    fn channel_and_broadcast_are_their_own_kinds() {
+        let channel = Chat::new(20, "Updates", ChatKind::Channel, "", 0);
+        let broadcast = Chat::new(21, "Family list", ChatKind::Broadcast, "", 0);
+        assert!(channel.is_channel() && !channel.is_group() && !channel.is_broadcast());
+        assert!(broadcast.is_broadcast() && !broadcast.is_group() && !broadcast.is_channel());
+        // The Groups chip is groups only, the native set:
+        // neither a channel nor a broadcast list joins it,
+        // and both still ride the All list.
+        assert!(!ChatFilter::Groups.matches(&channel));
+        assert!(!ChatFilter::Groups.matches(&broadcast));
+        assert!(ChatFilter::All.matches(&channel));
+        assert!(ChatFilter::All.matches(&broadcast));
     }
 
     #[test]

@@ -532,6 +532,8 @@ impl RowData {
         };
         let ticks =
             last.filter(|message| message.is_outgoing()).map(|message| match message.status {
+                // The native clock while the send is pending.
+                MessageStatus::Sending => (Icon::Schedule, false),
                 MessageStatus::Sent => (Icon::Done, false),
                 MessageStatus::Delivered => (Icon::DoneAll, false),
                 MessageStatus::Read => (Icon::DoneAll, true),

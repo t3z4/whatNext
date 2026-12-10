@@ -26,8 +26,10 @@
 //! | port type | real counterpart |
 //! |---|---|
 //! | [`Chat`] | `LiveChat` / core `Chat` (JID becomes [`ChatId`], title, unread, pinned, muted, archived, favorite carry over) |
-//! | [`Message`] | `LiveMessage` / core `Message` (`MessageStatus` is core `Delivery` without `Sending`) |
-//! | [`StatusUpdate`] | `LiveStatus` |
+//! | [`Message`] | `LiveMessage` / core `Message` (`MessageStatus` is core `Delivery` whole, `Sending` rung included) |
+//! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
+//! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
+//! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
@@ -49,11 +51,15 @@
 //! frame by the shell. The shell renders from
 //! [`BackendPort::snapshot`], one owned [`DemoModel`] assembled
 //! from the port reads, so demo and live data paint through the
-//! exact same surface code; shell-local state the port has no
-//! vocabulary for (filter, search, drafts, star and reaction
-//! toggles) is stamped onto the snapshot by the shell and never
-//! pretends to be backend data.
+//! exact same surface code. Drafts, star and reaction writes,
+//! own statuses, channel and broadcast chat kinds, and the
+//! sending delivery rung are port vocabulary, so no shell-local
+//! override stands in for them; only shell-local state the port
+//! still has no vocabulary for (filter, search, selection) is
+//! stamped onto the snapshot by the shell and never pretends
+//! to be backend data.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::{
@@ -132,12 +138,32 @@ pub enum BackendEvent {
     MessageSent { chat_id: ChatId, message_id: MessageId },
     /// A message was deleted from a chat.
     MessageDeleted { chat_id: ChatId, message_id: MessageId },
+    /// A message's star changed, by this shell's write or
+    /// confirmed back from the wire (`StarChanged`, or a
+    /// `StarFailed` rollback to the confirmed value).
+    MessageStarChanged { chat_id: ChatId, message_id: MessageId, starred: bool },
+    /// My reaction on a message changed, by this shell's
+    /// write or confirmed back from the wire
+    /// (`ReactionUpdate`, or a `ReactionFailed` rollback).
+    /// `None` is the cleared reaction.
+    MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
     /// A status update was marked seen.
     StatusSeen(StatusId),
+    /// An own status update landed or changed, apart
+    /// from the feed: the My status row repaints from
+    /// this, the feed never carries it.
+    OwnStatusChanged(StatusUpdate),
+    /// An own status update was deleted or revoked.
+    OwnStatusDeleted(StatusId),
     /// A channel's unread or mute state changed.
     ChannelUpdated(Channel),
     /// A community's unread state changed.
     CommunityUpdated(Community),
+    /// A chat's composer draft changed; an empty draft is
+    /// the cleared state (sent, or emptied by hand). The
+    /// chat list repaints its native draft preview from
+    /// this, the conversation its composer text.
+    DraftChanged { chat_id: ChatId, draft: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
 }
@@ -197,13 +223,76 @@ pub trait BackendPort {
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
 
+    /// The standing composer draft of one chat, empty
+    /// when none stands. Drafts are port state, parked
+    /// per chat the way the egui composer parks them:
+    /// switching chats never loses typed text, and the
+    /// chat list previews a standing draft in place of
+    /// the last-message snippet. The default refuses;
+    /// both shipped backends implement the vocabulary.
+    fn draft(&self, _chat_id: ChatId) -> BackendResult<String> {
+        Err(BackendError::Unsupported("drafts"))
+    }
+
+    /// Every standing draft, keyed by chat, for snapshot
+    /// assembly. Empty drafts are never stored.
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        BTreeMap::new()
+    }
+
+    /// Parks a composer draft for a chat; an empty draft
+    /// clears it. Setting the standing value is a no-op.
+    /// Sending a message to the chat clears its draft.
+    fn set_draft(&mut self, _chat_id: ChatId, _draft: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("drafts"))
+    }
+
+    /// Stars or unstars a message. The live adapter sends
+    /// the wire `StarMessage` command exactly as the egui
+    /// app builds it (the group author named, my own and
+    /// direct-chat targets unnamed) and applies the write
+    /// optimistically; a wire `StarFailed` rolls it back
+    /// to the last confirmed value. Setting the standing
+    /// value is a no-op. The default refuses, so a port
+    /// without the vocabulary never pretends the write
+    /// landed; both shipped backends implement it.
+    fn set_message_starred(&mut self, _id: MessageId, _starred: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("star write"))
+    }
+
+    /// Sets or clears (`None`) my reaction on a message.
+    /// The live adapter sends the wire `React` command
+    /// exactly as the egui app builds it (empty emoji
+    /// clears) and applies the write optimistically; a
+    /// wire `ReactionFailed` rolls it back. Setting the
+    /// standing value is a no-op. The default refuses;
+    /// both shipped backends implement it.
+    fn set_message_reaction(
+        &mut self,
+        _id: MessageId,
+        _reaction: Option<char>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("reaction write"))
+    }
+
     /// Global search across every chat, oldest first. A blank query
     /// matches nothing rather than everything.
     fn search_messages(&self, query: &str) -> Vec<SearchHit>;
 
     // -- status, channels, communities, calls ------------------------------
 
+    /// Other people's status updates, the feed. Own
+    /// updates are never in here.
     fn statuses(&self) -> Vec<StatusUpdate>;
+
+    /// This account's own status updates, newest first,
+    /// apart from the feed (the native My status row).
+    /// The default is empty; both shipped backends carry
+    /// the real list.
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        Vec::new()
+    }
+
     fn unseen_status_count(&self) -> usize;
     fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()>;
 
@@ -342,10 +431,12 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         chats,
         messages,
         statuses,
+        backend.own_statuses(),
         channels,
         communities,
         calls,
         backend.settings(),
+        backend.drafts(),
         now,
     )
 }
@@ -542,7 +633,11 @@ impl BackendPort for DemoBackend {
         if body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
+        let had_draft = !self.model.draft(chat_id).is_empty();
         let id = self.model.send_message_to(chat_id, body).ok_or(BackendError::EmptyMessage)?;
+        if had_draft {
+            self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
+        }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -567,6 +662,51 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.starred == starred {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_starred(id, starred);
+        self.events.push(BackendEvent::MessageStarChanged { chat_id, message_id: id, starred });
+        Ok(())
+    }
+
+    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<char>) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.reaction == reaction {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_reaction(id, reaction);
+        self.events.push(BackendEvent::MessageReactionChanged {
+            chat_id,
+            message_id: id,
+            reaction,
+        });
+        Ok(())
+    }
+
+    fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
+        self.require_chat(chat_id)?;
+        Ok(self.model.draft(chat_id).to_owned())
+    }
+
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        self.model.drafts().clone()
+    }
+
+    fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        if self.model.draft(chat_id) == draft {
+            return Ok(());
+        }
+        self.model.set_draft(chat_id, draft);
+        self.events.push(BackendEvent::DraftChanged { chat_id, draft: draft.to_owned() });
+        Ok(())
+    }
+
     fn search_messages(&self, query: &str) -> Vec<SearchHit> {
         self.model
             .search_messages(query)
@@ -584,6 +724,10 @@ impl BackendPort for DemoBackend {
 
     fn statuses(&self) -> Vec<StatusUpdate> {
         self.model.statuses().into_iter().cloned().collect()
+    }
+
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        self.model.own_statuses().into_iter().cloned().collect()
     }
 
     fn unseen_status_count(&self) -> usize {
@@ -854,6 +998,93 @@ mod tests {
     }
 
     #[test]
+    fn star_and_reaction_writes_mutate_and_emit() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 1 starts unstarred with no reaction.
+        backend.set_message_starred(MessageId(1), true).unwrap();
+        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![
+                BackendEvent::MessageStarChanged {
+                    chat_id: ChatId(1),
+                    message_id: MessageId(1),
+                    starred: true,
+                },
+                BackendEvent::MessageReactionChanged {
+                    chat_id: ChatId(1),
+                    message_id: MessageId(1),
+                    reaction: Some('\u{1f44d}'),
+                },
+            ]
+        );
+        let message = &backend.messages(ChatId(1)).unwrap()[0];
+        assert!(message.starred);
+        assert_eq!(message.reaction, Some('\u{1f44d}'));
+        // Same values again: no mutation, no event.
+        backend.set_message_starred(MessageId(1), true).unwrap();
+        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        assert!(backend.drain_events().is_empty());
+        // Clearing the reaction and unstar round-trip.
+        backend.set_message_reaction(MessageId(1), None).unwrap();
+        backend.set_message_starred(MessageId(1), false).unwrap();
+        let message = &backend.messages(ChatId(1)).unwrap()[0];
+        assert!(!message.starred);
+        assert_eq!(message.reaction, None);
+        assert_eq!(
+            backend.set_message_starred(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert_eq!(
+            backend.set_message_reaction(MessageId(99), None),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+    }
+
+    #[test]
+    fn drafts_park_per_chat_and_preview_in_the_snapshot() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
+        backend.set_draft(ChatId(1), "half typed").unwrap();
+        backend.set_draft(ChatId(3), "other chat").unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![
+                BackendEvent::DraftChanged { chat_id: ChatId(1), draft: "half typed".to_owned() },
+                BackendEvent::DraftChanged { chat_id: ChatId(3), draft: "other chat".to_owned() },
+            ]
+        );
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "half typed");
+        // Same value again: no event.
+        backend.set_draft(ChatId(1), "half typed").unwrap();
+        assert!(backend.drain_events().is_empty());
+        // The snapshot carries drafts as port data, and the
+        // row preview reads the standing text.
+        let snapshot = backend.snapshot();
+        assert_eq!(snapshot.draft_preview(ChatId(1)), Some("half typed"));
+        assert_eq!(snapshot.drafts().len(), 2);
+        // Sending clears only that chat's draft.
+        backend.send_message(ChatId(1), "half typed, finished").unwrap();
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
+        assert_eq!(backend.draft(ChatId(3)).unwrap(), "other chat");
+        assert!(backend
+            .drain_events()
+            .contains(&BackendEvent::DraftChanged { chat_id: ChatId(1), draft: String::new() }));
+        // Empty clears, unknown chats refuse, blank never previews.
+        backend.set_draft(ChatId(3), "").unwrap();
+        assert!(backend.drafts().is_empty());
+        backend.set_draft(ChatId(3), "   ").unwrap();
+        assert_eq!(backend.snapshot().draft_preview(ChatId(3)), None);
+        assert_eq!(backend.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+        assert_eq!(
+            backend.set_draft(ChatId(99), "ghost"),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+    }
+
+    #[test]
     fn search_hits_carry_chat_context() {
         let backend = DemoBackend::demo();
         let hits = backend.search_messages("studio");
@@ -930,6 +1161,24 @@ mod tests {
         assert!(events.contains(&BackendEvent::StatusSeen(StatusId(1))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::ChannelUpdated(_))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::CommunityUpdated(_))));
+    }
+
+    #[test]
+    fn own_statuses_stand_apart_from_the_feed() {
+        let backend = DemoBackend::demo();
+        let feed = backend.statuses();
+        assert_eq!(feed.len(), 4);
+        assert!(feed.iter().all(|status| !status.own));
+        let own = backend.own_statuses();
+        assert_eq!(own.len(), 1);
+        assert!(own[0].own);
+        assert_eq!(own[0].author, "You");
+        // Own updates never inflate the unseen badge.
+        assert_eq!(backend.unseen_status_count(), 2);
+        let snapshot = backend.snapshot();
+        assert_eq!(snapshot.statuses().len(), 4);
+        assert_eq!(snapshot.own_statuses().len(), 1);
+        assert_eq!(snapshot.own_statuses()[0].id, own[0].id);
     }
 
     #[test]

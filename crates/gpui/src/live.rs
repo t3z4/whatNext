@@ -48,12 +48,20 @@
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
+//! * Star and reaction writes send the wire `StarMessage`
+//!   and `React` commands exactly as the egui app builds
+//!   them (group author named, own and direct targets
+//!   unnamed, empty emoji clears), apply optimistically,
+//!   and roll back on `StarFailed` / `ReactionFailed`.
+//!   Drafts park per chat in the adapter cache, own
+//!   statuses file apart from the feed, channel and
+//!   broadcast roster rows keep their wire kind, and a
+//!   pending send echo reads `Sending` until confirmed.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references
 //!   other than a photo's, poll and event payloads beyond a text label,
-//!   channel and broadcast chat kinds (the model has only direct
-//!   and group), the sending delivery rung, and every settings
-//!   field that is local app preference rather than account state.
+//!   and every settings field that is local app preference
+//!   rather than account state.
 //!
 //! Reads are `&self` snapshots, so they cannot drain the event
 //! channel. The shell calls [`LiveBackend::poll`] (or
@@ -440,7 +448,27 @@ pub struct LiveBackend {
     chats: BTreeMap<String, ChatEntry>,
     messages: BTreeMap<(String, String), Message>,
     message_meta: BTreeMap<(String, String), MessageMeta>,
+    /// Pre-write star values awaiting wire settlement,
+    /// the egui `pending_stars` rule: a `StarChanged`
+    /// confirms and clears the entry, a `StarFailed`
+    /// restores the snapshot. An unsettled earlier write
+    /// keeps its older snapshot.
+    pending_stars: BTreeMap<(String, String), bool>,
+    /// The reaction counterpart of `pending_stars`.
+    pending_reactions: BTreeMap<(String, String), Option<char>>,
+    /// Parked composer drafts by chat JID, the egui
+    /// `chat_drafts` map. Drafts are local app state with
+    /// no wire command; they live in the adapter cache so
+    /// the port, not the shell, owns them, and a snapshot
+    /// paints the native draft preview from the same map
+    /// the composer writes through.
+    drafts: BTreeMap<String, String>,
     statuses: BTreeMap<String, StatusEntry>,
+    /// Own status updates by wire id, apart from the
+    /// feed map above: a `from_me` wire status files
+    /// here, never in the feed, and never counts toward
+    /// the unseen badge.
+    own_statuses: BTreeMap<String, StatusEntry>,
     muted_status_authors: HashSet<String>,
     channels: BTreeMap<String, ChannelEntry>,
     communities: BTreeMap<String, Community>,
@@ -472,7 +500,11 @@ impl LiveBackend {
             chats: BTreeMap::new(),
             messages: BTreeMap::new(),
             message_meta: BTreeMap::new(),
+            pending_stars: BTreeMap::new(),
+            pending_reactions: BTreeMap::new(),
+            drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
+            own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             channels: BTreeMap::new(),
             communities: BTreeMap::new(),
@@ -615,6 +647,7 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatDeleted { chat_jid } => {
+                self.drafts.remove(&chat_jid);
                 self.chats.remove(&chat_jid);
                 self.messages.retain(|(chat, _), _| chat != &chat_jid);
                 self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
@@ -632,7 +665,7 @@ impl LiveBackend {
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
                 let id = self.ids().message(&chat_jid, &message_id);
                 if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
-                    if message.status == MessageStatus::Failed {
+                    if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
                         message.status = MessageStatus::Sent;
                     }
                 }
@@ -650,14 +683,76 @@ impl LiveBackend {
                 self.apply_receipt(&chat_jid, &message_ids, kind);
             }
             WireEvent::ReactionUpdate { chat_jid, message_id, emoji, .. } => {
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
-                    message.reaction = emoji.chars().next();
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_reactions.remove(&key);
+                let reaction = emoji.chars().next();
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.reaction != reaction {
+                        message.reaction = reaction;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageReactionChanged {
+                            chat_id,
+                            message_id: port_id,
+                            reaction,
+                        });
+                    }
                 }
             }
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
-                    message.starred = starred;
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_stars.remove(&key);
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.starred != starred {
+                        message.starred = starred;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageStarChanged {
+                            chat_id,
+                            message_id: port_id,
+                            starred,
+                        });
+                    }
                 }
+            }
+            WireEvent::StarFailed { chat_jid, message_id, message } => {
+                // The write never reached the server: roll
+                // the optimistic star back to the last
+                // confirmed value, the egui settlement rule.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(confirmed) = self.pending_stars.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.starred != confirmed {
+                            cached.starred = confirmed;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageStarChanged {
+                                chat_id,
+                                message_id: port_id,
+                                starred: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message);
+            }
+            WireEvent::ReactionFailed { chat_jid, message_id, message } => {
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(confirmed) = self.pending_reactions.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.reaction != confirmed {
+                            cached.reaction = confirmed;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageReactionChanged {
+                                chat_id,
+                                message_id: port_id,
+                                reaction: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message);
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
@@ -728,6 +823,10 @@ impl LiveBackend {
             WireEvent::StatusReceived { status } => self.upsert_status(*status),
             WireEvent::StatusDeleted { message_id } => {
                 self.statuses.remove(&message_id);
+                if self.own_statuses.remove(&message_id).is_some() {
+                    let id = self.ids().status(&message_id);
+                    self.pending.push(PortEvent::OwnStatusDeleted(id));
+                }
             }
             WireEvent::StatusMuteChanged { author_jid, muted } => {
                 if muted {
@@ -1048,9 +1147,10 @@ impl LiveBackend {
     }
 
     fn upsert_chat(&mut self, live: LiveChat) {
-        // Broadcast lists and the status address are not chat
-        // rows, matching the egui roster filter.
-        if live.jid == STATUS_BROADCAST_JID || live.kind == LiveChatKind::Broadcast {
+        // The status address is never a chat row. A
+        // broadcast list is one, under its own kind, the
+        // native roster shape.
+        if live.jid == STATUS_BROADCAST_JID {
             return;
         }
         let id = self.ids().chat(&live.jid);
@@ -1071,13 +1171,15 @@ impl LiveBackend {
             chat: Chat {
                 id,
                 name: if live.title.is_empty() { live.jid.clone() } else { live.title },
-                // The port model has only direct and group; a
-                // channel roster row reads as direct here and
-                // its channel facts live in the channels cache.
-                kind: if live.kind == LiveChatKind::Group {
-                    ChatKind::Group
-                } else {
-                    ChatKind::Direct
+                // The wire kind whole: channel and
+                // broadcast rows keep their own kind, and
+                // a channel's facts also live in the
+                // channels cache.
+                kind: match live.kind {
+                    LiveChatKind::Dm => ChatKind::Direct,
+                    LiveChatKind::Group => ChatKind::Group,
+                    LiveChatKind::Channel => ChatKind::Channel,
+                    LiveChatKind::Broadcast => ChatKind::Broadcast,
                 },
                 subtitle: String::new(),
                 about,
@@ -1126,7 +1228,18 @@ impl LiveBackend {
                 chat: Chat {
                     id: chat_id,
                     name: live.chat_jid.clone(),
-                    kind: ChatKind::Direct,
+                    // No roster row yet: the kind reads off
+                    // the address server alone, the one
+                    // fact the JID itself states.
+                    kind: if live.chat_jid.ends_with("@g.us") {
+                        ChatKind::Group
+                    } else if live.chat_jid.ends_with("@newsletter") {
+                        ChatKind::Channel
+                    } else if live.chat_jid.ends_with("@broadcast") {
+                        ChatKind::Broadcast
+                    } else {
+                        ChatKind::Direct
+                    },
                     subtitle: String::new(),
                     about: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
@@ -1254,28 +1367,40 @@ impl LiveBackend {
     }
 
     fn upsert_status(&mut self, live: LiveStatus) {
-        // Own statuses belong to the My status surface, which
-        // the port does not model; the snapshot list is other
+        // Own statuses file apart from the feed, under
+        // the My status surface; the feed list stays other
         // people's updates, like the demo data.
-        if live.from_me {
-            return;
-        }
         let id = self.ids().status(&live.id);
-        let seen = self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
+        let seen =
+            live.from_me || self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
         let (kind, body) = status_kind_and_body(&live);
         let _ = kind;
         let entry = StatusEntry {
             status: StatusUpdate {
                 id,
-                author: live.author_name.unwrap_or_else(|| live.author_jid.clone()),
+                author: if live.from_me {
+                    // The wire names no author for an own
+                    // status (`author_name` is `None` by
+                    // contract); the row is this account.
+                    "You".to_owned()
+                } else {
+                    live.author_name.unwrap_or_else(|| live.author_jid.clone())
+                },
                 caption: body,
                 posted_at: minutes(live.timestamp),
                 seen,
-                author_muted: self.muted_status_authors.contains(&live.author_jid),
+                author_muted: !live.from_me && self.muted_status_authors.contains(&live.author_jid),
+                own: live.from_me,
             },
             author_jid: live.author_jid,
         };
-        self.statuses.insert(live.id, entry);
+        if live.from_me {
+            let snapshot = entry.status.clone();
+            self.own_statuses.insert(live.id, entry);
+            self.pending.push(PortEvent::OwnStatusChanged(snapshot));
+        } else {
+            self.statuses.insert(live.id, entry);
+        }
     }
 
     fn upsert_channel(&mut self, live: LiveChannel) {
@@ -1416,26 +1541,24 @@ impl LiveBackend {
 }
 
 fn status_rank(status: MessageStatus) -> u8 {
+    // Core `Delivery::rank`: sending and failed share
+    // the floor, receipts only move a message forward.
     match status {
-        MessageStatus::Failed => 0,
+        MessageStatus::Sending | MessageStatus::Failed => 0,
         MessageStatus::Sent => 1,
         MessageStatus::Delivered => 2,
         MessageStatus::Read => 3,
     }
 }
 
-/// Wire delivery to port status. The model has no sending rung
-/// (core `Delivery` does), so a pending echo reads as sent until
-/// its failure or receipt lands; `None` means the wire stated no
-/// delivery, which for an outgoing message is the sent state and
-/// for an incoming one the delivered state, matching the demo
-/// model's incoming convention.
+/// Wire delivery to port status. `None` means the wire
+/// stated no delivery, which for an outgoing message is
+/// the sent state and for an incoming one the delivered
+/// state, matching the demo model's incoming convention.
 fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageStatus {
     // Through core's Delivery, the presentation vocabulary the
-    // egui app renders, so the two apps agree on every rung.
-    // The one loss is at the last step: the port model has no
-    // sending rung, so a pending echo reads as sent until its
-    // failure or receipt lands.
+    // egui app renders, so the two apps agree on every rung,
+    // the sending rung included.
     let delivery = match delivery {
         Some(DeliveryState::Sending) => core::model::Delivery::Sending,
         Some(DeliveryState::Failed) => core::model::Delivery::Failed,
@@ -1446,7 +1569,8 @@ fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageSta
         None => core::model::Delivery::Delivered,
     };
     match delivery {
-        core::model::Delivery::Sending | core::model::Delivery::Sent => MessageStatus::Sent,
+        core::model::Delivery::Sending => MessageStatus::Sending,
+        core::model::Delivery::Sent => MessageStatus::Sent,
         core::model::Delivery::Failed => MessageStatus::Failed,
         core::model::Delivery::Delivered => MessageStatus::Delivered,
         core::model::Delivery::Read => MessageStatus::Read,
@@ -1557,6 +1681,33 @@ impl LiveBackend {
         let jid = self.chat_jid(id)?;
         self.send(WireCommand::ChatAction { chat_jid: jid.clone(), action })?;
         Ok(jid)
+    }
+
+    /// The wire key and target facts one message write
+    /// names, built the egui way: a group target authored
+    /// by someone else names its author (the library
+    /// builds the target key's participant from it and
+    /// refuses without one), my own messages and direct
+    /// chats name none.
+    fn message_target(
+        &self,
+        id: MessageId,
+    ) -> BackendResult<((String, String), Option<String>, bool)> {
+        let key = self
+            .ids()
+            .message_wire
+            .get(&id)
+            .cloned()
+            .filter(|key| self.messages.contains_key(key))
+            .ok_or(BackendError::UnknownMessage(id))?;
+        let meta = self.message_meta.get(&key);
+        let from_me = meta.is_some_and(|meta| meta.from_me);
+        let sender_jid = if !from_me && key.0.ends_with("@g.us") {
+            meta.and_then(|meta| meta.sender_jid.clone())
+        } else {
+            None
+        };
+        Ok((key, sender_jid, from_me))
     }
 
     fn push_chat_upsert(&mut self, jid: &str) {
@@ -1768,7 +1919,10 @@ impl BackendPort for LiveBackend {
             kind: MessageKind::Text,
             body: body.to_owned(),
             sent_at: minutes(now),
-            status: MessageStatus::Sent,
+            // The pending echo: sending until the wire
+            // `MessageSent` or a receipt confirms it, the
+            // native clock rung.
+            status: MessageStatus::Sending,
             starred: false,
             reply_to: None,
             reaction: None,
@@ -1789,6 +1943,9 @@ impl BackendPort for LiveBackend {
             },
         );
         self.messages.insert(key, message);
+        if self.drafts.remove(&jid).is_some() {
+            self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
+        }
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
             entry.chat.unread_count = 0;
@@ -1823,6 +1980,83 @@ impl BackendPort for LiveBackend {
         let chat_id = self.ids().chat(&chat_jid);
         self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(&chat_jid);
+        Ok(())
+    }
+
+    fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].starred == starred {
+            return Ok(());
+        }
+        self.send(WireCommand::StarMessage {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            star: starred,
+        })?;
+        // Optimistic, with the pre-write value held until
+        // the wire settles it (see `pending_stars`).
+        let previous = self.messages[&key].starred;
+        self.pending_stars.entry(key.clone()).or_insert(previous);
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.starred = starred;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageStarChanged { chat_id, message_id: id, starred });
+        Ok(())
+    }
+
+    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<char>) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].reaction == reaction {
+            return Ok(());
+        }
+        self.send(WireCommand::React {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            emoji: reaction.map_or_else(String::new, |emoji| emoji.to_string()),
+        })?;
+        let previous = self.messages[&key].reaction;
+        self.pending_reactions.entry(key.clone()).or_insert(previous);
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.reaction = reaction;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageReactionChanged { chat_id, message_id: id, reaction });
+        Ok(())
+    }
+
+    fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
+        let jid = self.chat_jid(chat_id)?;
+        Ok(self.drafts.get(&jid).cloned().unwrap_or_default())
+    }
+
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        self.drafts
+            .iter()
+            .filter_map(|(jid, draft)| {
+                self.ids().chats.get(jid).map(|chat_id| (*chat_id, draft.clone()))
+            })
+            .collect()
+    }
+
+    fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if self.drafts.get(&jid).map_or("", String::as_str) == draft {
+            return Ok(());
+        }
+        if draft.is_empty() {
+            self.drafts.remove(&jid);
+        } else {
+            self.drafts.insert(jid, draft.to_owned());
+        }
+        self.pending.push(PortEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
 
@@ -1907,6 +2141,13 @@ impl BackendPort for LiveBackend {
                 .then_with(|| a.id.cmp(&b.id))
         });
         statuses
+    }
+
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        let mut own: Vec<StatusUpdate> =
+            self.own_statuses.values().map(|entry| entry.status.clone()).collect();
+        own.sort_by(|a, b| b.posted_at.cmp(&a.posted_at).then_with(|| a.id.cmp(&b.id)));
+        own
     }
 
     fn unseen_status_count(&self) -> usize {
@@ -2573,6 +2814,154 @@ mod tests {
     }
 
     #[test]
+    fn star_and_reaction_writes_send_exact_wire_commands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+
+        live.set_message_starred(message_id, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::StarMessage { chat_jid, message_id, sender_jid, from_me, star }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m1");
+                // Direct chat: no participant named, the egui rule.
+                assert_eq!(sender_jid, None);
+                assert!(!from_me);
+                assert!(star);
+            }
+            other => panic!("expected StarMessage, got {other:?}"),
+        }
+        assert!(live.messages(chat_id).unwrap()[0].starred);
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageStarChanged { chat_id, message_id, starred: true }]
+        );
+        // Same value again: no command, no event.
+        live.set_message_starred(message_id, true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(live.drain_events().is_empty());
+
+        live.set_message_reaction(message_id, Some('\u{2764}')).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::React { chat_jid, message_id, sender_jid, from_me, emoji }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m1");
+                assert_eq!(sender_jid, None);
+                assert!(!from_me);
+                assert_eq!(emoji, "\u{2764}");
+            }
+            other => panic!("expected React, got {other:?}"),
+        }
+        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, Some('\u{2764}'));
+        live.drain_events();
+
+        // A failed reaction rolls back to the confirmed
+        // value (none) and surfaces the wire's words.
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "reaction refused".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, None);
+        assert_eq!(live.last_error(), Some("reaction refused"));
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageReactionChanged { chat_id, message_id, reaction: None }]
+        );
+
+        // Clearing sends the empty emoji, the wire's removal.
+        live.set_message_reaction(message_id, Some('\u{1f44d}')).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::React { .. })));
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: DM.to_owned(),
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        live.set_message_reaction(message_id, None).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::React { emoji, .. }) => assert_eq!(emoji, ""),
+            other => panic!("expected React clear, got {other:?}"),
+        }
+        assert_eq!(
+            live.set_message_starred(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn group_star_and_reaction_name_the_author() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let mut group_message = LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Sarah Miller".to_owned()),
+            "group note",
+            1_700_000_300,
+            false,
+        );
+        group_message.sender_jid = Some(DM.to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(group_message));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.drain_events();
+
+        live.set_message_starred(message_id, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::StarMessage { chat_jid, sender_jid, from_me, star, .. }) => {
+                assert_eq!(chat_jid, GROUP);
+                assert_eq!(sender_jid.as_deref(), Some(DM));
+                assert!(!from_me);
+                assert!(star);
+            }
+            other => panic!("expected group StarMessage, got {other:?}"),
+        }
+        // A failed star rolls back to unstarred.
+        live.apply_wire_event(WireEvent::StarFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "g1".to_owned(),
+            message: "star refused".to_owned(),
+        });
+        assert!(!live.messages(chat_id).unwrap()[0].starred);
+        assert_eq!(live.last_error(), Some("star refused"));
+    }
+
+    #[test]
+    fn drafts_park_in_the_adapter_without_wire_commands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        assert_eq!(live.draft(chat_id).unwrap(), "");
+        live.set_draft(chat_id, "typed but unsent").unwrap();
+        // Drafts are local state: nothing leaves on the wire.
+        assert!(cmd_rx.try_recv().is_err());
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::DraftChanged { chat_id, draft: "typed but unsent".to_owned() }]
+        );
+        assert_eq!(live.draft(chat_id).unwrap(), "typed but unsent");
+        // The snapshot paints the native draft preview.
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.draft_preview(chat_id), Some("typed but unsent"));
+        // Same value again: no event.
+        live.set_draft(chat_id, "typed but unsent").unwrap();
+        assert!(live.drain_events().is_empty());
+        // Sending clears the parked draft.
+        live.send_message(chat_id, "typed but unsent").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
+        assert_eq!(live.draft(chat_id).unwrap(), "");
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::DraftChanged { chat_id, draft: String::new() }));
+        assert_eq!(live.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+        assert_eq!(live.set_draft(ChatId(99), "ghost"), Err(BackendError::UnknownChat(ChatId(99))));
+    }
+
+    #[test]
     fn chat_mutations_send_exact_wire_commands() {
         let (mut live, cmd_rx, chat_id) = seeded();
 
@@ -2698,6 +3087,82 @@ mod tests {
     }
 
     #[test]
+    fn channel_and_broadcast_kinds_map_whole() {
+        let (mut live, _cmd_rx) = manual();
+        let mut channel =
+            live_chat(CHANNEL, "whatNext Updates", LiveChatKind::Channel, 1_700_000_300);
+        channel.unread = 3;
+        live.apply_wire_event(WireEvent::ChatUpsert(channel));
+        let mut broadcast = live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_400,
+        );
+        broadcast.unread = 1;
+        live.apply_wire_event(WireEvent::ChatUpsert(broadcast));
+        // The status address is never a chat row.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            STATUS_BROADCAST_JID,
+            "Status",
+            LiveChatKind::Broadcast,
+            1_700_000_500,
+        )));
+
+        let chats = live.chats(ChatFilter::All, "");
+        assert_eq!(chats.len(), 2);
+        let kinds: Vec<ChatKind> = chats.iter().map(|chat| chat.kind).collect();
+        assert!(kinds.contains(&ChatKind::Channel));
+        assert!(kinds.contains(&ChatKind::Broadcast));
+        // Neither joins the Groups chip.
+        assert!(live.chats(ChatFilter::Groups, "").is_empty());
+        // The rail badge excludes the channel (its own
+        // badge counts it) and keeps the broadcast list.
+        assert_eq!(live.unread_badge_count(), 1);
+    }
+
+    #[test]
+    fn sending_rung_holds_until_the_wire_confirms() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A wire echo still in flight reads Sending, the
+        // core Delivery rung, never a premature Sent.
+        let mut pending = LiveMessage::text("pending", DM, None, "in flight", 1_700_000_400, true);
+        pending.delivery = Some(DeliveryState::Sending);
+        live.apply_wire_event(WireEvent::MessageUpsert(pending));
+        let status_of = |live: &LiveBackend, body: &str| {
+            live.messages(chat_id)
+                .unwrap()
+                .into_iter()
+                .find(|message| message.body == body)
+                .unwrap()
+                .status
+        };
+        assert_eq!(status_of(&live, "in flight"), MessageStatus::Sending);
+        // The sent receipt moves it one rung forward.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["pending".to_owned()],
+            kind: ReceiptKind::Sent,
+            at: 1_700_000_500,
+            actor: None,
+        });
+        assert_eq!(status_of(&live, "in flight"), MessageStatus::Sent);
+
+        // A port send echoes as Sending until MessageSent.
+        let id = live.send_message(chat_id, "echo").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
+        assert_eq!(status_of(&live, "echo"), MessageStatus::Sending);
+        let wire_id = live.ids().message_wire[&id].1.clone();
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: wire_id,
+            echo_id: None,
+            link_preview: None,
+        });
+        assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
     fn status_channel_community_and_call_mapping() {
         let (mut live, cmd_rx) = manual();
         live.apply_wire_event(WireEvent::StatusReceived {
@@ -2721,7 +3186,7 @@ mod tests {
                 video_height: None,
             }),
         });
-        // Own status stays out of the snapshot list.
+        // Own status stays out of the feed list.
         live.apply_wire_event(WireEvent::StatusReceived {
             status: Box::new(LiveStatus {
                 id: "mine".to_owned(),
@@ -2851,6 +3316,56 @@ mod tests {
         assert_eq!(calls[1].kind, CallKind::Video);
         assert_eq!(calls[1].duration_seconds, Some(754));
         assert_eq!(live.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn own_status_files_apart_from_the_feed() {
+        let (mut live, cmd_rx) = manual();
+        let own_status = |id: &str, body: &str, timestamp: i64| WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: id.to_owned(),
+                author_jid: "10000000000@s.whatsapp.net".to_owned(),
+                author_name: None,
+                body: body.to_owned(),
+                timestamp,
+                from_me: true,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        };
+        live.apply_wire_event(own_status("mine1", "first", 1_700_000_300));
+        live.apply_wire_event(own_status("mine2", "second", 1_700_000_400));
+
+        assert!(live.statuses().is_empty());
+        assert_eq!(live.unseen_status_count(), 0);
+        let own = live.own_statuses();
+        assert_eq!(own.len(), 2);
+        // Newest first, flagged own, authored by this account.
+        assert_eq!(own[0].caption, "second");
+        assert!(own.iter().all(|status| status.own && status.author == "You"));
+        assert!(live
+            .drain_events()
+            .iter()
+            .all(|event| matches!(event, PortEvent::OwnStatusChanged(_))));
+        // The snapshot carries own statuses beside the feed.
+        assert_eq!(live.snapshot().own_statuses().len(), 2);
+        assert!(live.snapshot().statuses().is_empty());
+        // Marking an own status seen is not a feed receipt.
+        assert_eq!(live.mark_status_seen(own[0].id), Err(BackendError::UnknownStatus(own[0].id)));
+        assert!(cmd_rx.try_recv().is_err());
+        // Deleting an own status removes only it, with its event.
+        live.apply_wire_event(WireEvent::StatusDeleted { message_id: "mine2".to_owned() });
+        assert_eq!(live.own_statuses().len(), 1);
+        assert_eq!(live.drain_events(), vec![PortEvent::OwnStatusDeleted(own[0].id)]);
     }
 
     #[test]
