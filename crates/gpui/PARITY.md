@@ -2389,3 +2389,57 @@ Main and staging are never touched. PR #624 stays draft.
   linked account (no QR scan in this batch), the
   microphone, speaker and camera devices, and
   GPU-window compositing.
+
+- Batch 19 status wire lane (10 Dec 2026, branch
+  `feat/gpui-status19-wire`, base `48375ff`): the
+  status reply, viewers sheet and reaction tallies
+  became real over new port vocabulary
+  (`reply_to_status`, and `StatusUpdate.viewers`
+  carrying `StatusViewer` address and view time),
+  grounded in the egui viewer and its receipt rule.
+  A reply dispatches `SendText` to the author's
+  direct chat quoting the status under the broadcast
+  (`QuotedRef.remote_jid`, excerpt capped at 200
+  chars), files the `Sending` echo in that chat under
+  the minted id, and opens the direct chat when the
+  author has no roster row yet; the demo backend
+  lands the same echo locally, creating the chat the
+  same way, and blank, own or unknown replies refuse
+  with the draft kept behind the viewer's failure
+  note. Broadcast receipts now file as status view
+  signals instead of chat receipts: a read receipt
+  names a viewer of an own status (repeat views
+  refresh the time, an older replay never moves it
+  back, delivered and played carry no signal), and a
+  read-self receipt marks the feed status seen so
+  opening it sends no second receipt. Other actors'
+  reactions on the broadcast tally through a
+  per-actor map in actor order (a change replaces, an
+  empty emoji clears, my own heart never enters the
+  tally), and viewers, actors and tally stand across
+  a status redelivery. The viewers sheet resolves
+  names from the roster chat or contact, else the
+  masked identifier, never the raw address; the demo
+  own status carries labelled demo viewers and a
+  tally in the same fields. Still honestly
+  unavailable: status forward, download or save,
+  archive and mentions (the backend contract and the
+  egui viewer carry no such command or surface, so
+  nothing was invented), a staged video's poster and
+  probed duration, and video playback on the viewer
+  stage (the poster paints). Gate on the lane box
+  (folk-upstash-status19, thorough-manatee-18731,
+  created for this lane, cloned at `48375ff`, patch
+  gzip sha256 verified on transfer, fontconfig, xkb,
+  dbus, cmake and clang dev packages installed on the
+  box): fmt clean, clippy `--all-targets -D warnings`
+  clean with and without `headless-shots`, 510 tests
+  passed in both configurations (1 ignored capture
+  with the feature), one of them a new live wire test
+  for the quoted reply, viewers and tallies beside
+  the extended demo status test, every changed file
+  sha256 identical local and box after formatting.
+  Still UNVERIFIED: every new live wire path against
+  a real linked account (no QR scan in this lane),
+  the reply pill and viewers sheet in a real GPU
+  window, and GPU-window compositing.
