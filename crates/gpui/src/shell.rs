@@ -4324,6 +4324,9 @@ impl Shell {
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
                 .cursor_pointer()
+                .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
+                    disc.border_2().border_color(colors.accent.gpui())
+                })
                 .child(initial)
                 .on_click(cx.listener(|shell, _event, _window, cx| {
                     shell.account_open = !shell.account_open;
@@ -4400,6 +4403,7 @@ impl Shell {
             .map(|(index, item)| {
                 let active = self.destination == item.destination;
                 let badge = self.badge(item.destination);
+                let focused = self.focus_stop.as_deref() == Some(item.id);
                 a11y::tab(bottom_label(item, self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id)
                     .apply(div().id(item.id))
@@ -4421,6 +4425,9 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
+                            .when(focused, |pill| {
+                                pill.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .text_color(
                                 if active {
                                     colors.nav_selected_glyph
@@ -5206,6 +5213,9 @@ impl Shell {
         let mut registry = FocusRegistry::new();
         for entry in focus_entries(
             self.destination,
+            self.platform.mode,
+            self.mobile_page,
+            self.open_chat.is_some(),
             self.locale,
             self.dialog.is_some(),
             self.menu.is_some(),
@@ -5487,8 +5497,6 @@ fn scheme_of(theme: crate::model::Theme) -> Scheme {
     }
 }
 
-/// The nav stop id for a destination, when the rail paints
-/// one. Connect stands whole-window and has no rail stop.
 /// The two-pane list panel width the shell paints: the native
 /// fixed 440 pt, never the platform share growth past it (a
 /// 1920 pt window keeps a 440 pt list, like the native client;
@@ -5519,6 +5527,8 @@ fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
     }
 }
 
+/// The nav stop id for a destination, when the rail paints
+/// one. Connect stands whole-window and has no rail stop.
 fn nav_id(destination: Destination) -> Option<&'static str> {
     match destination {
         Destination::Surface(Surface::Settings) => Some("nav-settings"),
@@ -5527,13 +5537,20 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
     }
 }
 
-/// Focus stops for one frame, in registry order: rail
-/// destinations, the standing panel, conversation and
-/// composer, the drawer, then the open overlay. A dialog
-/// stop traps traversal inside the registry itself.
+/// Focus stops for one frame, in registry order, scoped to
+/// what the layout actually paints: the rail (or the portrait
+/// bottom bar, never both), the standing panel, the
+/// conversation and composer only while a chat stands open on
+/// screen, the drawer, then the open overlay. A dialog stop
+/// traps traversal inside the registry itself. Stops for
+/// surfaces the frame does not paint would let Tab walk
+/// invisible controls, so they are not registered at all.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    chat_open: bool,
     locale: Locale,
     dialog_open: bool,
     menu_open: bool,
@@ -5542,25 +5559,55 @@ fn focus_entries(
     account_open: bool,
     drawer_open: bool,
 ) -> Vec<FocusEntry> {
-    let mut entries: Vec<FocusEntry> = NAV_ITEMS
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            FocusEntry::new(item.id, item.label(locale), FocusGroup::Rail, index as i32)
-        })
-        .collect();
-    entries.push(FocusEntry::new(
-        "nav-settings",
-        i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
-        FocusGroup::Rail,
-        NAV_ITEMS.len() as i32,
-    ));
-    entries.push(FocusEntry::new(
-        "nav-profile",
-        i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
-        FocusGroup::Rail,
-        NAV_ITEMS.len() as i32 + 1,
-    ));
+    let mut entries: Vec<FocusEntry> = Vec::new();
+    let connect = destination == Destination::Connect;
+    if !connect
+        && mode == LayoutMode::Portrait
+        && mobile_page == MobilePage::Panel
+        && !drawer_open
+    {
+        // The bottom bar replaces the rail on the panel page
+        // (it leaves while a conversation or the drawer
+        // stands): its five tabs are the navigation stops, in
+        // painted order.
+        let mut order = 0;
+        for item in NAV_ITEMS.iter().filter(|item| item.bottom_bar) {
+            entries.push(FocusEntry::new(
+                item.id,
+                bottom_label(*item, locale),
+                FocusGroup::Rail,
+                order,
+            ));
+            order += 1;
+        }
+        entries.push(FocusEntry::new(
+            "bottom-settings",
+            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
+            FocusGroup::Rail,
+            order,
+        ));
+    } else if !connect {
+        for (index, item) in NAV_ITEMS.iter().enumerate() {
+            entries.push(FocusEntry::new(
+                item.id,
+                item.label(locale),
+                FocusGroup::Rail,
+                index as i32,
+            ));
+        }
+        entries.push(FocusEntry::new(
+            "nav-settings",
+            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
+            FocusGroup::Rail,
+            NAV_ITEMS.len() as i32,
+        ));
+        entries.push(FocusEntry::new(
+            "nav-profile",
+            i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
+            FocusGroup::Rail,
+            NAV_ITEMS.len() as i32 + 1,
+        ));
+    }
     let (panel_id, panel_label, panel_group) = match destination {
         Destination::Chats => ("chat-list", "Chats", FocusGroup::ChatList),
         Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
@@ -5581,10 +5628,27 @@ fn focus_entries(
         Destination::Surface(_) => ("surface-panel", "Panel", FocusGroup::ChatList),
         Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
     };
-    entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
-    entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
-    entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
-    if drawer_open {
+    // Single-pane pages take turns: the panel stop stands only
+    // on the panel page, and a full-screen drawer replaces
+    // both pages. Two-pane paints panel and conversation side
+    // by side, except Status, whose right side is the share
+    // placeholder with no conversation or composer.
+    let drawer_full_screen = drawer_open && mode.is_single_pane() && chat_open;
+    let panel_painted =
+        connect || (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel);
+    if panel_painted && !drawer_full_screen {
+        entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
+    }
+    let conversation_painted = chat_open
+        && !connect
+        && destination != Destination::Surface(Surface::Status)
+        && !drawer_full_screen
+        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation);
+    if conversation_painted {
+        entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
+        entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
+    }
+    if drawer_open && chat_open && !connect {
         entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
     }
     if menu_open {
@@ -5759,7 +5823,19 @@ mod tests {
     fn focus_registry_traps_on_dialog_and_walks_the_rail() {
         let mut registry = FocusRegistry::new();
         for entry in
-            focus_entries(Destination::Chats, Locale::En, false, false, false, false, false, false)
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
         {
             registry.register(entry).expect("valid focus entry");
         }
@@ -5767,7 +5843,19 @@ mod tests {
         assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-status"));
         let mut trapped = FocusRegistry::new();
         for entry in
-            focus_entries(Destination::Chats, Locale::En, true, false, false, false, false, false)
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                Locale::En,
+                true,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
         {
             trapped.register(entry).expect("valid focus entry");
         }
@@ -5788,7 +5876,19 @@ mod tests {
             (Destination::NewChat, "new-chat-panel"),
         ] {
             let entries =
-                focus_entries(destination, Locale::En, false, false, false, false, false, false);
+                focus_entries(
+                    destination,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    true,
+                    Locale::En,
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                );
             assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
     }
@@ -5816,6 +5916,78 @@ mod tests {
         assert_eq!(conversation_zone_width(480.0, LayoutMode::SinglePane), 416.0);
         assert_eq!(conversation_zone_width(405.0, LayoutMode::Portrait), 405.0);
         assert_eq!(conversation_zone_width(f32::NAN, LayoutMode::TwoPane), 0.0);
+    }
+
+    #[test]
+    fn focus_stops_match_the_painted_layout() {
+        let ids = |entries: Vec<FocusEntry>| {
+            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+        };
+        // Portrait: bottom-bar tabs, no rail stops, and no
+        // conversation stops while the panel page stands.
+        let portrait = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::Portrait,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert_eq!(
+            portrait,
+            ["nav-chats", "nav-status", "nav-communities", "nav-calls", "bottom-settings", "chat-list"]
+        );
+        // No chat open: no conversation or composer stop.
+        let idle = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            false,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert!(!idle.iter().any(|id| id == "conversation" || id == "composer"));
+        // Connect stands whole-window: only its own stop.
+        let connect = ids(focus_entries(
+            Destination::Connect,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ));
+        assert_eq!(connect, ["connect-screen"]);
+        // A full-screen drawer replaces both single-pane pages.
+        let drawer = ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::SinglePane,
+            MobilePage::Conversation,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ));
+        assert!(drawer.iter().any(|id| id == "info-drawer"));
+        assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
     }
 
     #[test]
