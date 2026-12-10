@@ -147,7 +147,7 @@ pub(crate) struct MediaState {
     /// it is the presentation timestamp of the frame on screen
     /// or the playback clock's target, never a simulated
     /// estimate.
-    pub(crate) video_player: Option<crate::video::VideoPlayer>,
+    pub(crate) video_player: Option<video::VideoPlayer>,
     /// The view-once video whose real content (its own
     /// thumbnail or a decoded frame) was actually presented
     /// during the current viewing. Closing the viewer spends

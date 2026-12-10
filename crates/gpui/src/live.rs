@@ -211,7 +211,7 @@ use crate::model::{
     ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
     Label, MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy,
     Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
-    StatusUpdate, StatusViewer, MAX_PINNED_CHATS,
+    StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -1898,6 +1898,7 @@ impl LiveBackend {
                     media_bytes: None,
                     thumbnail: None,
                     media_fetch: StatusMediaFetch::Ready,
+                    video_source: None,
                     reactions: Vec::new(),
                     viewers: Vec::new(),
                     posted_at: minutes(now_unix_seconds()),
@@ -1933,6 +1934,10 @@ impl LiveBackend {
                 self.upsert_status(*status);
                 if let Some(entry) = self.own_statuses.get_mut(&wire_id) {
                     if entry.status.media_bytes.is_none() {
+                        if matches!(entry.status.kind, StatusKind::Video { .. }) {
+                            entry.status.video_source =
+                                local_bytes.clone().map(StatusVideoSource::Bytes);
+                        }
                         entry.status.media_bytes = local_bytes;
                         entry.status.media_fetch = StatusMediaFetch::Ready;
                     }
@@ -3193,14 +3198,28 @@ impl LiveBackend {
                     self.apply_photo_bytes(&chat_jid, &message_id, bytes);
                 }
             }
-            WireEvent::VideoReady { chat_jid, message_id, .. }
-            | WireEvent::VideoBytes { chat_jid, message_id, .. }
+            WireEvent::VideoReady { chat_jid, message_id, path }
                 if chat_jid == STATUS_BROADCAST_JID =>
             {
-                // The video bytes stand in the cache; the
-                // poster keeps painting the stage, and the
-                // fetch state settles ready.
-                self.settle_status_media_fetch(&message_id, StatusMediaFetch::Ready);
+                // The fetched cache file is the player's
+                // source; the poster paints until its first
+                // frame presents.
+                self.apply_status_video_source(
+                    &message_id,
+                    StatusVideoSource::File(std::path::PathBuf::from(path)),
+                );
+            }
+            WireEvent::VideoBytes { chat_jid, message_id, bytes }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                if bytes.is_empty() {
+                    self.settle_status_media_fetch(&message_id, StatusMediaFetch::Failed);
+                } else {
+                    self.apply_status_video_source(
+                        &message_id,
+                        StatusVideoSource::Bytes(std::sync::Arc::from(bytes.as_slice())),
+                    );
+                }
             }
             WireEvent::VideoFetchFailed { chat_jid, message_id, .. }
                 if chat_jid == STATUS_BROADCAST_JID =>
@@ -4127,6 +4146,7 @@ impl LiveBackend {
         // copy) and a failed fetch's standing, so the
         // viewer never loses pixels it already holds.
         let kept_bytes = previous.and_then(|entry| entry.status.media_bytes.clone());
+        let kept_video_source = previous.and_then(|entry| entry.status.video_source.clone());
         let kept_fetch = previous.map(|entry| entry.status.media_fetch);
         // Viewers and the per-actor reaction map are
         // session facts no redelivery carries: they stand
@@ -4164,6 +4184,7 @@ impl LiveBackend {
         .filter(|bytes| !bytes.is_empty())
         .map(|bytes| -> PhotoBytes { std::sync::Arc::from(bytes) });
         let media_fetch = if kept_bytes.is_some()
+            || kept_video_source.is_some()
             || matches!(
                 kind,
                 StatusKind::Text { .. } | StatusKind::Voice { .. } | StatusKind::Other(_)
@@ -4193,6 +4214,7 @@ impl LiveBackend {
                 media_bytes: kept_bytes,
                 thumbnail,
                 media_fetch,
+                video_source: kept_video_source,
                 reactions: kept_tally.unwrap_or_else(|| live.reactions.clone()),
                 viewers: kept_viewers,
                 posted_at: minutes(live.timestamp),
@@ -4246,6 +4268,19 @@ impl LiveBackend {
         let entry = self.statuses.get_mut(wire_id).or_else(|| self.own_statuses.get_mut(wire_id));
         if let Some(entry) = entry {
             entry.status.media_bytes = Some(std::sync::Arc::from(bytes.as_slice()));
+            entry.status.media_fetch = StatusMediaFetch::Ready;
+            let snapshot = entry.status.clone();
+            self.pending.push(PortEvent::StatusChanged(snapshot));
+        }
+    }
+
+    /// One status video's fetched source onto its update:
+    /// the shell's player opens it, and the fetch settles
+    /// ready on the same landing.
+    fn apply_status_video_source(&mut self, wire_id: &str, source: StatusVideoSource) {
+        let entry = self.statuses.get_mut(wire_id).or_else(|| self.own_statuses.get_mut(wire_id));
+        if let Some(entry) = entry {
+            entry.status.video_source = Some(source);
             entry.status.media_fetch = StatusMediaFetch::Ready;
             let snapshot = entry.status.clone();
             self.pending.push(PortEvent::StatusChanged(snapshot));

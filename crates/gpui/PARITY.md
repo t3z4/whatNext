@@ -3577,3 +3577,67 @@ Main and staging are never touched. PR #624 stays draft.
   state instead of painting a QR slot no payload
   will fill, and relinking starts from a fresh
   launch.
+
+- Batch 23 video lane (branch
+  `refactor/gpui-video23-shared`, base `5174e18`): the
+  received-video stack leaves the egui app for the
+  shared `crates/video` (MP4 demuxer, OpenH264 decode,
+  AAC decode, worker player, typed `VideoError` with
+  shells owning the wording; the egui viewer maps each
+  variant onto the same locale lines as before, and
+  the player fixtures move with the crate). GPUI status
+  video playback stands on it: the live adapter routes
+  the broadcast `VideoReady` cache file and
+  `VideoBytes` memory bytes onto the status update as
+  its video source (an empty byte answer settles the
+  fetch failed, a redelivery keeps a landed source),
+  the shell starts the shared player when the shown
+  item's source lands and drops it on step-away or
+  close, and the stage presents decoded frames
+  (RGBA swapped to the BGRA `RenderImage` carries,
+  rebuilt only when the presented timestamp changes)
+  over the poster with the egui transport bar rule for
+  rule: 40pt black-alpha bar at the stage foot, play
+  or pause, the 4pt seek track with accent fill and
+  knob answering press and drag, the position and
+  duration clock, and mute only while a sound track
+  actually plays. The player starts paused on its
+  first frame, the viewer's pause reasons (hold, menu,
+  viewers sheet, reply focus, delete confirm, forward
+  picker) freeze and release it, a typed failure
+  states its line over the poster instead of a dead
+  transport, and a sound track that cannot play
+  states its note above the bar. The transport
+  fullscreen control is not carried: the GPUI shell
+  has no window fullscreen wiring yet, so none is
+  faked. Conversation video does not ride this lane:
+  the GPUI model carries no video message kind or
+  per-message fetch source (a video message still
+  files as an image poster), so that seam is not the
+  status seam and stays open. Gate on the lane box
+  (folk-upstash-video23, pretty-vulture-64942, created
+  for this lane, cloned from the pushed branch, dev
+  packages installed with sudo): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app, app
+  and video, and for gpui-app with `headless-shots`;
+  video 20 tests passed, gpui-app 553 passed in both
+  configurations (548 before, 5 new; 1 ignored capture
+  with the feature, 2 ignored doc tests), app 1695
+  passed with 5 ignored and one failure in
+  `session_starts_empty_after_logout`, a session
+  isolation test this lane does not touch, which
+  passed on isolated rerun on the same box and head,
+  so the failure stands as a flake, not a lane
+  regression.
+  Still UNVERIFIED: status video playback against a
+  real linked account (no QR scan in this batch; the
+  frame presentation, transport gestures and audio
+  sync are proven only by the shared player's own
+  tests and the stage's unit tests, never on a GPU
+  window), atlas growth across a long video (gpui-ce
+  0.2.2 exposes no image eviction call, so each
+  presented frame mints a new `RenderImage`; whether
+  the atlas reclaims old tiles under pressure is
+  unmeasured), conversation and view-once video
+  playback, the transport fullscreen control, and
+  GPU-window compositing.

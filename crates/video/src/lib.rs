@@ -8,7 +8,7 @@
 //! reads the first `avc1` video track's sample tables, and hands
 //! out access units in decode order with presentation
 //! timestamps. Anything outside that shape (a different codec, a
-//! malformed table) is an error in user words, never a guess.
+//! malformed table) is a typed error, never a guess.
 //!
 //! The same walk reads the first sound track. An AAC track is
 //! decoded with the Symphonia AAC decoder (a route verified the
@@ -54,11 +54,139 @@ mod audio_pull;
 
 use audio_pull::{audio_pull, lock_audio, AudioPlayState};
 
+/// Why a video or its sound track cannot play, as a typed
+/// value. Shells map each variant onto their own localized
+/// wording; [`std::fmt::Display`] carries the English
+/// sentence for shells without a catalog entry yet, so the
+/// failure is never silent and never invented per call site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoError {
+    /// The bytes are not a playable MP4 video.
+    NotPlayable,
+    /// The file carries no video track.
+    NoTrack,
+    /// The video track uses a codec this build cannot play.
+    CodecUnsupported {
+        /// The sample entry name, as the file states it.
+        name: String,
+    },
+    /// The H.264 decoder could not start.
+    DecoderStartFailed,
+    /// No frame of the stream could be decoded.
+    DecodeFailed,
+    /// The sound track could not be decoded.
+    AudioDecodeFailed,
+    /// The sound track is beyond the decoded-in-full cap.
+    AudioTooLong,
+    /// The sound track's own tables could not be read.
+    AudioReadFailed,
+    /// The downloaded video file could not be read.
+    FileReadFailed,
+    /// The sound track uses a codec this build cannot play.
+    AudioCodecUnsupported {
+        /// The codec, named for the viewer.
+        codec: AudioCodecName,
+    },
+    /// The audio output thread could not start.
+    PlaybackStartFailed {
+        /// The operating system's reason.
+        error: String,
+    },
+    /// The audio output stopped before it opened.
+    PlaybackStopped,
+    /// No audio output device exists.
+    NoAudioOutput,
+    /// The audio output device could not be configured.
+    AudioOutputUnavailable {
+        /// The device's reason.
+        error: String,
+    },
+    /// The audio output uses an unsupported sample format.
+    AudioFormatUnsupported {
+        /// The sample format, as the device names it.
+        format: String,
+    },
+    /// The audio output stream could not start.
+    AudioOutputStartFailed {
+        /// The device's reason.
+        error: String,
+    },
+    /// The audio output stream could not open.
+    AudioOutputOpenFailed {
+        /// The device's reason.
+        error: String,
+    },
+}
+
+/// A sound codec this build cannot play, named for the
+/// viewer. The MPEG-4 object type stays a value so shells
+/// can localize the name around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudioCodecName {
+    /// A plain codec name (`MP3`, a sample entry fourcc).
+    Named(String),
+    /// An MPEG-4 audio object type inside an `mp4a` entry.
+    Mpeg4AudioType(u8),
+}
+
+impl std::fmt::Display for AudioCodecName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Named(name) => f.write_str(name),
+            Self::Mpeg4AudioType(kind) => write!(f, "MPEG-4 audio (type 0x{kind:02X})"),
+        }
+    }
+}
+
+impl std::fmt::Display for VideoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotPlayable => f.write_str("That file is not a playable video."),
+            Self::NoTrack => f.write_str("That video has no video track to play."),
+            Self::CodecUnsupported { name } => {
+                write!(f, "This video uses the {name} codec, which whatNext cannot play yet.")
+            }
+            Self::DecoderStartFailed => {
+                f.write_str("The video decoder could not start on this device.")
+            }
+            Self::DecodeFailed => f.write_str("That video could not be decoded."),
+            Self::AudioDecodeFailed => {
+                f.write_str("This video's audio track could not be decoded.")
+            }
+            Self::AudioTooLong => f.write_str("This video's audio track is too long to play."),
+            Self::AudioReadFailed => f.write_str("This video's audio track could not be read."),
+            Self::FileReadFailed => f.write_str("That video's downloaded file could not be read."),
+            Self::AudioCodecUnsupported { codec } => {
+                write!(f, "This video uses {codec} audio, which whatNext cannot play yet.")
+            }
+            Self::PlaybackStartFailed { error } => {
+                write!(f, "Could not start playback: {error}")
+            }
+            Self::PlaybackStopped => f.write_str("Playback stopped before it started."),
+            Self::NoAudioOutput => f.write_str("No audio output device found."),
+            Self::AudioOutputUnavailable { error } => {
+                write!(f, "Audio output unavailable: {error}")
+            }
+            Self::AudioFormatUnsupported { format } => {
+                write!(f, "The audio output format {format} is not supported.")
+            }
+            Self::AudioOutputStartFailed { error } => {
+                write!(f, "Could not start the audio output: {error}")
+            }
+            Self::AudioOutputOpenFailed { error } => {
+                write!(f, "Could not open the audio output: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for VideoError {}
+
 // Demuxer
 
 /// Presentation facts about a demuxed video.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct VideoInfo {
+pub struct VideoInfo {
     pub width: u32,
     pub height: u32,
     pub duration_secs: f64,
@@ -67,7 +195,7 @@ pub(crate) struct VideoInfo {
 /// One H.264 access unit (one video sample) in decode order,
 /// still in AVCC form (length-prefixed NAL units).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AccessUnit {
+pub struct AccessUnit {
     /// Presentation timestamp in seconds.
     pub pts: f64,
     pub keyframe: bool,
@@ -76,7 +204,7 @@ pub(crate) struct AccessUnit {
 
 /// A demuxed MP4 video track, ready for the decoder.
 #[derive(Debug, Clone)]
-pub(crate) struct DemuxedVideo {
+pub struct DemuxedVideo {
     pub info: VideoInfo,
     /// Access units in decode order.
     pub units: Vec<AccessUnit>,
@@ -90,20 +218,20 @@ pub(crate) struct DemuxedVideo {
 
 /// What the demuxer found for a file's sound track.
 #[derive(Debug, Clone)]
-pub(crate) enum AudioTrack {
+pub enum AudioTrack {
     /// An AAC track, ready for the decoder.
     Aac(DemuxedAudio),
     /// A sound track in a codec this build cannot play. The
-    /// name is user-facing: the viewer states it instead of
+    /// name is viewer-facing: the viewer states it instead of
     /// playing the video in unexplained silence.
-    Unsupported { codec: String },
+    Unsupported { codec: AudioCodecName },
     /// A sound track whose own tables could not be read.
     Unreadable,
 }
 
 /// A demuxed AAC sound track.
 #[derive(Debug, Clone)]
-pub(crate) struct DemuxedAudio {
+pub struct DemuxedAudio {
     pub sample_rate: u32,
     /// Source channel count (1 or 2 in anything WhatsApp sends).
     pub channels: u16,
@@ -126,7 +254,7 @@ pub(crate) struct DemuxedAudio {
 
 /// One encoded audio sample, with its presentation time.
 #[derive(Debug, Clone)]
-pub(crate) struct AudioSample {
+pub struct AudioSample {
     /// Presentation timestamp in seconds.
     pub pts: f64,
     pub data: Vec<u8>,
@@ -397,14 +525,14 @@ fn parse_avcc(avcc: &[u8]) -> Option<(Vec<u8>, Vec<u8>, usize)> {
 /// to an [`AudioTrack`] marker the player reports honestly.
 ///
 /// # Errors
-/// A user-facing sentence when the bytes are not an MP4 with an
+/// A typed failure when the bytes are not an MP4 with an
 /// H.264 video track this demuxer understands.
-pub(crate) fn demux(data: &[u8]) -> Result<DemuxedVideo, String> {
-    let not_video = || crate::i18n::t("video.not_playable");
+pub fn demux(data: &[u8]) -> Result<DemuxedVideo, VideoError> {
+    let not_video = || VideoError::NotPlayable;
     let moov = find_child(data, fourcc("moov")).ok_or_else(not_video)?;
     let movie_timescale = mvhd_timescale(moov);
     let mut video: Option<DemuxedVideo> = None;
-    let mut video_error: Option<Option<String>> = None;
+    let mut video_error: Option<Option<VideoError>> = None;
     let mut audio: Option<AudioTrack> = None;
     for trak in children(moov, fourcc("trak")) {
         let Some(mdia) = find_child(trak, fourcc("mdia")) else { continue };
@@ -428,7 +556,7 @@ pub(crate) fn demux(data: &[u8]) -> Result<DemuxedVideo, String> {
     }
     match video_error {
         Some(e) => Err(e.unwrap_or_else(not_video)),
-        None => Err(crate::i18n::t("video.no_track")),
+        None => Err(VideoError::NoTrack),
     }
 }
 
@@ -499,8 +627,8 @@ fn layout_samples(data: &[u8], stbl: &[u8]) -> Option<(Vec<u32>, Vec<LaidSample>
 }
 
 /// Demuxes one video track. The error is `None` for "malformed"
-/// and `Some` for a message worth showing verbatim.
-fn demux_track(data: &[u8], mdia: &[u8]) -> Result<DemuxedVideo, Option<String>> {
+/// and `Some` for a failure worth showing as itself.
+fn demux_track(data: &[u8], mdia: &[u8]) -> Result<DemuxedVideo, Option<VideoError>> {
     let mdhd = find_child(mdia, fourcc("mdhd")).ok_or(None)?;
     let (timescale, track_duration) = mdhd_timing(mdhd).ok_or(None)?;
     let minf = find_child(mdia, fourcc("minf")).ok_or(None)?;
@@ -515,7 +643,7 @@ fn demux_track(data: &[u8], mdia: &[u8]) -> Result<DemuxedVideo, Option<String>>
     let entry = box_at(stsd, 8).ok_or(None)?;
     if entry.kind != fourcc("avc1") {
         let name = String::from_utf8_lossy(&entry.kind.to_be_bytes()).into_owned();
-        return Err(Some(crate::i18n::tf("video.codec_unsupported", "name", &name)));
+        return Err(Some(VideoError::CodecUnsupported { name }));
     }
     let entry_payload = &stsd[entry.payload.clone()];
     // VisualSampleEntry: width and height sit at fixed offsets
@@ -752,13 +880,15 @@ fn edit_list_placement(trak: &[u8], movie_timescale: f64) -> (f64, i64, Option<f
 }
 
 /// A user-facing name for a sound codec this build cannot play.
-fn audio_codec_name(entry_kind: u32, object_type: Option<u8>) -> String {
+fn audio_codec_name(entry_kind: u32, object_type: Option<u8>) -> AudioCodecName {
     match object_type {
         // Object types inside an `mp4a` entry.
-        Some(0x69) | Some(0x6B) => "MP3".to_owned(),
-        Some(other) => crate::i18n::tf("video.audio_codec_type", "type", &format!("0x{other:02X}")),
+        Some(0x69) | Some(0x6B) => AudioCodecName::Named("MP3".to_owned()),
+        Some(other) => AudioCodecName::Mpeg4AudioType(other),
         // Any other sample entry is named by its own fourcc.
-        None => String::from_utf8_lossy(&entry_kind.to_be_bytes()).into_owned(),
+        None => {
+            AudioCodecName::Named(String::from_utf8_lossy(&entry_kind.to_be_bytes()).into_owned())
+        }
     }
 }
 
@@ -868,7 +998,7 @@ fn demux_audio_track(data: &[u8], trak: &[u8], mdia: &[u8], movie_timescale: f64
 /// One decoded video frame: RGBA pixels and the presentation
 /// timestamp they belong to.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct DecodedFrame {
+pub struct DecodedFrame {
     pub pts: f64,
     pub width: u32,
     pub height: u32,
@@ -885,7 +1015,7 @@ pub(crate) struct DecodedFrame {
 /// and empirically a stream's final unit) produces no frame:
 /// the session counts it and carries on, and only a stream
 /// that produces nothing at all is a failure.
-pub(crate) struct DecodeSession {
+pub struct DecodeSession {
     decoder: Decoder,
     nal_length_size: usize,
     config_fed: bool,
@@ -905,10 +1035,10 @@ impl DecodeSession {
     /// Opens a session for a demuxed track.
     ///
     /// # Errors
-    /// A user-facing sentence when the decoder cannot start.
-    pub(crate) fn new(demuxed: &DemuxedVideo) -> Result<Self, String> {
+    /// [`VideoError::DecoderStartFailed`] when the decoder cannot start.
+    pub fn new(demuxed: &DemuxedVideo) -> Result<Self, VideoError> {
         let decoder = Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new())
-            .map_err(|_| crate::i18n::t("video.decoder_start_failed"))?;
+            .map_err(|_| VideoError::DecoderStartFailed)?;
         Ok(Self {
             decoder,
             nal_length_size: demuxed.nal_length_size,
@@ -952,7 +1082,7 @@ impl DecodeSession {
     /// no frame and is counted, not fatal: playback of the
     /// remaining units is worth more than the whole video
     /// failing over one bad unit.
-    pub(crate) fn decode_unit(&mut self, unit: &AccessUnit) -> Vec<DecodedFrame> {
+    pub fn decode_unit(&mut self, unit: &AccessUnit) -> Vec<DecodedFrame> {
         let annex = self.annex_b(&unit.avcc);
         self.config_fed = true;
         match self.decoder.decode(&annex) {
@@ -976,10 +1106,10 @@ impl DecodeSession {
     /// end of the stream.
     ///
     /// # Errors
-    /// A user-facing sentence when the stream produced no
+    /// [`VideoError::DecodeFailed`] when the stream produced no
     /// decodable frame at all: that is a video this decoder
     /// cannot play, and saying so beats a silent black tile.
-    pub(crate) fn flush(&mut self) -> Result<Vec<DecodedFrame>, String> {
+    pub fn flush(&mut self) -> Result<Vec<DecodedFrame>, VideoError> {
         let rest = self.decoder.flush_remaining();
         match rest {
             Ok(yuvs) => {
@@ -990,7 +1120,7 @@ impl DecodeSession {
                     out.push(label_frame(pts, yuv));
                 }
                 if !self.decoded_any {
-                    return Err(crate::i18n::t("video.decode_failed"));
+                    return Err(VideoError::DecodeFailed);
                 }
                 Ok(out)
             }
@@ -998,7 +1128,7 @@ impl DecodeSession {
                 if self.decoded_any {
                     Ok(Vec::new())
                 } else {
-                    Err(crate::i18n::t("video.decode_failed"))
+                    Err(VideoError::DecodeFailed)
                 }
             }
         }
@@ -1020,7 +1150,7 @@ fn label_frame(pts: f64, yuv: &openh264::decoder::DecodedYUV) -> DecodedFrame {
 /// A video's sound track, decoded to interleaved PCM and ready
 /// for the output engine.
 #[derive(Debug, Clone)]
-pub(crate) struct DecodedAudio {
+pub struct DecodedAudio {
     pub pcm: Arc<[i16]>,
     /// Channels in `pcm`: 1 or 2 (wider layouts are folded down
     /// while decoding).
@@ -1042,11 +1172,11 @@ enum AudioReport {
     Ready(DecodedAudio),
     /// A sound track in a codec this build cannot play.
     Unsupported {
-        codec: String,
+        codec: AudioCodecName,
     },
-    /// A user-facing sentence: the track exists but its sound
+    /// The track exists but its sound
     /// could not be produced.
-    Failed(String),
+    Failed(VideoError),
 }
 
 /// The channel mask the AAC decoder is opened with. Only mono
@@ -1101,14 +1231,14 @@ fn append_folded(pcm: &mut Vec<i16>, samples: &[i16], src_channels: usize, out_c
 /// presentation start.
 ///
 /// # Errors
-/// A user-facing sentence when nothing decodable comes out or
+/// A typed failure when nothing decodable comes out or
 /// the track is beyond the length cap.
-pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String> {
+pub fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, VideoError> {
     use symphonia_core::audio::SampleBuffer;
     use symphonia_core::codecs::{CodecParameters, Decoder as _, DecoderOptions, CODEC_TYPE_AAC};
     use symphonia_core::formats::Packet;
 
-    let failed = || crate::i18n::t("video.audio_decode_failed");
+    let failed = || VideoError::AudioDecodeFailed;
     let mut params = CodecParameters::new();
     params
         .for_codec(CODEC_TYPE_AAC)
@@ -1142,7 +1272,7 @@ pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String>
         samples_buf.copy_interleaved_ref(decoded);
         append_folded(&mut pcm, samples_buf.samples(), src_channels, target);
         if pcm.len() > max_samples {
-            return Err(crate::i18n::t("video.audio_too_long"));
+            return Err(VideoError::AudioTooLong);
         }
     }
     let channels = out_channels.ok_or_else(failed)?;
@@ -1174,7 +1304,7 @@ pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String>
 /// null sink consumes in real time and emits nothing, so the
 /// engine runs on machines without speakers and in tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AudioSink {
+pub enum AudioSink {
     Device,
     // Constructed by the engine tests and headless runs; a
     // normal build only ever selects the device sink.
@@ -1184,7 +1314,7 @@ pub(crate) enum AudioSink {
 
 /// A video's sound track loaded in the output engine. Dropping
 /// it stops the output thread and the sound with it.
-pub(crate) struct VideoAudioPlayer {
+pub struct VideoAudioPlayer {
     state: Arc<Mutex<AudioPlayState>>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -1197,12 +1327,12 @@ impl VideoAudioPlayer {
     /// engine: with the device sink the output must actually
     /// open before this returns Ok, so a machine with no output
     /// device fails here with the reason.
-    pub(crate) fn start(
+    pub fn start(
         audio: &DecodedAudio,
         at_secs: f64,
         playing: bool,
         sink: AudioSink,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, VideoError> {
         let frames = audio.pcm.len() / usize::from(audio.channels.max(1));
         let pos = (at_secs.max(0.0) * f64::from(audio.sample_rate)).min(frames as f64);
         let state = Arc::new(Mutex::new(AudioPlayState {
@@ -1214,7 +1344,7 @@ impl VideoAudioPlayer {
             muted: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), VideoError>>();
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let rate = audio.sample_rate;
@@ -1227,9 +1357,7 @@ impl VideoAudioPlayer {
                 }
                 AudioSink::Device => run_audio_device(thread_state, thread_stop, rate, ready_tx),
             })
-            .map_err(|e| {
-                crate::i18n::tf("viewer.playback_start_failed", "error", &e.to_string())
-            })?;
+            .map_err(|e| VideoError::PlaybackStartFailed { error: e.to_string() })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { state, stop, thread: Some(thread), sample_rate: rate }),
             Ok(Err(message)) => {
@@ -1240,45 +1368,45 @@ impl VideoAudioPlayer {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err(crate::i18n::t("viewer.playback_stopped"))
+                Err(VideoError::PlaybackStopped)
             }
         }
     }
 
     /// Seconds of the track the output has consumed so far.
-    pub(crate) fn position_secs(&self) -> f64 {
+    pub fn position_secs(&self) -> f64 {
         lock_audio(&self.state).pos / f64::from(self.sample_rate)
     }
 
-    pub(crate) fn is_playing(&self) -> bool {
+    pub fn is_playing(&self) -> bool {
         lock_audio(&self.state).playing
     }
 
     /// True once the output has consumed the whole track.
     #[cfg(test)]
-    pub(crate) fn is_ended(&self) -> bool {
+    pub fn is_ended(&self) -> bool {
         lock_audio(&self.state).ended
     }
 
-    pub(crate) fn play(&self) {
+    pub fn play(&self) {
         let mut state = lock_audio(&self.state);
         if !state.ended {
             state.playing = true;
         }
     }
 
-    pub(crate) fn pause(&self) {
+    pub fn pause(&self) {
         lock_audio(&self.state).playing = false;
     }
 
-    pub(crate) fn set_muted(&self, muted: bool) {
+    pub fn set_muted(&self, muted: bool) {
         lock_audio(&self.state).muted = muted;
     }
 
     /// Moves the playhead to `secs`, keeping the playing or
     /// paused state. Seeking back from the end revives the
     /// track; seeking to the very end finishes it.
-    pub(crate) fn seek(&self, secs: f64) {
+    pub fn seek(&self, secs: f64) {
         let mut state = lock_audio(&self.state);
         let frames = (state.pcm.len() / state.channels.max(1)) as f64;
         state.pos = (secs.max(0.0) * f64::from(self.sample_rate)).clamp(0.0, frames);
@@ -1323,22 +1451,18 @@ fn run_audio_device(
     state: Arc<Mutex<AudioPlayState>>,
     stop: Arc<AtomicBool>,
     rate: u32,
-    ready: std::sync::mpsc::Sender<Result<(), String>>,
+    ready: std::sync::mpsc::Sender<Result<(), VideoError>>,
 ) {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        let _ = ready.send(Err(crate::i18n::t("viewer.no_audio_output")));
+        let _ = ready.send(Err(VideoError::NoAudioOutput));
         return;
     };
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            let _ = ready.send(Err(crate::i18n::tf(
-                "viewer.audio_output_unavailable",
-                "error",
-                &e.to_string(),
-            )));
+            let _ = ready.send(Err(VideoError::AudioOutputUnavailable { error: e.to_string() }));
             return;
         }
     };
@@ -1358,9 +1482,7 @@ fn run_audio_device(
                 ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
             })
         }
-        other => {
-            Err(crate::i18n::tf("viewer.audio_format_unsupported", "format", &format!("{other:?}")))
-        }
+        other => Err(VideoError::AudioFormatUnsupported { format: format!("{other:?}") }),
     };
     let stream = match stream {
         Ok(stream) => stream,
@@ -1370,11 +1492,7 @@ fn run_audio_device(
         }
     };
     if let Err(e) = stream.play() {
-        let _ = ready.send(Err(crate::i18n::tf(
-            "viewer.audio_output_start_failed",
-            "error",
-            &e.to_string(),
-        )));
+        let _ = ready.send(Err(VideoError::AudioOutputStartFailed { error: e.to_string() }));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -1394,7 +1512,7 @@ fn build_audio_output<T>(
     state: Arc<Mutex<AudioPlayState>>,
     rate: u32,
     convert: impl Fn(f32) -> T + Send + 'static,
-) -> Result<cpal::Stream, String>
+) -> Result<cpal::Stream, VideoError>
 where
     T: cpal::SizedSample,
 {
@@ -1416,7 +1534,7 @@ where
             |err| tracing::warn!("video audio output stream error: {err}"),
             None,
         )
-        .map_err(|e| crate::i18n::tf("viewer.audio_output_open_failed", "error", &e.to_string()))
+        .map_err(|e| VideoError::AudioOutputOpenFailed { error: e.to_string() })
 }
 
 // Player
@@ -1425,7 +1543,7 @@ where
 /// file (regular videos) or memory (view-once videos, whose
 /// bytes are never written to disk).
 #[derive(Debug, Clone)]
-pub(crate) enum VideoSource {
+pub enum VideoSource {
     File(PathBuf),
     Bytes(Vec<u8>),
 }
@@ -1451,8 +1569,8 @@ enum WorkerMsg {
     Frame(DecodedFrame),
     /// The stream ended (all frames delivered).
     End,
-    /// Playback cannot proceed; the string is user-facing.
-    Failed(String),
+    /// Playback cannot proceed; the error is typed.
+    Failed(VideoError),
 }
 
 /// A playing (or paused) video: a worker thread decodes ahead
@@ -1461,7 +1579,7 @@ enum WorkerMsg {
 /// always the presentation timestamp of the frame actually on
 /// screen or the clock's target while playing; nothing is
 /// simulated.
-pub(crate) struct VideoPlayer {
+pub struct VideoPlayer {
     /// The app message ID this player is showing, so the viewer
     /// can tell its player apart from a stale one.
     pub key: u64,
@@ -1483,19 +1601,19 @@ pub(crate) struct VideoPlayer {
     stream_done: bool,
     /// Set when the stream is done and the clock has run out.
     pub ended: bool,
-    /// A user-facing failure, when playback cannot proceed.
-    pub failed: Option<String>,
+    /// A typed failure, when playback cannot proceed.
+    pub failed: Option<VideoError>,
     /// The sound track's output engine, once its decode report
     /// has arrived and the output opened.
     audio: Option<VideoAudioPlayer>,
     /// How long after the video's start the sound begins.
     audio_delay: f64,
-    /// A user-facing sentence about the sound track, when the
+    /// A typed note about the sound track, when the
     /// video has one that is not playing (an unplayable codec, a
     /// failed decode, no output device). The viewer shows it
     /// under the transport; sound that plays needs no note, and
     /// a video with no sound track never gets one.
-    pub audio_note: Option<String>,
+    pub audio_note: Option<VideoError>,
     audio_sink: AudioSink,
     /// Transport mute, remembered before the sound track
     /// arrives so toggling early still lands on it.
@@ -1507,14 +1625,14 @@ impl VideoPlayer {
     /// Starts a player for one message's video, paused on its
     /// first frame. Demuxing happens on the worker; failures
     /// arrive through [`VideoPlayer::pump`] as `failed`.
-    pub(crate) fn start(key: u64, source: VideoSource, info: VideoInfo) -> Self {
+    pub fn start(key: u64, source: VideoSource, info: VideoInfo) -> Self {
         Self::start_with_audio_sink(key, source, info, AudioSink::Device)
     }
 
     /// [`VideoPlayer::start`] with the sound output chosen:
     /// production passes the device sink; tests pass the null
     /// sink so the sync behaviour runs without speakers.
-    pub(crate) fn start_with_audio_sink(
+    pub fn start_with_audio_sink(
         key: u64,
         source: VideoSource,
         info: VideoInfo,
@@ -1551,7 +1669,7 @@ impl VideoPlayer {
     /// playhead reached the end even when the final frame
     /// itself is the one the decoder does not produce (see the
     /// module docs).
-    pub(crate) fn position(&self) -> f64 {
+    pub fn position(&self) -> f64 {
         if self.ended {
             self.info.duration_secs
         } else if self.playing {
@@ -1563,21 +1681,21 @@ impl VideoPlayer {
         }
     }
 
-    pub(crate) fn is_playing(&self) -> bool {
+    pub fn is_playing(&self) -> bool {
         self.playing
     }
 
     /// Whether a sound track is actually playing: the transport
     /// only offers mute then, never over a silent track.
-    pub(crate) fn has_audio(&self) -> bool {
+    pub fn has_audio(&self) -> bool {
         self.audio.is_some()
     }
 
-    pub(crate) fn is_muted(&self) -> bool {
+    pub fn is_muted(&self) -> bool {
         self.muted
     }
 
-    pub(crate) fn toggle_mute(&mut self) {
+    pub fn toggle_mute(&mut self) {
         self.muted = !self.muted;
         if let Some(audio) = &self.audio {
             audio.set_muted(self.muted);
@@ -1588,7 +1706,7 @@ impl VideoPlayer {
     /// the frame whose timestamp the clock has reached. Returns
     /// true when the presented frame changed (the caller should
     /// repaint).
-    pub(crate) fn pump(&mut self) -> bool {
+    pub fn pump(&mut self) -> bool {
         let mut changed = false;
         // Drain what the worker has delivered, keeping the
         // queue short so the worker's channel backpressures
@@ -1672,8 +1790,7 @@ impl VideoPlayer {
                 }
             }
             AudioReport::Unsupported { codec } => {
-                self.audio_note =
-                    Some(crate::i18n::tf("video.audio_codec_unsupported", "codec", &codec));
+                self.audio_note = Some(VideoError::AudioCodecUnsupported { codec });
             }
             AudioReport::Failed(message) => self.audio_note = Some(message),
         }
@@ -1682,26 +1799,26 @@ impl VideoPlayer {
     /// The sound track's consumed position in video seconds,
     /// for the sync tests; the viewer reads the video position.
     #[cfg(test)]
-    pub(crate) fn audio_position(&self) -> Option<f64> {
+    pub fn audio_position(&self) -> Option<f64> {
         self.audio.as_ref().map(|a| a.position_secs() + self.audio_delay)
     }
 
     /// Whether the sound track's output engine exists and is
     /// consuming. Exposed for the sync tests.
     #[cfg(test)]
-    pub(crate) fn audio_playing(&self) -> bool {
+    pub fn audio_playing(&self) -> bool {
         self.audio.as_ref().is_some_and(|a| a.is_playing())
     }
 
     /// Whether the sound track's output has consumed the whole
     /// track. Exposed for the sync tests.
     #[cfg(test)]
-    pub(crate) fn audio_ended(&self) -> bool {
+    pub fn audio_ended(&self) -> bool {
         self.audio.as_ref().is_some_and(|a| a.is_ended())
     }
 
     /// Starts or resumes playback from the current position.
-    pub(crate) fn play(&mut self) {
+    pub fn play(&mut self) {
         if self.ended {
             self.seek(0.0);
         }
@@ -1717,7 +1834,7 @@ impl VideoPlayer {
     }
 
     /// Pauses playback, freezing on the presented frame.
-    pub(crate) fn pause(&mut self) {
+    pub fn pause(&mut self) {
         self.anchor_pts = self.position();
         self.anchor_at = Instant::now();
         self.playing = false;
@@ -1726,7 +1843,7 @@ impl VideoPlayer {
         }
     }
 
-    pub(crate) fn toggle(&mut self) {
+    pub fn toggle(&mut self) {
         if self.playing {
             self.pause();
         } else {
@@ -1738,7 +1855,7 @@ impl VideoPlayer {
     /// decoding at the nearest preceding keyframe and drops the
     /// frames before the target, so the next presented frame is
     /// the first one at or after the target.
-    pub(crate) fn seek(&mut self, target: f64) {
+    pub fn seek(&mut self, target: f64) {
         let target = target.clamp(0.0, self.info.duration_secs);
         if let Ok(mut slot) = self.control.seek.lock() {
             *slot = Some(target);
@@ -1810,7 +1927,7 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
         VideoSource::File(path) => match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(_) => {
-                let _ = tx.send(WorkerMsg::Failed(crate::i18n::t("video.file_read_failed")));
+                let _ = tx.send(WorkerMsg::Failed(VideoError::FileReadFailed));
                 return;
             }
         },
@@ -1838,9 +1955,7 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
         Some(AudioTrack::Unsupported { codec }) => {
             Some(AudioReport::Unsupported { codec: codec.clone() })
         }
-        Some(AudioTrack::Unreadable) => {
-            Some(AudioReport::Failed(crate::i18n::t("video.audio_read_failed")))
-        }
+        Some(AudioTrack::Unreadable) => Some(AudioReport::Failed(VideoError::AudioReadFailed)),
         None => None,
     };
     if let Some(report) = audio_report {
@@ -1885,7 +2000,10 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
 
 /// A fresh decode session positioned at the last keyframe at
 /// or before `target`, for a seek restart.
-fn restart_for_seek(demuxed: &DemuxedVideo, target: f64) -> Result<(DecodeSession, usize), String> {
+fn restart_for_seek(
+    demuxed: &DemuxedVideo,
+    target: f64,
+) -> Result<(DecodeSession, usize), VideoError> {
     let key = demuxed.units.iter().rposition(|u| u.keyframe && u.pts <= target).unwrap_or(0);
     Ok((DecodeSession::new(demuxed)?, key))
 }
@@ -2297,7 +2415,9 @@ mod tests {
     fn demux_marks_mp3_audio_unsupported_with_its_name() {
         let demuxed = demux(MP3_FIXTURE).expect("the fixture demuxes");
         match &demuxed.audio {
-            Some(AudioTrack::Unsupported { codec }) => assert_eq!(codec, "MP3"),
+            Some(AudioTrack::Unsupported { codec }) => {
+                assert_eq!(codec, &AudioCodecName::Named("MP3".to_owned()))
+            }
             other => panic!("MP3 audio is reported unsupported, got {other:?}"),
         }
     }
@@ -2462,8 +2582,12 @@ mod tests {
             "the note and the picture both arrive"
         );
         let note = player.audio_note.clone().expect("a note is stated");
-        // The note is the localized audio-codec line, naming MP3.
-        assert_eq!(note, crate::i18n::tf("video.audio_codec_unsupported", "codec", "MP3"));
+        // The note is the typed audio-codec failure, naming MP3;
+        // shells localize it.
+        assert_eq!(
+            note,
+            VideoError::AudioCodecUnsupported { codec: AudioCodecName::Named("MP3".to_owned()) }
+        );
         assert!(player.audio_position().is_none(), "no sound engine pretends to play");
     }
 

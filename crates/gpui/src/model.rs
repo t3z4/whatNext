@@ -537,6 +537,18 @@ pub struct StatusViewer {
     pub viewed_at: i64,
 }
 
+/// Where a video status's moving picture stands once its
+/// fetch lands: the cache file a regular video streams to,
+/// or memory for bytes that never touch disk. The shell
+/// hands it to the shared video player as-is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatusVideoSource {
+    /// A fetched cache file.
+    File(std::path::PathBuf),
+    /// Bytes held in memory.
+    Bytes(PhotoBytes),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusUpdate {
     pub id: StatusId,
@@ -560,6 +572,9 @@ pub struct StatusUpdate {
     pub thumbnail: Option<PhotoBytes>,
     /// Where the media bytes stand.
     pub media_fetch: StatusMediaFetch,
+    /// A video status's fetched source, once it lands;
+    /// `None` while the poster is all the stage holds.
+    pub video_source: Option<StatusVideoSource>,
     /// Reaction tallies on an own update, emoji and count.
     pub reactions: Vec<(String, u32)>,
     /// Who viewed an own update, oldest view first, from
@@ -1159,6 +1174,7 @@ impl DemoModel {
                 media_bytes: None,
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
+                video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
                 caption: "Studio light, no filter".to_owned(),
@@ -1176,6 +1192,7 @@ impl DemoModel {
                 media_bytes: None,
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
+                video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
                 caption: "Trail run done".to_owned(),
@@ -1193,6 +1210,7 @@ impl DemoModel {
                 media_bytes: None,
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
+                video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
                 caption: "New sketchbook".to_owned(),
@@ -1210,6 +1228,7 @@ impl DemoModel {
                 media_bytes: None,
                 thumbnail: None,
                 media_fetch: StatusMediaFetch::Ready,
+                video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
                 caption: "Promo of the week".to_owned(),
@@ -1233,6 +1252,7 @@ impl DemoModel {
             media_bytes: None,
             thumbnail: None,
             media_fetch: StatusMediaFetch::Ready,
+            video_source: None,
             // Labelled demo viewers and tally in the same
             // fields broadcast read receipts and reaction
             // updates fill live, so the viewers sheet
@@ -2260,6 +2280,12 @@ impl DemoModel {
             .unwrap_or(0)
             + 1;
         let posted_at = self.tick();
+        let video_source = match (&kind, &media_bytes) {
+            (StatusKind::Video { .. }, Some(bytes)) => {
+                Some(StatusVideoSource::Bytes(bytes.clone()))
+            }
+            _ => None,
+        };
         let status = StatusUpdate {
             id: StatusId(id),
             author: "You".to_owned(),
@@ -2269,6 +2295,7 @@ impl DemoModel {
             media_bytes,
             thumbnail,
             media_fetch: StatusMediaFetch::Ready,
+            video_source,
             reactions: Vec::new(),
             viewers: Vec::new(),
             posted_at,

@@ -144,7 +144,6 @@ mod tray;
 mod update;
 #[path = "panels/status.rs"]
 mod updates;
-mod video;
 mod widgets;
 
 use state::{App, Args};

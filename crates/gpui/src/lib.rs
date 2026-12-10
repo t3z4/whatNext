@@ -47,5 +47,6 @@ pub mod storage;
 pub mod surfaces;
 pub mod theme;
 pub mod update;
+pub mod video_stage;
 pub mod r#virtual;
 pub mod voice;
