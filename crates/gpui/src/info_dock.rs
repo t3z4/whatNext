@@ -318,7 +318,7 @@ pub struct GalleryItem<'a> {
 /// for the destructive tail (clear, block, report, delete,
 /// exit) are the caller's dialogs; the dock only reports the
 /// tap, in the native order those rows stand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InfoAction {
     /// Header X at the root: close the drawer.
     Close,
