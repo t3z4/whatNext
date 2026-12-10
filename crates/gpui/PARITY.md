@@ -1144,6 +1144,16 @@ Main and staging are never touched. PR #624 stays draft.
     (avatar adoption, About, photo and QR plumbing, live
     default) and change no verdict until GPU and live
     proof stand.
+  - Gate on the merge head (worker box
+    folk-upstash-merge11, tree verified identical to the
+    coordinator head before the run): fmt clean, clippy
+    clean with and without `headless-shots` under
+    `-D warnings`, 402 tests passed with and without
+    `headless-shots` (1 ignored capture in the headless
+    run), and the capture re-ran all 48 shots painted,
+    618 paths and 15,532 glyphs in total, zero shots at
+    `paths=0`, zero missing tiles and zero skipped
+    backgrounds.
   - P0 gaps still open after batch 11, in order: real
     GPU-window proof (compositing, frame time, startup,
     idle CPU, scroll) since all 48 shots are CPU
