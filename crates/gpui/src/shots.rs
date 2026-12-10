@@ -54,8 +54,8 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 88 shots, the shell in both schemes on desktop
-//! and mobile, 32 module surfaces in both schemes, and the
+//! report: 92 shots, the shell in both schemes on desktop
+//! and mobile, 34 module surfaces in both schemes, and the
 //! ten deep settings pages again in Indonesian in both
 //! schemes at the same 440 pt panel framing (chat list,
 //! conversation, settings root and the account, privacy,
@@ -64,8 +64,10 @@
 //! communities, calls, new chat, search with a standing
 //! query, media gallery and viewer, business, connect, the
 //! info drawer root, media sub-page and group root, the
-//! drawer-push desktop composition, the composer with its emoji
-//! picker and attach menu standing over the conversation, a
+//! drawer-push desktop composition, the 1:1 call stage and
+//! the group call grid painting decoded fixture frames, the
+//! composer with its emoji picker and attach menu standing
+//! over the conversation, a
 //! primitives sheet, the account switcher, the update dialog
 //! in its up-to-date state, and the deep location picker over
 //! its empty state). The video transport seek pair
@@ -1095,6 +1097,8 @@ mod driver {
         Channels,
         Communities,
         Calls,
+        CallStage,
+        CallGroup,
         NewChat,
         Search,
         MediaGallery,
@@ -1119,7 +1123,7 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 32] = [
+        const ALL: [(Self, &'static str, f32); 34] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1131,6 +1135,8 @@ mod driver {
             (Self::Channels, "channels", 440.0),
             (Self::Communities, "communities", 440.0),
             (Self::Calls, "calls", 440.0),
+            (Self::CallStage, "call-stage", 1000.0),
+            (Self::CallGroup, "call-group", 1000.0),
             (Self::NewChat, "new-chat", 440.0),
             (Self::Search, "search", 440.0),
             (Self::MediaGallery, "media-gallery", 440.0),
@@ -1280,6 +1286,64 @@ mod driver {
                 recent: true,
             })
             .collect()
+    }
+
+    /// One frame decoded from the video crate's synthetic
+    /// call fixture stream through the raw session the live
+    /// stage uses, as the image source the stage paints.
+    /// Shot evidence only: the fixture never paints in the
+    /// running app.
+    fn decoded_call_frame() -> gpui::ImageSource {
+        const FIXTURE: &[u8] = include_bytes!("../../video/src/testdata/call-au-fixture.h264");
+        let len = u32::from_le_bytes([FIXTURE[0], FIXTURE[1], FIXTURE[2], FIXTURE[3]]) as usize;
+        let mut decoder = video::RawAuDecoder::new().expect("the decoder starts");
+        let frame =
+            decoder.decode_au(&FIXTURE[5..5 + len], true).expect("the fixture keyframe decodes");
+        gpui::ImageSource::Render(
+            crate::video_stage::frame_source(frame.width, frame.height, &frame.rgba)
+                .expect("the decoded frame mints"),
+        )
+    }
+
+    /// The calls state the call shots stand on: an active
+    /// video call whose stage or tiles hold decoded fixture
+    /// frames, so the capture proves the paint path a live
+    /// remote stream takes, not an avatar placeholder.
+    fn call_shot_state(kind: ShotKind) -> CallsState {
+        let mut state = CallsState::new();
+        if !matches!(kind, ShotKind::CallStage | ShotKind::CallGroup) {
+            return state;
+        }
+        let group = kind == ShotKind::CallGroup;
+        let mut call = calls::ActiveCall::fresh(
+            "shot-call",
+            "shot-peer",
+            if group { "Weekend plans" } else { "Alya" },
+            calls::CallKind::Video,
+            calls::CallShape { outgoing: true, group, link: false },
+            0,
+        );
+        call.phase = calls::CallPhase::Active;
+        call.seconds = 65;
+        call.connected = true;
+        if group {
+            call.participants = vec![
+                calls::Participant::new("a", "Alya"),
+                calls::Participant::new("b", "Bima"),
+                calls::Participant::new("c", "Citra"),
+            ];
+            call.apply_remote_frame(Some("a"), decoded_call_frame());
+            call.apply_remote_frame(Some("b"), decoded_call_frame());
+            // A sender the roster does not name yet: their
+            // frame stands on the stage above the grid.
+            call.apply_remote_frame(Some("walk-in"), decoded_call_frame());
+        } else {
+            call.camera_on = true;
+            call.apply_remote_frame(None, decoded_call_frame());
+            call.preview = Some(decoded_call_frame());
+        }
+        state.active = Some(call);
+        state
     }
 
     struct ShotView {
@@ -1736,7 +1800,7 @@ mod driver {
                 channel_entries,
                 communities_state: CommunitiesState::default(),
                 community_rows,
-                calls_state: CallsState::new(),
+                calls_state: call_shot_state(kind),
                 call_contacts,
                 call_history,
                 new_chat_state: NewChatState::new(),
@@ -2189,6 +2253,27 @@ mod driver {
                     };
                     calls::render(&props, cx, ignore_calls).into_any_element()
                 }
+                ShotKind::CallStage | ShotKind::CallGroup => {
+                    let load = calls::LoadState::Ready;
+                    let props = calls::CallsProps {
+                        theme,
+                        locale: Locale::default(),
+                        state: &self.calls_state,
+                        contacts: &self.call_contacts,
+                        history: &self.call_history,
+                        history_load: &load,
+                        portrait: false,
+                        live_mode: false,
+                        camera_available: true,
+                        now_unix: demo_unix(self.model.now_minutes()),
+                        tz_offset_minutes: 0,
+                        e2ee_footer: true,
+                        width: 1000.0,
+                    };
+                    calls::render_overlay(&props, cx, ignore_calls)
+                        .expect("an active call paints its stage")
+                        .into_any_element()
+                }
                 ShotKind::NewChat => new_chat::render(
                     theme,
                     Locale::default(),
@@ -2401,7 +2486,7 @@ mod driver {
     /// English pair instead of resting on catalog tests
     /// alone. Writes one PNG per shot into `out_dir` and
     /// returns the measured report for each: 4 shell shots,
-    /// 32 surfaces times 2 schemes, and 10 Indonesian
+    /// 34 surfaces times 2 schemes, and 10 Indonesian
     /// settings pages times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
@@ -2468,7 +2553,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 88);
+        assert_eq!(reports.len(), 92);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -2477,6 +2562,24 @@ mod capture_tests {
             assert!(report.scene.quads > 0, "no quads: {}", report.summary());
             assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
             assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+        // The call shots must paint the decoded fixture
+        // frame, not an avatar placeholder: a polychrome
+        // image sprite stands in the scene and its tile
+        // resolved (the generic loop already refused
+        // missing tiles and blank pixels).
+        for slug in ["call-stage", "call-group"] {
+            for scheme in ["light", "dark"] {
+                let report = reports
+                    .iter()
+                    .find(|report| report.name == format!("{slug}-{scheme}-desktop"))
+                    .unwrap_or_else(|| panic!("missing shot {slug}-{scheme}-desktop"));
+                assert!(
+                    report.scene.polychrome_sprites > 0,
+                    "no decoded frame painted: {}",
+                    report.summary()
+                );
+            }
         }
         // Every Indonesian settings shot must paint
         // different pixels from its English pair at the

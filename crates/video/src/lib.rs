@@ -1086,10 +1086,17 @@ impl DecodeSession {
         let annex = self.annex_b(&unit.avcc);
         self.config_fed = true;
         match self.decoder.decode(&annex) {
-            Ok(Some(yuv)) => {
-                self.decoded_any = true;
-                vec![label_frame(unit.pts, &yuv)]
-            }
+            Ok(Some(yuv)) => match label_frame(unit.pts, &yuv) {
+                Some(frame) => {
+                    self.decoded_any = true;
+                    vec![frame]
+                }
+                None => {
+                    self.saw_error = true;
+                    self.unclaimed_pts.push_back(unit.pts);
+                    Vec::new()
+                }
+            },
             Ok(None) => {
                 self.unclaimed_pts.push_back(unit.pts);
                 Vec::new()
@@ -1115,9 +1122,11 @@ impl DecodeSession {
             Ok(yuvs) => {
                 let mut out = Vec::with_capacity(yuvs.len());
                 for yuv in &yuvs {
-                    self.decoded_any = true;
                     let pts = self.unclaimed_pts.pop_front().unwrap_or(0.0);
-                    out.push(label_frame(pts, yuv));
+                    if let Some(frame) = label_frame(pts, yuv) {
+                        self.decoded_any = true;
+                        out.push(frame);
+                    }
                 }
                 if !self.decoded_any {
                     return Err(VideoError::DecodeFailed);
@@ -1135,14 +1144,34 @@ impl DecodeSession {
     }
 }
 
+/// The largest decoded picture this crate converts: a 4K
+/// frame. A peer's sequence parameter set names the measure,
+/// so an unbounded one would size the RGBA allocation; past
+/// this bound the unit counts as damaged, never converted.
+const MAX_FRAME_PIXELS: usize = 3840 * 2160;
+
+/// The RGBA byte count for a `width` by `height` picture, or
+/// `None` when the measure is empty, past
+/// [`MAX_FRAME_PIXELS`], or overflows. Checked before any
+/// allocation stands on a peer-named measure.
+fn frame_rgba_len(width: usize, height: usize) -> Option<usize> {
+    let pixels = width.checked_mul(height)?;
+    if pixels == 0 || pixels > MAX_FRAME_PIXELS {
+        return None;
+    }
+    pixels.checked_mul(4)
+}
+
 /// Converts one raw decoder output into a frame labelled with
 /// `pts`: the pixels become RGBA through the library's own
-/// conversion.
-fn label_frame(pts: f64, yuv: &openh264::decoder::DecodedYUV) -> DecodedFrame {
+/// conversion. `None` when the picture's measure is past
+/// [`MAX_FRAME_PIXELS`]: the caller treats the unit as
+/// damaged rather than allocating on the peer's word.
+fn label_frame(pts: f64, yuv: &openh264::decoder::DecodedYUV) -> Option<DecodedFrame> {
     let (width, height) = yuv.dimensions();
-    let mut rgba = vec![0u8; width * height * 4];
+    let mut rgba = vec![0u8; frame_rgba_len(width, height)?];
     yuv.write_rgba8(&mut rgba);
-    DecodedFrame { pts, width: width as u32, height: height as u32, rgba }
+    Some(DecodedFrame { pts, width: width as u32, height: height as u32, rgba })
 }
 
 /// One decoded raw access unit: RGBA pixels at the unit's
@@ -1193,12 +1222,15 @@ pub fn annex_b_nal_types(au: &[u8]) -> Vec<u8> {
 /// Lifecycle, the stage's rules stated once here: a fresh
 /// session decodes only from a keyframe (the wire flag or
 /// an IDR unit in the bytes), earlier units are dropped;
-/// a damaged unit (no NAL units, or the decoder rejects
-/// it) is dropped and the session waits for the next
-/// keyframe to resync, so a torn picture never presents
-/// and the caller keeps its last good frame; a keyframe
-/// carrying a new sequence parameter set changes the
-/// frame measure, and each [`RawFrame`] states its own.
+/// a damaged unit (no NAL units, a picture past the size
+/// bound, or the decoder rejects it) is dropped and the
+/// session waits for the next keyframe to resync, and the
+/// caller keeps its last good frame meanwhile. A unit the
+/// decoder accepts with its own error concealment can
+/// still present a torn picture; only rejected units are
+/// refused here. A keyframe carrying a new sequence
+/// parameter set changes the frame measure, and each
+/// [`RawFrame`] states its own.
 /// One session belongs to one sender: a sender change is
 /// a new session, because the new stream starts from its
 /// own configuration.
@@ -1235,6 +1267,12 @@ impl RawAuDecoder {
     /// buffered by the decoder) returns `None` and is
     /// never an error the caller must surface mid-call.
     pub fn decode_au(&mut self, au: &[u8], keyframe: bool) -> Option<RawFrame> {
+        if au.is_empty() {
+            // An empty unit is a keepalive, not damage: it
+            // carries no picture and breaks no chain, so the
+            // session stands as it was.
+            return None;
+        }
         let nal_types = annex_b_nal_types(au);
         if nal_types.is_empty() {
             // Not an access unit: damaged in transit. The
@@ -1249,12 +1287,33 @@ impl RawAuDecoder {
             return None;
         }
         match self.decoder.decode(au) {
-            Ok(Some(yuv)) => {
-                self.awaiting_keyframe = false;
-                let frame = label_frame(0.0, &yuv);
-                Some(RawFrame { width: frame.width, height: frame.height, rgba: frame.rgba })
+            Ok(Some(yuv)) => match label_frame(0.0, &yuv) {
+                Some(frame) => {
+                    self.awaiting_keyframe = false;
+                    Some(RawFrame { width: frame.width, height: frame.height, rgba: frame.rgba })
+                }
+                None => {
+                    // A picture past the size bound counts
+                    // as a damaged unit: resync at the next
+                    // keyframe instead of converting it.
+                    self.awaiting_keyframe = true;
+                    None
+                }
+            },
+            Ok(None) => {
+                // The decoder buffered the unit without a
+                // picture yet. A keyframe buffered this way
+                // still fed the session its configuration,
+                // so the chain stands started and the inter
+                // units behind it may release the picture;
+                // waiting for another keyframe would stall
+                // the session on a stream that already
+                // resynced.
+                if keyframe {
+                    self.awaiting_keyframe = false;
+                }
+                None
             }
-            Ok(None) => None,
             Err(_) => {
                 self.awaiting_keyframe = true;
                 None
@@ -2784,10 +2843,12 @@ mod tests {
         let aus = call_au_fixture();
         let mut session = RawAuDecoder::new().expect("the decoder starts");
         assert!(session.decode_au(&aus[0].0, true).is_some());
-        // Damaged in transit: no NAL units at all, then a
-        // truncated slice the decoder rejects. Neither
-        // crashes nor presents; the caller keeps its last
-        // good frame.
+        // An empty keepalive breaks no chain.
+        assert_eq!(session.decode_au(&[], false), None);
+        assert!(!session.awaiting_keyframe(), "a keepalive is not damage");
+        // Damaged in transit: no NAL units at all. It
+        // neither crashes nor presents; the caller keeps
+        // its last good frame.
         assert_eq!(session.decode_au(b"\xde\xad\xbe\xef", false), None);
         assert!(session.awaiting_keyframe());
         // Inter units after the damage wait for resync,
@@ -2797,6 +2858,58 @@ mod tests {
         let frame = session.decode_au(&aus[0].0, false).expect("the IDR resyncs the session");
         assert_eq!((frame.width, frame.height), (64, 48));
         assert!(session.decode_au(&aus[1].0, aus[1].1).is_some(), "inter units flow again");
+    }
+
+    #[test]
+    fn raw_session_rejected_slice_waits_for_the_next_keyframe() {
+        let aus = call_au_fixture();
+        let mut session = RawAuDecoder::new().expect("the decoder starts");
+        assert!(session.decode_au(&aus[0].0, true).is_some());
+        // A coded slice cut down to its header bytes: the
+        // NAL units still parse, so this reaches the decoder
+        // itself and is rejected there, the `Err` path, not
+        // the no-NAL refusal above.
+        let truncated = &aus[1].0[..aus[1].0.len().min(12)];
+        assert!(!annex_b_nal_types(truncated).is_empty());
+        assert_eq!(session.decode_au(truncated, false), None);
+        assert!(session.awaiting_keyframe(), "a rejected slice resyncs at a keyframe");
+        assert_eq!(session.decode_au(&aus[2].0, aus[2].1), None, "inter units wait");
+        let frame = session.decode_au(&aus[0].0, true).expect("the keyframe resyncs");
+        assert_eq!((frame.width, frame.height), (64, 48));
+        assert!(session.decode_au(&aus[1].0, aus[1].1).is_some(), "inter units flow again");
+    }
+
+    #[test]
+    fn raw_session_buffered_keyframe_config_starts_the_chain() {
+        let aus = call_au_fixture();
+        // The keyframe's configuration units alone (AUD, SPS,
+        // PPS, no IDR slice): the decoder takes them and
+        // buffers without a picture, the `Ok(None)` path. The
+        // session must count itself started, or every inter
+        // unit behind the buffered keyframe would drop and
+        // the stage would stall until the next keyframe.
+        let idr_at = aus[0]
+            .0
+            .windows(4)
+            .position(|window| window == [0, 0, 1, 0x65])
+            .expect("the fixture keyframe carries an IDR slice");
+        let config = &aus[0].0[..idr_at];
+        assert_eq!(annex_b_nal_types(config), [9, 7, 8]);
+        let mut session = RawAuDecoder::new().expect("the decoder starts");
+        assert_eq!(session.decode_au(config, true), None, "config alone presents nothing");
+        assert!(!session.awaiting_keyframe(), "a buffered keyframe starts the chain");
+        assert!(session.decode_au(&aus[0].0, true).is_some());
+        assert!(session.decode_au(&aus[1].0, aus[1].1).is_some(), "inter units flow");
+    }
+
+    #[test]
+    fn frame_measure_is_bounded_before_allocation() {
+        assert_eq!(frame_rgba_len(64, 48), Some(64 * 48 * 4));
+        assert_eq!(frame_rgba_len(3840, 2160), Some(3840 * 2160 * 4));
+        assert_eq!(frame_rgba_len(3841, 2160), None, "past the pixel bound");
+        assert_eq!(frame_rgba_len(usize::MAX, 2), None, "overflowing measure");
+        assert_eq!(frame_rgba_len(0, 48), None);
+        assert_eq!(frame_rgba_len(64, 0), None);
     }
 
     #[test]

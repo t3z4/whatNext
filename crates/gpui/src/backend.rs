@@ -508,11 +508,13 @@ pub enum BackendEvent {
     },
     /// One remote video access unit, Annex-B H.264 as the
     /// wire carries it, for the stage's raw decoder
-    /// session. Droppable under pressure like the preview:
-    /// a stale unit is worthless once the next exists, and
-    /// the decoder resyncs at the next keyframe. A
-    /// participant with no decoded frame yet keeps the
-    /// avatar tile, never a fake face.
+    /// sessions, one per sender. Units ride chain-whole:
+    /// the adapter bounds the queue in units and bytes and
+    /// drops a sender's whole chain under pressure,
+    /// resyncing at its next keyframe, never one unit out
+    /// of a chain the decoder still holds. A participant
+    /// with no decoded frame yet keeps the avatar tile,
+    /// never a fake face.
     CallRemoteAu {
         /// The sending participant's address in a group or
         /// link call; `None` on a 1:1 call, where the
