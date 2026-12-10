@@ -39,9 +39,8 @@ impl Store {
     fn meta_raw(&self, key: &str) -> Result<Option<String>, StoreError> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT value FROM store_meta WHERE key = ?1", params![key], |row| {
-                row.get(0)
-            })
+            .prepare_cached("SELECT value FROM store_meta WHERE key = ?1")?
+            .query_row(params![key], |row| row.get(0))
             .map(Some)
             .or_else(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => Ok(None),
@@ -53,11 +52,16 @@ impl Store {
     /// Writes one raw `store_meta` value, replacing what the
     /// key held.
     pub(crate) fn set_meta_raw(&self, key: &str, raw: &str) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO store_meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, raw],
-        )?;
+        // Sync re-adopts the same sets at every connect;
+        // the guard leaves an unchanged value untouched
+        // instead of rewriting its page each time.
+        self.conn
+            .prepare_cached(
+                "INSERT INTO store_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                 WHERE store_meta.value IS NOT excluded.value",
+            )?
+            .execute(params![key, raw])?;
         Ok(())
     }
 

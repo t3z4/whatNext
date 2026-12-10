@@ -73,6 +73,39 @@ fn channel_chats_live_only_in_the_channels_filter() {
 }
 
 #[test]
+fn channels_have_unread_answers_only_for_live_unread_channels() {
+    let mut chats = demo_chats();
+    for chat in &mut chats {
+        chat.unread = 0;
+    }
+    assert!(!channels_have_unread(&chats));
+    // An unread direct chat never lights the channel signal.
+    let dm = chats.iter_mut().find(|c| c.kind == ChatKind::Dm).unwrap();
+    dm.unread = 3;
+    assert!(!channels_have_unread(&chats));
+    // A live channel with unread posts does.
+    let channel = chats.iter_mut().find(|c| c.kind != ChatKind::Dm).unwrap();
+    channel.kind = ChatKind::Channel;
+    channel.unread = 2;
+    channel.muted = false;
+    channel.archived = false;
+    channel.locked = false;
+    assert!(channels_have_unread(&chats));
+    // Muted, archived and locked channels stay quiet: the
+    // user has already put each of those out of the way.
+    for quiet in ["muted", "archived", "locked"] {
+        let mut chats = chats.clone();
+        let channel = chats.iter_mut().find(|c| c.kind == ChatKind::Channel).unwrap();
+        match quiet {
+            "muted" => channel.muted = true,
+            "archived" => channel.archived = true,
+            _ => channel.locked = true,
+        }
+        assert!(!channels_have_unread(&chats), "{quiet} channel must stay quiet");
+    }
+}
+
+#[test]
 fn locked_chats_live_only_in_the_locked_filter() {
     let mut chats = demo_chats();
     let target = chats.iter_mut().find(|c| !c.archived).unwrap();
@@ -344,6 +377,44 @@ fn archived_unread_count_only_counts_archived_with_unread() {
 }
 
 #[test]
+fn archived_unread_count_hides_locked_chats() {
+    let mut chats = demo_chats();
+    for c in &mut chats {
+        c.archived = false;
+        c.locked = false;
+        c.unread = 0;
+    }
+    chats[0].archived = true;
+    chats[0].unread = 3;
+    chats[1].archived = true;
+    chats[1].locked = true;
+    chats[1].unread = 5;
+    assert_eq!(archived_unread_count(&chats), 1);
+}
+
+#[test]
+fn starred_sort_ignores_impossible_day_and_clock_labels() {
+    let mut chats = demo_chats();
+    chats.truncate(1);
+    let mut impossible = crate::model::Message::theirs(1, "Ana", "x", "99:99");
+    impossible.starred = true;
+    impossible.day = "31 February 2026".to_owned();
+    let mut leap = crate::model::Message::theirs(2, "Ana", "y", "00:01");
+    leap.starred = true;
+    leap.day = "29 February 2024".to_owned();
+    let mut not_leap = crate::model::Message::theirs(3, "Ana", "z", "23:59");
+    not_leap.starred = true;
+    not_leap.day = "29 February 2026".to_owned();
+    chats[0].messages = vec![impossible, not_leap, leap];
+    let starred = starred_messages(&chats);
+    // The one real date ranks first; impossible labels sort
+    // as the oldest day instead of a neighbouring real date.
+    assert_eq!(starred[0].2.id, 2);
+    assert_eq!(message_day_ordinal(&chats[0].messages[0], 20_000), None);
+    assert!(message_day_ordinal(&chats[0].messages[2], 20_000).is_some());
+}
+
+#[test]
 fn starred_messages_flat_newest_first_across_chats() {
     let mut chats = demo_chats();
     for c in &mut chats {
@@ -599,7 +670,9 @@ fn every_chat_state_lands_in_exactly_its_folders() {
     }
     // The badge counts agree with the same matrix.
     assert_eq!(locked_count(&chats), 48);
-    assert_eq!(archived_unread_count(&chats), 24);
+    // Archived and locked belongs to the locked folder, so
+    // its unread state stays out of the archived badge.
+    assert_eq!(archived_unread_count(&chats), 12);
     let expected_unread: u32 =
         chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
     assert_eq!(total_unread(&chats), expected_unread);

@@ -143,8 +143,10 @@ fn shadow_tiers_wear_the_wa_shadow_tint() {
     // values: premultiplied storage quantizes the tint at
     // low alpha, so a channel read-back is not exact.
     for t in [Tokens::dark(), Tokens::light()] {
-        let (overlay_a, bubble_a, modal_a) =
-            if t.is_light() { (32, 33, 72) } else { (64, 72, 110) };
+        // Dropdown and modal alphas are the native layers
+        // (26 and 20 percent), the same in both schemes;
+        // the bubble alpha keeps its scheme step.
+        let (overlay_a, bubble_a, modal_a) = if t.is_light() { (66, 33, 51) } else { (66, 72, 51) };
         for (shadow, alpha) in [
             (overlay_shadow(t), overlay_a),
             (bubble_shadow(t), bubble_a),
@@ -156,15 +158,18 @@ fn shadow_tiers_wear_the_wa_shadow_tint() {
         assert_eq!(card_shadow(t), egui::Shadow::default(), "resting cards stay flat");
     }
     let dark = Tokens::dark();
-    assert_eq!((overlay_shadow(dark).offset, overlay_shadow(dark).blur), ([0, 2], 8));
+    assert_eq!((overlay_shadow(dark).offset, overlay_shadow(dark).blur), ([0, 2], 10));
     assert_eq!((bubble_shadow(dark).offset, bubble_shadow(dark).blur), ([0, 1], 1));
-    assert_eq!((modal_shadow(dark).offset, modal_shadow(dark).blur), ([0, 8], 28));
+    assert_eq!((modal_shadow(dark).offset, modal_shadow(dark).blur), ([0, 12], 28));
 }
 
 #[test]
 fn dialog_radius_is_the_wds_dialog_step() {
     assert_eq!(RADIUS_DIALOG, 32);
     assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
+    assert_eq!(RADIUS_BOTTOM_SHEET, 24);
+    assert_eq!(POPOVER_PADDING, 16);
+    assert_eq!(MENU_PAD_Y, 8);
 }
 
 #[test]
@@ -184,6 +189,38 @@ fn type_scale_is_the_wds_ladder() {
     assert_eq!(LEADING_BODY2, 20.0);
     assert_eq!(LEADING_BODY3, 16.0);
     assert_eq!(LEADING_TITLE, 32.0);
+}
+
+#[test]
+fn floating_frames_carry_the_native_geometry() {
+    for t in [Tokens::dark(), Tokens::light()] {
+        let menu = menu_frame(t);
+        assert_eq!(menu.corner_radius, egui::CornerRadius::same(RADIUS_PANEL));
+        assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, MENU_PAD_Y));
+        assert_eq!(menu.shadow, overlay_shadow(t));
+        let popup = popup_frame(t);
+        assert_eq!(popup.inner_margin, egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING));
+        let dialog = dialog_frame(t);
+        assert_eq!(dialog.corner_radius, egui::CornerRadius::same(RADIUS_DIALOG));
+        assert_eq!(dialog.shadow, modal_shadow(t));
+        let sheet = bottom_sheet_frame(t);
+        assert_eq!(sheet.corner_radius, egui::CornerRadius::same(RADIUS_BOTTOM_SHEET));
+        assert_eq!(sheet.shadow, modal_shadow(t));
+        let drawer = drawer_frame(t);
+        assert_eq!(drawer.corner_radius, egui::CornerRadius::ZERO);
+        assert_eq!(drawer.shadow, egui::Shadow::default());
+        assert_eq!(drawer.stroke, egui::Stroke::NONE);
+        assert_eq!(drawer.inner_margin, egui::Margin::symmetric(DRAWER_INSET_X, DRAWER_INSET_Y));
+    }
+    // The native shadow geometry, pinned: dropdown
+    // 0 2px 10px at 26 percent, modal 0 12px 28px at
+    // 20 percent, identical in both schemes.
+    assert_eq!(overlay_shadow(Tokens::dark()), overlay_shadow(Tokens::light()));
+    assert_eq!(overlay_shadow(Tokens::dark()).offset, [0, 2]);
+    assert_eq!(overlay_shadow(Tokens::dark()).blur, 10);
+    assert_eq!(modal_shadow(Tokens::dark()), modal_shadow(Tokens::light()));
+    assert_eq!(modal_shadow(Tokens::dark()).offset, [0, 12]);
+    assert_eq!(modal_shadow(Tokens::dark()).blur, 28);
 }
 
 #[test]
@@ -226,4 +263,26 @@ fn ground_step_fill_separates_from_the_ground_in_both_schemes() {
     let light = Tokens::light();
     assert!(ground_step_fill(light, 0.08, 1.0).r() < ground_step_fill(light, 0.08, 0.0).r());
     assert!(ground_step_fill(dark, 0.08, 1.0).r() > ground_step_fill(dark, 0.08, 0.0).r());
+}
+
+#[test]
+fn panel_step_fill_separates_from_the_panel_in_both_schemes() {
+    // Discs, placeholder tiles and hover discs rest on the
+    // panel. In the light scheme the alt rung equals the
+    // panel, so those shapes vanished; the panel step must
+    // separate by a visible margin in both schemes while the
+    // dark step stays on the measured alt rung.
+    for t in [Tokens::dark(), Tokens::light()] {
+        let fill = panel_step_fill(t);
+        let panel = rgb(t.bg_panel);
+        let gap = (i32::from(fill.r()) - i32::from(panel.r())).abs()
+            + (i32::from(fill.g()) - i32::from(panel.g())).abs()
+            + (i32::from(fill.b()) - i32::from(panel.b())).abs();
+        assert!(gap >= 24, "fill {fill:?} on panel {panel:?}");
+    }
+    let dark = Tokens::dark();
+    let fill = panel_step_fill(dark);
+    assert!((i32::from(fill.r()) - i32::from(dark.bg_panel_alt.0)).abs() <= 1);
+    assert!((i32::from(fill.g()) - i32::from(dark.bg_panel_alt.1)).abs() <= 1);
+    assert!((i32::from(fill.b()) - i32::from(dark.bg_panel_alt.2)).abs() <= 1);
 }

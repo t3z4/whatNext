@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, status_wake_secs, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, viewer_step_target, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
@@ -71,6 +71,24 @@ fn feed_groups_by_author_newest_first() {
     assert_eq!(rows[1].author_jid, EMMA);
     assert_eq!(rows[1].count, 1);
     assert_eq!(rows[1].segments, vec![false]);
+}
+
+#[test]
+fn same_status_id_from_two_authors_keeps_both() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    // Protocol IDs are per-author: a shared ID must not make
+    // one author's post replace the other's.
+    app.apply_status_received(status("same", SARAH, "Sarah", "morning", 1_000, false));
+    app.apply_status_received(status("same", EMMA, "Emma", "hi", 2_000, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
+    // A re-delivery from the same author still replaces.
+    app.apply_status_received(status("same", SARAH, "Sarah", "edited", 1_500, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
 }
 
 #[test]
@@ -745,6 +763,23 @@ fn portrait_updates_surface_composes_cards() {
     );
 }
 
+/// A portrait Updates search that matches no status
+/// author says so under the card row instead of leaving
+/// the section looking merely short.
+#[test]
+fn portrait_updates_search_no_match_says_so() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    app.shell.single_pane = true;
+    app.shell.portrait = true;
+    app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_700_000_000, false));
+    app.panels.updates.portrait_search_open = true;
+    app.panels.updates.portrait_search = "zzz-no-match".to_owned();
+    let texts = drive_portrait(&ctx, &mut app);
+    assert!(texts.iter().any(|x| x.contains("No results")), "the no-match note paints: {texts:?}");
+    assert!(!texts.iter().any(|x| x == "Sarah"), "the filtered author card is gone: {texts:?}");
+}
+
 /// A text status's card cover is the status's own
 /// background colour at card size: the cover is the
 /// status itself, never stock imagery.
@@ -933,4 +968,13 @@ fn status_viewer_wakes_on_the_progress_cadence() {
     assert!((status_wake_secs(4.98, 5.0) - 0.02).abs() < 1e-9);
     assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
     assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
+}
+
+#[test]
+fn viewer_step_back_from_the_first_item_restarts_it() {
+    assert_eq!(viewer_step_target(0, 3, -1), (0, true));
+    assert_eq!(viewer_step_target(2, 3, -1), (1, false));
+    assert_eq!(viewer_step_target(0, 3, 1), (1, false));
+    assert_eq!(viewer_step_target(2, 3, 1), (2, false));
+    assert_eq!(viewer_step_target(0, 1, -1), (0, true));
 }

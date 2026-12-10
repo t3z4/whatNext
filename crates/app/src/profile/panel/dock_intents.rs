@@ -42,12 +42,7 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
     if let Some(page) = dock.intents.open_group_page {
         app.panels.groups.profile_group_page = Some(page);
         if page == "invite" {
-            if let Some(jid) = app.live_jid(dock.chat.id) {
-                app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                    chat_jid: jid,
-                    reset: false,
-                });
-            }
+            crate::rich_ui::group_join::fetch_invite_link(app, dock.chat.id, false);
         }
     }
     if dock.intents.open_notifications {
@@ -107,11 +102,8 @@ pub(crate) fn apply_profile_dock_confirm(app: &mut App, dock: &mut ProfileDockCt
         app.panels.new_chat.phone = number;
         app.panels.new_chat.form_dirty = false;
         app.panels.new_chat.save_error = None;
-        app.panels.new_chat.error = None;
-        app.panels.new_chat.not_found = None;
-        app.panels.new_chat.checking = None;
+        app.panels.new_chat.clear_lookup_state();
         app.panels.new_chat.saving = None;
-        app.panels.new_chat.username_checking = None;
         app.panels.new_chat.open = true;
         app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
         dock.close = true;
@@ -135,7 +127,7 @@ pub(crate) fn apply_profile_dock_confirm(app: &mut App, dock: &mut ProfileDockCt
     if dock.intents.remove_contact {
         app.shell.ui_confirm = Some(UiConfirm::RemoveContact {
             chat_id: dock.chat.id,
-            name: app.display_chat_title(&dock.chat),
+            name: app.display_chat_title(&dock.chat).into_owned(),
         });
     }
     if let Some(secs) = dock.intents.ephemeral_pick {

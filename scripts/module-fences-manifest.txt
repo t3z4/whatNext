@@ -15,10 +15,10 @@ file crates/app/src/call_ui.rs 2642
 file crates/app/src/chatlist/filters.rs 1462
 file crates/app/src/connect.rs 1605
 file crates/app/src/conversation/bubble/mod.rs 1584
-file crates/app/src/conversation/composer.rs 2155
+file crates/app/src/conversation/composer.rs 2020
 file crates/app/src/conversation/mod.rs 1138
 file crates/app/src/conversation/stream.rs 3408
-file crates/app/src/extras.rs 1191
+file crates/app/src/extras.rs 1046
 file crates/app/src/live/actions.rs 1679
 file crates/app/src/live/business.rs 2211
 file crates/app/src/live/events/messages.rs 1439
@@ -27,11 +27,9 @@ file crates/app/src/panels/calls.rs 1650
 file crates/app/src/panels/channels.rs 2398
 file crates/app/src/panels/communities.rs 2532
 file crates/app/src/panels/status.rs 4740
-file crates/app/src/profile/dock.rs 1151
-file crates/app/src/profile/my_profile.rs 1012
 file crates/app/src/rich_ui/menus.rs 4111
 file crates/app/src/rich_ui/mod.rs 1770
-file crates/app/src/rich_ui/pickers.rs 2285
+file crates/app/src/rich_ui/pickers.rs 1224
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1700
 file crates/backend/src/contract/events.rs 2253
@@ -42,11 +40,10 @@ file crates/backend/src/whatsapp/send.rs 1364
 file crates/backend/src/whatsapp/session/dispatch_messages.rs 1013
 file crates/backend/src/whatsapp/session/mod.rs 1371
 file crates/backend/src/whatsapp/translate/messages.rs 2869
-file crates/backend/src/whatsapp/translate/mod.rs 1234
 file crates/core/src/model.rs 2446
 file crates/core/src/theme.rs 1404
 file crates/store/src/lib_tests.rs 3100
-file crates/store/src/messages.rs 1593
+file crates/store/src/messages.rs 1452
 
 # Files allowed to contain `impl App` (frozen set).
 implapp crates/app/src/attach.rs
@@ -196,7 +193,7 @@ bigfn crates/app/src/panels/channels.rs draw_channel_poll_composer 115
 bigfn crates/app/src/panels/channels.rs draw_channels_panel 103
 bigfn crates/app/src/panels/communities.rs draw_communities_empty 101
 bigfn crates/app/src/panels/communities.rs draw_communities_panel 248
-bigfn crates/app/src/panels/communities.rs draw_community_home 307
+bigfn crates/app/src/panels/communities.rs draw_community_home 274
 bigfn crates/app/src/panels/starred.rs build_starred_memo 105
 bigfn crates/app/src/panels/starred.rs draw_starred_panel 305
 bigfn crates/app/src/panels/status.rs draw_status_composer 120
@@ -216,7 +213,7 @@ bigfn crates/app/src/rich_ui/mod.rs draw_ui_confirm 239
 bigfn crates/app/src/rich_ui/pickers.rs draw_forward_picker 148
 bigfn crates/app/src/rich_ui/pickers.rs draw_picker 101
 bigfn crates/app/src/rich_ui/pickers.rs picker_stickers_tab 268
-bigfn crates/app/src/rich_ui/sticker_pack.rs draw_sticker_pack_view 301
+bigfn crates/app/src/rich_ui/sticker_pack.rs draw_sticker_pack_view 282
 bigfn crates/app/src/settings/about.rs page_about 180
 bigfn crates/app/src/settings/about.rs updates_section 140
 bigfn crates/app/src/settings/blocked.rs page_blocked 222
@@ -260,9 +257,8 @@ bigfn crates/core/src/model.rs demo_conversation 247
 bigfn crates/core/src/model.rs demo_messages_for 241
 bigfn crates/store/src/lib_tests.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1657
 bigfn crates/store/src/messages.rs write_message 313
-bigfn crates/store/src/schema.rs migrate 434
+bigfn crates/store/src/schema.rs migrate 405
 bigfn crates/ui-kit/src/icons.rs glyph 117
-bigfn crates/ui-kit/src/theme.rs apply_visuals 117
 bigfn crates/ui-kit/src/theme.rs font_definitions 105
 
 # Legacy ui-kit seed dependency references: path, pattern.

@@ -17,12 +17,24 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
+- Album cards carry their caption and the last item's time
+  and ticks, and media captions paint at the measured
+  leading in display order
+- Bubble labels (forwarded, edited, not sent, view-once
+  receipts, pinned and kept strips) and the scroll to
+  bottom button follow the interface language
+- Rendering does less repeated work per frame: the chat
+  list, message stream, selection, theme and label paths
+  reuse shared tables instead of copying them each frame
 - Attachment, call, link, error, and media notices now follow
   the app language in English and Indonesian
 - Dialogs, menus and the toast share one scrim, hairline
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the
   actions on narrow windows instead of squeezing them
+- The search field keeps one exact height with or without a
+  query, and the in-chat search uses the same field as the
+  list panels
 - Muted text and the light accent step up in contrast,
   reaching WCAG AA (4.5:1) for primary and secondary text
   on every surface, for faint text on the panel and

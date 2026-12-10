@@ -50,16 +50,18 @@ pub(super) fn paint_interactive(
             // pass's helper), and the button block anchors
             // to the card's bottom: wrapped text grows the
             // card instead of painting over the rows below.
-            let card_h = carousel_card_h(ui, cards, text_color, secondary);
+            let card_w = carousel_card_w(frame.inner_max.max(0.0));
+            let card_h =
+                carousel_card_h(ui, cards, text_color, secondary, (card_w - 16.0).max(0.0));
             let block_max = cards
                 .iter()
                 .take(CAROUSEL_MAX_CARDS)
                 .map(|c| carousel_block_h(c.buttons.len().min(CAROUSEL_MAX_BUTTONS_PER_CARD)))
                 .fold(0.0, f32::max);
             for (index, card) in cards.iter().take(CAROUSEL_MAX_CARDS).enumerate() {
-                let cx = x + (index % CAROUSEL_CARDS_PER_ROW) as f32 * 158.0;
+                let cx = x + (index % CAROUSEL_CARDS_PER_ROW) as f32 * (card_w + 8.0);
                 let cy = cy + (index / CAROUSEL_CARDS_PER_ROW) as f32 * (card_h + 8.0);
-                let card_rect = Rect::from_min_size(Pos2::new(cx, cy), Vec2::new(150.0, card_h));
+                let card_rect = Rect::from_min_size(Pos2::new(cx, cy), Vec2::new(card_w, card_h));
                 // The card is the bubble's ONE inner card:
                 // its fill is the bubble's own pressed step
                 // and it carries no border stroke, so depth
@@ -71,14 +73,24 @@ pub(super) fn paint_interactive(
                 );
                 let mut title_h = 0.0;
                 if !card.title.is_empty() {
-                    let g =
-                        layout_text(ui, &card.title, FontId::proportional(12.0), text_color, 134.0);
+                    let g = layout_text(
+                        ui,
+                        &card.title,
+                        FontId::proportional(12.0),
+                        text_color,
+                        (card_w - 16.0).max(0.0),
+                    );
                     title_h = g.size().y;
                     painter.galley(Pos2::new(cx + 8.0, cy + 7.0), g, text_color);
                 }
                 if !card.body.is_empty() {
-                    let g =
-                        layout_text(ui, &card.body, FontId::proportional(12.0), secondary, 134.0);
+                    let g = layout_text(
+                        ui,
+                        &card.body,
+                        FontId::proportional(12.0),
+                        secondary,
+                        (card_w - 16.0).max(0.0),
+                    );
                     painter.galley(
                         Pos2::new(cx + 8.0, cy + 27.0 + (title_h - 16.0).max(0.0)),
                         g,
@@ -97,13 +109,19 @@ pub(super) fn paint_interactive(
                     // One line per label, ellipsized to the
                     // card: a wrapped label spilled out of
                     // the 15 px line.
-                    let label = ellipsize_lines(ui, button, FontId::proportional(12.0), 118.0, 1);
+                    let label = ellipsize_lines(
+                        ui,
+                        button,
+                        FontId::proportional(12.0),
+                        (card_w - 32.0).max(0.0),
+                        1,
+                    );
                     let g = layout_text(
                         ui,
                         &label,
                         FontId::proportional(12.0),
                         rgb(t.text_secondary),
-                        118.0,
+                        (card_w - 32.0).max(0.0),
                     );
                     painter.galley(Pos2::new(cx + 12.0, by + 1.0), g, rgb(t.text_secondary));
                     by += 17.0;

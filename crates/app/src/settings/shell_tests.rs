@@ -142,6 +142,53 @@ fn settings_back_returns_to_the_parent_page() {
 }
 
 #[test]
+fn save_failed_text_names_the_error() {
+    let text = super::shell::settings_save_failed_text("disk full");
+    assert!(text.contains("disk full"), "{text}");
+    assert!(!text.contains("{error}"), "the placeholder is filled: {text}");
+}
+
+#[test]
+fn open_setting_for_shortcuts_opens_only_the_dialog() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.settings.settings_tab.tab = "Chats";
+    app.shell.settings_dest_open = false;
+    app.shell.settings_page_open = false;
+    app.settings.settings_search = "keyboard".to_owned();
+    app.open_setting("Shortcuts", "shortcuts.open");
+    assert!(app.shell.shortcuts_open);
+    assert!(!app.shell.settings_dest_open, "no stale page opens behind the dialog");
+    assert!(!app.shell.settings_page_open);
+    assert_eq!(app.settings.settings_tab.tab, "Chats");
+    assert!(app.settings.settings_search.is_empty());
+}
+
+#[test]
+fn panel_row_lands_on_the_page_home() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(Args::for_test(), &ctx);
+    // A previous visit wandered into sub-pages.
+    app.panels.notify_subpage = Some("groups");
+    app.panels.privacy_subpage = Some("last_seen");
+    app.panels.help_subpage = Some("github");
+    app.panels.settings_blocked_open = true;
+    app.panels.block_picker_open = true;
+    app.open_settings_panel_tab("Notifications");
+    assert_eq!(app.settings.settings_tab.tab, "Notifications");
+    assert_eq!(app.panels.notify_subpage, None);
+    assert_eq!(app.panels.privacy_subpage, None);
+    assert_eq!(app.panels.help_subpage, None);
+    assert!(!app.panels.settings_blocked_open);
+    assert!(!app.panels.block_picker_open);
+    assert!(app.shell.settings_dest_open);
+    assert!(app.shell.settings_page_open);
+}
+
+#[test]
 fn leaving_a_page_clears_its_subpage_for_the_next_visit() {
     // The shared back header sits above the Privacy
     // subpages, so one back step can leave Privacy from

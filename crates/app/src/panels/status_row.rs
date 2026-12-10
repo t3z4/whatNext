@@ -31,6 +31,7 @@ pub(crate) fn my_status_row(
         // full row width. Status privacy lives in the
         // header kebab instead.
         let row = crate::widgets::list_row_std(ui, t, "my_status_row", false, Sense::click());
+        crate::widgets::list_nav_register(ui, &row.response);
         let rect = row.rect;
         let resp = &row.response;
         let painter = ui.painter();
@@ -66,9 +67,10 @@ pub(crate) fn my_status_row(
             crate::theme::medium(tokens::status::TITLE_SIZE),
             rgb(t.text_primary),
         );
+        let raw_subtitle = app.my_status_subtitle(now);
         let subtitle = crate::widgets::ellipsize(
             ui,
-            &app.my_status_subtitle(now),
+            &raw_subtitle,
             FontId::proportional(tokens::TEXT_BODY2),
             (rect.right() - 16.0 - text_left).max(0.0),
         );
@@ -80,7 +82,11 @@ pub(crate) fn my_status_row(
             rgb(t.text_secondary),
         );
         row.response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("updates.my_status"))
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                format!("{}, {}", crate::i18n::t("updates.my_status"), raw_subtitle.clone()),
+            )
         });
         let pointer_pos = resp.interact_pointer_pos();
         if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

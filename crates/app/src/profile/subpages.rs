@@ -77,7 +77,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     // snippet below it: a long sender name must not paint
     // past the dock edge.
     let mut meta_job = egui::text::LayoutJob::single_section(
-        meta,
+        meta.clone(),
         egui::TextFormat {
             font_id: egui::FontId::proportional(11.5),
             color: rgb(t.text_secondary),
@@ -113,6 +113,11 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         galley,
         rgb(t.text_primary),
     );
+    let row_label = format!("{}, {}", meta, crate::starred::snippet(msg));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

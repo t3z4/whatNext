@@ -80,9 +80,7 @@ pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
 pub(crate) fn open_or_copy_ctx(app: &mut App, ctx: &egui::Context, url: &str) {
     if !browser_url_allowed(url) || open::that(url).is_err() {
         ctx.copy_text(url.to_owned());
-        app.shell.notice = Some(Notice::info(
-            "Could not open a browser, the link was copied to your clipboard.".to_owned(),
-        ));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("notice.link_copied")));
     }
 }
 
@@ -96,9 +94,7 @@ fn open_or_copy_with(
 ) {
     if !browser_url_allowed(url) || opener(url).is_err() {
         ui.ctx().copy_text(url.to_owned());
-        app.shell.notice = Some(Notice::info(
-            "Could not open a browser, the link was copied to your clipboard.".to_owned(),
-        ));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("notice.link_copied")));
     }
 }
 
@@ -212,8 +208,9 @@ impl App {
             }
         }
         self.shell.bug_log.load_crash_once();
-        let notice = self.shell.notice.clone().filter(|_| {
-            !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
+        let notice = self.shell.notice.clone().filter(|notice| {
+            !notice.text.trim().is_empty()
+                && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
         // The snackbar morphs out instead of vanishing: the
         // last notice is kept in temp data while its exit
@@ -358,32 +355,7 @@ impl App {
         let mut retry = false;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            match notice.kind {
-                NoticeKind::Busy => {
-                    // The spinner rides in a fixed slot aligned
-                    // with the message's first line.
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(20.0, 20.0),
-                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| crate::widgets::spinner(ui, 16.0),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Error => {
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Info,
-                        rect.center(),
-                        20.0,
-                        rgb(t.danger),
-                        rgb(t.bg_app),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Info => {}
-            }
+            notice_strip_glyph(ui, t, notice.kind);
             // The message takes the row's remaining width, so
             // the action and close stay beside it, never
             // stranded at a far edge.
@@ -406,12 +378,17 @@ impl App {
             let text_w = (ui.available_width() - trailing).max(0.0);
             ui.scope(|ui| {
                 ui.set_width(text_w);
+                // The alert role is what lets a screen reader
+                // announce the snackbar when it appears; a
+                // plain painted label is silent to it.
+                let label = notice.text.clone();
                 ui.add(
                     egui::Label::new(
                         RichText::new(&notice.text).size(NOTICE_TEXT).color(rgb(t.text_primary)),
                     )
                     .wrap(),
-                );
+                )
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, label.clone()));
             });
             if notice.action.is_some() {
                 ui.add_space(SP_3);
@@ -463,6 +440,36 @@ impl App {
             }
         });
         (dismiss, retry)
+    }
+}
+
+/// The notice strip's leading glyph: a spinner for Busy, the
+/// danger info mark for Error, nothing for Info.
+fn notice_strip_glyph(ui: &mut egui::Ui, t: core::theme::Tokens, kind: NoticeKind) {
+    match kind {
+        NoticeKind::Busy => {
+            // The spinner rides in a fixed slot aligned
+            // with the message's first line.
+            ui.allocate_ui_with_layout(
+                Vec2::new(20.0, 20.0),
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                |ui| crate::widgets::spinner(ui, 16.0),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Error => {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::Info,
+                rect.center(),
+                20.0,
+                rgb(t.danger),
+                rgb(t.bg_app),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Info => {}
     }
 }
 
@@ -643,6 +650,19 @@ mod tests {
         app.shell.notice = Some(busy);
         draw_banners_frame(&mut app, &ctx);
         assert_eq!(app.notice_str(), Some("Sending..."));
+    }
+
+    /// A notice with no text paints no empty card: the
+    /// banner pass leaves it standing (its raiser owns it)
+    /// but shows nothing for it.
+    #[test]
+    fn an_empty_notice_paints_no_card() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.shell.notice = Some(Notice::info("  "));
+        draw_banners_frame(&mut app, &ctx);
+        let out = draw_banners_frame(&mut app, &ctx);
+        assert!(shown_texts(&out).iter().all(|t| t.trim().is_empty()), "{:?}", shown_texts(&out));
     }
 
     /// When the opener succeeds, nothing is copied and no

@@ -5,26 +5,49 @@
 //! clamped to [`MENU_MIN_W`]..=[`MENU_MAX_W`] for standard rows
 //! ([`MENU_WIDE_MAX_W`] for the stacked rows, whose title and
 //! description are sender-controlled). No menu takes the width of
-//! its plumbing: egui offers an unsized popup or area
-//! `Spacing::default_area_size` (600 pt), and a row that allocates
-//! `available_width()` renders the whole menu at that width. The
-//! rows below therefore resolve their width through
-//! [`menu_row_width`]: on a sizing pass (egui runs one when a
-//! popup opens) a row claims only its measured content width, so
-//! the popup sizes to the widest row; on a normal pass a row
-//! fills the width the popup settled on, so every row stays
-//! clickable across the full menu width. Inside a fixed-width
-//! sheet (the caller set an explicit width) a row fills that
-//! width, exactly as before.
+//! its plumbing: an unsized popup or a row allocating
+//! `available_width()` renders at egui's 600 pt default area
+//! width. Rows therefore resolve width through [`menu_row_width`]:
+//! on a sizing pass a row claims only its measured content width,
+//! so the popup sizes to the widest row; on a normal pass a row
+//! fills the settled width, staying clickable across the menu.
+//! Inside a fixed-width sheet a row fills that width, as before.
 
 use crate::anim::menu_transform;
 use crate::theme::rgb;
+use crate::tokens::{widgets, TEXT_BODY2, TEXT_CAPTION, TEXT_LABEL};
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
 #[path = "menus_nav.rs"]
 mod nav;
 use nav::{menu_nav_begin, menu_nav_close, menu_nav_end, menu_nav_register};
+
+/// Opens the keyboard-navigation scope for a hand-rolled
+/// menu area (the chat row menu and its submenu flyout,
+/// which paint their own frames instead of riding
+/// [`menu_popup`]): rows painted until [`menu_scope_end`]
+/// register into it, and the arrows, Home, End and Tab
+/// answer against them exactly as in a shell menu.
+/// `anchor` is the trigger the arrows enter from; a
+/// submenu flyout anchors on its parent row, so ArrowRight
+/// from that row enters the flyout at its first row once
+/// the flyout stands open.
+pub fn menu_scope_begin(ctx: &egui::Context, key: &str, anchor: Option<egui::Id>) {
+    menu_nav_begin(ctx, egui::Id::unique(("menu_nav", key)), anchor, true);
+}
+
+/// Closes the scope [`menu_scope_begin`] pushed.
+pub fn menu_scope_end(ctx: &egui::Context, key: &str) {
+    menu_nav_end(ctx, egui::Id::unique(("menu_nav", key)));
+}
+
+/// The hand-rolled menu closed: focus returns to the
+/// widget that held it when the menu opened, the shell
+/// menus' rule.
+pub fn menu_scope_close(ctx: &egui::Context, key: &str, anchor: Option<egui::Id>) {
+    menu_nav_close(ctx, egui::Id::unique(("menu_nav", key)), anchor);
+}
 
 /// The narrowest a popup menu's inner width (inside the frame)
 /// may be. The native kebab is compact and vertical: it hugs
@@ -33,11 +56,10 @@ use nav::{menu_nav_begin, menu_nav_close, menu_nav_end, menu_nav_register};
 /// two-row menu from collapsing to a sliver.
 pub const MENU_MIN_W: f32 = 168.0;
 
-/// The widest a standard popup menu's inner width may be. With
-/// the frame margins (16 pt stock popup frame, 24 pt for the
-/// shared `popup_frame`) a capped menu totals 272 to 280 pt,
-/// the top of the native menu family; a longer label truncates
-/// with an ellipsis instead of widening the menu past it.
+/// The widest a standard popup menu's inner width may be. The
+/// menu frame pads only vertically, so a capped menu totals
+/// 256 pt, inside the native menu family; a longer label
+/// truncates with an ellipsis instead of widening the menu.
 pub const MENU_MAX_W: f32 = 256.0;
 
 /// The attach menu's icon disc: a 32 pt coloured disc in the
@@ -114,7 +136,7 @@ fn text_w(ui: &egui::Ui, text: &str, font: FontId) -> f32 {
 /// `max_w` (the native behaviour past a menu's maximum width)
 /// instead of painting past the menu's edge.
 fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &str, color: Rgb) {
-    paint_row_label_font(ui, rect, x, max_w, label, color, crate::theme::medium(12.0));
+    paint_row_label_font(ui, rect, x, max_w, label, color, crate::theme::medium(TEXT_LABEL));
 }
 
 /// [`paint_row_label`] in a caller font: the attach disc rows
@@ -183,16 +205,15 @@ fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
     Some(super::wash_fill(surface, t.bg_search, core::theme::pressed_step(t.bg_search), hov, press))
 }
 
-/// The keyboard focus ring on a menu row: the text fields'
-/// 1.5 px accent ring inside the wash rect, so tabbing through
-/// a menu shows where the keyboard stands (the hover wash
-/// alone left keyboard focus invisible).
+/// The keyboard focus ring on a menu row: a 1.5 px ring inside
+/// the wash rect in [`Tokens::focus_ring`], so tabbing shows
+/// where the keyboard stands (the hover wash alone did not).
 fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response) {
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.shrink(0.75),
             egui::CornerRadius::same(t.radius.micro),
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::Stroke::new(1.5_f32, rgb(t.focus_ring())),
             egui::StrokeKind::Inside,
         );
     }
@@ -277,7 +298,7 @@ pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui:
 
 fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
     // Text inset 16 on the left, the same again on the right.
-    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
+    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(TEXT_LABEL));
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_nav_register(ui, &resp);
@@ -369,7 +390,11 @@ fn menu_item_context_row(
     let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
-        egui::TextFormat { font_id: FontId::proportional(14.0), color: ink, ..Default::default() },
+        egui::TextFormat {
+            font_id: FontId::proportional(TEXT_BODY2),
+            color: ink,
+            ..Default::default()
+        },
     );
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
         egui::TextWrapMode::Truncate,
@@ -395,11 +420,12 @@ fn menu_item_context_row(
 }
 
 /// The context menu rows' hover and pressed wash: the shared
-/// animation factors over the menu fill, lightened toward
-/// white in the dark scheme (the fill is a mid rung; a panel
-/// step would darken it) and stepped toward the panel alt in
-/// the light scheme. The wash insets 6 pt at each side with
-/// the micro radius, the flyout rhythm.
+/// animation factors over the menu fill, lightened toward white
+/// in the dark scheme and stepped toward the panel alt in the
+/// light scheme. The wash insets 6 pt at each side with the
+/// micro radius, the flyout rhythm: egui cannot clip a square
+/// wash to the frame's rounded corners, so the inset rounded
+/// wash is what keeps the hover inside the frame.
 fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
@@ -453,10 +479,10 @@ pub fn menu_item_stacked(
     // lines plus the text insets; past the wide cap the lines
     // wrap at the row's text width instead of widening it.
     let content_w = 32.0
-        + text_w(ui, title, crate::theme::medium(13.0)).max(text_w(
+        + text_w(ui, title, crate::theme::medium(widgets::MENU_TITLE_SIZE)).max(text_w(
             ui,
             description,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
         ));
     let width = menu_row_width(ui, content_w, MENU_WIDE_MAX_W);
     // Title and description wrap at the row's text width:
@@ -475,14 +501,17 @@ pub fn menu_item_stacked(
             egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, text_w);
         job
     };
-    let title_galley =
-        ui.painter().layout_job(wrap_job(title, crate::theme::medium(13.0), t.text_primary));
+    let title_galley = ui.painter().layout_job(wrap_job(
+        title,
+        crate::theme::medium(widgets::MENU_TITLE_SIZE),
+        t.text_primary,
+    ));
     let desc_galley = if description.is_empty() {
         None
     } else {
         Some(ui.painter().layout_job(wrap_job(
             description,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             t.text_secondary,
         )))
     };
@@ -524,9 +553,11 @@ fn menu_item_row(
     // Label at the 38 pt text inset (past the icon gutter);
     // a hint rides at the right edge with its own inset, so
     // the content width reserves the gap between the two.
-    let label_w = text_w(ui, label, crate::theme::medium(12.0));
+    let label_w = text_w(ui, label, crate::theme::medium(TEXT_LABEL));
     let content_w = match hint {
-        Some(hint) => 38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(12.0)) + 10.0,
+        Some(hint) => {
+            38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) + 10.0
+        }
         None => 38.0 + label_w + 16.0,
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
@@ -546,7 +577,8 @@ fn menu_item_row(
     }
     let label_max_w = match hint {
         Some(hint) => {
-            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(12.0)) - 10.0).max(0.0)
+            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) - 10.0)
+                .max(0.0)
         }
         None => (width - 38.0 - 16.0).max(0.0),
     };
@@ -563,7 +595,7 @@ fn menu_item_row(
             egui::pos2(rect.right() - 10.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_secondary),
         );
     }
@@ -584,7 +616,7 @@ fn menu_item_disc_row(
     disc: Rgb,
     label: &str,
 ) -> egui::Response {
-    let label_w = text_w(ui, label, FontId::proportional(14.0));
+    let label_w = text_w(ui, label, FontId::proportional(TEXT_BODY2));
     let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
@@ -612,7 +644,7 @@ fn menu_item_disc_row(
         (width - 52.0 - 16.0).max(0.0),
         label,
         t.text_primary,
-        FontId::proportional(14.0),
+        FontId::proportional(TEXT_BODY2),
     );
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), label.to_owned())
@@ -658,7 +690,7 @@ pub struct MenuPopup {
 }
 
 /// The one anchored menu popup shell: an `Area` at the
-/// anchor wearing the shared `popup_frame`, fading and
+/// anchor wearing the shared `menu_frame`, fading and
 /// scaling in on the caller's popup phase and out on the
 /// same motion reversed, its rows disabled while it
 /// exits, and dismissed by Escape or the caller's
@@ -695,7 +727,8 @@ pub fn menu_popup<R>(
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         let screen = ui.ctx().content_rect();
-                        if ui.allocate_rect(screen, egui::Sense::click()).clicked() {
+                        // Pointer-only catcher: Escape dismisses.
+                        if ui.allocate_rect(screen, egui::Sense::CLICK).clicked() {
                             dismissed = true;
                         }
                     });
@@ -729,7 +762,7 @@ pub fn menu_popup<R>(
         // frame's response. The navigation scope wraps the
         // rows so arrows, Home, End and Tab move inside
         // the menu while it stands open.
-        crate::theme::popup_frame(t)
+        crate::theme::menu_frame(t)
             .show(ui, |ui| {
                 ui.add_enabled_ui(!exiting, |ui| {
                     menu_nav_begin(ui.ctx(), nav_id, None, !exiting);
@@ -748,18 +781,17 @@ pub fn menu_popup<R>(
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
 
-/// The frame a stock menu popup wears. The two variants
-/// are the two frames the call sites already used, named
-/// once here so a surface cannot drift into a third
-/// dialect: row menus sit edge to edge in the glass
-/// panel frame, pickers keep the padded popup frame.
+/// The frame a stock menu popup wears. The two variants are
+/// the two frames the call sites already used, named once
+/// here so a surface cannot drift into a third dialect: row
+/// menus sit edge to edge, pickers keep the padded frame.
 #[derive(Clone, Copy, Debug)]
 pub enum StockMenuFrame {
-    /// Glass panel frame at the panel radius, no inner
-    /// margin: the menu rows carry their own padding and
-    /// run edge to edge (the kebab menu family).
+    /// The shared menu frame: 8 pt vertical padding, none at
+    /// the sides, so rows carry their own horizontal insets
+    /// and run edge to edge (the kebab menu family).
     Menu,
-    /// The shared popup frame, inner margin (12, 10):
+    /// The shared popup frame at the popover padding:
     /// content that is not menu rows (the emoji grids,
     /// the channel find filter).
     Padded,
@@ -808,7 +840,7 @@ pub fn stock_menu_popup_forced<R>(
 /// the variant exists.
 fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     match frame {
-        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, t.radius.panel),
+        StockMenuFrame::Menu => crate::theme::menu_frame(t),
         StockMenuFrame::Padded => crate::theme::popup_frame(t),
     }
 }
@@ -922,18 +954,23 @@ mod tests {
 
     #[test]
     fn stock_menu_frames_differ_only_in_inner_margin() {
-        // The migration contract: the shared
-        // shell must reproduce the two frames the call
-        // sites hand-rolled, so a migrated surface paints
-        // the same box. Same fill and radius, margin is
-        // the only difference.
+        // The variants share fill, radius, border and shadow;
+        // the inner margin is the only difference.
         for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
             let menu = stock_menu_frame(t, StockMenuFrame::Menu);
             let padded = stock_menu_frame(t, StockMenuFrame::Padded);
             assert_eq!(menu.fill, padded.fill);
             assert_eq!(menu.corner_radius, padded.corner_radius);
-            assert_eq!(menu.inner_margin, egui::Margin::ZERO);
-            assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+            assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, crate::theme::MENU_PAD_Y));
+            assert_eq!(
+                padded.inner_margin,
+                egui::Margin::symmetric(
+                    crate::theme::POPOVER_PADDING,
+                    crate::theme::POPOVER_PADDING
+                )
+            );
+            assert_eq!(menu.shadow, padded.shadow);
+            assert_eq!(menu.stroke, padded.stroke);
         }
     }
 

@@ -270,21 +270,12 @@ impl App {
             ),
             Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
         );
-        crate::widgets::switch_hosted(
-            ui,
-            srect,
-            t,
-            disabled,
-            response.id,
-            response.hovered(),
-            response.is_pointer_button_down_on(),
-            response.has_focus(),
-        );
+        crate::widgets::switch_hosted(ui, srect, t, disabled, &response, &title);
         if learn_more {
             let _ = open::that("https://faq.whatsapp.com");
         } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.settings.link_previews = !self.settings.link_previews;
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
     }
 
@@ -554,7 +545,7 @@ impl App {
                         );
                     if sent {
                         self.settings.default_ephemeral_secs = secs;
-                        let _ = self.persist_settings();
+                        self.persist_settings_or_notice();
                     }
                 }
             }
