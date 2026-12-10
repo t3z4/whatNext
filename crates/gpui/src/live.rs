@@ -98,6 +98,16 @@
 //!   starts. Message edits dispatch first, apply
 //!   optimistically with the edited mark, and roll back on
 //!   `EditMessageFailed`, the egui settlement.
+//! * Block, disappearing timer, channel reaction and
+//!   follower mute, and channel favorite settle the egui
+//!   way: dispatch first, apply optimistically, roll back
+//!   on the typed failure event. The `Blocklist` seed and
+//!   `FavoritesSync` replace their sets wholesale, and the
+//!   blocked set plus both sticker-favorite sets persist
+//!   in the slot settings document so a relaunch paints
+//!   the last confirmed state before the seed lands.
+//!   Typing, own presence and the presence subscription
+//!   send only on an actual change, the egui discipline.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references
 //!   other than a photo's, poll and event payloads beyond a text label,
@@ -144,6 +154,52 @@ pub struct ArchiveHit {
 /// itself, so the default build carries no store dependency (see
 /// the `archive` feature note in this crate's `Cargo.toml`).
 pub type ArchiveSearch = Arc<dyn Fn(&str, usize) -> Vec<ArchiveHit> + Send + Sync>;
+
+/// The account sets as the encrypted archive holds
+/// them: blocked JIDs and synced sticker-favorite
+/// filehashes. Blocked JIDs are phone numbers, so
+/// they persist in the archive's encrypted
+/// `store_meta`, never the plaintext settings
+/// document, the egui privacy-audit rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountSets {
+    pub blocked_jids: Vec<String>,
+    pub sticker_favorites: Vec<String>,
+}
+
+/// Archive persistence for [`AccountSets`] as the
+/// adapter consumes it: load once at attach, save on
+/// every change, `false` when the write failed. A
+/// closure pair, not the store type, for the same
+/// reason [`ArchiveSearch`] is one.
+#[derive(Clone)]
+pub struct AccountSetsStore {
+    pub load: Arc<dyn Fn() -> AccountSets + Send + Sync>,
+    pub save: Arc<dyn Fn(&AccountSets) -> bool + Send + Sync>,
+}
+
+/// Binds account-set persistence to a real
+/// [`store::Store`]: blocked JIDs and sticker
+/// favorites in its encrypted `store_meta`.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_account_sets(store: Arc<std::sync::Mutex<store::Store>>) -> AccountSetsStore {
+    let load_store = store.clone();
+    AccountSetsStore {
+        load: Arc::new(move || {
+            let store = load_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            AccountSets {
+                blocked_jids: store.blocked_jids().unwrap_or_default(),
+                sticker_favorites: store.sticker_favorites().unwrap_or_default(),
+            }
+        }),
+        save: Arc::new(move |sets| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            store.set_blocked_jids(&sets.blocked_jids).is_ok()
+                && store.set_sticker_favorites(&sets.sticker_favorites).is_ok()
+        }),
+    }
+}
 
 /// Binds archive search to a real [`store::Store`]. Store errors
 /// degrade to no hits rather than failing the port read, which
@@ -198,9 +254,9 @@ use backend::{
 
 use crate::backend::{
     assemble_snapshot, valid_user_jid, validate_label_name, validate_quick_reply, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, BroadcastListInfo, BusinessCatalog,
-    BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
-    BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
+    BackendEvent as PortEvent, BackendPort, BackendResult, BlockedContact, BroadcastListInfo,
+    BusinessCatalog, BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder,
+    BusinessOrderItem, BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
     CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
@@ -378,6 +434,11 @@ pub fn clear_persisted_account_state(settings_file: &std::path::Path) {
     object.remove("lock_hash");
     object.remove("my_about_emoji");
     object.remove("my_about_expiry_secs");
+    object.remove("blocked_jids");
+    object.remove("sticker_favorites");
+    // `local_sticker_favorites` stands: pack favorites
+    // are a device preference, not the ended account's
+    // state, and survive a relink like the theme does.
     object.insert("app_lock_enabled".to_owned(), serde_json::json!(false));
     let tmp = settings_file.with_extension("json.tmp");
     if std::fs::write(&tmp, doc.to_string()).is_ok() {
@@ -682,6 +743,145 @@ struct StatusEntry {
     /// from here, the egui per-actor accounting, so a
     /// changed or cleared reaction never double-counts.
     reaction_actors: BTreeMap<String, String>,
+}
+
+/// My channel reaction and its tally before a write,
+/// restored whole when the write fails.
+type ReactionSnapshot = (Option<String>, Vec<(String, u32)>);
+
+/// Optimistic writes awaiting settlement for one key,
+/// in dispatch order: each entry is the standing value
+/// before its write and the value it intends. A
+/// toggle back before the first write settles queues
+/// behind it instead of overwriting its snapshot, so
+/// a failure restores the right value in either
+/// order: the oldest unsettled write is the one a
+/// failure or confirmation names (the contract
+/// carries no per-write id, and the backend answers
+/// in dispatch order). When the failed write is not
+/// the last, the next write's snapshot re-bases onto
+/// the failed write's snapshot, because that write
+/// never landed, and the standing optimistic value
+/// (the last intent) stays painted.
+struct PendingQueue<P, I> {
+    entries: std::collections::VecDeque<(P, I)>,
+}
+
+impl<P, I> Default for PendingQueue<P, I> {
+    fn default() -> Self {
+        Self { entries: std::collections::VecDeque::new() }
+    }
+}
+
+impl<P, I> PendingQueue<P, I> {
+    fn push(&mut self, previous: P, intent: I) {
+        self.entries.push_back((previous, intent));
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The last write's intent, the value standing
+    /// painted while the queue is non-empty.
+    fn final_intent(&self) -> Option<&I> {
+        self.entries.back().map(|(_, intent)| intent)
+    }
+
+    /// Settles the oldest write as failed. Returns the
+    /// value to restore when no write remains; with a
+    /// later write still in flight the standing value
+    /// is its intent and nothing restores yet.
+    fn fail(&mut self) -> Option<P> {
+        let (previous, _) = self.entries.pop_front()?;
+        match self.entries.front_mut() {
+            Some((next_previous, _)) => {
+                *next_previous = previous;
+                None
+            }
+            None => Some(previous),
+        }
+    }
+
+    /// Drops the oldest write without restoring or
+    /// re-basing: the write's local half stands (a
+    /// read that happened here), only its sync failed.
+    fn drop_oldest(&mut self) {
+        self.entries.pop_front();
+    }
+
+    /// Drops every leading write whose intent the
+    /// reported value confirms, in order. A write the
+    /// report does not confirm stays queued: a stale
+    /// seed never settles or overwrites it.
+    fn confirm(&mut self, mut confirmed: impl FnMut(&I) -> bool) {
+        while self.entries.front().is_some_and(|(_, intent)| confirmed(intent)) {
+            self.entries.pop_front();
+        }
+    }
+}
+
+/// Fails the oldest write queued under `key`,
+/// dropping the queue when it empties.
+fn queue_fail<K: Ord, P, I>(map: &mut BTreeMap<K, PendingQueue<P, I>>, key: &K) -> Option<P> {
+    let queue = map.get_mut(key)?;
+    let restored = queue.fail();
+    if queue.is_empty() {
+        map.remove(key);
+    }
+    restored
+}
+
+/// Confirms the leading writes queued under `key`
+/// whose intent `confirmed` accepts, dropping the
+/// queue when it empties, and returns the intent
+/// still standing painted, if any write remains.
+fn queue_confirm<K: Ord, P, I: Clone>(
+    map: &mut BTreeMap<K, PendingQueue<P, I>>,
+    key: &K,
+    confirmed: impl FnMut(&I) -> bool,
+) -> Option<I> {
+    let queue = map.get_mut(key)?;
+    queue.confirm(confirmed);
+    let standing = queue.final_intent().cloned();
+    if queue.is_empty() {
+        map.remove(key);
+    }
+    standing
+}
+
+/// Adopts a change report against the queue under
+/// `key`: leading writes the report confirms settle,
+/// and a report that contradicts the standing intent
+/// supersedes the queue whole, because a change
+/// report is the server's truth at its moment (a
+/// remote toggle after ours), unlike a connect seed
+/// fetched before a write landed. Returns the intent
+/// still standing painted, if any write remains.
+fn queue_adopt<K: Ord, P, I: Clone + PartialEq>(
+    map: &mut BTreeMap<K, PendingQueue<P, I>>,
+    key: &K,
+    reported: &I,
+) -> Option<I> {
+    let standing = queue_confirm(map, key, |intent| intent == reported);
+    match standing {
+        Some(intent) if intent != *reported => {
+            map.remove(key);
+            None
+        }
+        other => other,
+    }
+}
+
+/// The chat-action flags carrying a pending snapshot,
+/// keyed beside the chat JID. Favorite rides its own
+/// map, seeded by `FavoritesSync`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ChatFlag {
+    Archived,
+    Muted,
+    Pinned,
+    Locked,
 }
 
 struct ChannelEntry {
@@ -1305,7 +1505,66 @@ pub struct LiveBackend {
     /// category, adopted from `PrivacyState`'s
     /// `{category}_exceptions` keys.
     privacy_exceptions: BTreeMap<String, Vec<String>>,
+    /// The account's blocked JIDs, contacts and channels
+    /// in one set: seeded from the slot document, replaced
+    /// wholesale by the connect `Blocklist`, moved
+    /// optimistically by `BlockContact` writes.
+    blocked_jids: HashSet<String>,
+    /// Pre-write blocked standings awaiting settlement,
+    /// keyed by JID; a `BlockFailed` restores the snapshot.
+    pending_blocks: BTreeMap<String, PendingQueue<bool, bool>>,
+    /// Pre-write disappearing timers awaiting settlement,
+    /// keyed by chat JID.
+    pending_timers: BTreeMap<String, PendingQueue<u32, u32>>,
+    /// Pre-write favorite flags awaiting settlement,
+    /// keyed by chat JID; a favorite `ChatActionFailed`
+    /// restores the snapshot, the egui pending rule.
+    pending_favorites: BTreeMap<String, PendingQueue<bool, bool>>,
+    /// Pre-write channel reactions awaiting settlement,
+    /// keyed by (channel JID, server id): my reaction and
+    /// the tally snapshot, restored whole on failure.
+    pending_channel_reactions: BTreeMap<(String, u64), PendingQueue<ReactionSnapshot, String>>,
+    /// Pre-write follower-mute standings awaiting
+    /// settlement, keyed by channel JID.
+    pending_follower_mutes: BTreeMap<String, PendingQueue<bool, bool>>,
+    /// Pre-write channel mute standings awaiting
+    /// settlement, keyed by channel JID; a
+    /// `ChannelMuteFailed` restores the snapshot.
+    pending_channel_mutes: BTreeMap<String, PendingQueue<bool, bool>>,
+    /// Pre-write archive, mute, pin and lock flags
+    /// awaiting settlement, keyed by (chat JID, flag);
+    /// a `ChatActionFailed` restores the snapshot and
+    /// the flag's own change report confirms it.
+    pending_chat_flags: BTreeMap<(String, ChatFlag), PendingQueue<bool, bool>>,
+    /// Pre-write unread counts awaiting settlement,
+    /// keyed by chat JID; a read or unread failure
+    /// restores the count.
+    pending_reads: BTreeMap<String, PendingQueue<u32, u32>>,
+    /// The chat a composing state was last sent to, so a
+    /// switch pauses the old chat instead of orphaning
+    /// its indicator, the egui `typing_sent_for`.
+    typing_sent_for: Option<String>,
+    /// The own presence last announced this link; `None`
+    /// until the first transition, forgotten on a drop.
+    own_presence_sent: Option<bool>,
+    /// The contact JID the presence subscription stands
+    /// on, armed only once the command left.
+    presence_watch: Option<String>,
+    /// Synced sticker-favorite filehashes, adopted from
+    /// `StickerFavoriteChanged`, seeded and persisted in
+    /// the slot document.
+    synced_sticker_favorites: std::collections::BTreeSet<String>,
+    /// Device-local pack sticker favorites by path-hash
+    /// id, persisted beside the synced set and never
+    /// presented as synced.
+    local_sticker_favorites: Vec<u64>,
     search: Option<ArchiveSearch>,
+    /// Encrypted-archive persistence for the blocked
+    /// and synced sticker sets, when the host attached
+    /// it. Without it (demo, tests, a build with no
+    /// archive) the sets persist in the slot document
+    /// as before; with it they never touch plaintext.
+    account_sets: Option<AccountSetsStore>,
 }
 
 impl LiveBackend {
@@ -1405,6 +1664,21 @@ impl LiveBackend {
             qr: None,
             privacy: BTreeMap::new(),
             privacy_exceptions: BTreeMap::new(),
+            blocked_jids: HashSet::new(),
+            pending_blocks: BTreeMap::new(),
+            pending_timers: BTreeMap::new(),
+            pending_favorites: BTreeMap::new(),
+            pending_channel_reactions: BTreeMap::new(),
+            pending_follower_mutes: BTreeMap::new(),
+            pending_channel_mutes: BTreeMap::new(),
+            pending_chat_flags: BTreeMap::new(),
+            pending_reads: BTreeMap::new(),
+            typing_sent_for: None,
+            own_presence_sent: None,
+            presence_watch: None,
+            synced_sticker_favorites: std::collections::BTreeSet::new(),
+            local_sticker_favorites: Vec::new(),
+            account_sets: None,
             search: None,
         }
     }
@@ -1416,6 +1690,55 @@ impl LiveBackend {
     pub fn with_search(mut self, search: ArchiveSearch) -> Self {
         self.search = Some(search);
         self
+    }
+
+    /// Attaches encrypted-archive persistence for the
+    /// blocked and synced sticker sets and loads them
+    /// from it. The archive copy wins over the slot
+    /// document; a set only the document holds (written
+    /// before the archive stood behind it) migrates in
+    /// and its plaintext keys are scrubbed, so blocked
+    /// phone numbers never rest in settings.json once
+    /// an archive is attached, the egui rule. Call
+    /// after `with_settings_file` so the migration can
+    /// see the document's copy.
+    #[must_use]
+    pub fn with_account_sets(mut self, store: AccountSetsStore) -> Self {
+        let loaded = (store.load)();
+        let migrated = (loaded.blocked_jids.is_empty() && !self.blocked_jids.is_empty())
+            || (loaded.sticker_favorites.is_empty() && !self.synced_sticker_favorites.is_empty());
+        if !loaded.blocked_jids.is_empty() || self.blocked_jids.is_empty() {
+            self.blocked_jids = loaded.blocked_jids.into_iter().collect();
+        }
+        if !loaded.sticker_favorites.is_empty() || self.synced_sticker_favorites.is_empty() {
+            self.synced_sticker_favorites = loaded.sticker_favorites.into_iter().collect();
+        }
+        self.account_sets = Some(store);
+        if migrated {
+            self.persist_account_sets();
+        } else {
+            self.scrub_plaintext_account_sets();
+        }
+        self
+    }
+
+    /// Removes the blocked and synced-sticker keys
+    /// from the slot document, leaving every other key
+    /// (the device-local pack favorites included)
+    /// standing. A missing or malformed document holds
+    /// no plaintext to scrub.
+    fn scrub_plaintext_account_sets(&self) {
+        let Some(path) = &self.settings_file else { return };
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+        let Some(object) = doc.as_object_mut() else { return };
+        if object.remove("blocked_jids").is_none() && object.remove("sticker_favorites").is_none() {
+            return;
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, doc.to_string()).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
     }
 
     /// Attaches the slot-local settings document and
@@ -1435,6 +1758,24 @@ impl LiveBackend {
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) {
                 apply_local_settings(&mut self.settings, &doc);
+                // The last confirmed blocked and sticker
+                // favorite sets, so a relaunch paints them
+                // before the connect seed lands; the seed
+                // then replaces the blocked set wholesale.
+                let strings = |key: &str| -> Vec<String> {
+                    doc[key]
+                        .as_array()
+                        .map(|rows| {
+                            rows.iter().filter_map(|row| row.as_str().map(str::to_owned)).collect()
+                        })
+                        .unwrap_or_default()
+                };
+                self.blocked_jids = strings("blocked_jids").into_iter().collect();
+                self.synced_sticker_favorites = strings("sticker_favorites").into_iter().collect();
+                self.local_sticker_favorites = doc["local_sticker_favorites"]
+                    .as_array()
+                    .map(|rows| rows.iter().filter_map(serde_json::Value::as_u64).collect())
+                    .unwrap_or_default();
             }
         }
         if self.settings.chat_wallpaper == "photo" {
@@ -1503,6 +1844,59 @@ impl LiveBackend {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, doc.to_string())?;
         std::fs::rename(&tmp, path)
+    }
+
+    /// Writes the blocked and sticker-favorite sets
+    /// back: the blocked and synced sets to the
+    /// encrypted archive when one is attached (never
+    /// the plaintext document), the device-local pack
+    /// favorites to the slot document always. Without
+    /// an archive (demo, tests, a build with no
+    /// archive) the account sets ride the document as
+    /// before. A failed write lands in `last_error`
+    /// instead of vanishing.
+    fn persist_account_sets(&mut self) {
+        if let Some(store) = &self.account_sets {
+            let mut blocked: Vec<String> = self.blocked_jids.iter().cloned().collect();
+            blocked.sort();
+            let sets = AccountSets {
+                blocked_jids: blocked,
+                sticker_favorites: self.synced_sticker_favorites.iter().cloned().collect(),
+            };
+            if !(store.save)(&sets) {
+                self.last_error =
+                    Some("Saving the blocked and sticker favorite sets failed.".to_owned());
+            }
+        }
+        let Some(path) = self.settings_file.clone() else { return };
+        let mut doc = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .filter(serde_json::Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}));
+        if self.account_sets.is_none() {
+            let mut blocked: Vec<&String> = self.blocked_jids.iter().collect();
+            blocked.sort();
+            doc["blocked_jids"] = serde_json::json!(blocked);
+            doc["sticker_favorites"] =
+                serde_json::json!(self.synced_sticker_favorites.iter().collect::<Vec<_>>());
+        } else if let Some(object) = doc.as_object_mut() {
+            object.remove("blocked_jids");
+            object.remove("sticker_favorites");
+        }
+        doc["local_sticker_favorites"] = serde_json::json!(self.local_sticker_favorites);
+        let written = (|| -> std::io::Result<()> {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, doc.to_string())?;
+            std::fs::rename(&tmp, &path)
+        })();
+        if written.is_err() {
+            self.last_error =
+                Some("Saving the blocked and sticker favorite sets failed.".to_owned());
+        }
     }
 
     /// Whether the wire session reported itself connected and
@@ -1656,6 +2050,9 @@ impl LiveBackend {
             }
             WireEvent::LoggedOut => {
                 self.connected = false;
+                self.own_presence_sent = None;
+                self.presence_watch = None;
+                self.typing_sent_for = None;
                 self.connected_at = None;
                 self.account = None;
                 self.logout_requested = false;
@@ -1665,6 +2062,9 @@ impl LiveBackend {
             }
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
+                self.own_presence_sent = None;
+                self.presence_watch = None;
+                self.typing_sent_for = None;
                 self.connected_at = None;
                 self.last_error = Some(reason);
                 self.fail_pending_own_profile(
@@ -1674,6 +2074,15 @@ impl LiveBackend {
             }
             WireEvent::Crashed { summary, restarted } => {
                 self.connected = false;
+                // The link died with the crash: forget
+                // the presence, watch and typing markers
+                // exactly as a drop does, or a restart
+                // landing in the same drain dedupes
+                // against announcements the new link
+                // never received.
+                self.own_presence_sent = None;
+                self.presence_watch = None;
+                self.typing_sent_for = None;
                 self.connected_at = None;
                 self.last_error = Some(summary);
                 if !restarted {
@@ -2264,25 +2673,260 @@ impl LiveBackend {
                 self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
             }
             WireEvent::MuteChanged { chat_jid, muted, .. } => {
-                self.update_chat(&chat_jid, |chat| chat.muted = muted);
+                self.adopt_chat_flag(&chat_jid, ChatFlag::Muted, muted);
             }
             WireEvent::PinChanged { chat_jid, pinned } => {
-                self.update_chat(&chat_jid, |chat| chat.pinned = pinned);
+                self.adopt_chat_flag(&chat_jid, ChatFlag::Pinned, pinned);
             }
             WireEvent::ArchiveChanged { chat_jid, archived } => {
-                self.update_chat(&chat_jid, |chat| chat.archived = archived);
+                self.adopt_chat_flag(&chat_jid, ChatFlag::Archived, archived);
             }
             WireEvent::LockChanged { chat_jid, locked } => {
-                self.update_chat(&chat_jid, |chat| chat.locked = locked);
+                self.adopt_chat_flag(&chat_jid, ChatFlag::Locked, locked);
             }
             WireEvent::ChatReadChanged { chat_jid, unread_count, .. } => {
-                self.update_chat(&chat_jid, |chat| chat.unread_count = unread_count);
+                // The report confirms a queued read or
+                // unread write when its zero-ness matches
+                // the intent; a contradicting report is
+                // the server's newer truth and supersedes.
+                let standing = queue_confirm(&mut self.pending_reads, &chat_jid, |intent| {
+                    (*intent == 0) == (unread_count == 0)
+                });
+                let standing = match standing {
+                    Some(intent) if (intent == 0) != (unread_count == 0) => {
+                        self.pending_reads.remove(&chat_jid);
+                        None
+                    }
+                    other => other,
+                };
+                let painted = standing.unwrap_or(unread_count);
+                self.update_chat(&chat_jid, |chat| chat.unread_count = painted);
+            }
+            WireEvent::MarkUnreadFailed { chat_jid, message } => {
+                if let Some(previous) = queue_fail(&mut self.pending_reads, &chat_jid) {
+                    self.update_chat(&chat_jid, |chat| chat.unread_count = previous);
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::MarkReadFailed { chat_jid, message } => {
+                // The read happened here; only the sync
+                // to other devices failed, so nothing
+                // restores and the notice speaks alone,
+                // the contract's rule.
+                if let Some(queue) = self.pending_reads.get_mut(&chat_jid) {
+                    queue.drop_oldest();
+                    if queue.is_empty() {
+                        self.pending_reads.remove(&chat_jid);
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::FavoritesSync { chat_jids } => {
+                // The synced set is authoritative for
+                // every chat without a write in flight.
+                // A queued favorite write the set
+                // confirms settles; one it does not (a
+                // seed fetched before the write landed)
+                // keeps its intent painted and its
+                // rollback snapshot, the egui rule.
                 let favorites: HashSet<&str> = chat_jids.iter().map(String::as_str).collect();
-                for (jid, entry) in &mut self.chats {
-                    entry.chat.favorite = favorites.contains(jid.as_str());
+                let jids: Vec<String> = self.chats.keys().cloned().collect();
+                for jid in jids {
+                    let synced = favorites.contains(jid.as_str());
+                    let standing = queue_confirm(&mut self.pending_favorites, &jid, |intent| {
+                        *intent == synced
+                    });
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.chat.favorite = standing.unwrap_or(synced);
+                    }
                 }
+                let channel_jids: Vec<String> = self.channels.keys().cloned().collect();
+                for jid in channel_jids {
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+            }
+            WireEvent::Blocklist(jids) => {
+                // The server's set replaces the persisted
+                // copy wholesale. A queued block write
+                // the set confirms settles here; one it
+                // does not (a connect seed fetched before
+                // the write landed) keeps its intent and
+                // rollback snapshot instead of being
+                // silently overwritten, the egui rule.
+                let mut blocked: HashSet<String> = jids.into_iter().collect();
+                let pending_jids: Vec<String> = self.pending_blocks.keys().cloned().collect();
+                for jid in pending_jids {
+                    let seeded = blocked.contains(&jid);
+                    if let Some(standing) =
+                        queue_confirm(&mut self.pending_blocks, &jid, |intent| *intent == seeded)
+                    {
+                        if standing {
+                            blocked.insert(jid);
+                        } else {
+                            blocked.remove(&jid);
+                        }
+                    }
+                }
+                self.blocked_jids = blocked;
+                let chat_jids: Vec<String> = self.chats.keys().cloned().collect();
+                for jid in chat_jids {
+                    let blocked = self.blocked_jids.contains(&jid);
+                    if self.chats.get(&jid).is_some_and(|entry| entry.chat.blocked != blocked) {
+                        self.update_chat(&jid, |chat| chat.blocked = blocked);
+                    }
+                }
+                let channel_jids: Vec<String> = self.channels.keys().cloned().collect();
+                for jid in channel_jids {
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+                self.persist_account_sets();
+            }
+            WireEvent::BlockFailed { chat_jid, message } => {
+                if let Some(previous) = queue_fail(&mut self.pending_blocks, &chat_jid) {
+                    if previous {
+                        self.blocked_jids.insert(chat_jid.clone());
+                    } else {
+                        self.blocked_jids.remove(&chat_jid);
+                    }
+                    self.update_chat(&chat_jid, |chat| chat.blocked = previous);
+                    if let Some(snapshot) = self.channel_snapshot(&chat_jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                    self.persist_account_sets();
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::DisappearingChanged { chat_jid, duration_secs } => {
+                let standing = queue_adopt(&mut self.pending_timers, &chat_jid, &duration_secs);
+                let painted = standing.unwrap_or(duration_secs);
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.ephemeral_secs = painted;
+                }
+                self.update_chat(&chat_jid, |chat| chat.disappearing_secs = painted);
+            }
+            WireEvent::DisappearingTimerFailed { chat_jid, message } => {
+                if let Some(previous) = queue_fail(&mut self.pending_timers, &chat_jid) {
+                    if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                        entry.ephemeral_secs = previous;
+                    }
+                    self.update_chat(&chat_jid, |chat| chat.disappearing_secs = previous);
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChatActionFailed { chat_jid, action, message } => {
+                // Every optimistic chat flag carries a
+                // pending snapshot; the failed write
+                // restores it instead of leaving the row
+                // flipped beside the failure notice. A
+                // failed action produces no change
+                // report of its own to reconcile through.
+                match action {
+                    ChatAction::Favorite | ChatAction::Unfavorite => {
+                        if let Some(previous) = queue_fail(&mut self.pending_favorites, &chat_jid) {
+                            self.update_chat(&chat_jid, |chat| chat.favorite = previous);
+                            if let Some(snapshot) = self.channel_snapshot(&chat_jid) {
+                                self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                            }
+                        }
+                    }
+                    ChatAction::Archive | ChatAction::Unarchive => {
+                        self.restore_chat_flag(&chat_jid, ChatFlag::Archived);
+                    }
+                    ChatAction::Mute | ChatAction::MuteUntil(_) | ChatAction::Unmute => {
+                        self.restore_chat_flag(&chat_jid, ChatFlag::Muted);
+                    }
+                    ChatAction::Pin | ChatAction::Unpin => {
+                        self.restore_chat_flag(&chat_jid, ChatFlag::Pinned);
+                    }
+                    ChatAction::Lock | ChatAction::Unlock => {
+                        self.restore_chat_flag(&chat_jid, ChatFlag::Locked);
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChannelReactionSet { jid, server_id, emoji } => {
+                let standing = queue_adopt(
+                    &mut self.pending_channel_reactions,
+                    &(jid.clone(), server_id),
+                    &emoji,
+                );
+                let painted = standing.unwrap_or(emoji);
+                for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
+                    if chat_jid == &jid && meta.server_id == Some(server_id) {
+                        meta.my_reaction = (!painted.is_empty()).then(|| painted.clone());
+                    }
+                }
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelReactionFailed { jid, server_id, message } => {
+                if let Some((previous, tally)) =
+                    queue_fail(&mut self.pending_channel_reactions, &(jid.clone(), server_id))
+                {
+                    for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
+                        if chat_jid == &jid && meta.server_id == Some(server_id) {
+                            meta.my_reaction = previous.clone();
+                            meta.reactions = tally.clone();
+                        }
+                    }
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChannelFollowerMuteSet { jid, muted } => {
+                let standing = queue_adopt(&mut self.pending_follower_mutes, &jid, &muted);
+                if let Some(entry) = self.channels.get_mut(&jid) {
+                    entry.channel.follower_muted = standing.unwrap_or(muted);
+                }
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+            }
+            WireEvent::ChannelFollowerMuteFailed { jid, message } => {
+                if let Some(previous) = queue_fail(&mut self.pending_follower_mutes, &jid) {
+                    if let Some(entry) = self.channels.get_mut(&jid) {
+                        entry.channel.follower_muted = previous;
+                    }
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChannelMuteFailed { jid, message } => {
+                if let Some(previous) = queue_fail(&mut self.pending_channel_mutes, &jid) {
+                    if let Some(entry) = self.channels.get_mut(&jid) {
+                        entry.channel.muted = previous;
+                    }
+                }
+                self.last_error = Some(message.clone());
+                if let Some(snapshot) = self.channel_snapshot(&jid) {
+                    self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                }
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::StickerFavoriteChanged { filehash, favorite } => {
+                if favorite {
+                    self.synced_sticker_favorites.insert(filehash);
+                } else {
+                    self.synced_sticker_favorites.remove(&filehash);
+                }
+                self.persist_account_sets();
+                self.pending.push(PortEvent::StickerFavoritesChanged);
             }
             WireEvent::TypingReceived { chat_jid, typing } => {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
@@ -2493,8 +3137,9 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::ChannelMuteSet { jid, muted } => {
+                let standing = queue_adopt(&mut self.pending_channel_mutes, &jid, &muted);
                 if let Some(entry) = self.channels.get_mut(&jid) {
-                    entry.channel.muted = muted;
+                    entry.channel.muted = standing.unwrap_or(muted);
                     let snapshot = self.channel_snapshot(&jid);
                     if let Some(snapshot) = snapshot {
                         self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -4239,6 +4884,36 @@ impl LiveBackend {
         }
     }
 
+    /// Adopts a chat flag's change report: queued
+    /// writes it confirms settle, a contradicting
+    /// report supersedes as the server's newer truth.
+    fn adopt_chat_flag(&mut self, chat_jid: &str, flag: ChatFlag, reported: bool) {
+        let standing =
+            queue_adopt(&mut self.pending_chat_flags, &(chat_jid.to_owned(), flag), &reported);
+        let painted = standing.unwrap_or(reported);
+        self.update_chat(chat_jid, |chat| match flag {
+            ChatFlag::Archived => chat.archived = painted,
+            ChatFlag::Muted => chat.muted = painted,
+            ChatFlag::Pinned => chat.pinned = painted,
+            ChatFlag::Locked => chat.locked = painted,
+        });
+    }
+
+    /// Restores a chat flag after its write failed,
+    /// when no later write still stands behind it.
+    fn restore_chat_flag(&mut self, chat_jid: &str, flag: ChatFlag) {
+        if let Some(previous) =
+            queue_fail(&mut self.pending_chat_flags, &(chat_jid.to_owned(), flag))
+        {
+            self.update_chat(chat_jid, |chat| match flag {
+                ChatFlag::Archived => chat.archived = previous,
+                ChatFlag::Muted => chat.muted = previous,
+                ChatFlag::Pinned => chat.pinned = previous,
+                ChatFlag::Locked => chat.locked = previous,
+            });
+        }
+    }
+
     fn update_chat(&mut self, chat_jid: &str, change: impl FnOnce(&mut Chat)) {
         if let Some(entry) = self.chats.get_mut(chat_jid) {
             change(&mut entry.chat);
@@ -4296,6 +4971,8 @@ impl LiveBackend {
                 muted: live.muted,
                 favorite,
                 locked: live.locked,
+                blocked: self.blocked_jids.contains(&live.jid),
+                disappearing_secs: live.ephemeral_secs,
                 last_activity: minutes(live.timestamp),
             },
             preview: live.preview,
@@ -4353,6 +5030,8 @@ impl LiveBackend {
                     muted: false,
                     favorite: false,
                     locked: false,
+                    blocked: self.blocked_jids.contains(&live.chat_jid),
+                    disappearing_secs: 0,
                     last_activity: minutes(live.timestamp),
                 },
                 preview: String::new(),
@@ -4984,6 +5663,8 @@ impl LiveBackend {
                 followers: live.followers,
                 verified: live.verified,
                 follower_muted: live.follower_muted,
+                favorite: previous.is_some_and(|entry| entry.channel.favorite),
+                blocked: self.blocked_jids.contains(&live.jid),
                 invite_code: live.invite_code.clone(),
                 chat_id,
                 // Unread, last post, and activity are roster
@@ -5016,7 +5697,9 @@ impl LiveBackend {
             channel.unread_count = roster.chat.unread_count;
             channel.last_post = roster.preview.clone();
             channel.last_activity = roster.chat.last_activity;
+            channel.favorite = roster.chat.favorite;
         }
+        channel.blocked = self.blocked_jids.contains(jid);
         Some(channel)
     }
 
@@ -6081,7 +6764,11 @@ impl BackendPort for LiveBackend {
     fn mark_read(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
         let jid = self.chat_jid(id)?;
+        let previous = self.chats.get(&jid).map_or(0, |entry| entry.chat.unread_count);
         self.send(WireCommand::MarkChatRead { chat_jid: jid.clone() })?;
+        if previous > 0 {
+            self.pending_reads.entry(jid.clone()).or_default().push(previous, 0);
+        }
         if self.settings.read_receipts {
             let message_ids: Vec<String> = self
                 .messages
@@ -6114,7 +6801,11 @@ impl BackendPort for LiveBackend {
     fn mark_unread(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
         let jid = self.chat_jid(id)?;
+        let previous = self.chats.get(&jid).map_or(0, |entry| entry.chat.unread_count);
         self.send(WireCommand::MarkChatUnread { chat_jid: jid.clone() })?;
+        if previous == 0 {
+            self.pending_reads.entry(jid.clone()).or_default().push(0, 1);
+        }
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.unread_count = entry.chat.unread_count.max(1);
         }
@@ -6127,8 +6818,13 @@ impl BackendPort for LiveBackend {
         if self.chat(id)?.archived == archived {
             return Ok(());
         }
+        let previous = self.chat(id)?.archived;
         let action = if archived { ChatAction::Archive } else { ChatAction::Unarchive };
         let jid = self.chat_action(id, action)?;
+        self.pending_chat_flags
+            .entry((jid.clone(), ChatFlag::Archived))
+            .or_default()
+            .push(previous, archived);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.archived = archived;
         }
@@ -6141,8 +6837,13 @@ impl BackendPort for LiveBackend {
         if self.chat(id)?.muted == muted {
             return Ok(());
         }
+        let previous = self.chat(id)?.muted;
         let action = if muted { ChatAction::Mute } else { ChatAction::Unmute };
         let jid = self.chat_action(id, action)?;
+        self.pending_chat_flags
+            .entry((jid.clone(), ChatFlag::Muted))
+            .or_default()
+            .push(previous, muted);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.muted = muted;
         }
@@ -6160,8 +6861,13 @@ impl BackendPort for LiveBackend {
         {
             return Err(BackendError::PinLimitReached);
         }
+        let previous = self.chat(id)?.pinned;
         let action = if pinned { ChatAction::Pin } else { ChatAction::Unpin };
         let jid = self.chat_action(id, action)?;
+        self.pending_chat_flags
+            .entry((jid.clone(), ChatFlag::Pinned))
+            .or_default()
+            .push(previous, pinned);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.pinned = pinned;
         }
@@ -6174,8 +6880,10 @@ impl BackendPort for LiveBackend {
         if self.chat(id)?.favorite == favorite {
             return Ok(());
         }
+        let previous = self.chat(id)?.favorite;
         let action = if favorite { ChatAction::Favorite } else { ChatAction::Unfavorite };
         let jid = self.chat_action(id, action)?;
+        self.pending_favorites.entry(jid.clone()).or_default().push(previous, favorite);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.favorite = favorite;
         }
@@ -6188,12 +6896,205 @@ impl BackendPort for LiveBackend {
         if self.chat(id)?.locked == locked {
             return Ok(());
         }
+        let previous = self.chat(id)?.locked;
         let action = if locked { ChatAction::Lock } else { ChatAction::Unlock };
         let jid = self.chat_action(id, action)?;
+        self.pending_chat_flags
+            .entry((jid.clone(), ChatFlag::Locked))
+            .or_default()
+            .push(previous, locked);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.locked = locked;
         }
         self.push_chat_upsert(&jid);
+        Ok(())
+    }
+
+    fn set_blocked(&mut self, id: ChatId, blocked: bool) -> BackendResult<()> {
+        self.poll();
+        // The blocked set is the standing truth, so a
+        // contact with no roster row (blocked from the
+        // phone) unblocks through the same verb; an id
+        // naming neither a roster chat nor a blocked
+        // address refuses before any dispatch.
+        let jid = self
+            .ids()
+            .chat_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.chats.contains_key(jid) || self.blocked_jids.contains(jid))
+            .ok_or(BackendError::UnknownChat(id))?;
+        let previous = self.blocked_jids.contains(&jid);
+        if previous == blocked {
+            return Ok(());
+        }
+        // Dispatch first: the flip below persists at once,
+        // while the failure event that would roll it back
+        // can only answer a command that left, the egui
+        // rule.
+        self.send(WireCommand::BlockContact { chat_jid: jid.clone(), block: blocked })?;
+        self.pending_blocks.entry(jid.clone()).or_default().push(previous, blocked);
+        if blocked {
+            self.blocked_jids.insert(jid.clone());
+        } else {
+            self.blocked_jids.remove(&jid);
+        }
+        self.update_chat(&jid, |chat| chat.blocked = blocked);
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        self.persist_account_sets();
+        Ok(())
+    }
+
+    fn blocked_contacts(&self) -> Vec<BlockedContact> {
+        // Direct addresses only: a blocked channel or
+        // group never lists on the contacts page. The
+        // name resolves roster first, then the saved
+        // contacts, then the formatted number, the
+        // egui blocked page's rule.
+        let mut contacts: Vec<BlockedContact> = self
+            .blocked_jids
+            .iter()
+            .filter(|jid| jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid"))
+            .map(|jid| {
+                let roster = self.chats.get(jid).map(|entry| &entry.chat);
+                let saved = self
+                    .saved_contacts
+                    .get(jid)
+                    .or_else(|| {
+                        self.contact_alt_forms
+                            .get(jid)
+                            .and_then(|canonical| self.saved_contacts.get(canonical))
+                    })
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                BlockedContact {
+                    chat_id: self.ids().chat(jid),
+                    name: person_label(roster.map(|chat| chat.name.as_str()), saved, jid),
+                    detail: roster.map_or_else(String::new, |chat| {
+                        chat.about.clone().unwrap_or_else(|| chat.subtitle.clone())
+                    }),
+                }
+            })
+            .collect();
+        contacts.sort_by(|a, b| a.name.cmp(&b.name));
+        contacts
+    }
+
+    fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
+        self.poll();
+        let previous = self.chat(id)?.disappearing_secs;
+        if previous == secs {
+            return Ok(());
+        }
+        let jid = self.chat_jid(id)?;
+        self.send(WireCommand::SetDisappearingTimer {
+            chat_jid: jid.clone(),
+            duration_secs: secs,
+        })?;
+        self.pending_timers.entry(jid.clone()).or_default().push(previous, secs);
+        if let Some(entry) = self.chats.get_mut(&jid) {
+            entry.ephemeral_secs = secs;
+        }
+        self.update_chat(&jid, |chat| chat.disappearing_secs = secs);
+        Ok(())
+    }
+
+    fn set_typing(&mut self, chat_id: ChatId, typing: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if typing {
+            if self.typing_sent_for.as_deref() == Some(jid.as_str()) {
+                return Ok(());
+            }
+            if let Some(old) = self.typing_sent_for.take() {
+                let _ = self.send(WireCommand::SetTyping { chat_jid: old, typing: false });
+            }
+            self.send(WireCommand::SetTyping { chat_jid: jid.clone(), typing: true })?;
+            self.typing_sent_for = Some(jid);
+        } else if let Some(old) = self.typing_sent_for.take() {
+            self.send(WireCommand::SetTyping { chat_jid: old, typing: false })?;
+        }
+        Ok(())
+    }
+
+    fn set_own_presence(&mut self, available: bool) -> BackendResult<()> {
+        self.poll();
+        if !self.connected {
+            self.own_presence_sent = None;
+            return Ok(());
+        }
+        if self.own_presence_sent == Some(available) {
+            return Ok(());
+        }
+        if !available && self.own_presence_sent.is_none() {
+            // Nothing was announced this link, so there is
+            // no availability to withdraw, the egui rule.
+            self.own_presence_sent = Some(false);
+            return Ok(());
+        }
+        self.send(WireCommand::SetOwnPresence { available })?;
+        self.own_presence_sent = Some(available);
+        Ok(())
+    }
+
+    fn set_presence_watch(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
+        self.poll();
+        let desired = match chat_id {
+            Some(id)
+                if self.connected
+                    && self
+                        .chat(id)
+                        .is_ok_and(|chat| !chat.is_group() && chat.kind == ChatKind::Direct) =>
+            {
+                Some(self.chat_jid(id)?)
+            }
+            _ => None,
+        };
+        if desired == self.presence_watch {
+            return Ok(());
+        }
+        if let Some(old) = self.presence_watch.take() {
+            if let Some(entry) = self.chats.get_mut(&old) {
+                entry.presence.clear();
+                entry.refresh_subtitle();
+            }
+            let _ = self
+                .send(WireCommand::SetPresenceSubscription { chat_jid: old, subscribed: false });
+        }
+        if let Some(jid) = desired {
+            // Armed only once the command left, so a dead
+            // channel re-earns the watch on a later call.
+            self.send(WireCommand::SetPresenceSubscription {
+                chat_jid: jid.clone(),
+                subscribed: true,
+            })?;
+            self.presence_watch = Some(jid);
+        }
+        Ok(())
+    }
+
+    fn synced_sticker_favorites(&self) -> Vec<String> {
+        self.synced_sticker_favorites.iter().cloned().collect()
+    }
+
+    fn local_sticker_favorites(&self) -> Vec<u64> {
+        self.local_sticker_favorites.clone()
+    }
+
+    fn set_local_sticker_favorite(&mut self, id: u64, favorite: bool) -> BackendResult<()> {
+        let standing = self.local_sticker_favorites.contains(&id);
+        if standing == favorite {
+            return Ok(());
+        }
+        if favorite {
+            self.local_sticker_favorites.push(id);
+        } else {
+            self.local_sticker_favorites.retain(|held| *held != id);
+        }
+        self.persist_account_sets();
+        self.pending.push(PortEvent::StickerFavoritesChanged);
         Ok(())
     }
 
@@ -7836,10 +8737,12 @@ impl BackendPort for LiveBackend {
             .cloned()
             .filter(|jid| self.channels.contains_key(jid))
             .ok_or(BackendError::UnknownChannel(id))?;
-        if self.channels[&jid].channel.muted == muted {
+        let previous = self.channels[&jid].channel.muted;
+        if previous == muted {
             return Ok(());
         }
         self.send(WireCommand::SetChannelMuted { jid: jid.clone(), muted })?;
+        self.pending_channel_mutes.entry(jid.clone()).or_default().push(previous, muted);
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.muted = muted;
         }
@@ -7878,6 +8781,129 @@ impl BackendPort for LiveBackend {
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
+        Ok(())
+    }
+
+    fn set_channel_reaction(
+        &mut self,
+        id: ChannelId,
+        post_id: &str,
+        emoji: &str,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        let key = self.channel_post_key(&jid, post_id)?;
+        let (server_id, previous, tally) = {
+            let meta = self.message_meta.get(&key);
+            match meta.and_then(|meta| meta.server_id) {
+                Some(server_id) => (
+                    server_id,
+                    meta.and_then(|meta| meta.my_reaction.clone()),
+                    meta.map_or_else(Vec::new, |meta| meta.reactions.clone()),
+                ),
+                // Without a server id the update's page is
+                // still loading; fetch the page so the
+                // retry can land, and refuse honestly
+                // rather than painting a reaction the
+                // server does not have, the egui rule.
+                None => {
+                    self.fetch_channel_page(&jid);
+                    return Err(BackendError::Invalid(
+                        "Loading this channel's updates. Try the reaction again in a moment.",
+                    ));
+                }
+            }
+        };
+        let next = (!emoji.is_empty()).then(|| emoji.to_owned());
+        if previous == next {
+            return Ok(());
+        }
+        self.send(WireCommand::ReactToChannelUpdate {
+            jid: jid.clone(),
+            server_id,
+            emoji: emoji.to_owned(),
+        })?;
+        self.pending_channel_reactions
+            .entry((jid.clone(), server_id))
+            .or_default()
+            .push((previous.clone(), tally.clone()), emoji.to_owned());
+        // Clearing taps my standing reaction off; the
+        // empty wire emoji is not itself a tally entry.
+        let new_tally = match (&next, &previous) {
+            (Some(emoji), _) => core::rich::apply_my_reaction(&tally, previous.as_deref(), emoji).0,
+            (None, Some(previous)) => {
+                core::rich::apply_my_reaction(&tally, Some(previous), previous).0
+            }
+            (None, None) => tally.clone(),
+        };
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.reactions = new_tally;
+            meta.my_reaction = next;
+        }
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn set_channel_follower_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        let previous = self.channels[&jid].channel.follower_muted;
+        if previous == muted {
+            return Ok(());
+        }
+        self.send(WireCommand::SetChannelFollowerMuted { jid: jid.clone(), muted })?;
+        self.pending_follower_mutes.entry(jid.clone()).or_default().push(previous, muted);
+        if let Some(entry) = self.channels.get_mut(&jid) {
+            entry.channel.follower_muted = muted;
+        }
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn set_channel_favorite(&mut self, id: ChannelId, favorite: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        // The favorite flag lives on the roster chat row;
+        // a channel whose row has not landed yet cannot
+        // carry the write, so refuse instead of settling
+        // in a channel-only set.
+        let Some(chat_id) =
+            self.ids().chats.get(&jid).copied().filter(|_| self.chats.contains_key(&jid))
+        else {
+            return Err(BackendError::Invalid(
+                "That channel is still loading. Try again in a moment.",
+            ));
+        };
+        self.set_favorite(chat_id, favorite)?;
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn set_channel_blocked(&mut self, id: ChannelId, blocked: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.channel_jid(id)?;
+        let previous = self.blocked_jids.contains(&jid);
+        if previous == blocked {
+            return Ok(());
+        }
+        self.send(WireCommand::BlockContact { chat_jid: jid.clone(), block: blocked })?;
+        self.pending_blocks.entry(jid.clone()).or_default().push(previous, blocked);
+        if blocked {
+            self.blocked_jids.insert(jid.clone());
+        } else {
+            self.blocked_jids.remove(&jid);
+        }
+        self.update_chat(&jid, |chat| chat.blocked = blocked);
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        self.persist_account_sets();
         Ok(())
     }
 
@@ -9871,6 +10897,8 @@ impl BackendPort for LiveBackend {
                     muted: false,
                     favorite: false,
                     locked: false,
+                    blocked: false,
+                    disappearing_secs: 0,
                     last_activity: 0,
                 },
                 preview: String::new(),
@@ -15219,5 +16247,533 @@ mod tests {
         // Dropping the adapter closes the command channel and
         // the supervised worker ends cleanly.
         drop(live);
+    }
+
+    #[test]
+    fn block_and_timer_dispatch_seed_and_roll_back() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // The connect seed replaces the set wholesale.
+        live.apply_wire_event(WireEvent::Blocklist(vec![DM.to_owned()]));
+        assert!(live.chat(chat_id).unwrap().blocked);
+        live.apply_wire_event(WireEvent::Blocklist(Vec::new()));
+        assert!(!live.chat(chat_id).unwrap().blocked);
+        live.drain_events();
+
+        live.set_blocked(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::BlockContact { ref chat_jid, block: true }) if chat_jid == DM
+        ));
+        assert!(live.chat(chat_id).unwrap().blocked);
+        // Same value again: no command.
+        live.set_blocked(chat_id, true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        // A refused block rolls back and speaks.
+        live.apply_wire_event(WireEvent::BlockFailed {
+            chat_jid: DM.to_owned(),
+            message: "block refused".to_owned(),
+        });
+        assert!(!live.chat(chat_id).unwrap().blocked);
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("block refused".to_owned())));
+
+        live.set_disappearing_timer(chat_id, 86_400).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDisappearingTimer { ref chat_jid, duration_secs: 86_400 })
+                if chat_jid == DM
+        ));
+        assert_eq!(live.chat(chat_id).unwrap().disappearing_secs, 86_400);
+        live.apply_wire_event(WireEvent::DisappearingTimerFailed {
+            chat_jid: DM.to_owned(),
+            message: "timer refused".to_owned(),
+        });
+        assert_eq!(live.chat(chat_id).unwrap().disappearing_secs, 0);
+        // A remote change adopts through the same field.
+        live.apply_wire_event(WireEvent::DisappearingChanged {
+            chat_jid: DM.to_owned(),
+            duration_secs: 604_800,
+        });
+        assert_eq!(live.chat(chat_id).unwrap().disappearing_secs, 604_800);
+        assert_eq!(live.ephemeral_secs(DM), 604_800);
+    }
+
+    #[test]
+    fn channel_reaction_follower_mute_favorite_and_block_settle() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        let mut post = LiveMessage::text(
+            "post1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "Hello",
+            1_700_000_300,
+            false,
+        );
+        post.server_id = Some(101);
+        live.apply_wire_event(WireEvent::MessageUpsert(post));
+        let post_id = live.channel_posts(channel_id)[0].id.clone();
+        live.drain_events();
+
+        live.set_channel_reaction(channel_id, &post_id, "\u{2764}\u{fe0f}").unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::ReactToChannelUpdate { jid, server_id, emoji }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(server_id, 101);
+                assert_eq!(emoji, "\u{2764}\u{fe0f}");
+            }
+            other => panic!("expected channel reaction, got {other:?}"),
+        }
+        assert_eq!(
+            live.channel_posts(channel_id)[0].my_reaction.as_deref(),
+            Some("\u{2764}\u{fe0f}")
+        );
+        live.apply_wire_event(WireEvent::ChannelReactionFailed {
+            jid: CHANNEL.to_owned(),
+            server_id: 101,
+            message: "reaction refused".to_owned(),
+        });
+        assert_eq!(live.channel_posts(channel_id)[0].my_reaction, None);
+        assert!(live.channel_posts(channel_id)[0].reactions.is_empty());
+        // A confirmed reaction settles; clearing sends the
+        // empty emoji.
+        live.set_channel_reaction(channel_id, &post_id, "\u{1f44d}").unwrap();
+        assert!(cmd_rx.try_recv().is_ok());
+        live.apply_wire_event(WireEvent::ChannelReactionSet {
+            jid: CHANNEL.to_owned(),
+            server_id: 101,
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        live.set_channel_reaction(channel_id, &post_id, "").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ReactToChannelUpdate { ref emoji, .. }) if emoji.is_empty()
+        ));
+
+        live.set_channel_follower_muted(channel_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetChannelFollowerMuted { ref jid, muted: true }) if jid == CHANNEL
+        ));
+        assert!(live.channels()[0].follower_muted);
+        live.apply_wire_event(WireEvent::ChannelFollowerMuteFailed {
+            jid: CHANNEL.to_owned(),
+            message: "mute refused".to_owned(),
+        });
+        assert!(!live.channels()[0].follower_muted);
+
+        // Favorite rides the roster chat row's write and
+        // rolls back on its failure; the sync seed adopts.
+        live.set_channel_favorite(channel_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { ref chat_jid, action: ChatAction::Favorite })
+                if chat_jid == CHANNEL
+        ));
+        assert!(live.channels()[0].favorite);
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: CHANNEL.to_owned(),
+            action: ChatAction::Favorite,
+            message: "favorite refused".to_owned(),
+        });
+        assert!(!live.channels()[0].favorite);
+        live.apply_wire_event(WireEvent::FavoritesSync { chat_jids: vec![CHANNEL.to_owned()] });
+        assert!(live.channels()[0].favorite);
+
+        // Block rides the JID-generic command and the
+        // Blocklist seed names the channel too.
+        live.set_channel_blocked(channel_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::BlockContact { ref chat_jid, block: true }) if chat_jid == CHANNEL
+        ));
+        assert!(live.channels()[0].blocked);
+        live.apply_wire_event(WireEvent::BlockFailed {
+            chat_jid: CHANNEL.to_owned(),
+            message: "block refused".to_owned(),
+        });
+        assert!(!live.channels()[0].blocked);
+        live.apply_wire_event(WireEvent::Blocklist(vec![CHANNEL.to_owned()]));
+        assert!(live.channels()[0].blocked);
+    }
+
+    #[test]
+    fn typing_presence_and_subscription_send_on_change_only() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_400,
+        )));
+        let group_id =
+            live.chats(ChatFilter::All, "").into_iter().find(|chat| chat.is_group()).unwrap().id;
+        live.drain_events();
+
+        live.set_typing(chat_id, true).unwrap();
+        live.set_typing(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetTyping { ref chat_jid, typing: true }) if chat_jid == DM
+        ));
+        assert!(cmd_rx.try_recv().is_err(), "no per-keystroke spam");
+        // Switching chats pauses the old one first.
+        live.set_typing(group_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetTyping { ref chat_jid, typing: false }) if chat_jid == DM
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetTyping { ref chat_jid, typing: true }) if chat_jid == GROUP
+        ));
+        live.set_typing(group_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetTyping { ref chat_jid, typing: false }) if chat_jid == GROUP
+        ));
+        live.set_typing(group_id, false).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+
+        // Own presence waits for the link and dedupes.
+        live.set_own_presence(true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.set_own_presence(false).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "nothing announced, nothing to withdraw");
+        live.set_own_presence(true).unwrap();
+        live.set_own_presence(true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetOwnPresence { available: true })));
+        assert!(cmd_rx.try_recv().is_err());
+        live.set_own_presence(false).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetOwnPresence { available: false })));
+
+        // The watch holds one direct chat; a group is
+        // never watched and moving unsubscribes first.
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPresenceSubscription { ref chat_jid, subscribed: true })
+                if chat_jid == DM
+        ));
+        assert!(cmd_rx.try_recv().is_err());
+        live.set_presence_watch(Some(group_id)).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPresenceSubscription { ref chat_jid, subscribed: false })
+                if chat_jid == DM
+        ));
+        assert!(cmd_rx.try_recv().is_err());
+        live.set_presence_watch(None).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn sticker_favorites_adopt_sync_and_persist_local() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        assert!(live.synced_sticker_favorites().is_empty());
+        live.apply_wire_event(WireEvent::StickerFavoriteChanged {
+            filehash: "hash-a".to_owned(),
+            favorite: true,
+        });
+        live.apply_wire_event(WireEvent::StickerFavoriteChanged {
+            filehash: "hash-b".to_owned(),
+            favorite: true,
+        });
+        live.apply_wire_event(WireEvent::StickerFavoriteChanged {
+            filehash: "hash-a".to_owned(),
+            favorite: false,
+        });
+        assert_eq!(live.synced_sticker_favorites(), vec!["hash-b".to_owned()]);
+        assert!(live.drain_events().contains(&PortEvent::StickerFavoritesChanged));
+
+        live.set_local_sticker_favorite(7, true).unwrap();
+        live.set_local_sticker_favorite(7, true).unwrap();
+        assert_eq!(live.local_sticker_favorites(), vec![7]);
+        live.set_local_sticker_favorite(7, false).unwrap();
+        assert!(live.local_sticker_favorites().is_empty());
+    }
+
+    #[test]
+    fn blocked_and_sticker_sets_survive_a_relaunch() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-localsettle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // Rebuild over the same manual channels shape with
+        // the document attached, then write through it.
+        let (cmd_tx, _cmd_rx2) = channel();
+        let (_evt_tx, evt_rx) = channel();
+        let mut first = LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx })
+            .with_settings_file(path.clone());
+        first.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let first_chat = first.chats(ChatFilter::All, "")[0].id;
+        first.set_blocked(first_chat, true).unwrap();
+        first.set_local_sticker_favorite(9, true).unwrap();
+        first.apply_wire_event(WireEvent::StickerFavoriteChanged {
+            filehash: "hash-z".to_owned(),
+            favorite: true,
+        });
+        drop(first);
+        let _ = live.set_blocked(chat_id, false);
+
+        let (cmd_tx, _cmd_rx3) = channel();
+        let (_evt_tx, evt_rx) = channel();
+        let mut second = LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx })
+            .with_settings_file(path.clone());
+        second.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        assert!(second.chats(ChatFilter::All, "")[0].blocked);
+        assert_eq!(second.local_sticker_favorites(), vec![9]);
+        assert_eq!(second.synced_sticker_favorites(), vec!["hash-z".to_owned()]);
+        // The seed still wins over the persisted copy.
+        second.apply_wire_event(WireEvent::Blocklist(Vec::new()));
+        assert!(!second.chats(ChatFilter::All, "")[0].blocked);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn double_block_toggle_rolls_back_in_either_order() {
+        // Block then unblock quickly; the unblock
+        // fails, so the server still holds the block
+        // and the row must return to blocked, not to
+        // the state before the first toggle.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.set_blocked(chat_id, true).unwrap();
+        live.set_blocked(chat_id, false).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        // The block confirms through the reported list.
+        live.apply_wire_event(WireEvent::Blocklist(vec![DM.to_owned()]));
+        assert!(!live.chat(chat_id).unwrap().blocked, "the unblock intent still paints");
+        live.apply_wire_event(WireEvent::BlockFailed {
+            chat_jid: DM.to_owned(),
+            message: "unblock refused".to_owned(),
+        });
+        assert!(live.chat(chat_id).unwrap().blocked, "failed unblock restores the block");
+
+        // The other order: the block fails first, the
+        // unblock then confirms. The failure must not
+        // resurrect a block the unblock removed.
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.set_blocked(chat_id, true).unwrap();
+        live.set_blocked(chat_id, false).unwrap();
+        live.apply_wire_event(WireEvent::BlockFailed {
+            chat_jid: DM.to_owned(),
+            message: "block refused".to_owned(),
+        });
+        assert!(!live.chat(chat_id).unwrap().blocked, "the unblock intent still paints");
+        live.apply_wire_event(WireEvent::Blocklist(Vec::new()));
+        assert!(!live.chat(chat_id).unwrap().blocked);
+        assert!(live.blocked_contacts().is_empty());
+
+        // A stale connect seed fetched before the block
+        // landed neither settles nor overwrites it.
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.set_blocked(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::Blocklist(Vec::new()));
+        assert!(live.chat(chat_id).unwrap().blocked, "stale seed keeps the pending block");
+        live.apply_wire_event(WireEvent::BlockFailed {
+            chat_jid: DM.to_owned(),
+            message: "block refused".to_owned(),
+        });
+        assert!(!live.chat(chat_id).unwrap().blocked, "the snapshot survived the seed");
+    }
+
+    #[test]
+    fn archive_mute_pin_and_channel_mute_roll_back() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.set_archived(chat_id, true).unwrap();
+        live.set_muted(chat_id, true).unwrap();
+        live.set_pinned(chat_id, true).unwrap();
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.archived && chat.muted && chat.pinned);
+        for action in [ChatAction::Archive, ChatAction::Mute, ChatAction::Pin] {
+            live.apply_wire_event(WireEvent::ChatActionFailed {
+                chat_jid: DM.to_owned(),
+                action,
+                message: "refused".to_owned(),
+            });
+        }
+        let chat = live.chat(chat_id).unwrap();
+        assert!(!chat.archived && !chat.muted && !chat.pinned, "every flag restored");
+
+        // A confirmed flag settles; a later failure
+        // names only the write still in flight.
+        live.set_archived(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: true,
+        });
+        live.set_archived(chat_id, false).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Unarchive,
+            message: "refused".to_owned(),
+        });
+        assert!(live.chat(chat_id).unwrap().archived);
+
+        // Channel mute carries the same snapshot.
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        live.set_channel_muted(channel_id, true).unwrap();
+        assert!(live.channels()[0].muted);
+        live.apply_wire_event(WireEvent::ChannelMuteFailed {
+            jid: CHANNEL.to_owned(),
+            message: "mute refused".to_owned(),
+        });
+        assert!(!live.channels()[0].muted, "channel mute restored");
+    }
+
+    #[test]
+    fn crash_and_disconnect_forget_typing_and_presence_markers() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.set_typing(chat_id, true).unwrap();
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        let _ = cmd_rx.try_iter().count();
+        // Crash-restart inside one drain: the markers
+        // die with the link, so the same states send
+        // again on the new one.
+        live.apply_wire_event(WireEvent::Crashed {
+            summary: "worker died".to_owned(),
+            restarted: true,
+        });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.set_typing(chat_id, true).unwrap();
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 3, "typing, presence and watch re-send after a crash: {sent:?}");
+        // A plain disconnect forgets typing the same
+        // way, so typing after a reconnect sends.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "dropped".to_owned() });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.set_typing(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetTyping { ref chat_jid, typing: true }) if chat_jid == DM
+        ));
+    }
+
+    #[test]
+    fn blocked_contacts_list_non_roster_and_skip_channels() {
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        // Blocked from the phone: no roster row, plus a
+        // blocked channel that must not list here.
+        live.apply_wire_event(WireEvent::Blocklist(vec![
+            "10000000002@s.whatsapp.net".to_owned(),
+            CHANNEL.to_owned(),
+            DM.to_owned(),
+        ]));
+        let contacts = live.blocked_contacts();
+        assert_eq!(contacts.len(), 2, "direct addresses only: {contacts:?}");
+        let non_roster =
+            contacts.iter().find(|contact| contact.name == "+10000000002").expect("non-roster row");
+        assert!(contacts.iter().any(|contact| contact.name == "Sarah Miller"));
+        // The non-roster contact unblocks through the
+        // same verb, dispatch first.
+        live.set_blocked(non_roster.chat_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::BlockContact { ref chat_jid, block: false })
+                if chat_jid == "10000000002@s.whatsapp.net"
+        ));
+        assert_eq!(live.blocked_contacts().len(), 1);
+    }
+
+    #[test]
+    fn account_sets_persist_encrypted_and_local_favorites_survive_relink() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-account-sets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        // A document written before the archive stood
+        // behind the sets: plaintext blocked JIDs.
+        std::fs::write(
+            &path,
+            r#"{"blocked_jids":["10000000002@s.whatsapp.net"],"sticker_favorites":["hash-a"],"local_sticker_favorites":[9]}"#,
+        )
+        .unwrap();
+        let held = Arc::new(std::sync::Mutex::new(AccountSets::default()));
+        let load_held = held.clone();
+        let save_held = held.clone();
+        let store = AccountSetsStore {
+            load: Arc::new(move || load_held.lock().unwrap().clone()),
+            save: Arc::new(move |sets| {
+                *save_held.lock().unwrap() = sets.clone();
+                true
+            }),
+        };
+        let (cmd_tx, _cmd_rx) = channel();
+        let (_evt_tx, evt_rx) = channel();
+        let mut live = LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx })
+            .with_settings_file(path.clone())
+            .with_account_sets(store);
+        // Migrated into the archive store and scrubbed
+        // from the plaintext document.
+        assert_eq!(held.lock().unwrap().blocked_jids, vec!["10000000002@s.whatsapp.net"]);
+        assert_eq!(held.lock().unwrap().sticker_favorites, vec!["hash-a"]);
+        let doc = std::fs::read_to_string(&path).unwrap();
+        assert!(!doc.contains("10000000002"), "no blocked number in plaintext: {doc}");
+        assert!(!doc.contains("hash-a"), "no synced hash in plaintext: {doc}");
+        assert!(doc.contains("local_sticker_favorites"), "device-local set stands: {doc}");
+        // A later write goes to the archive only.
+        live.apply_wire_event(WireEvent::Blocklist(vec![DM.to_owned()]));
+        assert_eq!(held.lock().unwrap().blocked_jids, vec![DM]);
+        let doc = std::fs::read_to_string(&path).unwrap();
+        assert!(!doc.contains(DM), "seed persists encrypted only: {doc}");
+        // Relink teardown keeps the device-local pack
+        // favorites.
+        clear_persisted_account_state(&path);
+        let doc = std::fs::read_to_string(&path).unwrap();
+        assert!(doc.contains("local_sticker_favorites"), "local favorites survive: {doc}");
+        assert!(doc.contains('9'), "the favorite itself survives: {doc}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

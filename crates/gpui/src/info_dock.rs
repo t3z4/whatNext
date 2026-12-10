@@ -243,6 +243,31 @@ impl Disappearing {
     /// All durations in native order.
     pub const ALL: [Self; 4] = [Self::Off, Self::Hours24, Self::Days7, Self::Days90];
 
+    /// The wire timer in seconds this pick sends.
+    #[must_use]
+    pub const fn secs(self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Hours24 => 86_400,
+            Self::Days7 => 604_800,
+            Self::Days90 => 7_776_000,
+        }
+    }
+
+    /// The pick a wire timer reads as; a value outside
+    /// the native four-step set reads as the nearest
+    /// standing step the server reported, never a guess
+    /// between steps.
+    #[must_use]
+    pub const fn from_secs(secs: u32) -> Self {
+        match secs {
+            0 => Self::Off,
+            1..=86_400 => Self::Hours24,
+            86_401..=604_800 => Self::Days7,
+            _ => Self::Days90,
+        }
+    }
+
     /// Row label, also the value under the root row.
     #[must_use]
     pub const fn label(self) -> &'static str {

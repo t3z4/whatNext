@@ -121,6 +121,14 @@ pub struct Chat {
     /// In the locked-chats folder: hidden from every
     /// ordinary list until the folder gate opens.
     pub locked: bool,
+    /// Blocked on the account: the wire `Blocklist` seed and
+    /// `BlockContact` writes own this, never shell-local state.
+    pub blocked: bool,
+    /// Disappearing-messages timer in seconds, 0 is off: the
+    /// roster row's `ephemeral_secs`, moved by
+    /// `SetDisappearingTimer` and its `DisappearingChanged`
+    /// echo.
+    pub disappearing_secs: u32,
     /// Minutes since the demo epoch; drives list ordering.
     pub last_activity: i64,
 }
@@ -142,6 +150,8 @@ impl Chat {
             muted: false,
             favorite: false,
             locked: false,
+            blocked: false,
+            disappearing_secs: 0,
             last_activity,
         }
     }
@@ -791,6 +801,13 @@ pub struct Channel {
     /// Follower-activity notifications muted (admins and
     /// owners only, the wire `follower_muted`).
     pub follower_muted: bool,
+    /// Favorite on the account: the roster chat row's
+    /// favorite flag, which `FavoritesSync` seeds and the
+    /// `ChatAction` favorite write moves, the egui rule.
+    pub favorite: bool,
+    /// Blocked on the account: the same `Blocklist` set the
+    /// contact rows read, keyed by the newsletter JID.
+    pub blocked: bool,
     /// The invite code (`whatsapp.com/channel/<code>`),
     /// when the server reports one; sharing copies the
     /// link built from it and invents none without it.
@@ -1466,6 +1483,8 @@ impl DemoModel {
                 unread_count: 2,
                 muted: false,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: "GPUI spike: shell measurements are in.".to_owned(),
@@ -1482,6 +1501,8 @@ impl DemoModel {
                 unread_count: 0,
                 muted: true,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: "This week in Rust, issue 612.".to_owned(),
@@ -1889,6 +1910,26 @@ impl DemoModel {
         match self.chat_mut(id) {
             Some(chat) => {
                 chat.locked = locked;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_blocked(&mut self, id: ChatId, blocked: bool) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.blocked = blocked;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_disappearing_secs(&mut self, id: ChatId, secs: u32) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.disappearing_secs = secs;
                 true
             }
             None => false,
@@ -2737,6 +2778,8 @@ impl DemoModel {
                 unread_count: 0,
                 muted: true,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: String::new(),

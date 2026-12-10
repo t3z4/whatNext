@@ -72,6 +72,10 @@
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
 //! | broadcast list | a roster chat of kind Broadcast; the contract carries no create, edit, delete or send for lists, so live writes refuse and only the demo applies them |
+//! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
+//! | channel reaction / follower mute / favorite / block | wire `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
+//! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
+//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet (queued with the sticker fetch seam); device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -559,6 +563,12 @@ pub enum BackendEvent {
     /// user words in `message`. The shell releases its
     /// in-flight save guard and navigates on success.
     BusinessSaveSettled { success: bool, message: Option<String> },
+    /// The synced sticker-favorite set moved (the wire
+    /// `StickerFavoriteChanged`, or a local pack favorite
+    /// write); readers repaint from
+    /// [`BackendPort::synced_sticker_favorites`] and
+    /// [`BackendPort::local_sticker_favorites`].
+    StickerFavoritesChanged,
 }
 
 /// Lifecycle of the one live call, in the terms the
@@ -1009,6 +1019,23 @@ pub struct ContactCard {
     pub phone: String,
 }
 
+/// One blocked contact for the blocked-contacts pages:
+/// every direct address in the account's blocked set,
+/// including one with no roster chat row (blocked from
+/// the phone, never chatted with here), named from the
+/// roster or the saved contacts and falling back to the
+/// formatted number, the egui blocked page's rule.
+/// Channels never appear here; a blocked channel
+/// unblocks from its own dock. `chat_id` names the
+/// address for [`BackendPort::set_blocked`] whether or
+/// not a roster row stands behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockedContact {
+    pub chat_id: ChatId,
+    pub name: String,
+    pub detail: String,
+}
+
 /// One contact the status audience picker offers: a
 /// direct-chat partner or a saved contact, the egui
 /// picker's set. `id` is the address the audience list
@@ -1331,6 +1358,101 @@ pub trait BackendPort {
     /// is the shell's; this only carries the flag,
     /// synced like archive and pin on the wire.
     fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()>;
+
+    /// Blocks or unblocks a contact or channel chat. The
+    /// live adapter sends the wire `BlockContact` first
+    /// (the command is JID-generic, so a newsletter
+    /// address blocks the same way, the egui channel-dock
+    /// rule), flips [`Chat::blocked`] optimistically, and
+    /// rolls back on `BlockFailed` with an
+    /// [`BackendEvent::ActionFailed`] notice; the connect
+    /// `Blocklist` seed replaces the set wholesale. The
+    /// demo backend flips locally. Setting the standing
+    /// value is a no-op. The default refuses.
+    fn set_blocked(&mut self, _id: ChatId, _blocked: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("block contact"))
+    }
+
+    /// The blocked contacts, direct addresses only,
+    /// from the blocked set itself rather than the
+    /// roster: a contact blocked from the phone with no
+    /// chat row here still lists and unblocks. The demo
+    /// backend lists its blocked direct chats. The
+    /// default is empty.
+    fn blocked_contacts(&self) -> Vec<BlockedContact> {
+        Vec::new()
+    }
+
+    /// Sets a chat's disappearing-messages timer in
+    /// seconds (0 off). The live adapter sends the wire
+    /// `SetDisappearingTimer` first, applies optimistically,
+    /// and rolls back on `DisappearingTimerFailed`; a
+    /// remote `DisappearingChanged` adopts the same field.
+    /// The demo backend applies locally. The default
+    /// refuses.
+    fn set_disappearing_timer(&mut self, _id: ChatId, _secs: u32) -> BackendResult<()> {
+        Err(BackendError::Unsupported("disappearing timer"))
+    }
+
+    /// States or pauses the composing chat state for one
+    /// chat, the wire `SetTyping` lifecycle: the shell
+    /// sends only on an actual change (composing while
+    /// the draft is non-empty, paused on send, clear and
+    /// chat switch), the egui discipline, so no
+    /// per-keystroke spam leaves. Fire-and-forget. The
+    /// demo backend accepts and states nothing. The
+    /// default refuses.
+    fn set_typing(&mut self, _chat_id: ChatId, _typing: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("typing state"))
+    }
+
+    /// Publishes this account's own presence. The shell
+    /// owns every transition (foreground and the fetched
+    /// `online` privacy value, the egui rule) and calls
+    /// only on a change; the live adapter dedupes against
+    /// what it last announced and forgets the marker when
+    /// the link drops. The demo backend accepts. The
+    /// default refuses.
+    fn set_own_presence(&mut self, _available: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("own presence"))
+    }
+
+    /// Moves the single presence subscription to the
+    /// open direct chat (`None` unsubscribes): the wire
+    /// `SetPresenceSubscription` watch, armed only once
+    /// the command left, a group or channel never
+    /// watched, the egui rule. The demo backend accepts.
+    /// The default refuses.
+    fn set_presence_watch(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("presence subscription"))
+    }
+
+    /// The account's synced sticker-favorite filehashes,
+    /// adopted from `StickerFavoriteChanged` and seeded
+    /// from the persisted slot document, the egui synced
+    /// set. No write stands behind it in either shell:
+    /// the contract carries no favorite-sticker command,
+    /// so this set is read-only here. The default is
+    /// empty.
+    fn synced_sticker_favorites(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// This device's local sticker-pack favorites, by
+    /// the picker's stable path-hash id. Device-local by
+    /// construction and persisted in the slot document;
+    /// never presented as synced. The default is empty.
+    fn local_sticker_favorites(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// Favorites or unfavorites one local pack sticker.
+    /// The live adapter persists the set in the slot
+    /// document; the demo backend holds it in memory.
+    /// The default refuses.
+    fn set_local_sticker_favorite(&mut self, _id: u64, _favorite: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("sticker favorites"))
+    }
 
     /// Clears a chat's messages. The live adapter sends
     /// the wire `ClearChat` and deletes nothing locally
@@ -1990,6 +2112,55 @@ pub trait BackendPort {
     /// the demo model carries its one standing post.
     /// The default is empty: a port with no post
     /// vocabulary paints the honest empty stream.
+    /// Reacts to one channel post (an empty `emoji`
+    /// removes my reaction). The live adapter sends the
+    /// wire `ReactToChannelUpdate` keyed on the post's
+    /// server id, applies the tally optimistically the
+    /// egui way, and rolls back on
+    /// `ChannelReactionFailed`; a post with no server id
+    /// yet refuses honestly instead of settling locally.
+    /// The demo backend applies to its standing post. The
+    /// default refuses.
+    fn set_channel_reaction(
+        &mut self,
+        _id: ChannelId,
+        _post_id: &str,
+        _emoji: &str,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel reaction"))
+    }
+
+    /// Mutes or unmutes a channel's follower-activity
+    /// notifications (admins and owners). The live
+    /// adapter sends the wire `SetChannelFollowerMuted`,
+    /// flips optimistically (egui waits for the answer
+    /// before painting; the settled result is the same)
+    /// and rolls back on `ChannelFollowerMuteFailed`.
+    /// The demo backend applies locally. The default
+    /// refuses.
+    fn set_channel_follower_muted(&mut self, _id: ChannelId, _muted: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel follower mute"))
+    }
+
+    /// Favorites or unfavorites a channel: the roster
+    /// chat row's favorite flag, written through the
+    /// same `ChatAction` favorite path a chat takes and
+    /// seeded by `FavoritesSync`, the egui channel-dock
+    /// rule. The demo backend flips the channel row. The
+    /// default refuses.
+    fn set_channel_favorite(&mut self, _id: ChannelId, _favorite: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel favorite"))
+    }
+
+    /// Blocks or unblocks a channel through the
+    /// JID-generic wire `BlockContact` on its newsletter
+    /// address, seeded by the same `Blocklist` as
+    /// contacts. The demo backend flips the channel row.
+    /// The default refuses.
+    fn set_channel_blocked(&mut self, _id: ChannelId, _blocked: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel block"))
+    }
+
     fn channel_posts(&self, _id: ChannelId) -> Vec<ChannelPost> {
         Vec::new()
     }
@@ -3354,6 +3525,13 @@ pub struct DemoBackend {
     /// from each seeded group's member subtitle and
     /// written locally like the channel writes.
     groups: BTreeMap<ChatId, GroupInfo>,
+    /// Demo channel-post reactions by post id; the demo
+    /// stream's one standing post carries no reaction
+    /// field of its own.
+    channel_reactions: BTreeMap<String, String>,
+    /// Demo local sticker favorites; the synced set
+    /// stands empty in demo, no account syncs behind it.
+    local_sticker_favorites: Vec<u64>,
 }
 
 impl Default for DemoBackend {
@@ -3498,6 +3676,8 @@ impl DemoBackend {
             broadcasts: Vec::new(),
             privacy,
             groups,
+            channel_reactions: BTreeMap::new(),
+            local_sticker_favorites: Vec::new(),
         }
     }
 
@@ -3676,6 +3856,71 @@ impl BackendPort for DemoBackend {
         }
         self.model.set_locked(id, locked);
         self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn set_blocked(&mut self, id: ChatId, blocked: bool) -> BackendResult<()> {
+        if self.require_chat(id)?.blocked == blocked {
+            return Ok(());
+        }
+        self.model.set_blocked(id, blocked);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn blocked_contacts(&self) -> Vec<BlockedContact> {
+        self.model
+            .chats()
+            .iter()
+            .filter(|chat| chat.blocked && chat.kind == crate::model::ChatKind::Direct)
+            .map(|chat| BlockedContact {
+                chat_id: chat.id,
+                name: chat.name.clone(),
+                detail: chat.subtitle.clone(),
+            })
+            .collect()
+    }
+
+    fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
+        if self.require_chat(id)?.disappearing_secs == secs {
+            return Ok(());
+        }
+        self.model.set_disappearing_secs(id, secs);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn set_typing(&mut self, chat_id: ChatId, _typing: bool) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        Ok(())
+    }
+
+    fn set_own_presence(&mut self, _available: bool) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn set_presence_watch(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
+        if let Some(id) = chat_id {
+            self.require_chat(id)?;
+        }
+        Ok(())
+    }
+
+    fn local_sticker_favorites(&self) -> Vec<u64> {
+        self.local_sticker_favorites.clone()
+    }
+
+    fn set_local_sticker_favorite(&mut self, id: u64, favorite: bool) -> BackendResult<()> {
+        let standing = self.local_sticker_favorites.contains(&id);
+        if standing == favorite {
+            return Ok(());
+        }
+        if favorite {
+            self.local_sticker_favorites.push(id);
+        } else {
+            self.local_sticker_favorites.retain(|held| *held != id);
+        }
+        self.events.push(BackendEvent::StickerFavoritesChanged);
         Ok(())
     }
 
@@ -4483,8 +4728,76 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_channel_reaction(
+        &mut self,
+        id: ChannelId,
+        post_id: &str,
+        emoji: &str,
+    ) -> BackendResult<()> {
+        self.require_channel(id)?;
+        if !self.model.channel_posts(id).iter().any(|post| post.id == post_id) {
+            return Err(BackendError::Invalid("That post is no longer available."));
+        }
+        if emoji.is_empty() {
+            self.channel_reactions.remove(post_id);
+        } else {
+            self.channel_reactions.insert(post_id.to_owned(), emoji.to_owned());
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn set_channel_follower_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if channel.follower_muted == muted {
+            return Ok(());
+        }
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|c| c.id == id) {
+            channel.follower_muted = muted;
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn set_channel_favorite(&mut self, id: ChannelId, favorite: bool) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if channel.favorite == favorite {
+            return Ok(());
+        }
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|c| c.id == id) {
+            channel.favorite = favorite;
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn set_channel_blocked(&mut self, id: ChannelId, blocked: bool) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if channel.blocked == blocked {
+            return Ok(());
+        }
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|c| c.id == id) {
+            channel.blocked = blocked;
+        }
+        self.push_channel_update(id);
+        Ok(())
+    }
+
     fn channel_posts(&self, id: ChannelId) -> Vec<ChannelPost> {
-        self.model.channel_posts(id)
+        let mut posts = self.model.channel_posts(id);
+        for post in &mut posts {
+            post.my_reaction = self.channel_reactions.get(&post.id).cloned();
+            // The standing tally keeps every other
+            // reactor; my reaction folds into it instead
+            // of replacing it, the live accounting.
+            if let Some(mine) = &post.my_reaction {
+                match post.reactions.iter_mut().find(|(emoji, _)| emoji == mine) {
+                    Some((_, count)) => *count += 1,
+                    None => post.reactions.push((mine.clone(), 1)),
+                }
+            }
+        }
+        posts
     }
 
     fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
@@ -7088,5 +7401,38 @@ mod tests {
         assert_eq!(BackendError::EmptyMessage.to_string(), "message body is empty");
         assert_eq!(BackendError::UnknownChat(ChatId(7)).to_string(), "unknown chat 7");
         assert!(BackendError::PinLimitReached.to_string().contains('3'));
+    }
+
+    #[test]
+    fn demo_local_settlements_live_in_the_port() {
+        let mut backend = DemoBackend::demo();
+        let chat_id = backend.chats(ChatFilter::All, "")[0].id;
+        backend.set_blocked(chat_id, true).unwrap();
+        assert!(backend.chat(chat_id).unwrap().blocked);
+        backend.set_disappearing_timer(chat_id, 604_800).unwrap();
+        assert_eq!(backend.chat(chat_id).unwrap().disappearing_secs, 604_800);
+        backend.set_typing(chat_id, true).unwrap();
+        backend.set_own_presence(true).unwrap();
+        backend.set_presence_watch(Some(chat_id)).unwrap();
+        assert_eq!(
+            backend.set_blocked(ChatId(99), true),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+
+        let channel_id = backend.channels()[0].id;
+        backend.set_channel_follower_muted(channel_id, true).unwrap();
+        backend.set_channel_favorite(channel_id, true).unwrap();
+        backend.set_channel_blocked(channel_id, true).unwrap();
+        let channel = &backend.channels()[0];
+        assert!(channel.follower_muted && channel.favorite && channel.blocked);
+        let post_id = backend.channel_posts(channel_id)[0].id.clone();
+        backend.set_channel_reaction(channel_id, &post_id, "\u{2764}").unwrap();
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction.as_deref(), Some("\u{2764}"));
+        backend.set_channel_reaction(channel_id, &post_id, "").unwrap();
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+
+        backend.set_local_sticker_favorite(3, true).unwrap();
+        assert_eq!(backend.local_sticker_favorites(), vec![3]);
+        assert!(backend.synced_sticker_favorites().is_empty());
     }
 }
