@@ -3856,6 +3856,46 @@ fn viewer_stage_size(width: f32) -> (f32, f32) {
     (stage_w, stage_h)
 }
 
+/// What chrome the viewer's video stage wears, the
+/// egui `paint_video_stage` branch order: a failure
+/// speaks first, a GIF looping under autoplay wears
+/// only its badge once a frame presents (nothing while
+/// the first frame still decodes), any other standing
+/// player takes the transport, and no player yet
+/// leaves the poster's play disc as the fetch gesture.
+/// View-once and non-video items wear none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewerVideoChrome {
+    Transport,
+    GifBadge,
+    FailureNote,
+    PlayDisc,
+    None,
+}
+
+fn viewer_video_chrome(
+    is_video: bool,
+    view_once: bool,
+    playback: Option<&crate::status::VideoPlayback>,
+) -> ViewerVideoChrome {
+    if !is_video || view_once {
+        return ViewerVideoChrome::None;
+    }
+    let Some(playback) = playback else {
+        return ViewerVideoChrome::PlayDisc;
+    };
+    if playback.gif_loop {
+        if playback.failed.is_some() {
+            return ViewerVideoChrome::FailureNote;
+        }
+        if playback.frame.is_some() {
+            return ViewerVideoChrome::GifBadge;
+        }
+        return ViewerVideoChrome::None;
+    }
+    ViewerVideoChrome::Transport
+}
+
 fn viewer_stage<T: 'static>(
     props: &ViewerProps<'_>,
     viewable: &[MediaId],
@@ -3942,8 +3982,13 @@ fn viewer_stage<T: 'static>(
     if state.has_next(viewable) {
         stage = stage.child(viewer_arrow(theme, false, cx, on_action));
     }
-    if matches!(item.kind, MediaKind::Video { .. }) && !item.view_once {
-        if let Some(playback) = props.playback {
+    match viewer_video_chrome(
+        matches!(item.kind, MediaKind::Video { .. }),
+        item.view_once,
+        props.playback,
+    ) {
+        ViewerVideoChrome::Transport => {
+            let playback = props.playback.expect("transport chrome stands on a player");
             // The real transport, inside the stage's
             // bottom edge, the egui bar rule for rule.
             let transport = crate::video_stage::TransportState {
@@ -3974,7 +4019,37 @@ fn viewer_stage<T: 'static>(
                 foot = foot.child(crate::video_stage::render_audio_note(theme, note));
             }
             stage = stage.child(foot);
-        } else {
+        }
+        ViewerVideoChrome::GifBadge => {
+            // The looping GIF's whole chrome: the badge
+            // at the frame's lower-left, the egui seat.
+            // No transport, no disc, no toggle.
+            stage = stage.child(
+                div()
+                    .absolute()
+                    .left(px(10.0))
+                    .bottom(px(8.0))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(ON_SCRIM.gpui())
+                    .child("GIF"),
+            );
+        }
+        ViewerVideoChrome::FailureNote => {
+            // A looping GIF that failed speaks its
+            // failure and wears nothing else, the egui
+            // branch order.
+            if let Some(note) = props.playback.and_then(|playback| playback.failed.as_deref()) {
+                stage = stage.child(
+                    div()
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(0.0))
+                        .child(crate::video_stage::render_audio_note(theme, note)),
+                );
+            }
+        }
+        ViewerVideoChrome::PlayDisc => {
             // No player yet: the poster stage's play
             // disc is the fetch (or retry) gesture.
             stage = stage.child(
@@ -3997,6 +4072,7 @@ fn viewer_stage<T: 'static>(
                     })),
             );
         }
+        ViewerVideoChrome::None => {}
     }
     if matches!(item.kind, MediaKind::Photo) && state.chrome {
         stage = stage.child(
@@ -6108,6 +6184,58 @@ mod tests {
         );
         link.chat = Some(ChatId(2));
         vec![photo, video, doc, link]
+    }
+
+    #[test]
+    fn viewer_video_chrome_follows_the_egui_branch_order() {
+        let playback = |gif_loop: bool, frame: bool, failed: bool| crate::status::VideoPlayback {
+            frame: frame.then(|| {
+                gpui::ImageSource::Render(std::sync::Arc::new(gpui::RenderImage::new(vec![
+                    image::Frame::new(image::RgbaImage::new(1, 1)),
+                ])))
+            }),
+            playing: gif_loop,
+            position_secs: 0.0,
+            duration_secs: 1.0,
+            muted: None,
+            fullscreen: false,
+            failed: failed.then(|| "failed".to_owned()),
+            audio_note: None,
+            gif_loop,
+        };
+        // Looping GIF with a frame: badge only.
+        assert_eq!(
+            viewer_video_chrome(true, false, Some(&playback(true, true, false))),
+            ViewerVideoChrome::GifBadge
+        );
+        // First frame still decoding: nothing yet.
+        assert_eq!(
+            viewer_video_chrome(true, false, Some(&playback(true, false, false))),
+            ViewerVideoChrome::None
+        );
+        // Failure speaks before the badge.
+        assert_eq!(
+            viewer_video_chrome(true, false, Some(&playback(true, true, true))),
+            ViewerVideoChrome::FailureNote
+        );
+        // Autoplay off or a plain video: the transport,
+        // failure note riding under it as before.
+        assert_eq!(
+            viewer_video_chrome(true, false, Some(&playback(false, true, false))),
+            ViewerVideoChrome::Transport
+        );
+        assert_eq!(
+            viewer_video_chrome(true, false, Some(&playback(false, false, true))),
+            ViewerVideoChrome::Transport
+        );
+        // No player: the fetch disc. View-once and
+        // non-video: sealed, no chrome at all.
+        assert_eq!(viewer_video_chrome(true, false, None), ViewerVideoChrome::PlayDisc);
+        assert_eq!(
+            viewer_video_chrome(true, true, Some(&playback(true, true, false))),
+            ViewerVideoChrome::None
+        );
+        assert_eq!(viewer_video_chrome(false, false, None), ViewerVideoChrome::None);
     }
 
     #[test]

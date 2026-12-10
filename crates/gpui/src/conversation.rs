@@ -391,6 +391,35 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .collect()
 }
 
+/// The GIF tile that owns the one looping player:
+/// the first visible GIF in stream order, the egui
+/// stream rule where the shared player animates one
+/// GIF at a time and the rest keep their posters.
+/// `visible` answers for a row index from the list's
+/// own viewport query, so a GIF above or below the
+/// viewport, or one the list has not measured yet,
+/// never owns the player and never asks for its
+/// bytes. A view-once GIF is sealed whole: it is
+/// never the candidate, so nothing fetches, decodes
+/// or loops it, and its row stands sealed as ever.
+#[must_use]
+pub fn gif_tile_candidate(
+    rows: &[ConversationRow],
+    visible: impl Fn(usize) -> bool,
+) -> Option<(usize, MessageId)> {
+    rows.iter().enumerate().find_map(|(index, row)| match row {
+        ConversationRow::Message(row)
+            if row.message.kind == MessageKind::Video
+                && row.message.gif_playback
+                && !row.message.view_once
+                && visible(index) =>
+        {
+            Some((index, row.message.id))
+        }
+        _ => None,
+    })
+}
+
 /// The model's day label with its two named days localized;
 /// older days keep the model's date text.
 fn day_label(minutes: i64, now: i64, locale: Locale) -> String {
@@ -474,6 +503,12 @@ pub struct Conversation<'a> {
     /// chat ground (which the shell already tinted to the
     /// standing wallpaper choice).
     pub wallpaper_photo: Option<ImageSource>,
+    /// The looping GIF tile's presented frame, keyed
+    /// by its message: the shell's one tile player
+    /// paints over that tile's poster, badge standing,
+    /// the egui in-place animation. `None` leaves
+    /// every GIF tile on its poster.
+    pub gif_frame: Option<(MessageId, ImageSource)>,
 }
 
 impl<'a> Conversation<'a> {
@@ -496,6 +531,7 @@ impl<'a> Conversation<'a> {
             locale: Locale::default(),
             stream_margin: STREAM_MARGIN,
             wallpaper_photo: None,
+            gif_frame: None,
         }
     }
 
@@ -527,9 +563,11 @@ impl<'a> Conversation<'a> {
         let weak = cx.entity().downgrade();
         let rows = self.rows.clone();
         let margin = self.stream_margin;
+        let gif_frame = self.gif_frame.clone();
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            row_element(theme, row, locale, margin, &weak, on_action).into_any_element()
+            row_element(theme, row, locale, margin, &weak, on_action, gif_frame.as_ref())
+                .into_any_element()
         })
         .flex_1()
         .w_full();
@@ -762,11 +800,14 @@ fn row_element<T: 'static>(
     margin: f32,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => system_row(theme, margin, date_chip(theme, label)),
         ConversationRow::EncryptionNotice => system_row(theme, margin, encryption_card(theme)),
-        ConversationRow::Message(row) => message_row(theme, row, locale, margin, weak, on_action),
+        ConversationRow::Message(row) => {
+            message_row(theme, row, locale, margin, weak, on_action, gif_frame)
+        }
         ConversationRow::Typing(_name) => typing_row(theme, margin),
     }
 }
@@ -858,6 +899,7 @@ fn message_row<T: 'static>(
     margin: f32,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     let message = &row.message;
     let outgoing = message.is_outgoing();
@@ -865,7 +907,7 @@ fn message_row<T: 'static>(
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
     let bottom = if message.reaction.is_some() { REACTION_CLEARANCE } else { 0.0 };
 
-    let bubble = bubble(theme, row, locale, weak, on_action);
+    let bubble = bubble(theme, row, locale, weak, on_action, gif_frame);
     let line = if row.avatar_column {
         div().flex().items_end().child(sender_avatar_seat(theme, row)).child(bubble)
     } else if failed {
@@ -895,6 +937,7 @@ fn bubble<T: 'static>(
     locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let message = &row.message;
@@ -946,7 +989,7 @@ fn bubble<T: 'static>(
     if let Some(quote) = &row.quote {
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
-    bubble = bubble.child(message_body(theme, row, locale, weak, on_action));
+    bubble = bubble.child(message_body(theme, row, locale, weak, on_action, gif_frame));
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
@@ -1016,12 +1059,13 @@ fn message_body<T: 'static>(
     locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     let message = &row.message;
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
         MessageKind::Image => media_body(theme, row, locale),
-        MessageKind::Video => video_body(theme, row, locale, weak, on_action),
+        MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, row, locale),
@@ -1168,40 +1212,60 @@ fn view_once_sealed_row(theme: Theme, sentence: &str) -> Div {
 /// The poster is the wire thumbnail or the fetched
 /// hosted frame; until either resolves the tile is
 /// the labelled placeholder under the same controls,
-/// never a fake frame. A tap opens the viewer stage.
-/// View-once video is the sealed row only.
+/// never a fake frame. A GIF whose tile player
+/// presents a frame paints that frame over the
+/// poster instead, and the disc and duration stand
+/// down under it exactly as the egui frame covers
+/// them; the GIF badge rides on. A tap opens the
+/// viewer stage either way. View-once video is the
+/// sealed row only, GIF or not.
 fn video_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     let colors = theme.colors;
     let message = &row.message;
     if message.view_once {
         return view_once_sealed_row(theme, i18n::t("view_once.video", locale));
     }
-    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
-        Some(source) => {
-            let loading = theme;
-            let fallback = theme;
-            img(source)
-                .w(px(MEDIA_W))
-                .h(px(MEDIA_H))
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .w(px(MEDIA_W))
-                        .h(px(MEDIA_H))
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || video_placeholder(fallback, locale).into_any_element())
-                .into_any_element()
-        }
-        None => video_placeholder(theme, locale).into_any_element(),
+    // The presented frame belongs to this tile only:
+    // a frame keyed to another message, or standing
+    // on a plain video, never paints here.
+    let live_frame = gif_frame
+        .filter(|(id, _)| *id == message.id && message.gif_playback)
+        .map(|(_, source)| source.clone());
+    let content: AnyElement = match live_frame {
+        Some(source) => img(source)
+            .w(px(MEDIA_W))
+            .h(px(MEDIA_H))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => match row.photo.as_deref().and_then(crate::avatar::media_source) {
+            Some(source) => {
+                let loading = theme;
+                let fallback = theme;
+                img(source)
+                    .w(px(MEDIA_W))
+                    .h(px(MEDIA_H))
+                    .object_fit(ObjectFit::Cover)
+                    .with_loading(move || {
+                        div()
+                            .w(px(MEDIA_W))
+                            .h(px(MEDIA_H))
+                            .bg(loading.colors.bg_tile.gpui())
+                            .into_any_element()
+                    })
+                    .with_fallback(move || video_placeholder(fallback, locale).into_any_element())
+                    .into_any_element()
+            }
+            None => video_placeholder(theme, locale).into_any_element(),
+        },
     };
+    let animating = matches!(gif_frame, Some((id, _)) if *id == message.id) && message.gif_playback;
     let id = message.id;
     let weak_open = weak.clone();
     let mut tile = div()
@@ -1213,10 +1277,14 @@ fn video_body<T: 'static>(
         .overflow_hidden()
         .bg(colors.bg_tile.gpui())
         .cursor_pointer()
-        .child(content)
-        // The centre disc: a dark translucent circle
-        // with the white play glyph, the egui tile.
-        .child(
+        .child(content);
+    // The centre disc: a dark translucent circle with
+    // the white play glyph, the egui tile. A GIF
+    // presenting its live frame offers no disc, the
+    // frame covering it in the egui paint; the tap
+    // still opens the viewer.
+    if !animating {
+        tile = tile.child(
             div()
                 .absolute()
                 .left(px((MEDIA_W - 48.0) / 2.0))
@@ -1233,11 +1301,12 @@ fn video_body<T: 'static>(
                     crate::theme::Color::opaque(0xFF_FFFF),
                 )),
         );
+    }
     // The duration chip on its dark scrim at the
     // tile's bottom left, the egui placement; a clip
     // whose wire stated no length wears none rather
     // than an invented 0:00.
-    if message.video_secs > 0 {
+    if message.video_secs > 0 && !animating {
         tile = tile.child(
             div()
                 .absolute()
@@ -2141,6 +2210,48 @@ mod tests {
             ConversationRow::Message(row) => row.photo.is_none(),
             _ => true,
         }));
+    }
+
+    #[test]
+    fn the_first_visible_gif_owns_the_tile_player_and_view_once_never_does() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let gif = |id: u64, view_once: bool| {
+            let mut message = base.clone();
+            message.id = MessageId(id);
+            message.kind = MessageKind::Video;
+            message.gif_playback = true;
+            message.view_once = view_once;
+            message
+        };
+        let mut plain = gif(9, false);
+        plain.gif_playback = false;
+        let messages = [gif(1, true), plain, gif(2, false), gif(3, false)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, model.now_minutes(), None);
+        let row_of = |id: u64| {
+            rows.iter()
+                .position(|row| {
+                    matches!(row, ConversationRow::Message(row) if row.message.id == MessageId(id))
+                })
+                .unwrap()
+        };
+        // Every row visible: the view-once GIF and the
+        // plain video stand aside, the first real GIF
+        // owns the player, the second keeps its poster.
+        assert_eq!(gif_tile_candidate(&rows, |_| true), Some((row_of(2), MessageId(2))));
+        // The owner scrolled off: the next visible GIF
+        // takes the player over.
+        assert_eq!(
+            gif_tile_candidate(&rows, |index| index != row_of(2)),
+            Some((row_of(3), MessageId(3)))
+        );
+        // Nothing visible, or only the sealed GIF
+        // visible: no candidate, so nothing fetches or
+        // loops, view-once least of all.
+        assert_eq!(gif_tile_candidate(&rows, |_| false), None);
+        assert_eq!(gif_tile_candidate(&rows, |index| index == row_of(1)), None);
     }
 
     #[test]

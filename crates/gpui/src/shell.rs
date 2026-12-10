@@ -589,6 +589,108 @@ fn conv_video_timer_wanted(stage_present: bool, fetch: Option<ModelStatusFetch>)
     stage_present || fetch == Some(ModelStatusFetch::Loading)
 }
 
+/// Whether the GIF tile pump must stand. Only a
+/// visible tile ticks: no candidate in the viewport,
+/// or the surface hidden behind the app gate, the
+/// connect screen, a panel page or a covering
+/// overlay, stops the pump whole, the egui stream
+/// rule where an unpainted stream does not pump. A stage
+/// pumps while it plays, while its first frame is
+/// still landing, and while autoplay stands over an
+/// ended clip so the loop wraps; a paused first
+/// frame or a held last frame under autoplay off, and
+/// a failed stream, spin nothing. A fetch in flight
+/// keeps a waiting pump so the landed source starts
+/// looping with no navigation needed.
+#[allow(clippy::too_many_arguments)]
+fn gif_tile_timer_wanted(
+    surface_hidden: bool,
+    stage_present: bool,
+    playing: bool,
+    has_frame: bool,
+    failed: bool,
+    autoplay: bool,
+    fetch: Option<ModelStatusFetch>,
+) -> bool {
+    if surface_hidden {
+        return false;
+    }
+    if fetch == Some(ModelStatusFetch::Loading) {
+        return true;
+    }
+    stage_present && !failed && (playing || !has_frame || autoplay)
+}
+
+/// Whether the tile asks the backend for a GIF's
+/// moving picture: only a real GIF standing on no
+/// source yet, not already asked, and never a
+/// view-once GIF, whose bytes no linked device may
+/// move. A failed fetch waits for the viewer's own
+/// retry gesture, and an attempted ask latches so a
+/// refusal, demo test mode above all, is asked once
+/// and never spun on.
+fn gif_tile_fetch_wanted(
+    gif_playback: bool,
+    view_once: bool,
+    source_present: bool,
+    fetch: ModelStatusFetch,
+    attempted: bool,
+) -> bool {
+    gif_playback
+        && !view_once
+        && !source_present
+        && !attempted
+        && matches!(fetch, ModelStatusFetch::Idle | ModelStatusFetch::Ready)
+}
+
+/// Whether the conversation surface a GIF tile
+/// stands on is actually painted and uncovered: the
+/// app gate and the connect screen hold the whole
+/// window, a single-pane panel page or the status
+/// placeholder leaves the conversation unpainted, and
+/// a covering overlay hides the stream. Only then
+/// may the tile pump or fetch; anything else drops
+/// the stage whole.
+fn gif_tile_surface_visible(
+    gate_standing: bool,
+    connect_standing: bool,
+    conversation_painted: bool,
+    overlay_covering: bool,
+) -> bool {
+    !gate_standing && !connect_standing && conversation_painted && !overlay_covering
+}
+
+/// The fetch latch bound: past this many asked GIFs
+/// the set clears whole, so a long session scrolling
+/// past thousands of GIFs cannot grow it without
+/// limit. Clearing can re-ask an old GIF once; the
+/// alternative, an unbounded set, is worse.
+const GIF_FETCH_LATCH_CAP: usize = 512;
+
+/// Latches one GIF's silent fetch ask. The latch is
+/// per message, so a candidate oscillating between
+/// two GIFs asks each at most once, never once per
+/// swing.
+fn latch_gif_fetch(attempted: &mut HashSet<MessageId>, id: MessageId) {
+    if attempted.len() >= GIF_FETCH_LATCH_CAP && !attempted.contains(&id) {
+        attempted.clear();
+    }
+    attempted.insert(id);
+}
+
+/// Whether the opened viewer loops its GIF badge-only:
+/// a real GIF, never view-once (sealed whole in this
+/// shell, so its bytes never reach a player here), under
+/// animated autoplay. The egui viewer rule: such a GIF
+/// plays on sight, wraps at the end, and wears no
+/// transport, so no tap, key or transport gesture
+/// toggles it. With autoplay off it stands paused on
+/// its first frame under the full transport instead,
+/// and a plain video never loops.
+fn gif_viewer_loop(gif_playback: bool, view_once: bool, autoplay: bool) -> bool {
+    gif_playback && !view_once && autoplay
+}
+
 /// What one key asks of the open media viewer. Arrows
 /// step and then resync the player, Activate toggles
 /// the real player (or fetches the shown video), and
@@ -1578,6 +1680,30 @@ pub struct Shell {
     conv_video_retired: Vec<Arc<RenderImage>>,
     /// The conversation video frame cadence.
     conv_video_timer: Option<Task<()>>,
+    /// The looping GIF tile's player, while a visible
+    /// GIF owns it: the first visible GIF in stream
+    /// order, the egui one-player rule. Dropping it
+    /// stops the decode worker when the tile leaves
+    /// the viewport or the viewer opens.
+    gif_tile: Option<VideoStage>,
+    /// The message the tile player stands on, so the
+    /// pane keys its presented frame to that tile.
+    gif_tile_id: Option<MessageId>,
+    /// The GIF tile frame cadence, standing only
+    /// while a visible tile actually ticks.
+    gif_tile_timer: Option<Task<()>>,
+    /// The GIFs whose moving picture the tile already
+    /// asked for, one latch per message, so a refusal
+    /// or a settled fetch is never re-asked when the
+    /// candidate oscillates between two GIFs. Bounded:
+    /// a full latch clears whole rather than growing
+    /// with the account's history, and the account
+    /// reset clears it with the session.
+    gif_tile_fetch_attempted: HashSet<MessageId>,
+    /// Frames closed GIF tile stages retired, evicted
+    /// from the atlas on the next render, window in
+    /// hand, the conversation stage's rule.
+    gif_tile_retired: Vec<Arc<RenderImage>>,
     channels_state: ChannelsState,
     /// Channel standings the port cannot write yet, by
     /// channel id, folded into the props mapping.
@@ -1971,6 +2097,11 @@ impl Shell {
             conv_video_retired: Vec::new(),
             conv_video_timer: None,
             status_video_retired: Vec::new(),
+            gif_tile: None,
+            gif_tile_id: None,
+            gif_tile_timer: None,
+            gif_tile_fetch_attempted: HashSet::new(),
+            gif_tile_retired: Vec::new(),
             status_video_timer: None,
             channels_state: ChannelsState::default(),
             channels_favorites: HashSet::new(),
@@ -2170,6 +2301,11 @@ impl Shell {
                     // pump yet; the poll holds the context
                     // the drain lacks, so it arms the timer.
                     shell.ensure_conv_video_timer(cx);
+                    // A GIF scrolled into view since the
+                    // last tick starts looping on this
+                    // cadence; scrolling itself raises no
+                    // shell render to arm it from.
+                    shell.ensure_gif_tile_timer(cx);
                     true
                 })
                 .unwrap_or(false);
@@ -2406,6 +2542,9 @@ impl Shell {
         }
         self.drop_conv_video();
         self.conv_video_timer = None;
+        self.drop_gif_tile();
+        self.gif_tile_timer = None;
+        self.gif_tile_fetch_attempted.clear();
         // Account overlays close with the account: the
         // bug center and the update dialog never stand
         // over the fresh connect screen. The update
@@ -5661,6 +5800,7 @@ impl Shell {
         let mut settings = self.backend.settings();
         settings.read_receipts = state.read_receipts;
         settings.enter_to_send = state.enter_to_send;
+        settings.animated_autoplay = state.animated_autoplay;
         settings.keep_chats_archived = state.keep_chats_archived;
         settings.notifications_enabled = state.show_notifications;
         settings.notify_messages = state.notify_messages;
@@ -6136,6 +6276,10 @@ impl Shell {
             self.folder_unlocked = false;
             self.pending_locked_chat = None;
             self.gate = Some(GateState::new(GatePurpose::App));
+            // Nothing pumps behind the gate: the tile
+            // drops now, not on its next tick.
+            self.drop_gif_tile();
+            self.gif_tile_timer = None;
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
         } else {
@@ -7954,6 +8098,10 @@ impl Shell {
                             audio_note: stage
                                 .audio_note()
                                 .map(|error| video_stage::video_error_text(error, self.locale)),
+                            // A status video is never a
+                            // looping GIF: egui passes no
+                            // GIF standing to this stage.
+                            gif_loop: false,
                         }
                     }),
             },
@@ -11166,6 +11314,15 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ViewerTogglePlay => {
+                // A GIF looping under autoplay wears no
+                // transport and no toggle: the tap and
+                // the Activate key leave it looping, the
+                // egui badge-only rule. With no player
+                // standing yet the gesture still fetches.
+                if self.conv_video.is_some() && self.viewer_gif_loop() {
+                    cx.notify();
+                    return;
+                }
                 // With a player standing the disc toggles
                 // it; without one it is the fetch or retry
                 // gesture for the shown video. A photo
@@ -11188,6 +11345,13 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ViewerTransport(action) => {
+                // No transport stands over a looping GIF,
+                // so no transport gesture reaches it; the
+                // header keeps the fullscreen toggle.
+                if self.viewer_gif_loop() {
+                    cx.notify();
+                    return;
+                }
                 // Fullscreen is the window's, not the
                 // player's: the same toggle the viewer
                 // header and the status transport take.
@@ -11982,6 +12146,11 @@ impl Shell {
         if message.view_once || message.kind != MessageKind::Video {
             return;
         }
+        // The viewer takes the player over: the tile
+        // loop stops whole, worker and atlas frames
+        // included, the egui stream rule.
+        self.drop_gif_tile();
+        self.gif_tile_timer = None;
         if let Some(chat) = self.model().chat(message.chat_id) {
             let (chat_id, name) = (chat.id, chat.name.clone());
             self.gallery_state = GalleryState::for_chat(chat_id, name);
@@ -12037,6 +12206,25 @@ impl Shell {
         self.ensure_conv_video_timer(cx);
     }
 
+    /// Whether the viewer's shown item loops badge-only
+    /// right now: the pure [`gif_viewer_loop`] rule over
+    /// the shown message and the standing setting, read
+    /// fresh so a setting flipped under an open viewer
+    /// swaps badge and transport like the egui paint.
+    fn viewer_gif_loop(&self) -> bool {
+        let Some(viewer) = &self.gallery_state.viewer else {
+            return false;
+        };
+        self.model().message(MessageId(viewer.current.0)).is_some_and(|message| {
+            message.kind == MessageKind::Video
+                && gif_viewer_loop(
+                    message.gif_playback,
+                    message.view_once,
+                    self.settings_state.animated_autoplay,
+                )
+        })
+    }
+
     fn sync_conv_video_player(&mut self) {
         let Some(viewer) = &self.gallery_state.viewer else {
             self.drop_conv_video();
@@ -12046,21 +12234,37 @@ impl Shell {
         if self.conv_video.as_ref().is_some_and(|stage| stage.key() == id.0.to_string()) {
             return;
         }
+        let autoplay = self.settings_state.animated_autoplay;
         let source = self.model().message(id).and_then(|message| {
             if message.kind != MessageKind::Video || message.view_once {
                 return None;
             }
-            message.video_source.clone().map(|source| (source, message.video_secs))
+            message.video_source.clone().map(|source| {
+                (
+                    source,
+                    message.video_secs,
+                    gif_viewer_loop(message.gif_playback, message.view_once, autoplay),
+                )
+            })
         });
         // Stepping to another item closes the old stage
         // first, evicting its last frame's tile.
         self.drop_conv_video();
-        self.conv_video = source.map(|(source, seconds)| {
+        self.conv_video = source.map(|(source, seconds, loop_gif)| {
             let source = match source {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
                 StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
             };
-            VideoStage::start(id.0.to_string(), source, seconds)
+            let mut stage = VideoStage::start(id.0.to_string(), source, seconds);
+            // A GIF under autoplay plays on sight and
+            // loops in the viewer, the egui
+            // `start_video_player` rule; every other
+            // video, and a GIF with autoplay off, stands
+            // paused on its first frame for the transport.
+            if loop_gif {
+                stage.play();
+            }
+            stage
         });
     }
 
@@ -12084,6 +12288,7 @@ impl Shell {
             audio_note: stage
                 .audio_note()
                 .map(|error| video_stage::video_error_text(error, self.locale)),
+            gif_loop: self.viewer_gif_loop(),
         })
     }
 
@@ -12137,8 +12342,20 @@ impl Shell {
                         shell.conv_video_timer = None;
                         return false;
                     }
+                    let loop_gif = shell.viewer_gif_loop();
+                    let autoplay = shell.settings_state.animated_autoplay;
                     if let Some(stage) = &mut shell.conv_video {
-                        let changed = stage.pump(cx);
+                        // The viewer GIF wraps at the end
+                        // under autoplay, the egui pump;
+                        // anything else pumps plain and
+                        // holds its last frame. Replaced
+                        // frames evict inside the pump, the
+                        // FrameSlot rule.
+                        let changed = if loop_gif {
+                            stage.pump_loop(autoplay, cx)
+                        } else {
+                            stage.pump(cx)
+                        };
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -12150,6 +12367,204 @@ impl Shell {
                 break;
             }
         }));
+    }
+
+    /// Drops the GIF tile player whole: the decode
+    /// worker stops with the stage, and its held frame
+    /// retires into the queue the next render drains
+    /// with the window in hand, so a tile that scrolled
+    /// away, a viewer tap inside a window update, or an
+    /// account reset leaves no atlas entry behind, the
+    /// conversation stage's rule. Every path that
+    /// drops the tile goes through here, never a bare
+    /// assignment.
+    fn drop_gif_tile(&mut self) {
+        self.gif_tile_id = None;
+        retire_stage_frame(
+            self.gif_tile.take(),
+            &mut self.gif_tile_retired,
+            VideoStage::into_retired_frame,
+        );
+    }
+
+    /// Whether the conversation tile can actually be
+    /// seen right now, the pure
+    /// [`gif_tile_surface_visible`] rule over the
+    /// shell's standing facts: no gate holds the
+    /// window, the connect screen does not stand, the
+    /// layout paints the conversation (two-pane beside
+    /// any panel but the status placeholder; single
+    /// pane and portrait only on the conversation page
+    /// with no drawer over it), and no covering overlay
+    /// stands over the stream.
+    fn gif_tile_surface_visible_now(&self) -> bool {
+        let conversation_painted = self.open_chat.is_some()
+            && match self.platform.mode {
+                LayoutMode::TwoPane => {
+                    self.destination != Destination::Surface(Surface::Status)
+                }
+                LayoutMode::SinglePane | LayoutMode::Portrait => {
+                    self.mobile_page == MobilePage::Conversation
+                        && !self.platform.drawer_open
+                }
+            };
+        let overlay_covering = self.gallery_state.viewer.is_some()
+            || self.status_state.overlay_open()
+            || self.media_overlay.is_some()
+            || self.camera_capture.is_some()
+            || self.dialog.is_some()
+            || self.bug_open
+            || self.update_dialog_open;
+        gif_tile_surface_visible(
+            self.gate.is_some(),
+            self.destination == Destination::Connect,
+            conversation_painted,
+            overlay_covering,
+        )
+    }
+
+    /// Keep the tile player in step with the stream:
+    /// the first visible GIF owns it and loops under
+    /// animated autoplay, the rest keep their posters,
+    /// and no visible GIF, or the viewer standing
+    /// open, drops it. A candidate standing on its
+    /// poster asks for its moving picture once,
+    /// silently, the egui `ensure_video_fetch` rule;
+    /// the answer lands through the backend drain and
+    /// the poll cadence restarts the sync. A view-once
+    /// GIF is never the candidate, so its bytes are
+    /// never asked for here. Returns the candidate's
+    /// fetch standing for the pump decision.
+    fn sync_gif_tile(&mut self, _cx: &mut Context<Self>) -> Option<ModelStatusFetch> {
+        // Only a tile somebody can see pumps or fetches:
+        // behind the app gate, on the connect screen, on
+        // a single-pane panel page, or under a covering
+        // overlay the stage drops whole and no silent
+        // fetch fires for a stale candidate, the egui
+        // stream rule where an unpainted stream does
+        // neither.
+        if !self.gif_tile_surface_visible_now() {
+            self.drop_gif_tile();
+            return None;
+        }
+        let list_state = self.list_state.clone();
+        let candidate = conversation::gif_tile_candidate(&self.rows, |index| {
+            list_state.item_is_above_viewport(index) == Some(false)
+                && list_state.item_is_below_viewport(index) == Some(false)
+        });
+        let Some((_, id)) = candidate else {
+            self.drop_gif_tile();
+            return None;
+        };
+        let Some(message) = self.model().message(id).cloned() else {
+            self.drop_gif_tile();
+            return None;
+        };
+        if message.kind != MessageKind::Video || !message.gif_playback || message.view_once {
+            self.drop_gif_tile();
+            return None;
+        }
+        let autoplay = self.settings_state.animated_autoplay;
+        if self.gif_tile_id == Some(id) {
+            if let Some(stage) = &mut self.gif_tile {
+                // The setting switched under a standing
+                // tile: autoplay on starts the loop,
+                // off holds the presented frame.
+                if autoplay && !stage.is_playing() && !stage.ended() {
+                    stage.play();
+                } else if !autoplay && stage.is_playing() {
+                    stage.pause();
+                }
+            }
+            return Some(message.video_fetch);
+        }
+        self.drop_gif_tile();
+        match message.video_source.clone() {
+            Some(source) => {
+                let source = match source {
+                    StatusVideoSource::File(path) => video::VideoSource::File(path),
+                    StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
+                };
+                let mut stage = VideoStage::start(id.0.to_string(), source, message.video_secs);
+                if autoplay {
+                    stage.play();
+                }
+                self.gif_tile = Some(stage);
+                self.gif_tile_id = Some(id);
+            }
+            None => {
+                if gif_tile_fetch_wanted(
+                    message.gif_playback,
+                    message.view_once,
+                    false,
+                    message.video_fetch,
+                    self.gif_tile_fetch_attempted.contains(&id),
+                ) {
+                    latch_gif_fetch(&mut self.gif_tile_fetch_attempted, id);
+                    // Silent by rule: a refusal leaves the
+                    // poster standing, never a toast over
+                    // a tile the user did not tap.
+                    let _ = self.backend.fetch_video(id);
+                }
+            }
+        }
+        Some(message.video_fetch)
+    }
+
+    /// Drive the GIF tile on the frame cadence while
+    /// a visible tile actually ticks, and keep a
+    /// waiting pump while its fetch is in flight.
+    /// The pump stops whole when the tile leaves the
+    /// viewport, the viewer opens, autoplay holds a
+    /// settled frame, or the stream fails: no timer
+    /// spins for a tile nobody sees.
+    fn ensure_gif_tile_timer(&mut self, cx: &mut Context<Self>) {
+        let fetch = self.sync_gif_tile(cx);
+        if !self.gif_tile_timer_wanted_now(fetch) {
+            self.gif_tile_timer = None;
+            return;
+        }
+        if self.gif_tile_timer.is_some() {
+            return;
+        }
+        self.gif_tile_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(33)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    let fetch = shell.sync_gif_tile(cx);
+                    if !shell.gif_tile_timer_wanted_now(fetch) {
+                        shell.gif_tile_timer = None;
+                        return false;
+                    }
+                    let autoplay = shell.settings_state.animated_autoplay;
+                    if let Some(stage) = &mut shell.gif_tile {
+                        let changed = stage.pump_loop(autoplay, cx);
+                        if changed || stage.is_playing() {
+                            cx.notify();
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    /// The pump decision over the shell's standing
+    /// facts, the pure [`gif_tile_timer_wanted`] rule
+    /// applied to the tile as it stands.
+    fn gif_tile_timer_wanted_now(&self, fetch: Option<ModelStatusFetch>) -> bool {
+        gif_tile_timer_wanted(
+            !self.gif_tile_surface_visible_now(),
+            self.gif_tile.is_some(),
+            self.gif_tile.as_ref().is_some_and(|stage| stage.is_playing()),
+            self.gif_tile.as_ref().is_some_and(|stage| stage.has_frame()),
+            self.gif_tile.as_ref().is_some_and(|stage| stage.failed().is_some()),
+            self.settings_state.animated_autoplay,
+            fetch,
+        )
     }
 
     fn open_media_item(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
@@ -15219,6 +15634,16 @@ impl Shell {
                 .and_then(crate::avatar::media_source);
         }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        // The visible GIF tile loops in place: hand
+        // the pane the presented frame keyed to its
+        // tile. Arming the pump stands on the poll
+        // cadence and the tile timer itself, never in
+        // render, where the window is mid-update and
+        // atlas eviction cannot reach it.
+        pane.gif_frame = match (&self.gif_tile, self.gif_tile_id) {
+            (Some(stage), Some(id)) => stage.frame().map(|frame| (id, frame)),
+            _ => None,
+        };
         let wallpaper = self.settings_state.wallpaper;
         let mut column =
             div().flex_1().h_full().flex().flex_col().bg(wallpaper.ground(theme).gpui());
@@ -16178,6 +16603,9 @@ impl Render for Shell {
         for frame in std::mem::take(&mut self.conv_video_retired) {
             cx.drop_image(frame, Some(window));
         }
+        for frame in std::mem::take(&mut self.gif_tile_retired) {
+            cx.drop_image(frame, Some(window));
+        }
         // The app-wide asset-cache bound drains here too,
         // window in hand and before the new tree builds:
         // entries past the egui caps that no frame painted
@@ -16471,6 +16899,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         },
         read_receipts: settings.read_receipts,
         enter_to_send: settings.enter_to_send,
+        animated_autoplay: settings.animated_autoplay,
         keep_chats_archived: settings.keep_chats_archived,
         show_notifications: settings.notifications_enabled,
         notify_messages: settings.notify_messages,
@@ -17092,6 +17521,116 @@ mod tests {
         let drained = std::mem::take(&mut retired);
         assert_eq!(drained.len(), 1);
         assert!(retired.is_empty());
+    }
+
+    #[test]
+    fn gif_tile_pump_ticks_only_for_a_visible_unsettled_tile() {
+        let loading = Some(ModelStatusFetch::Loading);
+        // Playing, first frame landing, ended under
+        // autoplay waiting to wrap, and a fetch in
+        // flight each keep the pump.
+        assert!(gif_tile_timer_wanted(false, true, true, true, false, true, None));
+        assert!(gif_tile_timer_wanted(false, true, false, false, false, false, None));
+        assert!(gif_tile_timer_wanted(false, true, false, true, false, true, None));
+        assert!(gif_tile_timer_wanted(false, false, false, false, false, true, loading));
+        // Settled under autoplay off, failed, no tile
+        // in the viewport, and a hidden surface each
+        // stop it whole: nothing spins offscreen.
+        assert!(!gif_tile_timer_wanted(false, true, false, true, false, false, None));
+        assert!(!gif_tile_timer_wanted(false, true, false, true, true, true, None));
+        assert!(!gif_tile_timer_wanted(false, false, false, false, false, true, None));
+        assert!(!gif_tile_timer_wanted(true, true, true, true, false, true, loading));
+    }
+
+    #[test]
+    fn gif_tile_fetch_asks_once_and_never_for_view_once() {
+        use ModelStatusFetch::{Failed, Idle, Loading, Ready};
+        assert!(gif_tile_fetch_wanted(true, false, false, Idle, false));
+        assert!(gif_tile_fetch_wanted(true, false, false, Ready, false));
+        // Sealed whole: a view-once GIF never fetches.
+        assert!(!gif_tile_fetch_wanted(true, true, false, Idle, false));
+        // Not a GIF, source already here, already
+        // asked, in flight, or failed: no re-ask on
+        // the frame cadence.
+        assert!(!gif_tile_fetch_wanted(false, false, false, Idle, false));
+        assert!(!gif_tile_fetch_wanted(true, false, true, Idle, false));
+        assert!(!gif_tile_fetch_wanted(true, false, false, Idle, true));
+        assert!(!gif_tile_fetch_wanted(true, false, false, Loading, false));
+        assert!(!gif_tile_fetch_wanted(true, false, false, Failed, false));
+    }
+
+    #[test]
+    fn gif_tile_pumps_only_on_a_painted_uncovered_surface() {
+        // Painted conversation, nothing over it: the
+        // tile may pump and fetch.
+        assert!(gif_tile_surface_visible(false, false, true, false));
+        // The app gate, the connect screen, an
+        // unpainted conversation (single-pane panel
+        // page, status placeholder, drawer page) and a
+        // covering overlay each hide it whole, so the
+        // sync drops the stage and asks for nothing.
+        assert!(!gif_tile_surface_visible(true, false, true, false));
+        assert!(!gif_tile_surface_visible(false, true, true, false));
+        assert!(!gif_tile_surface_visible(false, false, false, false));
+        assert!(!gif_tile_surface_visible(false, false, true, true));
+    }
+
+    #[test]
+    fn gif_fetch_latch_holds_per_message_across_oscillation() {
+        let mut attempted = HashSet::new();
+        let (a, b) = (MessageId(1), MessageId(2));
+        // Candidate swings A, B, A, B: each asks once,
+        // the return swing never re-asks.
+        for id in [a, b, a, b] {
+            if !attempted.contains(&id) {
+                latch_gif_fetch(&mut attempted, id);
+            }
+        }
+        assert_eq!(attempted.len(), 2);
+        assert!(attempted.contains(&a) && attempted.contains(&b));
+        // Bounded: a full latch clears whole on the
+        // next new ask instead of growing forever.
+        for raw in 0..GIF_FETCH_LATCH_CAP as u64 {
+            attempted.insert(MessageId(1000 + raw));
+        }
+        latch_gif_fetch(&mut attempted, MessageId(9999));
+        assert_eq!(attempted.len(), 1);
+        assert!(attempted.contains(&MessageId(9999)));
+    }
+
+    #[test]
+    fn closing_the_gif_tile_retires_its_frame_for_the_render_drain() {
+        // The tile closes through the same retire queue
+        // as the conversation and status stages: the
+        // held frame waits for the render drain with
+        // the window in hand, never a bare assignment
+        // or a windowless eviction on the tap path.
+        let frame = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::from_raw(1, 1, vec![0, 0, 0, 255]).expect("a 1x1 frame"),
+        )]));
+        let mut gif_tile_retired = Vec::new();
+        retire_stage_frame(Some(frame.clone()), &mut gif_tile_retired, Some);
+        retire_stage_frame(None::<Arc<RenderImage>>, &mut gif_tile_retired, Some);
+        assert_eq!(gif_tile_retired.len(), 1);
+        assert!(Arc::ptr_eq(&gif_tile_retired[0], &frame));
+        let drained = std::mem::take(&mut gif_tile_retired);
+        assert_eq!(drained.len(), 1);
+        assert!(gif_tile_retired.is_empty());
+    }
+
+    #[test]
+    fn gif_viewer_loops_only_under_autoplay_and_never_view_once() {
+        // The egui viewer rule whole: a GIF under
+        // autoplay plays on sight, wraps, badge only.
+        assert!(gif_viewer_loop(true, false, true));
+        // Autoplay off: paused first frame, transport.
+        assert!(!gif_viewer_loop(true, false, false));
+        // Sealed whole: a view-once GIF never loops here.
+        assert!(!gif_viewer_loop(true, true, true));
+        assert!(!gif_viewer_loop(true, true, false));
+        // A plain video never loops, either setting.
+        assert!(!gif_viewer_loop(false, false, true));
+        assert!(!gif_viewer_loop(false, false, false));
     }
 
     #[test]

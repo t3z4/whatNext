@@ -11,6 +11,11 @@
 //! starts paused on its first frame, the egui rule: the
 //! poster paints until that frame presents, then the
 //! frame replaces it and the transport offers play.
+//! The same stage loops a GIF in its conversation tile:
+//! the shell starts it on the first visible GIF, pumps
+//! it with [`VideoStage::pump_loop`], and drops it when
+//! the tile leaves the viewport or the viewer opens,
+//! the egui stream's one-player rule.
 //!
 //! Frames cross into GPUI as decoded pixels: the decoder
 //! hands RGBA, GPUI's [`RenderImage`] carries BGRA, so
@@ -230,6 +235,46 @@ impl VideoStage {
         retired
     }
 
+    /// Advances the player as a looping GIF tile: the
+    /// egui stream pump, where an ended GIF starts over
+    /// at once while animated autoplay stands, and
+    /// stays on its last frame with autoplay off. The
+    /// restart seeks to zero, so the next tick presents
+    /// the first frame again; the last frame paints
+    /// until it lands, never a poster flash.
+    pub fn pump_loop(&mut self, autoplay: bool, cx: &mut App) -> bool {
+        let changed = self.pump(cx);
+        if gif_loop_restart(self.player.ended, autoplay) {
+            self.player.play();
+            return true;
+        }
+        changed
+    }
+
+    /// Starts playback from the presented frame, the
+    /// GIF tile's autoplay on sight.
+    pub fn play(&mut self) {
+        self.player.play();
+    }
+
+    /// Pauses on the presented frame: animated
+    /// autoplay switched off under a looping tile.
+    pub fn pause(&mut self) {
+        self.player.pause();
+    }
+
+    /// The player is running.
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        self.player.is_playing()
+    }
+
+    /// The stream presented its last frame.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.player.ended
+    }
+
     /// The presented frame's pixels, once one presents.
     /// `None` while the poster still covers the stage.
     #[must_use]
@@ -305,6 +350,15 @@ impl VideoStage {
             self.player.play();
         }
     }
+}
+
+/// Whether an ended GIF starts over: only under
+/// animated autoplay, the egui stream and viewer rule.
+/// With autoplay off the tile holds its last frame and
+/// the viewer offers the transport instead.
+#[must_use]
+pub fn gif_loop_restart(ended: bool, autoplay: bool) -> bool {
+    ended && autoplay
 }
 
 /// One decoded RGBA frame as GPUI pixels: channels swap
@@ -650,6 +704,14 @@ mod tests {
         assert_eq!(pixels, vec![30, 20, 10, 255, 3, 2, 1, 128]);
         assert!(frame_source(2, 1, &[0; 7]).is_none());
         assert!(frame_source(1, 1, &[255, 0, 0, 255]).is_some());
+    }
+
+    #[test]
+    fn a_gif_restarts_only_at_the_end_under_autoplay() {
+        assert!(gif_loop_restart(true, true), "the loop wraps");
+        assert!(!gif_loop_restart(true, false), "autoplay off holds the last frame");
+        assert!(!gif_loop_restart(false, true), "mid-stream never restarts");
+        assert!(!gif_loop_restart(false, false));
     }
 
     #[test]

@@ -4292,3 +4292,107 @@ Main and staging are never touched. PR #624 stays draft.
   not in this tree), the opened receipt after a
   phone-side view-once view, and the Indonesian deep
   settings paint on a real desktop window.
+
+- Batch 26 GIF tile loop lane (branch
+  `feat/gpui-gifloop26`, base `d05654a`, integrated
+  over batch 25): a GIF loops inside its
+  conversation tile, the egui stream tile rule. The
+  first visible GIF in stream order owns the one
+  tile player (`gif_tile_candidate` over the list's
+  own `item_is_above_viewport` and
+  `item_is_below_viewport` queries, so an unmeasured
+  or offscreen GIF never owns it; egui's in-window
+  segment includes overscan, this candidate is the
+  exact viewport, so ownership can change a little
+  later than egui on a slow scroll), the rest keep
+  their posters, and the presented frame paints
+  over the poster with the GIF badge standing and
+  the play disc and duration covered. The backend
+  gives a GIF as a video source, so the tile rides
+  the existing `VideoStage` over the shared video
+  player: it plays on sight and wraps at the end
+  under animated autoplay (`pump_loop` over the
+  batch 25 `pump`), holds its first or last frame
+  with autoplay off, and asks for its moving
+  picture silently when it stands on its poster,
+  latched once per message in a bounded set, so a
+  candidate oscillating between two GIFs re-asks
+  neither. Only a tile somebody can see ticks: the
+  sync drops the stage whole and fetches nothing
+  behind the app gate, on the connect screen, on a
+  single-pane panel or drawer page, on the status
+  placeholder, or under a covering overlay, and
+  the 33ms pump also stops when the tile leaves
+  the viewport, a settled frame stands under
+  autoplay off, or the stream fails; the live poll
+  cadence arms it when a GIF scrolls into view.
+  Eviction is the batch 25 mechanism alone: the
+  stage frame slot evicts the frame it replaces on
+  present, and closing the tile (scroll-off, viewer
+  tap, account reset, lock) retires its held frame
+  into a queue the next render drains with the
+  window in hand, beside the conversation and
+  status queues. The poster paints through
+  `media_source`; the live frame is an
+  `ImageSource::Render` and stays out of the asset
+  cache, whose eviction domain it is not. A
+  view-once GIF is never the candidate and never
+  fetched: its row stands sealed as ever. Seam
+  tests cover the candidate choice with view-once
+  and offscreen exclusion, the loop restart rule,
+  the pump standing rule, the fetch-once rule, the
+  painted-surface gate, the per-message latch
+  across oscillation, and the tile retire queue.
+  Still UNVERIFIED: a live GIF looping in a real
+  window against a linked account, the frame
+  cadence and atlas eviction on a real GPU, the
+  scroll-in arm timing, and a demo-session GIF tile
+  (no poll cadence stands in demo, and the egui
+  demo route does not animate the tile either).
+  Lane gate numbers (572 tests, 68 shots on the
+  lane tree) were superseded by the batch 26
+  integration gate recorded below.
+
+- Batch 26 GIF viewer loop lane (branch
+  `feat/gpui-gifviewer26`, base `9521af6`): the
+  opened viewer loops its GIF under the egui
+  `paint_video_stage` branch order. A GIF under
+  animated autoplay plays on sight when its stage
+  is born, wraps at the end on the pump
+  (`pump_loop` over the batch 25 `pump`), and wears
+  no transport, only the GIF badge at the frame's
+  lower-left once a frame presents; no tap,
+  Activate key or transport gesture toggles it, a
+  failure speaks its note alone, and the first
+  frame decoding wears nothing. With autoplay off
+  the GIF stands paused on its first frame under
+  the full transport and holds its last frame at
+  the end, and a plain video is unchanged. A
+  setting flipped under an open viewer swaps badge
+  and transport on the next paint, the egui
+  per-frame read. Stepping away or closing stops
+  the player whole and retires its held frame into
+  the conversation queue the next render drains
+  with the window in hand, the batch 25 rule. A
+  view-once GIF stays sealed whole: it never
+  stages, fetches or loops in the viewer, and the
+  status stage never takes GIF standing, as in
+  egui. Animated autoplay now persists: the port
+  settings carry it, the settings page seeds and
+  syncs it, and the live adapter loads, writes and
+  change-detects the egui `animated_autoplay` key
+  in the slot settings document, default on when
+  absent, where before the toggle lived only in
+  settings state and reset every launch. Seam
+  tests cover the viewer loop rule with view-once
+  exclusion, the chrome branch order, and the
+  settings document round trip. Still UNVERIFIED:
+  a live GIF looping in the opened viewer in a
+  real window against a linked account, the badge
+  paint and frame cadence on a real GPU, atlas
+  eviction timing on nav and close in a real
+  window, and the autoplay toggle surviving a real
+  relaunch of the linked app. Lane gate numbers
+  (574 tests on the lane tree) were superseded by
+  the batch 26 integration gate recorded below.
+
