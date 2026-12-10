@@ -150,7 +150,7 @@ use gpui::{
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
-use crate::backend::{BackendEvent, BackendPort, DemoBackend};
+use crate::backend::{BackendEvent, BackendPort, ContactLookup, DemoBackend};
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
@@ -771,6 +771,10 @@ pub struct Shell {
     /// which has no context to raise a toast with; the
     /// render pass flushes them.
     pending_notices: Vec<String>,
+    /// A lookup-resolved chat queued by the event drain,
+    /// which has no context to activate it with; the
+    /// render pass opens it.
+    pending_open_chat: Option<ChatId>,
     toasts: ToastState,
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
@@ -931,6 +935,7 @@ impl Shell {
             dialog: None,
             dialog_state: DialogState::new(2),
             pending_notices: Vec::new(),
+            pending_open_chat: None,
             toasts: ToastState::new(),
             toast_undo: None,
             toast_timer: None,
@@ -1126,6 +1131,23 @@ impl Shell {
                 BackendEvent::ActionFailed(message) => {
                     self.pending_notices.push(message);
                 }
+                BackendEvent::ContactResolved(chat_id) => {
+                    self.new_chat_state.settle_lookup_resolved();
+                    self.pending_open_chat = Some(chat_id);
+                    roster_moved = true;
+                }
+                BackendEvent::ContactNotFound(ContactLookup::Phone(digits)) => {
+                    self.new_chat_state.settle_phone_not_found(&digits);
+                }
+                BackendEvent::ContactNotFound(ContactLookup::Username(handle)) => {
+                    self.new_chat_state.settle_username_not_found(&handle);
+                }
+                BackendEvent::ContactLookupKeyRequired(handle) => {
+                    self.new_chat_state.settle_username_key_required(&handle);
+                }
+                BackendEvent::ContactLookupFailed(message) => {
+                    self.new_chat_state.settle_lookup_failed(message);
+                }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
@@ -1138,6 +1160,7 @@ impl Shell {
                 | BackendEvent::StatusSeen(_)
                 | BackendEvent::StatusReactionChanged { .. }
                 | BackendEvent::ChannelUpdated(_)
+                | BackendEvent::LabelsChanged
                 | BackendEvent::CommunityUpdated(_) => {}
             }
         }
@@ -3157,6 +3180,102 @@ impl Shell {
 
     // -- new chat -----------------------------------------------------------
 
+    /// Standing labels as the label surfaces paint them,
+    /// counted from the port associations.
+    fn label_props(&self) -> Vec<business::Label> {
+        self.backend
+            .labels()
+            .into_iter()
+            .map(|label| business::Label {
+                chat_count: label.chat_ids.len(),
+                id: label.id,
+                name: label.name,
+                color: label.color,
+            })
+            .collect()
+    }
+
+    /// Chats under one label, most recent first; empty
+    /// when no label page stands.
+    fn label_chat_rows(&self, label_id: Option<&str>) -> Vec<search::LabelChat> {
+        let Some(label_id) = label_id else { return Vec::new() };
+        let Some(label) = self.backend.labels().into_iter().find(|label| label.id == label_id)
+        else {
+            return Vec::new();
+        };
+        let mut chats: Vec<&crate::model::Chat> =
+            label.chat_ids.iter().filter_map(|id| self.model().chat(*id)).collect();
+        chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+        chats
+            .into_iter()
+            .map(|chat| search::LabelChat {
+                chat_id: chat.id,
+                name: chat.name.clone(),
+                preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+                time_label: self.time_label(chat.last_activity),
+                unread_count: chat.unread_count,
+                muted: chat.muted,
+                pinned: chat.pinned,
+                group: chat.is_group(),
+            })
+            .collect()
+    }
+
+    /// Opens the label editor seeded from the standing
+    /// label, from either label list.
+    fn edit_label(&mut self, id: &str, cx: &mut Context<Self>) {
+        match self.label_props().iter().find(|label| label.id == id) {
+            Some(label) => {
+                let label = label.clone();
+                self.new_chat_state.begin_edit_label(&label);
+                self.go(Destination::NewChat, cx);
+            }
+            None => self.toast(ToastKind::Info, "That label no longer exists", None, cx),
+        }
+    }
+
+    /// Confirmed label deletion through the port; a page
+    /// standing on the deleted label steps back to the
+    /// list instead of painting a name that left.
+    fn delete_label(&mut self, id: &str, cx: &mut Context<Self>) {
+        match self.backend.delete_label(id) {
+            Ok(()) => {
+                if self.new_chat_state.page == new_chat::NewChatPage::LabelChats(id.to_owned()) {
+                    self.new_chat_state.page = new_chat::NewChatPage::Labels;
+                }
+                if self.search_state.page == search::SearchPage::LabelChats(id.to_owned()) {
+                    self.search_state.page = search::SearchPage::Labels;
+                }
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    fn remove_from_label(&mut self, label_id: &str, chat_id: ChatId, cx: &mut Context<Self>) {
+        match self.backend.set_chat_label(label_id, chat_id, false) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// Broadcast lists are a phone-only surface: the
+    /// linked-device backend carries no create, edit or
+    /// delete for them and refuses sends to one, so the
+    /// honest answer names that instead of a build gap.
+    fn broadcast_unavailable(&mut self, cx: &mut Context<Self>) {
+        self.toast(
+            ToastKind::Info,
+            "Broadcast lists are not available on linked devices",
+            None,
+            cx,
+        );
+    }
+
     fn new_chat_props(&self) -> new_chat::NewChatProps {
         new_chat::NewChatProps {
             contacts: self
@@ -3176,9 +3295,16 @@ impl Shell {
             self_contact: self.backend.self_contact(),
             is_business: false,
             countries: Vec::new(),
+            // No recipient roster stands behind a
+            // broadcast row on a linked device, so the
+            // lists page paints its empty state rather
+            // than invented counts.
             broadcast_lists: Vec::new(),
-            labels: Vec::new(),
-            label_chats: Vec::new(),
+            labels: self.label_props(),
+            label_chats: self.label_chat_rows(match &self.new_chat_state.page {
+                new_chat::NewChatPage::LabelChats(id) => Some(id.as_str()),
+                _ => None,
+            }),
             starred: self.starred_items(),
             blocked: self.blocked_items(),
             load: search::LoadState::Ready,
@@ -3239,10 +3365,8 @@ impl Shell {
                     self.unblock_chat_id(&id);
                     cx.notify();
                 }
-                Some(new_chat::Confirm::DeleteLabel { .. }) => self.unavailable("Delete label", cx),
-                Some(new_chat::Confirm::DeleteBroadcast { .. }) => {
-                    self.unavailable("Delete broadcast list", cx)
-                }
+                Some(new_chat::Confirm::DeleteLabel { id, .. }) => self.delete_label(&id, cx),
+                Some(new_chat::Confirm::DeleteBroadcast { .. }) => self.broadcast_unavailable(cx),
                 _ => cx.notify(),
             },
             NewChatAction::SaveContact => {
@@ -3260,16 +3384,61 @@ impl Shell {
             NewChatAction::SaveBroadcast => {
                 self.new_chat_state.begin_save_broadcast();
                 self.new_chat_state
-                    .settle_broadcast_failed("Broadcast lists are not available in this build yet");
+                    .settle_broadcast_failed("Broadcast lists are not available on linked devices");
                 cx.notify();
             }
             NewChatAction::RunLookup(query) => {
                 self.new_chat_state.begin_lookup(&query);
-                self.new_chat_state
-                    .settle_lookup_failed("Number lookup is not available in this build yet");
+                let lookup = match &query {
+                    new_chat::LookupQuery::Phone(digits) => ContactLookup::Phone(digits.clone()),
+                    new_chat::LookupQuery::Username(handle) => {
+                        ContactLookup::Username(handle.clone())
+                    }
+                };
+                if let Err(error) = self.backend.lookup_contact(&lookup) {
+                    self.new_chat_state.settle_lookup_failed(error.to_string());
+                }
                 cx.notify();
             }
-            NewChatAction::ResolveContact(_) => self.unavailable("Contact lookup", cx),
+            NewChatAction::ResolveContact(id) => {
+                // The picked row's address: its phone or
+                // handle when known, else the identity
+                // itself.
+                let identity = self
+                    .new_chat_props()
+                    .contacts
+                    .into_iter()
+                    .find(|contact| contact.id == id)
+                    .map_or_else(
+                        || id.clone(),
+                        |contact| {
+                            if !contact.phone.trim().is_empty() {
+                                contact.phone
+                            } else if !contact.username.trim().is_empty() {
+                                format!("@{}", contact.username.trim_start_matches('@'))
+                            } else {
+                                contact.id
+                            }
+                        },
+                    );
+                if let Some(query) = new_chat::classify_query(&identity) {
+                    self.new_chat_state.begin_lookup(&query);
+                }
+                match self.backend.resolve_contact(&identity) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        if self.new_chat_state.lookup.is_checking() {
+                            self.new_chat_state.settle_lookup_failed(error.to_string());
+                            cx.notify();
+                        } else {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
             NewChatAction::OpenSelfChat => match self.backend.open_self_chat() {
                 Ok(id) => {
                     self.drain_backend_events();
@@ -3280,13 +3449,36 @@ impl Shell {
                 }
             },
             NewChatAction::PickGroupPicture => self.unavailable("Photo picker", cx),
-            NewChatAction::OpenBroadcast(_) => self.unavailable("Broadcast chat", cx),
-            NewChatAction::EditBroadcast(_) => self.unavailable("Edit broadcast list", cx),
-            NewChatAction::EditLabel(_) => self.unavailable("Edit label", cx),
-            NewChatAction::RemoveFromLabel { .. } => self.unavailable("Remove from label", cx),
-            // No failure settle exists for labels; the
-            // editor and its draft stay standing.
-            NewChatAction::SaveLabel => self.unavailable("Save label", cx),
+            NewChatAction::OpenBroadcast(id) => match parse_chat_id(&id) {
+                Some(chat_id)
+                    if self.model().chat(chat_id).is_some_and(|chat| chat.is_broadcast()) =>
+                {
+                    self.activate_chat(chat_id, cx)
+                }
+                _ => self.broadcast_unavailable(cx),
+            },
+            NewChatAction::EditBroadcast(_) => self.broadcast_unavailable(cx),
+            NewChatAction::EditLabel(id) => self.edit_label(&id, cx),
+            NewChatAction::RemoveFromLabel { label_id, chat_id } => {
+                self.remove_from_label(&label_id, chat_id, cx)
+            }
+            NewChatAction::SaveLabel => {
+                let draft = self.new_chat_state.label_draft.clone();
+                if let Some(error) = draft.validation_error(&self.label_props()) {
+                    self.toast(ToastKind::Info, error, None, cx);
+                } else {
+                    match self.backend.save_label(draft.id.as_deref(), &draft.name, draft.color) {
+                        Ok(_) => {
+                            self.new_chat_state.settle_label_saved();
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
             NewChatAction::Retry => {
                 let ids: Vec<ChatId> = self
                     .view
@@ -3371,8 +3563,11 @@ impl Shell {
             message_hits,
             recent_chats: recent.into_iter().take(10).map(|chat| self.chat_hit(chat)).collect(),
             starred: self.starred_items(),
-            labels: Vec::new(),
-            label_chats: Vec::new(),
+            labels: self.label_props(),
+            label_chats: self.label_chat_rows(match &self.search_state.page {
+                search::SearchPage::LabelChats(id) => Some(id.as_str()),
+                _ => None,
+            }),
             blocked: self.blocked_items(),
             archived: self
                 .model()
@@ -3470,8 +3665,10 @@ impl Shell {
             SearchAction::NewLabel => {
                 self.open_new_chat(new_chat::NewChatPage::LabelEditor(None), cx)
             }
-            SearchAction::EditLabel(_) => self.unavailable("Edit label", cx),
-            SearchAction::RemoveFromLabel { .. } => self.unavailable("Remove from label", cx),
+            SearchAction::EditLabel(id) => self.edit_label(&id, cx),
+            SearchAction::RemoveFromLabel { label_id, chat_id } => {
+                self.remove_from_label(&label_id, chat_id, cx)
+            }
             SearchAction::BlockContact => {
                 self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx)
             }
@@ -3485,7 +3682,7 @@ impl Shell {
                     self.unblock_chat_id(&id);
                     cx.notify();
                 }
-                Some(search::Confirm::DeleteLabel { .. }) => self.unavailable("Delete label", cx),
+                Some(search::Confirm::DeleteLabel { id, .. }) => self.delete_label(&id, cx),
                 Some(search::Confirm::UnarchiveSelected { .. }) => {
                     let selected = std::mem::take(&mut self.search_state.archived_selected);
                     for id in selected {
@@ -3501,6 +3698,10 @@ impl Shell {
                 self.reveal_in_chat_match();
                 cx.notify();
             }
+            // No date picker surface stands in the GPUI
+            // modules yet and the egui search has no date
+            // jump to mirror; the chip stays honest until
+            // that surface is sliced.
             SearchAction::OpenDateFilter => self.unavailable("Date filter", cx),
             SearchAction::Retry => self.refresh_lists(cx),
             _ => self.unavailable("Search action", cx),
@@ -6308,6 +6509,9 @@ impl Render for Shell {
         self.drain_backend_events();
         for notice in std::mem::take(&mut self.pending_notices) {
             self.toast(ToastKind::Info, notice, None, cx);
+        }
+        if let Some(chat_id) = self.pending_open_chat.take() {
+            self.activate_chat(chat_id, cx);
         }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {

@@ -48,6 +48,17 @@
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
+//! * Labels ride app-state sync: `LabelEdited` and
+//!   `ChatLabelChanged` reports (another device, the
+//!   pairing replay, or this client's echo) file the set,
+//!   saves and association toggles apply optimistically
+//!   with snapshot rollback on `LabelActionFailed`, and a
+//!   delete applies only on `LabelDeleted`, the egui
+//!   settlement rules whole. Contact lookup sends the
+//!   wire `LookupContact` / `LookupUsername` and answers
+//!   through port events; a resolved person already in
+//!   the roster under either address form opens as that
+//!   chat, never a second row.
 //! * Star and reaction writes send the wire `StarMessage`
 //!   and `React` commands exactly as the egui app builds
 //!   them (group author named, own and direct targets
@@ -146,18 +157,18 @@ use std::sync::{Mutex, MutexGuard};
 
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
-    CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChannelRole,
-    LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef,
-    ReceiptKind,
+    CallRecord, ChatAction, CommunityOverview, DeliveryState, LabelAction, LiveChannel,
+    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
+    PhotoRef, ReceiptKind,
 };
 
 use crate::backend::{
-    assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
-    EventDraftFields, SearchHit,
+    assemble_snapshot, validate_label_name, BackendError, BackendEvent as PortEvent, BackendPort,
+    BackendResult, ContactLookup, EventDraftFields, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
-    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Label, Message, MessageId,
     MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings, StatusId, StatusUpdate,
     MAX_PINNED_CHATS,
 };
@@ -242,6 +253,13 @@ fn unix_from_wall_minutes(wall_minutes: i64) -> i64 {
 /// and this is that same derivation, so both apps tint
 /// one identity with one hue. Whether native assigns the
 /// same slot stays UNVERIFIED, as the egui table records.
+/// A username as the picker classified it: no `@`,
+/// lowercased, so a wire answer keys to the standing
+/// check however the server spelled it back.
+fn normalize_handle(username: &str) -> String {
+    username.trim().trim_start_matches('@').to_lowercase()
+}
+
 fn avatar_seed(jid: &str) -> u8 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in jid.bytes() {
@@ -437,6 +455,14 @@ impl Ids {
 // The adapter
 // ---------------------------------------------------------------------------
 
+/// One label definition in the cache; associations live
+/// in the adapter's `chat_labels` map, so a definition
+/// report never has to restate them.
+struct LabelEntry {
+    name: String,
+    color: i32,
+}
+
 /// [`crate::backend::BackendPort`] over a real backend session.
 ///
 /// Construct it from the channels [`backend::spawn_backend`]
@@ -487,6 +513,22 @@ pub struct LiveBackend {
     /// paints the native draft preview from the same map
     /// the composer writes through.
     drafts: BTreeMap<String, String>,
+    /// Label definitions by opaque id, filed from sync
+    /// reports and optimistic saves.
+    labels: BTreeMap<String, LabelEntry>,
+    /// Chat associations by chat JID, the egui
+    /// `chat_labels` map.
+    chat_labels: BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// Pre-save label snapshots awaiting settlement:
+    /// `None` is a create, so a failure removes the row.
+    /// The first in-flight snapshot stands.
+    pending_label_saves: BTreeMap<String, Option<(String, i32)>>,
+    /// Pre-toggle association standings, keyed by
+    /// (label id, chat JID).
+    pending_chat_labels: BTreeMap<(String, String), bool>,
+    /// Minted label id counter, the egui
+    /// `next_business_id` sequence.
+    label_id_counter: u64,
     statuses: BTreeMap<String, StatusEntry>,
     /// Own status updates by wire id, apart from the
     /// feed map above: a `from_me` wire status files
@@ -530,6 +572,11 @@ impl LiveBackend {
             pending_status_reactions: BTreeMap::new(),
             pending_channel_follows: BTreeMap::new(),
             drafts: BTreeMap::new(),
+            labels: BTreeMap::new(),
+            chat_labels: BTreeMap::new(),
+            pending_label_saves: BTreeMap::new(),
+            pending_chat_labels: BTreeMap::new(),
+            label_id_counter: 0,
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
@@ -1178,6 +1225,75 @@ impl LiveBackend {
                     }
                 }
             }
+            WireEvent::LabelEdited { label_id, name, color, deleted, .. } => {
+                self.pending_label_saves.remove(&label_id);
+                if deleted {
+                    self.remove_label(&label_id);
+                } else if let Some(name) = name {
+                    let entry = self
+                        .labels
+                        .entry(label_id)
+                        .or_insert(LabelEntry { name: name.clone(), color: color.unwrap_or(0) });
+                    entry.name = name;
+                    if let Some(color) = color {
+                        entry.color = color;
+                    }
+                }
+                self.pending.push(PortEvent::LabelsChanged);
+            }
+            WireEvent::ChatLabelChanged { label_id, chat_jid, labeled } => {
+                self.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()));
+                self.set_association(&chat_jid, &label_id, labeled);
+                self.pending.push(PortEvent::LabelsChanged);
+            }
+            WireEvent::LabelDeleted { label_id } => {
+                self.remove_label(&label_id);
+                self.pending.push(PortEvent::LabelsChanged);
+            }
+            WireEvent::LabelDeleteFailed { message, .. } => {
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::LabelActionFailed { action, message } => {
+                self.rollback_label_action(action);
+                self.pending.push(PortEvent::LabelsChanged);
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ContactResolved { chat, alt_jid } => {
+                // One person, one chat: a roster row under
+                // either address form opens as-is and the
+                // lookup never renames it; otherwise the
+                // resolved chat files through the normal
+                // upsert path.
+                let known = alt_jid
+                    .as_deref()
+                    .filter(|jid| self.chats.contains_key(*jid))
+                    .map(str::to_owned)
+                    .or_else(|| self.chats.contains_key(&chat.jid).then(|| chat.jid.clone()));
+                let chat_id = match known {
+                    Some(jid) => self.ids().chat(&jid),
+                    None => {
+                        let jid = chat.jid.clone();
+                        self.upsert_chat(chat);
+                        self.ids().chat(&jid)
+                    }
+                };
+                self.pending.push(PortEvent::ContactResolved(chat_id));
+            }
+            WireEvent::ContactNotFound { phone } => {
+                self.pending.push(PortEvent::ContactNotFound(ContactLookup::Phone(phone)));
+            }
+            WireEvent::UsernameNotFound { username } => {
+                self.pending.push(PortEvent::ContactNotFound(ContactLookup::Username(
+                    normalize_handle(&username),
+                )));
+            }
+            WireEvent::UsernameKeyRequired { username, .. } => {
+                self.pending.push(PortEvent::ContactLookupKeyRequired(normalize_handle(&username)));
+            }
+            WireEvent::ContactLookupFailed { message, .. }
+            | WireEvent::UsernameLookupFailed { message, .. } => {
+                self.pending.push(PortEvent::ContactLookupFailed(message));
+            }
             // Everything else (pairing, other media fetches, group and
             // business administration, live call phases, history
             // paging) belongs to surfaces the port does not model
@@ -1272,6 +1388,59 @@ impl LiveBackend {
             }
         }
         Ok(())
+    }
+
+    /// Files one chat association standing, pruning the
+    /// empty set so the map only holds real tags.
+    fn set_association(&mut self, chat_jid: &str, label_id: &str, labeled: bool) {
+        if labeled {
+            self.chat_labels.entry(chat_jid.to_owned()).or_default().insert(label_id.to_owned());
+        } else if let Some(set) = self.chat_labels.get_mut(chat_jid) {
+            set.remove(label_id);
+            if set.is_empty() {
+                self.chat_labels.remove(chat_jid);
+            }
+        }
+    }
+
+    /// Removes a label definition and every association
+    /// it had, the prune the official clients apply.
+    fn remove_label(&mut self, label_id: &str) {
+        self.labels.remove(label_id);
+        self.pending_label_saves.remove(label_id);
+        self.pending_chat_labels.retain(|(id, _), _| id != label_id);
+        for set in self.chat_labels.values_mut() {
+            set.remove(label_id);
+        }
+        self.chat_labels.retain(|_, set| !set.is_empty());
+    }
+
+    /// Rolls one failed optimistic label write back to
+    /// its snapshot, exactly the apply the carried
+    /// action names.
+    fn rollback_label_action(&mut self, action: LabelAction) {
+        match action {
+            LabelAction::Save { label_id, .. } => {
+                if let Some(previous) = self.pending_label_saves.remove(&label_id) {
+                    match previous {
+                        Some((name, color)) => {
+                            self.labels.insert(label_id, LabelEntry { name, color });
+                        }
+                        None => self.remove_label(&label_id),
+                    }
+                }
+            }
+            LabelAction::SetChat { label_id, chat_jid, .. } => {
+                if let Some(was) =
+                    self.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()))
+                {
+                    self.set_association(&chat_jid, &label_id, was);
+                }
+            }
+            // Message associations are not port state yet;
+            // the failure notice still surfaces.
+            LabelAction::SetMessage { .. } => {}
+        }
     }
 
     fn update_chat(&mut self, chat_jid: &str, change: impl FnOnce(&mut Chat)) {
@@ -2603,6 +2772,135 @@ impl BackendPort for LiveBackend {
         self.calls.values().filter(|call| call.direction == CallDirection::Missed).count()
     }
 
+    fn labels(&self) -> Vec<Label> {
+        let ids = self.ids();
+        let mut labels: Vec<Label> = self
+            .labels
+            .iter()
+            .map(|(id, entry)| Label {
+                id: id.clone(),
+                name: entry.name.clone(),
+                color: entry.color,
+                // Associations naming chats the roster has
+                // not filed yet stay in the cache and join
+                // the row when the chat lands.
+                chat_ids: self
+                    .chat_labels
+                    .iter()
+                    .filter(|(_, set)| set.contains(id))
+                    .filter_map(|(jid, _)| ids.chats.get(jid).copied())
+                    .filter(|chat_id| {
+                        ids.chat_wire.get(chat_id).is_some_and(|jid| self.chats.contains_key(jid))
+                    })
+                    .collect(),
+            })
+            .collect();
+        drop(ids);
+        labels.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
+        labels
+    }
+
+    fn save_label(&mut self, id: Option<&str>, name: &str, color: i32) -> BackendResult<String> {
+        self.poll();
+        let name = validate_label_name(&self.labels(), id, name)?;
+        let (id, previous) = match id {
+            Some(id) => {
+                let previous = self
+                    .labels
+                    .get(id)
+                    .map(|entry| (entry.name.clone(), entry.color))
+                    .ok_or_else(|| BackendError::UnknownLabel(id.to_owned()))?;
+                (id.to_owned(), Some(previous))
+            }
+            None => {
+                // The egui minted id: session-unique
+                // without a clock read at the call site.
+                self.label_id_counter += 1;
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                (format!("label-{stamp}-{}", self.label_id_counter), None)
+            }
+        };
+        // Dispatch first: the optimistic apply below is
+        // local state the failure event would roll back,
+        // and that event can only answer a command that
+        // left.
+        self.send(WireCommand::SaveLabel { label_id: id.clone(), name: name.clone(), color })?;
+        self.labels.insert(id.clone(), LabelEntry { name, color });
+        // The first in-flight save's snapshot stands.
+        self.pending_label_saves.entry(id.clone()).or_insert(previous);
+        self.pending.push(PortEvent::LabelsChanged);
+        Ok(id)
+    }
+
+    fn delete_label(&mut self, id: &str) -> BackendResult<()> {
+        self.poll();
+        if !self.labels.contains_key(id) {
+            return Err(BackendError::UnknownLabel(id.to_owned()));
+        }
+        // Dispatch only: `LabelDeleted` applies it.
+        self.send(WireCommand::DeleteLabel { label_id: id.to_owned() })
+    }
+
+    fn set_chat_label(
+        &mut self,
+        label_id: &str,
+        chat_id: ChatId,
+        labeled: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        if !self.labels.contains_key(label_id) {
+            return Err(BackendError::UnknownLabel(label_id.to_owned()));
+        }
+        let jid = self.chat_jid(chat_id)?;
+        let was = self.chat_labels.get(&jid).is_some_and(|set| set.contains(label_id));
+        if was == labeled {
+            return Ok(());
+        }
+        self.send(WireCommand::SetChatLabel {
+            label_id: label_id.to_owned(),
+            chat_jid: jid.clone(),
+            labeled,
+        })?;
+        self.pending_chat_labels.entry((label_id.to_owned(), jid.clone())).or_insert(was);
+        self.set_association(&jid, label_id, labeled);
+        self.pending.push(PortEvent::LabelsChanged);
+        Ok(())
+    }
+
+    fn lookup_contact(&mut self, query: &ContactLookup) -> BackendResult<()> {
+        self.poll();
+        match query {
+            ContactLookup::Phone(digits) => {
+                self.send(WireCommand::LookupContact { phone: digits.clone() })
+            }
+            ContactLookup::Username(handle) => self
+                .send(WireCommand::LookupUsername { username: handle.clone(), username_key: None }),
+        }
+    }
+
+    fn resolve_contact(&mut self, identity: &str) -> BackendResult<()> {
+        let identity = identity.trim();
+        if let Some(handle) = identity.strip_prefix('@') {
+            return self.lookup_contact(&ContactLookup::Username(normalize_handle(handle)));
+        }
+        // A phone JID resolves by its number; a LID or
+        // group address names no lookup the wire offers.
+        let number = identity.strip_suffix("@s.whatsapp.net").unwrap_or(identity);
+        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+        let phone_shaped = !number.is_empty()
+            && number
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')' | '.'));
+        if !phone_shaped || digits.is_empty() {
+            return Err(BackendError::Unsupported("contact lookup"));
+        }
+        self.lookup_contact(&ContactLookup::Phone(digits))
+    }
+
     fn settings(&self) -> Settings {
         self.settings.clone()
     }
@@ -2876,6 +3174,125 @@ mod tests {
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         live.drain_events();
         (live, cmd_rx, chat_id)
+    }
+
+    #[test]
+    fn labels_sync_save_toggle_delete_and_roll_back() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // Sync reports file the set and its associations.
+        live.apply_wire_event(WireEvent::LabelEdited {
+            label_id: "l1".to_owned(),
+            name: Some("Work".to_owned()),
+            color: Some(2),
+            predefined_id: None,
+            list_type: None,
+            deleted: false,
+        });
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l1".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        assert_eq!(live.labels()[0].chat_ids, vec![chat_id]);
+        live.drain_events();
+        // Save dispatches exactly and applies at once; a
+        // failure rolls the snapshot back.
+        live.save_label(Some("l1"), "Studio", 3).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SaveLabel { ref label_id, ref name, color: 3 })
+                if label_id == "l1" && name == "Studio"
+        ));
+        assert_eq!(live.labels()[0].name, "Studio");
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::Save {
+                label_id: "l1".to_owned(),
+                name: "Studio".to_owned(),
+                color: 3,
+            },
+            message: "label failed".to_owned(),
+        });
+        assert_eq!(live.labels()[0].name, "Work");
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("label failed".to_owned())));
+        // Create mints an id; duplicate names refuse first.
+        assert!(matches!(live.save_label(None, "work", 1), Err(BackendError::Invalid(_))));
+        let minted = live.save_label(None, "Travel", 4).unwrap();
+        assert!(minted.starts_with("label-"));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SaveLabel { .. })));
+        // Toggle off dispatches SetChatLabel and applies;
+        // its failure restores the association.
+        live.set_chat_label("l1", chat_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetChatLabel { ref label_id, ref chat_jid, labeled: false })
+                if label_id == "l1" && chat_jid == DM
+        ));
+        assert!(live.labels().iter().find(|l| l.id == "l1").unwrap().chat_ids.is_empty());
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::SetChat {
+                label_id: "l1".to_owned(),
+                chat_jid: DM.to_owned(),
+                labeled: false,
+            },
+            message: "toggle failed".to_owned(),
+        });
+        assert_eq!(live.labels().iter().find(|l| l.id == "l1").unwrap().chat_ids, vec![chat_id]);
+        // Delete dispatches only; the confirming event
+        // removes the label and prunes associations.
+        live.delete_label("l1").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DeleteLabel { ref label_id }) if label_id == "l1"
+        ));
+        assert!(live.labels().iter().any(|label| label.id == "l1"));
+        live.apply_wire_event(WireEvent::LabelDeleted { label_id: "l1".to_owned() });
+        assert!(live.labels().iter().all(|label| label.id != "l1"));
+        assert_eq!(live.delete_label("l1"), Err(BackendError::UnknownLabel("l1".to_owned())));
+    }
+
+    #[test]
+    fn contact_lookup_dispatches_and_answers_through_events() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.lookup_contact(&ContactLookup::Phone("10000000001".to_owned())).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LookupContact { ref phone }) if phone == "10000000001"
+        ));
+        // Resolved under the alt address: the roster chat
+        // opens as-is, no second row.
+        live.apply_wire_event(WireEvent::ContactResolved {
+            chat: live_chat("999@lid", "Sarah", LiveChatKind::Dm, 0),
+            alt_jid: Some(DM.to_owned()),
+        });
+        assert!(live.drain_events().contains(&PortEvent::ContactResolved(chat_id)));
+        assert_eq!(live.chats(ChatFilter::All, "").len(), 1);
+        // A fresh resolve files the chat and answers its id.
+        live.resolve_contact("@Emma.Wilson").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LookupUsername { ref username, username_key: None })
+                if username == "emma.wilson"
+        ));
+        live.apply_wire_event(WireEvent::UsernameKeyRequired {
+            username: "@emma.wilson".to_owned(),
+            server_username: None,
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ContactLookupKeyRequired("emma.wilson".to_owned())));
+        live.resolve_contact("10000000002@s.whatsapp.net").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LookupContact { ref phone }) if phone == "10000000002"
+        ));
+        live.apply_wire_event(WireEvent::ContactNotFound { phone: "10000000002".to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ContactNotFound(ContactLookup::Phone("10000000002".to_owned()))));
+        assert_eq!(
+            live.resolve_contact("999@lid"),
+            Err(BackendError::Unsupported("contact lookup"))
+        );
     }
 
     #[test]
