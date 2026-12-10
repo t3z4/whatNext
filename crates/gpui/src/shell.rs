@@ -6708,6 +6708,21 @@ impl Shell {
         cx.notify();
     }
 
+    /// The overlays standing over the chat list right
+    /// now, for the keyboard gates that must not fire
+    /// a list control behind one of them.
+    fn chat_list_overlay(&self) -> ChatListOverlay {
+        ChatListOverlay {
+            attach: self.attach_state.open,
+            gallery_viewer: self.gallery_state.viewer.is_some(),
+            media_picker: self.media_overlay.is_some(),
+            camera: self.camera_capture.is_some(),
+            account_menu: self.account_open,
+            bug_center: self.bug_open,
+            update_dialog: self.update_dialog_open,
+        }
+    }
+
     /// Narrow the standing selection to the chats the
     /// list currently shows, so a chat that left the
     /// roster or the visible list leaves the selection
@@ -16062,7 +16077,15 @@ impl Shell {
         // and Space on their focus stops, the keyboard
         // door to the same picks the pointer makes, so
         // Select chats runs keyboard-only end to end.
+        // No overlay stands over the list while they
+        // answer: Space belongs to the gallery viewer's
+        // play toggle and Enter to the attach menu, and
+        // a bulk pick, delete included, never fires
+        // behind a picker, menu or dialog. The dialog,
+        // choice, reaction and menu layers above already
+        // returned, so they need no second gate here.
         if self.destination == Destination::Chats
+            && !self.chat_list_overlay().blocks_controls()
             && self.text_target == TextTarget::None
             && matches!(key, "enter" | "space")
             && !event.keystroke.modifiers.shift
@@ -16163,10 +16186,16 @@ impl Shell {
                 let id = visible[index];
                 if matches!(key, "enter" | "space") {
                     if self.chat_selection.is_some() {
-                        if let Some(selection) = &mut self.chat_selection {
-                            selection.toggle(id);
+                        // The archived channel in its
+                        // state folder takes no pick,
+                        // the pointer toggle door's
+                        // refusal on the keyboard too.
+                        if !self.model().chat(id).is_some_and(|chat| chat.is_channel()) {
+                            if let Some(selection) = &mut self.chat_selection {
+                                selection.toggle(id);
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
                     } else {
                         self.activate_chat(id, cx);
                     }
@@ -18753,6 +18782,10 @@ impl Shell {
                     )
             })
             .collect();
+        // The backdrop answers a press with the close,
+        // the egui dialog rule; the card swallows its
+        // own presses so reading the table never
+        // dismisses it.
         div()
             .absolute()
             .top(px(0.0))
@@ -18762,8 +18795,19 @@ impl Shell {
             .items_center()
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_dialog();
+                    cx.notify();
+                }),
+            )
             .child(
                 primitives::surface(theme)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|_shell, _event, _window, cx| cx.stop_propagation()),
+                    )
                     .w(px(560.0))
                     .max_h(px(560.0))
                     .p(px(theme.layout.dialog_padding))
@@ -19739,6 +19783,41 @@ fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<
     return_to.or(current)
 }
 
+/// The overlays that can stand over the chat list
+/// while a header or selection-bar focus stop still
+/// stands behind them. Enter and Space belong to the
+/// overlay while any of them stands, the list walk's
+/// attach and gallery rule widened to every picker,
+/// menu and dialog the Chats destination can carry;
+/// the shell dialog, choice, reaction and menu layers
+/// answer earlier in the key handler and never reach
+/// the control gate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ChatListOverlay {
+    attach: bool,
+    gallery_viewer: bool,
+    media_picker: bool,
+    camera: bool,
+    account_menu: bool,
+    bug_center: bool,
+    update_dialog: bool,
+}
+
+impl ChatListOverlay {
+    /// Whether any overlay stands, so the header kebab
+    /// and selection bar keep their hands off Enter
+    /// and Space until it closes.
+    fn blocks_controls(self) -> bool {
+        self.attach
+            || self.gallery_viewer
+            || self.media_picker
+            || self.camera
+            || self.account_menu
+            || self.bug_center
+            || self.update_dialog
+    }
+}
+
 /// Whether a standing row menu or label checklist names
 /// a chat the visible list no longer carries.
 fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
@@ -19748,14 +19827,6 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
     }
 }
 
-/// Focus stops for one frame, in registry order, scoped to
-/// what the layout actually paints: the rail (or the portrait
-/// bottom bar, never both), the standing panel, the
-/// conversation and composer only while a chat stands open on
-/// screen, the drawer, then the open overlay. A dialog stop
-/// traps traversal inside the registry itself. Stops for
-/// surfaces the frame does not paint would let Tab walk
-/// invisible controls, so they are not registered at all.
 /// The chat-list header and selection-bar controls as
 /// they stand this frame, for the focus registry: the
 /// kebab stands only off the Archived destination, the
@@ -19770,6 +19841,14 @@ struct ChatListControls {
     delete_armed: bool,
 }
 
+/// Focus stops for one frame, in registry order, scoped to
+/// what the layout actually paints: the rail (or the portrait
+/// bottom bar, never both), the standing panel, the
+/// conversation and composer only while a chat stands open on
+/// screen, the drawer, then the open overlay. A dialog stop
+/// traps traversal inside the registry itself. Stops for
+/// surfaces the frame does not paint would let Tab walk
+/// invisible controls, so they are not registered at all.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
@@ -20894,6 +20973,29 @@ mod tests {
         assert!(!stale_row_menu(Some(MenuKind::ListKebab), &visible));
         assert!(!stale_row_menu(None, &visible));
         assert!(stale_row_menu(Some(MenuKind::RowChat(ChatId(1))), &[]));
+    }
+
+    #[test]
+    fn chat_list_controls_stay_shut_behind_every_overlay() {
+        // No overlay: the kebab and selection bar
+        // answer Enter and Space on their focus stops.
+        assert!(!ChatListOverlay::default().blocks_controls());
+        // Each overlay the Chats destination can carry
+        // owns the keys while it stands, so a bulk
+        // pick never fires behind the gallery viewer,
+        // the attach menu or any picker, menu or
+        // dialog over the list.
+        for overlay in [
+            ChatListOverlay { attach: true, ..Default::default() },
+            ChatListOverlay { gallery_viewer: true, ..Default::default() },
+            ChatListOverlay { media_picker: true, ..Default::default() },
+            ChatListOverlay { camera: true, ..Default::default() },
+            ChatListOverlay { account_menu: true, ..Default::default() },
+            ChatListOverlay { bug_center: true, ..Default::default() },
+            ChatListOverlay { update_dialog: true, ..Default::default() },
+        ] {
+            assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
+        }
     }
 
     #[test]

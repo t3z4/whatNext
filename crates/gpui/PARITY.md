@@ -5169,3 +5169,38 @@ Main and staging are never touched. PR #624 stays draft.
   this lane), the menu, flyout, checklist and selection
   bar in a real GPU window, and hover chevron paint
   under a real pointer.
+  The re-critic pass closed its two gaps: the archived
+  channel in its state folder now carries its flag in
+  the row snapshot, so it paints no dead hover
+  chevron, no check disc and no checkbox node while
+  Select chats stands, a stale pick never washes it,
+  and the list walk's Enter or Space refuses the pick
+  exactly as the pointer toggle door does; and the
+  header kebab and selection bar answer Enter or
+  Space only while no overlay stands over the list,
+  so Space keeps the gallery viewer's play toggle and
+  no bulk pick, delete included, fires behind the
+  attach menu, a media picker, the camera, the
+  account menu, the bug center or the update dialog
+  (the dialog, choice, reaction and menu layers
+  already answered earlier in the key handler). Two
+  observations rode along: the shortcuts dialog
+  backdrop closes on a press, the egui rule, with the
+  card swallowing its own presses, and the
+  focus-registry doc comment stands over
+  `focus_entries` again instead of the controls
+  struct. The fix gated once on the same lane box
+  (folk-upstash-rowmenu28, quiet-sailfish-83289, reset
+  to 16861ef, patch gzip sha256 `4fb40943` verified
+  identical local and box, the formatted tree pulled
+  back with tree diff sha256 `baa9b9b0` identical
+  local and box): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 662 tests passed
+  in both configurations (660 at the lane head, the
+  archived channel row and overlay control seams 2
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests), the 106-shot capture green with
+  `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after.

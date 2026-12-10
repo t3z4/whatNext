@@ -639,6 +639,11 @@ struct RowData {
     /// direct rows the person form; the kind is the chat's
     /// fact, snapshotted with the rest of the row.
     group: bool,
+    /// A channel row, standing only in the Archived
+    /// destination: it carries no row menu and no
+    /// Select chats pick, so it paints no hover
+    /// chevron, no check disc and no checkbox node.
+    channel: bool,
     /// The Meta AI bot row wears the gradient flower
     /// avatar; the flag is the chat's fact (bot address in
     /// live data, the labelled demo fixture in demo data),
@@ -726,6 +731,7 @@ impl RowData {
             id: chat.id,
             name: chat.name.clone(),
             group: chat.is_group(),
+            channel: chat.is_channel(),
             meta_ai: chat.meta_ai,
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
@@ -738,10 +744,28 @@ impl RowData {
             muted: chat.muted,
             selected: model.selected_chat() == Some(chat.id),
             selecting: selection.is_some(),
-            picked: selection.is_some_and(|selection| selection.contains(chat.id)),
+            picked: !chat.is_channel()
+                && selection.is_some_and(|selection| selection.contains(chat.id)),
             hovered: hovered == Some(chat.id),
             focused: focused == Some(chat.id),
         }
+    }
+}
+
+impl RowData {
+    /// Whether this row takes a Select chats pick: the
+    /// mode stands and the row is no channel, the same
+    /// gate the shell's toggle door answers.
+    fn pickable(&self) -> bool {
+        self.selecting && !self.channel
+    }
+
+    /// Whether the hover chevron paints: the pointer
+    /// stands on a row whose menu can open, never
+    /// while Select chats stands and never on a
+    /// channel, whose menu door is shut.
+    fn shows_chevron(&self) -> bool {
+        self.hovered && !self.selecting && !self.channel
     }
 }
 
@@ -835,12 +859,14 @@ fn chat_row<T: 'static>(
     let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
     let id = row.id;
     let selecting = row.selecting;
+    let pickable = row.pickable();
+    let channel = row.channel;
     let selected = row.selected;
     let description = row.draft.as_deref().unwrap_or(&row.preview);
     // While Select chats stands the row is a checkable
     // pick, not an opener: its node carries the picked
     // state the check disc paints.
-    let node = if selecting {
+    let node = if pickable {
         a11y::checkbox(
             a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned),
             if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
@@ -902,16 +928,20 @@ fn chat_row<T: 'static>(
             // pointer; while Select chats stands the menu
             // stays shut and the click toggles nothing,
             // the egui rule.
-            if !selecting {
+            if !selecting && !channel {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
                 on_action(this, ChatListAction::RowMenu(id, x, y), cx);
             }
         }),
     )
     .on_click(cx.listener(move |this, _event, _window, cx| {
-        if selecting {
+        // A channel row in Select chats is inert: no
+        // pick stands for it and the mode keeps every
+        // row from opening, the toggle door's refusal
+        // painted honestly.
+        if pickable {
             on_action(this, ChatListAction::ToggleSelect(id), cx);
-        } else {
+        } else if !selecting {
             on_action(this, ChatListAction::OpenChat(id), cx);
         }
     }))
@@ -941,7 +971,7 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
             theme.layout.avatar_list,
             row.avatar_seed,
         ));
-    if !row.selecting {
+    if !row.pickable() {
         return seat;
     }
     // The check disc over the avatar's lower right while
@@ -1037,7 +1067,7 @@ fn snippet_line<T: 'static>(
         }
         line = line.child(preview_text(theme, row.preview.clone()));
     }
-    if row.hovered && !row.selecting {
+    if row.shows_chevron() {
         // The hover chevron absolute at the snippet
         // line's right end, the visible door to the same
         // menu a right-click opens; the pin and badge
@@ -1473,6 +1503,51 @@ mod tests {
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
         assert!(!show_archived_entry(&model));
+    }
+
+    #[test]
+    fn archived_channel_row_paints_no_menu_or_pick_affordance() {
+        // The archived channel is the one channel the
+        // chat list paints, in its state folder. Its
+        // row menu door is shut and Select chats cannot
+        // pick it, so the snapshot must carry the flag
+        // that keeps the chevron, the check disc and
+        // the checkbox node off the row, even hovered
+        // with a stale pick standing in the selection.
+        let model = DemoModel::demo();
+        let mut channel = model.chats()[0].clone();
+        channel.kind = crate::model::ChatKind::Channel;
+        channel.archived = true;
+        let mut selection = ChatSelection::new();
+        selection.toggle(channel.id);
+        let row = RowData::from_chat(
+            &model,
+            &channel,
+            Locale::En,
+            Some(&selection),
+            Some(channel.id),
+            None,
+        );
+        assert!(row.channel && row.selecting);
+        assert!(!row.pickable(), "no check disc, no checkbox node");
+        assert!(!row.picked, "a stale pick never washes the row");
+        assert!(!row.shows_chevron(), "no dead menu door on hover");
+        // Off Select chats the chevron stays shut too,
+        // while an ordinary hovered row keeps its own.
+        let idle = RowData::from_chat(&model, &channel, Locale::En, None, Some(channel.id), None);
+        assert!(!idle.shows_chevron());
+        let plain = RowData::from_chat(
+            &model,
+            &model.chats()[0],
+            Locale::En,
+            None,
+            Some(model.chats()[0].id),
+            None,
+        );
+        assert!(!plain.channel && plain.shows_chevron());
+        let picking =
+            RowData::from_chat(&model, &model.chats()[0], Locale::En, Some(&selection), None, None);
+        assert!(picking.pickable());
     }
 
     #[test]
