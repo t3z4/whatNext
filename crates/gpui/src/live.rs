@@ -68,6 +68,19 @@
 //!   statuses file apart from the feed, channel and
 //!   broadcast roster rows keep their wire kind, and a
 //!   pending send echo reads `Sending` until confirmed.
+//! * Calls dispatch the wire call commands exactly as
+//!   the egui app builds them and translate every call
+//!   event back: an outgoing call's facts park here at
+//!   dispatch so its `Ended` phase files the history
+//!   record (direction, kind, declined, duration) the
+//!   way the egui record builder does, a link call
+//!   files none, and a start the backend refuses on the
+//!   generic error answers `ActionFailed` instead of
+//!   leaving a pending adoption behind. Remote video
+//!   access units are the one dropped payload: no
+//!   H.264 decoder stands in this crate yet, so the
+//!   stage keeps the avatar tile; the local preview
+//!   frames ride through whole.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references
 //!   other than a photo's, poll and event payloads beyond a text label,
@@ -157,15 +170,17 @@ use std::sync::{Mutex, MutexGuard};
 
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
-    CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo, DeliveryState, LabelAction,
-    LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus,
-    MediaKind, ParticipantOp, PhotoRef, ReceiptKind,
+    CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
+    CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
+    DeliveryState, LabelAction, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
+    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, ReceiptKind,
 };
 
 use crate::backend::{
     assemble_snapshot, valid_user_jid, validate_label_name, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, CommunityActionKind, ContactCard,
-    ContactLookup, EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, SearchHit,
+    BackendEvent as PortEvent, BackendPort, BackendResult, CallControlKind, CallLinkPreview,
+    CallParticipant, CallPhase, CallWaitingUser, CommunityActionKind, ContactCard, ContactLookup,
+    EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -228,6 +243,26 @@ fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) ->
 /// into the one conversion every wire timestamp crosses.
 fn minutes_in_zone(unix_seconds: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
     (unix_seconds + utc_offset_in_zone(unix_seconds, zone)).div_euclid(60)
+}
+
+/// Wall-clock unix seconds, for call start stamps the
+/// wire events do not carry.
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+}
+
+/// Whether two addresses name the same account,
+/// ignoring a device suffix (`user:21@server` against
+/// `user@server`), the egui call identity rule.
+fn same_call_jid(a: &str, b: &str) -> bool {
+    fn bare(jid: &str) -> String {
+        let (user, server) = jid.split_once('@').unwrap_or((jid, ""));
+        let user = user.split(':').next().unwrap_or(user);
+        format!("{user}@{server}")
+    }
+    bare(a) == bare(b)
 }
 
 /// [`minutes_in_zone`] for the device's local zone.
@@ -513,6 +548,33 @@ struct PendingCommunityAction {
     exit_snapshot: Option<Community>,
 }
 
+/// The one live call's facts as this adapter tracked
+/// them: parked at dispatch (outgoing, id not yet
+/// confirmed) or at the offer (incoming), so the
+/// `Ended` phase can file the history record from the
+/// call's own direction, kind and answer flags, the
+/// egui record builder's inputs. A call that rang
+/// behind the standing one waits in the same shape.
+struct LiveCall {
+    /// Confirmed backend call id; `None` while an
+    /// outgoing start or link join awaits its first
+    /// phase report.
+    call_id: Option<String>,
+    /// Chat JID the call belongs to; empty for a link
+    /// call, which files no history record.
+    chat_jid: String,
+    video: bool,
+    outgoing: bool,
+    group: bool,
+    link: bool,
+    /// Unix second it started (dispatch or offer).
+    started_at: i64,
+    /// It reached Active at some point.
+    connected: bool,
+    /// This device declined the incoming call.
+    declined: bool,
+}
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -614,6 +676,12 @@ pub struct LiveBackend {
     pending_invite_preview: Option<String>,
     calls: BTreeMap<String, Call>,
     call_peers: BTreeMap<String, String>,
+    /// The standing live call's tracked facts, if any.
+    live_call: Option<LiveCall>,
+    /// An incoming call that rang behind the standing
+    /// one, kept for its history settlement; only the
+    /// first is kept, the backend's ringing-slot rule.
+    waiting_call: Option<LiveCall>,
     settings: Settings,
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
@@ -668,6 +736,8 @@ impl LiveBackend {
             pending_invite_preview: None,
             calls: BTreeMap::new(),
             call_peers: BTreeMap::new(),
+            live_call: None,
+            waiting_call: None,
             settings: Settings::default(),
             qr: None,
             privacy: BTreeMap::new(),
@@ -790,8 +860,19 @@ impl LiveBackend {
             WireEvent::Error { message } => {
                 // A pending community action's failure
                 // surfaces here, the contract's rule; the
-                // settlement speaks it and rolls back.
-                self.settle_oldest_community_failure(&message);
+                // settlement speaks it and rolls back. A
+                // call start or link join the backend
+                // refuses answers here too (the fake and
+                // the session both report it this way):
+                // with no community action ahead of it,
+                // the pending adoption is dropped and the
+                // refusal spoken, so no stale start can
+                // adopt a later call.
+                let settled = self.settle_oldest_community_failure(&message);
+                if !settled && self.live_call.as_ref().is_some_and(|call| call.call_id.is_none()) {
+                    self.live_call = None;
+                    self.pending.push(PortEvent::ActionFailed(message.clone()));
+                }
                 self.last_error = Some(message);
             }
             WireEvent::ChatUpsert(chat) => {
@@ -1537,20 +1618,173 @@ impl LiveBackend {
                 let _ = chat_jid;
             }
             WireEvent::CallHistoryRecord { record } => self.upsert_call(record),
+            WireEvent::IncomingCall { call_id, chat_jid, video, group_jid } => {
+                let facts = LiveCall {
+                    call_id: Some(call_id.clone()),
+                    chat_jid: chat_jid.clone(),
+                    video,
+                    outgoing: false,
+                    group: group_jid.is_some(),
+                    link: false,
+                    started_at: now_unix(),
+                    connected: false,
+                    declined: false,
+                };
+                if self.live_call.is_none() {
+                    self.live_call = Some(facts);
+                } else if self.waiting_call.is_none() {
+                    // Another call holds the stage: this
+                    // offer waits, first one only, the
+                    // backend's ringing-slot rule.
+                    self.waiting_call = Some(facts);
+                }
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::IncomingCall {
+                    call_id,
+                    chat_id,
+                    video,
+                    group: group_jid.is_some(),
+                });
+            }
+            WireEvent::CallChanged { call_id, chat_jid, phase, seconds, reason } => {
+                self.apply_call_changed(&call_id, &chat_jid, phase, seconds);
+                let chat_id = (!chat_jid.is_empty()).then(|| self.ids().chat(&chat_jid));
+                self.pending.push(PortEvent::CallPhaseChanged {
+                    call_id,
+                    chat_id,
+                    phase: match phase {
+                        WireCallPhase::Ringing => CallPhase::Ringing,
+                        WireCallPhase::Connecting => CallPhase::Connecting,
+                        WireCallPhase::Active => CallPhase::Active,
+                        WireCallPhase::Ended => CallPhase::Ended,
+                    },
+                    seconds,
+                    reason,
+                });
+            }
             WireEvent::CallMissed { call_id, chat_jid, at } => {
                 // The missed signal carries no media kind; the
                 // backend contract records these as voice calls,
                 // and a later history record for the same call
                 // replaces this entry whole.
+                let known = self.chats.contains_key(&chat_jid);
                 self.upsert_call(CallRecord {
                     id: 0,
                     call_id,
-                    chat_jid,
+                    chat_jid: chat_jid.clone(),
                     video: false,
                     outgoing: false,
                     missed: true,
                     duration_secs: 0,
                     started_at: at,
+                });
+                // It never rang here, so the history list
+                // was the only place it existed; name it
+                // for the shell's notice, the egui rule.
+                self.pending.push(PortEvent::CallMissed {
+                    chat_id: known.then(|| self.ids().chat(&chat_jid)),
+                });
+            }
+            WireEvent::CallEndedElsewhere { call_id, chat_jid, answered, at } => {
+                self.apply_call_ended_elsewhere(&call_id, &chat_jid, at);
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::CallEndedElsewhere { call_id, chat_id, answered });
+            }
+            WireEvent::CallParticipants { participants } => {
+                let roster = participants
+                    .into_iter()
+                    .map(|participant| CallParticipant {
+                        chat_id: self.call_chat_id(&participant.jid),
+                        name: self.call_name(&participant.jid),
+                        is_self: self.is_own_address(&participant.jid),
+                        address: participant.jid,
+                        hand_raised: participant.hand_raised,
+                        sharing: participant.sharing,
+                        state: participant.state,
+                    })
+                    .collect();
+                self.pending.push(PortEvent::CallParticipants(roster));
+            }
+            WireEvent::CallReaction { jid, emoji } => {
+                self.pending.push(PortEvent::CallReaction { address: jid, emoji });
+            }
+            WireEvent::CallWaitingRoom { is_admin, approval_required, users } => {
+                let users = users
+                    .into_iter()
+                    .map(|user| CallWaitingUser {
+                        chat_id: self.call_chat_id(&user.jid),
+                        name: self.call_name(&user.jid),
+                        address: user.jid,
+                        phone: user.phone,
+                    })
+                    .collect();
+                self.pending.push(PortEvent::CallWaitingRoom {
+                    is_admin,
+                    approval_required,
+                    users,
+                });
+            }
+            WireEvent::CallAudioState { muted, speaker } => {
+                self.pending.push(PortEvent::CallAudioState { muted, speaker });
+            }
+            WireEvent::CallAudioFailed { control, message } => {
+                // Typed, never the generic error: only the
+                // named toggle's oldest send rolls back.
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::CallControlFailed {
+                    control: match control {
+                        WireCallAudioControl::Mute => CallControlKind::Mute,
+                        WireCallAudioControl::Speaker => CallControlKind::Speaker,
+                    },
+                    message,
+                });
+            }
+            WireEvent::CallVideoState { local_on, remote_on, local_note } => {
+                self.pending.push(PortEvent::CallVideoState { local_on, remote_on, local_note });
+            }
+            WireEvent::CallVideoFrame { rgba, width, height } => {
+                // Only the newest preview matters; a
+                // stale frame still queued is worthless
+                // once this one exists, the wire's own
+                // drop rule.
+                self.pending.retain(|event| !matches!(event, PortEvent::CallPreviewFrame { .. }));
+                self.pending.push(PortEvent::CallPreviewFrame { rgba, width, height });
+            }
+            WireEvent::CallVideoAu { .. } => {
+                // Encoded remote video: no H.264 decoder
+                // stands in this crate yet, so the frame
+                // is dropped and the participant keeps
+                // the avatar tile, never a fake face.
+                // Recorded in PARITY.md.
+            }
+            WireEvent::CallLinkCreated { url, video } => {
+                self.pending.push(PortEvent::CallLinkCreated { url, video });
+            }
+            WireEvent::CallLinkPreview { url, creator_jid, video, waiting_room } => {
+                let creator_name = self.call_name(&creator_jid);
+                self.pending.push(PortEvent::CallLinkPreview(CallLinkPreview {
+                    url,
+                    creator_name,
+                    video,
+                    waiting_room,
+                }));
+            }
+            WireEvent::CallLinkFailed { message } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::CallLinkFailed(message));
+            }
+            WireEvent::CallControlFailed { control, message } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::CallControlFailed {
+                    control: match control {
+                        WireCallControl::Reaction => CallControlKind::Reaction,
+                        WireCallControl::Approval => CallControlKind::Approval,
+                        WireCallControl::WaitingAdmit => CallControlKind::WaitingAdmit,
+                        WireCallControl::Video => CallControlKind::Camera,
+                        WireCallControl::Hand => CallControlKind::Hand,
+                        WireCallControl::Invite => CallControlKind::Invite,
+                    },
+                    message,
                 });
             }
             WireEvent::QrCode { payload, valid_for } => {
@@ -1775,7 +2009,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             // Everything else (pairing, other media fetches, group and
-            // business administration, live call phases, history
+            // business administration, history
             // paging) belongs to surfaces the port does not model
             // yet. Those events are not dropped by the app: a
             // host draining the channel itself sees them before
@@ -2441,6 +2675,197 @@ impl LiveBackend {
         Some(community)
     }
 
+    /// One phase report against the tracked call facts:
+    /// an outgoing start adopts its confirmed id from
+    /// the first report, Active stamps connected, and
+    /// Ended files the history record from the tracked
+    /// direction, kind and answer flags, the egui
+    /// record builder. A link call files none (no chat
+    /// stands behind it). An end for the call that
+    /// waited behind the stage settles it as missed.
+    fn apply_call_changed(
+        &mut self,
+        call_id: &str,
+        chat_jid: &str,
+        phase: WireCallPhase,
+        seconds: u32,
+    ) {
+        if self.waiting_call.as_ref().is_some_and(|call| call.call_id.as_deref() == Some(call_id))
+            && phase == WireCallPhase::Ended
+        {
+            let waiting = self.waiting_call.take().expect("checked above");
+            self.upsert_call(CallRecord {
+                id: 0,
+                call_id: call_id.to_owned(),
+                chat_jid: waiting.chat_jid,
+                video: waiting.video,
+                outgoing: false,
+                missed: true,
+                duration_secs: 0,
+                started_at: waiting.started_at,
+            });
+            return;
+        }
+        let Some(call) = self.live_call.as_mut() else {
+            return;
+        };
+        match &call.call_id {
+            // The first report for a dispatched start or
+            // join confirms its id. A report naming a
+            // different chat than the dispatched one is
+            // not this start's answer, unless it is the
+            // link join's empty chat.
+            None => {
+                if !call.link && !chat_jid.is_empty() && call.chat_jid != chat_jid {
+                    return;
+                }
+                call.call_id = Some(call_id.to_owned());
+            }
+            Some(standing) if standing != call_id => return,
+            Some(_) => {}
+        }
+        if phase == WireCallPhase::Active {
+            call.connected = true;
+        }
+        if phase != WireCallPhase::Ended {
+            return;
+        }
+        let ended = self.live_call.take().expect("tracked above");
+        if ended.link || ended.chat_jid.is_empty() {
+            return;
+        }
+        self.upsert_call(CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: ended.chat_jid,
+            video: ended.video,
+            outgoing: ended.outgoing,
+            missed: !ended.outgoing && !ended.connected && !ended.declined,
+            duration_secs: if ended.connected { seconds } else { 0 },
+            started_at: ended.started_at,
+        });
+        // A waiting offer the stage now presents becomes
+        // the tracked call.
+        if self.live_call.is_none() {
+            self.live_call = self.waiting_call.take();
+        }
+    }
+
+    /// A call that rang here ended on another device:
+    /// the history entry is incoming and not missed,
+    /// built from the tracked facts when this device
+    /// showed it ringing (or held it waiting), and
+    /// recorded directly when it never rang here. A
+    /// call on screen past ringing is left alone: its
+    /// own end event records it with its real duration.
+    fn apply_call_ended_elsewhere(&mut self, call_id: &str, chat_jid: &str, at: i64) {
+        if self.waiting_call.as_ref().is_some_and(|call| call.call_id.as_deref() == Some(call_id)) {
+            let waiting = self.waiting_call.take().expect("checked above");
+            self.upsert_call(CallRecord {
+                id: 0,
+                call_id: call_id.to_owned(),
+                chat_jid: waiting.chat_jid,
+                video: waiting.video,
+                outgoing: false,
+                missed: false,
+                duration_secs: 0,
+                started_at: waiting.started_at,
+            });
+            return;
+        }
+        match self.live_call.as_ref() {
+            Some(call) if call.call_id.as_deref() == Some(call_id) => {
+                if call.outgoing || call.connected {
+                    return;
+                }
+                let ended = self.live_call.take().expect("checked above");
+                self.upsert_call(CallRecord {
+                    id: 0,
+                    call_id: call_id.to_owned(),
+                    chat_jid: ended.chat_jid,
+                    video: ended.video,
+                    outgoing: false,
+                    missed: false,
+                    duration_secs: 0,
+                    started_at: ended.started_at,
+                });
+                if self.live_call.is_none() {
+                    self.live_call = self.waiting_call.take();
+                }
+            }
+            Some(_) => {
+                // Another call holds the stage and this
+                // one never rang here: record it directly.
+                self.record_elsewhere_direct(call_id, chat_jid, at);
+            }
+            None => self.record_elsewhere_direct(call_id, chat_jid, at),
+        }
+    }
+
+    fn record_elsewhere_direct(&mut self, call_id: &str, chat_jid: &str, at: i64) {
+        // The signal carries no media kind, so the entry
+        // is a voice call, the egui direct record.
+        self.upsert_call(CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: chat_jid.to_owned(),
+            video: false,
+            outgoing: false,
+            missed: false,
+            duration_secs: 0,
+            started_at: at,
+        });
+    }
+
+    /// The roster chat behind a call address, when the
+    /// roster knows one.
+    fn call_chat_id(&self, address: &str) -> Option<ChatId> {
+        self.chats.contains_key(address).then(|| self.ids().chat(address))
+    }
+
+    /// Whether an address is this account, either form,
+    /// ignoring a device suffix.
+    fn is_own_address(&self, address: &str) -> bool {
+        [&self.own_jid, &self.own_lid]
+            .into_iter()
+            .filter(|own| !own.is_empty())
+            .any(|own| same_call_jid(own, address))
+    }
+
+    /// A call participant's or link creator's display
+    /// name, the egui resolution: the roster chat's
+    /// title when it is a real name, then a member
+    /// list's label, then the number alone for a phone
+    /// address. A raw address is never the name, and a
+    /// numeric LID is an opaque id, not a number.
+    fn call_name(&self, address: &str) -> Option<String> {
+        if let Some(entry) = self.chats.get(address) {
+            let title = entry.chat.name.trim();
+            if !title.is_empty() && !title.contains('@') {
+                return Some(title.to_owned());
+            }
+        }
+        if let Some(member) = self
+            .group_members
+            .values()
+            .flatten()
+            .find(|member| same_call_jid(&member.address, address))
+        {
+            let label = member.label.trim();
+            if !label.is_empty() && !label.contains('@') {
+                return Some(label.to_owned());
+            }
+        }
+        let (local, domain) = address.split_once('@').unwrap_or((address, ""));
+        if domain == "s.whatsapp.net"
+            && !local.is_empty()
+            && local.bytes().all(|b| b.is_ascii_digit() || b == b'+')
+        {
+            return Some(local.to_owned());
+        }
+        None
+    }
+
     fn upsert_call(&mut self, record: CallRecord) {
         let id = self.ids().call(&record.call_id);
         let direction = if record.missed {
@@ -2451,6 +2876,7 @@ impl LiveBackend {
             CallDirection::Incoming
         };
         self.call_peers.insert(record.call_id.clone(), record.chat_jid.clone());
+        self.pending.push(PortEvent::CallHistoryChanged);
         self.calls.insert(
             record.call_id,
             Call {
@@ -2618,6 +3044,42 @@ fn status_kind_and_body(live: &LiveStatus) -> (MessageKind, String) {
 // ---------------------------------------------------------------------------
 
 impl LiveBackend {
+    /// The shared outgoing start: a group chat's call
+    /// belongs to the group, any other chat's is 1:1.
+    /// The tracked facts park only when the command
+    /// actually left, so a dead channel never paints a
+    /// later call with this start's kind.
+    fn dispatch_call_start(
+        &mut self,
+        chat_id: ChatId,
+        video: bool,
+        group: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let chat_jid = self.chat_jid(chat_id)?;
+        if self.live_call.is_some() {
+            return Err(BackendError::Invalid("A call is already in progress."));
+        }
+        let command = if group {
+            WireCommand::StartGroupCall { chat_jid: chat_jid.clone(), video }
+        } else {
+            WireCommand::StartCall { chat_jid: chat_jid.clone(), video }
+        };
+        self.send(command)?;
+        self.live_call = Some(LiveCall {
+            call_id: None,
+            chat_jid,
+            video,
+            outgoing: true,
+            group,
+            link: false,
+            started_at: now_unix(),
+            connected: false,
+            declined: false,
+        });
+        Ok(())
+    }
+
     fn community_jid(&self, id: CommunityId) -> BackendResult<String> {
         self.ids()
             .community_wire
@@ -4156,6 +4618,136 @@ impl BackendPort for LiveBackend {
 
     fn missed_call_count(&self) -> usize {
         self.calls.values().filter(|call| call.direction == CallDirection::Missed).count()
+    }
+
+    fn request_call_history(&mut self) -> BackendResult<()> {
+        self.poll();
+        // No wire command fetches call history: records
+        // arrive as reports and the archive load at
+        // session start stands behind the cache. The
+        // retry repaints from the standing history
+        // rather than pretending a fetch left.
+        self.pending.push(PortEvent::CallHistoryChanged);
+        Ok(())
+    }
+
+    fn start_call(&mut self, chat_id: ChatId, video: bool) -> BackendResult<()> {
+        self.dispatch_call_start(chat_id, video, false)
+    }
+
+    fn start_group_call(&mut self, chat_id: ChatId, video: bool) -> BackendResult<()> {
+        self.dispatch_call_start(chat_id, video, true)
+    }
+
+    fn accept_call(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::AcceptCall)
+    }
+
+    fn reject_call(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::RejectCall)?;
+        // Declining is an answer: the history entry this
+        // call leaves is incoming, never missed.
+        if let Some(call) = self.live_call.as_mut() {
+            if !call.outgoing {
+                call.declined = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn end_call(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::EndCall)
+    }
+
+    fn set_call_muted(&mut self, muted: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SetCallMuted { muted })
+    }
+
+    fn set_call_speaker(&mut self, speaker: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SetCallSpeaker { speaker })
+    }
+
+    fn set_call_video(&mut self, on: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SetCallVideo { on })
+    }
+
+    fn set_call_hand_raised(&mut self, raised: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SetCallHandRaised { raised })
+    }
+
+    fn send_call_reaction(&mut self, emoji: Option<&str>) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SendCallReaction { emoji: emoji.unwrap_or_default().to_owned() })
+    }
+
+    fn invite_call_participant(&mut self, chat_id: ChatId) -> BackendResult<String> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::InviteCallParticipant { jid: jid.clone() })?;
+        Ok(jid)
+    }
+
+    fn admit_waiting_user(&mut self, address: &str) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::AdmitWaitingUser { jid: address.to_owned() })
+    }
+
+    fn deny_waiting_user(&mut self, address: &str) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::DenyWaitingUser { jid: address.to_owned() })
+    }
+
+    fn set_call_approval(&mut self, enabled: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::SetCallApproval { enabled })
+    }
+
+    fn create_call_link(&mut self, video: bool) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::CreateCallLink { video })
+    }
+
+    fn preview_call_link(&mut self, link: &str) -> BackendResult<()> {
+        self.poll();
+        let link = link.trim();
+        if link.is_empty() {
+            return Err(BackendError::Invalid("Paste a call link first."));
+        }
+        self.send(WireCommand::PreviewCallLink { link: link.to_owned() })
+    }
+
+    fn join_call_link(&mut self, link: &str, video: bool) -> BackendResult<()> {
+        self.poll();
+        let link = link.trim();
+        if link.is_empty() {
+            return Err(BackendError::Invalid("Paste a call link first."));
+        }
+        if self.live_call.is_some() {
+            return Err(BackendError::Invalid("A call is already in progress."));
+        }
+        self.send(WireCommand::JoinCallLink { link: link.to_owned(), video })?;
+        // The facts park only when the join actually
+        // left: a dead channel would otherwise adopt a
+        // later Connecting phase as a link call.
+        self.live_call = Some(LiveCall {
+            call_id: None,
+            chat_jid: String::new(),
+            video,
+            outgoing: true,
+            group: true,
+            link: true,
+            started_at: now_unix(),
+            connected: false,
+            declined: false,
+        });
+        Ok(())
     }
 
     fn labels(&self) -> Vec<Label> {
@@ -6327,6 +6919,324 @@ mod tests {
         assert_eq!(calls[1].kind, CallKind::Video);
         assert_eq!(calls[1].duration_seconds, Some(754));
         assert_eq!(live.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn call_start_controls_and_end_dispatch_and_settle() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+
+        // Start dispatches the wire command exactly and
+        // paints nothing until the backend confirms.
+        live.start_call(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::StartCall { ref chat_jid, video: true }) if chat_jid == DM
+        ));
+        assert!(live.drain_events().is_empty(), "dispatch alone adopts no stage");
+        // A second start while one stands refuses before
+        // anything leaves.
+        assert!(live.start_call(chat_id, false).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-9".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ringing,
+            seconds: 0,
+            reason: None,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CallPhaseChanged { phase: CallPhase::Ringing, chat_id: Some(id), .. }
+                if *id == chat_id
+        )));
+
+        // Every in-call control dispatches its wire twin.
+        live.set_call_muted(true).unwrap();
+        live.set_call_speaker(true).unwrap();
+        live.set_call_video(false).unwrap();
+        live.set_call_hand_raised(true).unwrap();
+        live.send_call_reaction(Some("\u{1f44d}")).unwrap();
+        live.send_call_reaction(None).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(matches!(sent[0], WireCommand::SetCallMuted { muted: true }));
+        assert!(matches!(sent[1], WireCommand::SetCallSpeaker { speaker: true }));
+        assert!(matches!(sent[2], WireCommand::SetCallVideo { on: false }));
+        assert!(matches!(sent[3], WireCommand::SetCallHandRaised { raised: true }));
+        assert!(matches!(
+            sent[4],
+            WireCommand::SendCallReaction { ref emoji } if emoji == "\u{1f44d}"
+        ));
+        assert!(matches!(
+            sent[5],
+            WireCommand::SendCallReaction { ref emoji } if emoji.is_empty()
+        ));
+
+        // Confirmations and typed failures translate
+        // whole, naming exactly the control that failed.
+        live.apply_wire_event(WireEvent::CallAudioState { muted: Some(true), speaker: None });
+        live.apply_wire_event(WireEvent::CallAudioFailed {
+            control: WireCallAudioControl::Speaker,
+            message: "speaker refused".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::CallControlFailed {
+            control: WireCallControl::Hand,
+            message: "hand refused".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::CallVideoState {
+            local_on: false,
+            remote_on: true,
+            local_note: None,
+        });
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::CallAudioState { muted: Some(true), speaker: None }));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CallControlFailed { control: CallControlKind::Speaker, .. }
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CallControlFailed { control: CallControlKind::Hand, .. }
+        )));
+        assert!(events.contains(&PortEvent::CallVideoState {
+            local_on: false,
+            remote_on: true,
+            local_note: None,
+        }));
+
+        // Active then Ended files the history record
+        // from the tracked facts: outgoing video with
+        // its talk duration.
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-9".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Active,
+            seconds: 3,
+            reason: None,
+        });
+        live.end_call().unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::EndCall)));
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-9".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ended,
+            seconds: 65,
+            reason: None,
+        });
+        let calls = live.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].peer, "Sarah Miller");
+        assert_eq!(calls[0].kind, CallKind::Video);
+        assert_eq!(calls[0].direction, CallDirection::Outgoing);
+        assert_eq!(calls[0].duration_seconds, Some(65));
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::CallHistoryChanged)));
+
+        // A start the backend refuses on the generic
+        // error answers ActionFailed and drops the
+        // pending adoption.
+        live.start_call(chat_id, false).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::Error {
+            message: "A call is already in progress.".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ActionFailed(message) if message.contains("already in progress")
+        )));
+        live.start_call(chat_id, false).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::StartCall { video: false, .. })));
+    }
+
+    #[test]
+    fn group_link_and_waiting_room_calls_dispatch_and_settle() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Kelas",
+            LiveChatKind::Group,
+            1_700_000_400,
+        )));
+        let group_id =
+            live.chats(ChatFilter::All, "").into_iter().find(|chat| chat.is_group()).unwrap().id;
+        live.drain_events();
+
+        // Group start, roster, invite, waiting room.
+        live.start_group_call(group_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::StartGroupCall { ref chat_jid, video: false }) if chat_jid == GROUP
+        ));
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-g".to_owned(),
+            chat_jid: GROUP.to_owned(),
+            phase: WireCallPhase::Ringing,
+            seconds: 0,
+            reason: None,
+        });
+        live.apply_wire_event(WireEvent::CallParticipants {
+            participants: vec![backend::CallParticipant {
+                jid: DM.to_owned(),
+                state: "connected".to_owned(),
+                hand_raised: true,
+                sharing: false,
+            }],
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CallParticipants(roster)
+                if roster.len() == 1
+                    && roster[0].name.as_deref() == Some("Sarah Miller")
+                    && roster[0].chat_id == Some(chat_id)
+                    && roster[0].hand_raised
+        )));
+        let address = live.invite_call_participant(chat_id).unwrap();
+        assert_eq!(address, DM);
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::InviteCallParticipant { ref jid }) if jid == DM
+        ));
+        live.apply_wire_event(WireEvent::CallWaitingRoom {
+            is_admin: true,
+            approval_required: true,
+            users: vec![backend::CallWaitingUser {
+                jid: "10000000002@s.whatsapp.net".to_owned(),
+                phone: Some("10000000002".to_owned()),
+            }],
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CallWaitingRoom { is_admin: true, approval_required: true, users }
+                if users.len() == 1 && users[0].phone.as_deref() == Some("10000000002")
+        )));
+        live.admit_waiting_user("10000000002@s.whatsapp.net").unwrap();
+        live.deny_waiting_user("10000000003@s.whatsapp.net").unwrap();
+        live.set_call_approval(false).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(matches!(sent[0], WireCommand::AdmitWaitingUser { .. }));
+        assert!(matches!(sent[1], WireCommand::DenyWaitingUser { .. }));
+        assert!(matches!(sent[2], WireCommand::SetCallApproval { enabled: false }));
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-g".to_owned(),
+            chat_jid: GROUP.to_owned(),
+            phase: WireCallPhase::Ended,
+            seconds: 0,
+            reason: None,
+        });
+        live.drain_events();
+
+        // Link create, preview and join dispatch and
+        // settle; the creator name resolves through the
+        // roster, never the raw address.
+        live.create_call_link(true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::CreateCallLink { video: true })));
+        live.apply_wire_event(WireEvent::CallLinkCreated {
+            url: "https://call.whatsapp.com/video/abc".to_owned(),
+            video: true,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CallLinkCreated { url, video: true } if url.ends_with("/abc")
+        )));
+        live.preview_call_link("https://call.whatsapp.com/video/abc").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::PreviewCallLink { .. })));
+        live.apply_wire_event(WireEvent::CallLinkPreview {
+            url: "https://call.whatsapp.com/video/abc".to_owned(),
+            creator_jid: DM.to_owned(),
+            video: true,
+            waiting_room: true,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CallLinkPreview(preview)
+                if preview.creator_name.as_deref() == Some("Sarah Miller")
+                    && preview.video
+                    && preview.waiting_room
+        )));
+        live.join_call_link("https://call.whatsapp.com/video/abc", true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::JoinCallLink { video: true, .. })));
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-l".to_owned(),
+            chat_jid: String::new(),
+            phase: WireCallPhase::Connecting,
+            seconds: 0,
+            reason: None,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CallPhaseChanged { phase: CallPhase::Connecting, chat_id: None, .. }
+        )));
+        // A link call files no history record.
+        let before = live.calls().len();
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-l".to_owned(),
+            chat_jid: String::new(),
+            phase: WireCallPhase::Ended,
+            seconds: 0,
+            reason: Some("The host did not let you in.".to_owned()),
+        });
+        assert_eq!(live.calls().len(), before);
+        live.drain_events();
+
+        // Incoming, decline: the entry is incoming,
+        // never missed.
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-i".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: false,
+            group_jid: None,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::IncomingCall { chat_id: id, video: false, group: false, .. }
+                if *id == chat_id
+        )));
+        live.reject_call().unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RejectCall)));
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-i".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ended,
+            seconds: 0,
+            reason: None,
+        });
+        let declined = live.calls().into_iter().find(|call| call.peer == "Sarah Miller").unwrap();
+        assert_eq!(declined.direction, CallDirection::Incoming);
+        assert_eq!(live.missed_call_count(), 0);
+        live.drain_events();
+
+        // Answered elsewhere while ringing: incoming,
+        // not missed, and the stage event forwards.
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-e".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: true,
+            group_jid: None,
+        });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::CallEndedElsewhere {
+            call_id: "call-e".to_owned(),
+            chat_jid: DM.to_owned(),
+            answered: true,
+            at: 1_700_000_900,
+        });
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::CallEndedElsewhere { answered: true, .. })));
+        assert_eq!(live.missed_call_count(), 0);
+
+        // The history retry repaints from the standing
+        // history; no wire fetch exists to dispatch.
+        live.request_call_history().unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::CallHistoryChanged)));
     }
 
     #[test]

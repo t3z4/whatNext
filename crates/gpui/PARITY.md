@@ -1824,3 +1824,84 @@ Main and staging are never touched. PR #624 stays draft.
   feature). Still UNVERIFIED: every batch 16 live
   wire path against a real linked account (no QR
   scan in this batch) and GPU-window compositing.
+
+- Batch 17 calls wire lane (branch
+  `feat/gpui-calls17-wire`, base `3dbd3a9`): the calls
+  unavailable toasts became real actions over new port
+  vocabulary (`start_call`, `start_group_call`,
+  `accept_call`, `reject_call`, `end_call`, the mute,
+  speaker, video and hand toggles,
+  `send_call_reaction`, `invite_call_participant`,
+  admit and deny waiting, `set_call_approval`,
+  `create_call_link`, `preview_call_link`,
+  `join_call_link`, `request_call_history`), each
+  following the egui settlement rule. Dispatch alone
+  paints no stage: an outgoing call adopts from its
+  first Ringing phase and a link join from its first
+  Connecting, the adoption flags arming only when the
+  command actually left; a start the backend refuses
+  on the generic error answers `ActionFailed` and
+  retires the pending adoption. Conversation and info
+  headers, favorites, history call-back, the picker
+  and Enter share the one start path (group chats
+  ring the group, the Meta AI bot and channel or
+  broadcast rows take no call, a second start answers
+  the already-in-progress wording). Incoming calls
+  take the stage or wait behind it, first waiting
+  only; accept, decline and end latch until a phase
+  report lands, and a dispatch that never left
+  releases the latch. Control flips settle by their
+  typed answers (audio state, video state, a roster
+  carrying the self hand state, a waiting-room
+  snapshot reporting the sent approval, a roster
+  carrying the invitee) and roll back only the named
+  kind's oldest send on `CallControlFailed` or
+  `CallAudioFailed`. The dialpad runs the same
+  `LookupContact` check as the new-chat dialpad, its
+  three outcomes distinct inline, and a resolution
+  opens the chat and starts the voice call. Call
+  links create, preview and join through the wire
+  commands; the create dialog's approval choice rides
+  to the join and applies once the call is Active,
+  never at creation; a stale preview failure paints
+  nothing and redispatches the newer link the busy
+  guard blocked; Share opens the send-link picker and
+  Send link via WhatsApp sends the URL as a message.
+  Ended calls file their history record from the
+  tracked direction, kind, declined flag and duration
+  (a link call files none, a declined call is
+  incoming never missed, an elsewhere outcome is
+  incoming not missed, a waiting offer that ends
+  unpresented is missed, and a call that never rang
+  here still names itself in a notice). The local
+  camera preview frames paint the stage tile. Calls
+  stay live only: the demo backend refuses every call
+  action and the shell speaks the live-mode wording,
+  opening the chat instead on a call tap, never a
+  fake call. Still honestly unavailable: remote video
+  frames (the wire carries encoded H.264 access units
+  and no decoder stands in this crate yet, so the
+  participant keeps the avatar tile), participant
+  mute and camera standings (the roster snapshot
+  carries neither), call history deletion (no backend
+  command; the clear stands locally for the session),
+  a call history fetch (no wire command exists;
+  Retry repaints from the standing history the
+  records and archive load filed), and the camera
+  disc on Windows, where no camera capture exists.
+  Gate on the lane box (folk-upstash-139,
+  resolved-emu-61135, cloned at the remote base
+  `44d771a`, patch `git diff 44d771a..HEAD` applied
+  with sha256 verified identical local and box, then
+  formatted files synced back hash-identical): fmt
+  clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 480 tests passed
+  in both configurations (1 ignored capture with the
+  feature, 2 of them new live wire tests for the call
+  dispatch and settlement), and the headless capture
+  re-ran painted (1 passed, 69 shots including the
+  calls pair). Still UNVERIFIED: every live call wire
+  path against a real linked account (no QR scan in
+  this lane), the in-call stage, roster, waiting room
+  and preview tile in a real GPU window, remote video
+  frames, and GPU-window compositing.
