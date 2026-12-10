@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The business hours editor picks each day mode from
+  the native menu and edits times in the shared field
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
