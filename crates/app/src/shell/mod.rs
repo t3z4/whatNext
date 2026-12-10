@@ -122,7 +122,18 @@ impl App {
                     .color(rgb(self.shell.tokens.text_secondary)),
             );
             ui.add_space(16.0);
-            if ui.button(crate::i18n::t("shell.frame_retry")).clicked() {
+            // The shared primary pill, the same button
+            // every dialog in the app wears; the stock egui
+            // button read as a foreign toolkit control on
+            // the one surface that must stay calm.
+            if crate::widgets::button(
+                ui,
+                self.shell.tokens,
+                &crate::i18n::t("shell.frame_retry"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
                 self.shell.ui_panic_count = 0;
                 ui.ctx().request_repaint();
             }

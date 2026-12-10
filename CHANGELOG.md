@@ -10,6 +10,8 @@ versioning.
 
 - The Custom Theme radius scale slider wears the
   native track and thumb anatomy
+- The frame failure surface retries from the shared
+  primary button
 - In-chat search shows its match count as plain text
   beside the step arrows, and the field width follows
   the count shown instead of a fixed reserve
