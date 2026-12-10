@@ -134,9 +134,8 @@ gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
 # D-Bus implementation, the same crate and major line the
 # egui app carries, so no native appindicator library is
 # needed. Linux only: the tray hosts this speaks to are
-# the Linux desktops'. Windows carries tray-icon below;
-# the macOS tray-icon backend is not ported yet (see
-# src/desktop.rs).
+# the Linux desktops'. Windows and macOS carry tray-icon
+# below (see src/desktop.rs).
 ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher host check.
@@ -152,7 +151,7 @@ directories = "6"
 # tray crate over Shell_NotifyIcon, with its re-exported
 # muda menus, the same crate and major line the egui app
 # carries. Windows only here: Linux keeps ksni over D-Bus,
-# and the macOS tray-icon backend is not ported yet.
+# and macOS carries its own tray-icon section below.
 # The registry writes: autostart (the per-user Run key)
 # and protocol self-registration (the Classes keys for
 # the link scheme), the same crate and major line the
@@ -162,3 +161,13 @@ directories = "6"
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.27"
 winreg = "0.55"
+
+# System tray residence (NSStatusItem via AppKit): the
+# same tray-icon and muda menu the Windows section
+# carries, created on the main thread where the shell
+# runs. macOS only: Linux keeps ksni over D-Bus.
+# default-features = false keeps tray-icon's Linux GTK
+# backend out; the macOS backend needs no extra features,
+# the egui app's exact declaration.
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "0.27", default-features = false }

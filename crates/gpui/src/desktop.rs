@@ -4,26 +4,27 @@
 //!
 //! The tray backends are the egui shell's, per platform:
 //! Linux is ksni, a pure-Rust StatusNotifierItem over
-//! D-Bus (no native appindicator library), and Windows is
-//! tray-icon over Shell_NotifyIcon with its re-exported
-//! muda menu. Genuinely hosted on Linux is two facts, not
-//! one: the StatusNotifier watcher accepted the item's
-//! registration AND a StatusNotifierHost is registered
-//! with that watcher to display it. A watcher with no host
-//! displays nothing, so `hosted()` reads the conjunction.
-//! On Windows the one liveness fact is the icon's
-//! creation: Explorer displays what Shell_NotifyIcon
-//! accepted, and tray-icon re-registers the icon itself
-//! when Explorer restarts. macOS still compiles an honest
-//! stub: no icon is rendered and `hosted()` is always
-//! false; the egui macOS tray-icon backend is not ported
-//! yet, and PARITY.md records that gap rather than this
-//! module pretending otherwise.
+//! D-Bus (no native appindicator library); Windows and
+//! macOS share tray-icon with its re-exported muda menu,
+//! over Shell_NotifyIcon and NSStatusItem respectively,
+//! the egui backends whole. Genuinely hosted on Linux is
+//! two facts, not one: the StatusNotifier watcher
+//! accepted the item's registration AND a
+//! StatusNotifierHost is registered with that watcher to
+//! display it. A watcher with no host displays nothing,
+//! so `hosted()` reads the conjunction. On Windows and
+//! macOS the one liveness fact is the icon's creation:
+//! Explorer displays what Shell_NotifyIcon accepted and
+//! tray-icon re-registers the icon itself when Explorer
+//! restarts, and the menu bar does not withdraw a status
+//! item the app still owns. Every other platform
+//! compiles an honest stub: no icon is rendered and
+//! `hosted()` is always false.
 //!
-//! The Windows event handlers only forward picks into the
-//! action channel, with no repaint wake: the egui shell
-//! wakes its frame step because a hidden window may not
-//! run it, but this window is never hidden (see
+//! The tray-icon event handlers only forward picks into
+//! the action channel, with no repaint wake: the egui
+//! shell wakes its frame step because a hidden window
+//! may not run it, but this window is never hidden (see
 //! [`WINDOW_HIDE_SUPPORTED`]) and the shell's 200 ms poll
 //! timer drains the channel in Live mode regardless of
 //! input, so a pick lands within one poll tick.
@@ -119,9 +120,10 @@ pub const fn genuinely_hosted(watcher_live: bool, host_registered: bool) -> bool
 }
 
 /// The running tray backend. On Linux this owns the ksni
-/// service handle and the host monitor, on Windows the
-/// tray-icon icon and its menu items; elsewhere it is a
-/// stub that renders nothing and never reports hosting.
+/// service handle and the host monitor, on Windows and
+/// macOS the tray-icon icon and its menu items; elsewhere
+/// it is a stub that renders nothing and never reports
+/// hosting.
 pub struct TrayRuntime {
     #[cfg(target_os = "linux")]
     handle: ksni::Handle<LinuxTrayState>,
@@ -133,29 +135,37 @@ pub struct TrayRuntime {
     monitor_stop: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     labels: Arc<Mutex<(String, String)>>,
-    /// The notification-area icon. Dropping it removes
-    /// the icon from the tray; it is held for exactly the
-    /// runtime's lifetime and touched only from the shell's
-    /// foreground thread, where the Win32 event loop the
-    /// crate requires already runs. `None` when creation
-    /// failed (no shell to host it): closes then behave
-    /// normally, the Windows analogue of the Linux tray
-    /// never becoming genuinely hosted.
-    #[cfg(windows)]
+    /// The tray icon: the notification-area icon on
+    /// Windows, the status item on macOS. Dropping it
+    /// removes it from the tray; it is held for exactly
+    /// the runtime's lifetime and touched only from the
+    /// shell's foreground thread, where the platform
+    /// event loop the crate requires already runs (the
+    /// main thread on macOS). `None` when creation failed
+    /// (no shell to host it): closes then behave
+    /// normally, the analogue of the Linux tray never
+    /// becoming genuinely hosted.
+    #[cfg(any(windows, target_os = "macos"))]
     icon: Option<tray_icon::TrayIcon>,
     /// The menu items, kept so a live language switch can
     /// relabel them, and the labels last pushed, so an
     /// unchanged language issues no OS call.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     open_item: tray_icon::menu::MenuItem,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     quit_item: tray_icon::menu::MenuItem,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     last_labels: (String, String),
     /// The tooltip last pushed, so an unchanged count
     /// does not re-issue the update.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     last_tooltip: Option<String>,
+    /// The status item title last pushed (the unread
+    /// count beside the icon, macOS only, where a status
+    /// item has no badge), so an unchanged count does not
+    /// re-issue the update.
+    #[cfg(target_os = "macos")]
+    last_title: Option<Option<String>>,
     actions: std::sync::mpsc::Receiver<TrayAction>,
     last_unread: u32,
 }
@@ -186,15 +196,15 @@ impl TrayRuntime {
             service.spawn();
             Self { handle, live, host, monitor_stop, labels, actions, last_unread: unread }
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
 
-            *WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            *TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
                 Some(sender);
-            install_windows_event_handlers();
-            let open_item = MenuItem::with_id(WINDOWS_MENU_ID_OPEN, &open_label, true, None);
-            let quit_item = MenuItem::with_id(WINDOWS_MENU_ID_QUIT, &quit_label, true, None);
+            install_tray_event_handlers();
+            let open_item = MenuItem::with_id(TRAY_MENU_ID_OPEN, &open_label, true, None);
+            let quit_item = MenuItem::with_id(TRAY_MENU_ID_QUIT, &quit_label, true, None);
             let menu = Menu::new();
             // Menu construction failure reads as no tray:
             // the same safe direction as every other
@@ -203,18 +213,34 @@ impl TrayRuntime {
                 && menu.append(&PredefinedMenuItem::separator()).is_ok()
                 && menu.append(&quit_item).is_ok();
             let tooltip = tray_title(unread);
+            #[cfg(target_os = "macos")]
+            let title = macos_title_for(unread);
             let icon = menu_built.then(|| {
                 let mut builder = tray_icon::TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
                     .with_tooltip(&tooltip)
-                    .with_icon(windows_tray_icon_image()?);
+                    .with_icon(tray_icon_image()?);
                 // Left click shows the menu on Windows by
                 // default in tray-icon; the Linux behavior
                 // is click opens, menu on right click.
                 // Match Linux: a left click is Open (the
                 // handler below), the menu stays on the
-                // context click.
-                builder = builder.with_menu_on_left_click(false);
+                // context click. The egui macOS backend
+                // sets no such flag, so macOS keeps the
+                // crate default there.
+                #[cfg(windows)]
+                {
+                    builder = builder.with_menu_on_left_click(false);
+                }
+                // The unread count rides in the status
+                // item's title on macOS, the egui form: a
+                // status item has no badge, so the count
+                // is text beside the icon and the tooltip
+                // carries the full tray_title form.
+                #[cfg(target_os = "macos")]
+                if let Some(title) = &title {
+                    builder = builder.with_title(title);
+                }
                 builder.build().ok()
             });
             Self {
@@ -223,11 +249,13 @@ impl TrayRuntime {
                 quit_item,
                 last_labels: (open_label, quit_label),
                 last_tooltip: Some(tooltip),
+                #[cfg(target_os = "macos")]
+                last_title: Some(title),
                 actions,
                 last_unread: unread,
             }
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         {
             let _ = (open_label, quit_label, sender);
             Self { actions, last_unread: unread }
@@ -242,21 +270,22 @@ impl TrayRuntime {
         {
             genuinely_hosted(self.live.load(Ordering::Relaxed), self.host.load(Ordering::Relaxed))
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             self.icon.is_some()
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         {
             false
         }
     }
 
-    /// Pushes the unread count to the tray title when it
+    /// Pushes the unread count to the tray when it
     /// changed, through the same title formatter the
     /// platform state carries (`whatNext (7)`, capped like
     /// the rail badge): the ksni title on Linux, the
-    /// tooltip on Windows.
+    /// tooltip on Windows and macOS, plus the count alone
+    /// as the status item title on macOS.
     pub fn set_unread(&mut self, unread: u32) {
         if unread == self.last_unread {
             return;
@@ -264,7 +293,7 @@ impl TrayRuntime {
         self.last_unread = unread;
         #[cfg(target_os = "linux")]
         self.handle.update(|tray| tray.unread = unread);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let tooltip = tray_title(unread);
             if self.last_tooltip.as_deref() != Some(tooltip.as_str()) {
@@ -276,14 +305,26 @@ impl TrayRuntime {
                 }
                 self.last_tooltip = Some(tooltip);
             }
+            #[cfg(target_os = "macos")]
+            {
+                let title = macos_title_for(unread);
+                if self.last_title.as_ref() != Some(&title) {
+                    if let Some(icon) = &self.icon {
+                        // A failed title update is cosmetic
+                        // the same way.
+                        icon.set_title(title.as_deref());
+                    }
+                    self.last_title = Some(title);
+                }
+            }
         }
     }
 
     /// Pushes the menu labels in the active language. The
     /// Linux menu is rebuilt by the host's own query, so it
     /// reads the standing labels there and a language switch
-    /// reaches the tray on the next menu open; the Windows
-    /// menu items are relabeled in place.
+    /// reaches the tray on the next menu open; the
+    /// tray-icon menu items are relabeled in place.
     pub fn set_labels(&mut self, open_label: String, quit_label: String) {
         #[cfg(target_os = "linux")]
         {
@@ -292,7 +333,7 @@ impl TrayRuntime {
                 *labels = (open_label, quit_label);
             }
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             if self.last_labels.0 != open_label {
                 self.open_item.set_text(&open_label);
@@ -303,7 +344,7 @@ impl TrayRuntime {
                 self.last_labels.1 = quit_label;
             }
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         let _ = (open_label, quit_label);
     }
 
@@ -320,13 +361,13 @@ impl TrayRuntime {
             self.monitor_stop.store(true, Ordering::Relaxed);
             self.handle.shutdown();
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             // Dropping the TrayIcon removes it from the
-            // notification area. The sink is cleared so
-            // late events forward nowhere.
+            // notification area or the menu bar. The sink
+            // is cleared so late events forward nowhere.
             self.icon = None;
-            *WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            *TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         }
     }
 }
@@ -408,20 +449,35 @@ impl ksni::Tray for LinuxTrayState {
 }
 
 /// The tray text for a given unread count, through the
-/// platform state's one formatter, so the Windows tooltip
-/// and the Linux title cannot drift apart.
-#[cfg(windows)]
+/// platform state's one formatter, so the tray-icon
+/// tooltip and the Linux title cannot drift apart.
+#[cfg(any(windows, target_os = "macos"))]
 fn tray_title(unread: u32) -> String {
     TrayState { unread, ..TrayState::default() }.title()
 }
 
+/// The macOS status item title for a given unread count:
+/// the count alone beside the icon through the shared
+/// badge formatter, or no title at zero, the egui form.
+/// The tooltip carries the full tray_title form; the
+/// title is the glanceable badge macOS status items have
+/// instead of a count bubble.
+#[cfg(target_os = "macos")]
+fn macos_title_for(unread: u32) -> Option<String> {
+    if unread > 0 {
+        Some(crate::platform::format_count(u64::from(unread)))
+    } else {
+        None
+    }
+}
+
 /// Menu item ids, matched against muda MenuEvent ids. The
 /// strings are internal routing keys, never displayed; the
-/// egui Windows backend's ids whole.
-#[cfg(windows)]
-const WINDOWS_MENU_ID_OPEN: &str = "whatNext.tray.open";
-#[cfg(windows)]
-const WINDOWS_MENU_ID_QUIT: &str = "whatNext.tray.quit";
+/// egui tray-icon backends' ids whole.
+#[cfg(any(windows, target_os = "macos"))]
+const TRAY_MENU_ID_OPEN: &str = "whatNext.tray.open";
+#[cfg(any(windows, target_os = "macos"))]
+const TRAY_MENU_ID_QUIT: &str = "whatNext.tray.quit";
 
 /// The action sender the global handlers write to.
 /// tray-icon's set_event_handler installs a process-global
@@ -429,8 +485,8 @@ const WINDOWS_MENU_ID_QUIT: &str = "whatNext.tray.quit";
 /// here on creation and the handlers (installed once)
 /// forward to whichever backend is live. One backend
 /// exists at a time: the shell owns it.
-#[cfg(windows)]
-static WINDOWS_ACTION_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<TrayAction>>> =
+#[cfg(any(windows, target_os = "macos"))]
+static TRAY_ACTION_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<TrayAction>>> =
     std::sync::Mutex::new(None);
 
 /// Installs the process-global tray-icon and muda event
@@ -439,8 +495,8 @@ static WINDOWS_ACTION_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<Tray
 /// timer drains it within one tick and the window is never
 /// hidden, so no repaint wake is needed (the module docs
 /// carry the reasoning).
-#[cfg(windows)]
-fn install_windows_event_handlers() {
+#[cfg(any(windows, target_os = "macos"))]
+fn install_tray_event_handlers() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -455,34 +511,34 @@ fn install_windows_event_handlers() {
                 } | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
             );
             if is_open_click {
-                forward_windows_action(TrayAction::Open);
+                forward_tray_action(TrayAction::Open);
             }
         }));
         tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
             |event: tray_icon::menu::MenuEvent| {
-                let action = if event.id() == WINDOWS_MENU_ID_OPEN {
+                let action = if event.id() == TRAY_MENU_ID_OPEN {
                     Some(TrayAction::Open)
-                } else if event.id() == WINDOWS_MENU_ID_QUIT {
+                } else if event.id() == TRAY_MENU_ID_QUIT {
                     Some(TrayAction::Quit)
                 } else {
                     None
                 };
                 if let Some(action) = action {
-                    forward_windows_action(action);
+                    forward_tray_action(action);
                 }
             },
         )));
     });
 }
 
-/// Sends an action to the live Windows backend, if one is
+/// Sends an action to the live tray-icon backend, if one is
 /// registered. Events that arrive with no backend (the
 /// setting was just turned off) are dropped: there is no
 /// tray to act from then.
-#[cfg(windows)]
-fn forward_windows_action(action: TrayAction) {
+#[cfg(any(windows, target_os = "macos"))]
+fn forward_tray_action(action: TrayAction) {
     if let Some(sink) =
-        WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+        TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
     {
         let _ = sink.send(action);
     }
@@ -492,8 +548,8 @@ fn forward_windows_action(action: TrayAction) {
 /// desktop install writes, decoded through the image crate
 /// this crate already depends on, in the RGBA form
 /// tray-icon consumes.
-#[cfg(windows)]
-fn windows_tray_icon_image() -> Option<tray_icon::Icon> {
+#[cfg(any(windows, target_os = "macos"))]
+fn tray_icon_image() -> Option<tray_icon::Icon> {
     const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatNext-plate-256.png");
     let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
     let (width, height) = image.dimensions();

@@ -3746,3 +3746,73 @@ Main and staging are never touched. PR #624 stays draft.
   and live playback and live log out against a real
   linked account, plus the Indonesian deep settings
   paint on a real desktop window.
+
+- Batch 24 macOS tray lane (base `c07740b`): the last
+  honest tray stub is gone. The egui macOS backend
+  (`crates/app/src/tray/macos.rs`) ports whole onto the
+  Windows tray-icon backend, which becomes one shared
+  `cfg(any(windows, target_os = "macos"))` backend in
+  `desktop.rs`: muda menu Open, separator, Quit with the
+  egui ids, a left click up or double click is Open,
+  the plate icon, the tooltip through the shared
+  `tray_title` formatter, in-place relabels on a
+  language switch, shutdown dropping the icon and
+  clearing the sink, and `hosted()` reading the icon's
+  existence, the one liveness fact on both platforms.
+  The macOS-only pieces are the egui ones: the unread
+  count alone as the status item title beside the icon
+  through the shared badge formatter (no title at
+  zero), and no `with_menu_on_left_click(false)`, which
+  stays Windows-only because the egui macOS backend
+  sets no such flag. The handlers only forward picks
+  into the action channel with no repaint wake, the
+  batch 23 verdict: the window is never hidden and the
+  shell's 200 ms Live poll drains the channel within
+  one tick. `Cargo.toml` carries tray-icon 0.27 with
+  `default-features = false` under macOS, the egui
+  declaration exact; the lockfile already held the
+  package from the Windows section, so it does not
+  change. The stale platform module doc that still
+  called Windows and macOS a stub now says what stands.
+  Compile evidence, honestly bounded: a full
+  `cargo check -p gpui-app --target
+  aarch64-apple-darwin` cannot complete on a Linux box,
+  and the blocker is not this port: `gpui_ce_media`
+  0.2.2's build script runs `xcrun --sdk macosx
+  --show-sdk-path` and bindgen against the macOS SDK,
+  neither of which exists off a Mac, so its
+  `bindings.rs` is never generated and the check stops
+  there (exit 101, that one error) after the rest of
+  the graph, ring included, checks through zig cc.
+  What does check clean for `aarch64-apple-darwin` is
+  tray-icon 0.27 itself, and the macOS-only calls this
+  port adds (`with_title`, `set_title`) are the egui
+  backend's exact calls against that same crate line.
+  The integrated-tree Windows check the batch 23
+  integration could not rerun now stands: `cargo check
+  -p gpui-app --target x86_64-pc-windows-gnu` on this
+  tree (batch 23 integrated plus this port) exits 0
+  with no unused or dead-code warnings, mingw wrappers
+  over zig cc at `-j 2` (full parallelism starved the
+  openh264 build script of resources). Gate on the lane
+  box (folk-upstash-win23, well-shrew-21724, resumed;
+  clone reset to `c07740b`, code patch gzip sha256
+  `fa747fccaba3476ecb556e21052564800c18a9dcf92f1eb38dbf6be2531bedf3`
+  verified identical local and box before applying,
+  this entry added after the cross checks):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  for gpui-app with and without `headless-shots`, and
+  gpui-app 554 tests passed in both configurations
+  (1 ignored capture with the feature, 2 ignored doc
+  tests; no new tests, because the ported code compiles
+  only behind `cfg(target_os = "macos")`, which the
+  Linux test run
+  cannot exercise). Still UNVERIFIED: the macOS tray
+  compile of gpui-app as a whole and every macOS
+  runtime path. No Mac ran this build, so the status
+  item appearing in the menu bar, Open and Quit from
+  it, the count title and tooltip updates, and label
+  relabels are ported from the egui backend and
+  API-checked only, not behavior-proven. The tray
+  checkbox stays open on close-to-tray residence alone,
+  which still waits on a gpui-ce window hide API.
