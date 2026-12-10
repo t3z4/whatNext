@@ -36,7 +36,7 @@
 //! reports in this client are per message, matching the egui
 //! dock's ruling.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, StyledImage};
 
 use crate::icons::{self, Icon};
 use crate::model::{Chat, ChatKind, Message, MessageKind};
@@ -359,6 +359,13 @@ pub struct InfoDockProps<'a> {
     pub counts: MediaCounts,
     /// Gallery items for the open media tab.
     pub gallery_items: &'a [GalleryItem<'a>],
+    /// Encoded photo bytes for the media tab's tiles,
+    /// index-aligned with `gallery_items`: entry `i` is
+    /// item `i`'s model thumbnail bytes, or `None` while
+    /// they are unresolved. The slice may be shorter than
+    /// `gallery_items` (missing entries paint the labelled
+    /// placeholder tile); links and docs rows ignore it.
+    pub gallery_photos: &'a [Option<&'a [u8]>],
     /// This chat's starred entries, newest first.
     pub starred: &'a [StarredEntry<'a>],
     /// Group members in display order; the caller truncates
@@ -388,6 +395,7 @@ impl<'a> InfoDockProps<'a> {
             description: None,
             counts: MediaCounts::default(),
             gallery_items: &[],
+            gallery_photos: &[],
             starred: &[],
             members: &[],
             disappearing: Disappearing::Off,
@@ -517,7 +525,7 @@ fn identity<T: 'static>(
         .gap(px(theme.spacing.s2))
         .px(px(theme.layout.drawer_inset_x))
         .pt(px(theme.spacing.s4))
-        .child(crate::avatar::element(
+        .child(crate::avatar::seeded_bytes(
             theme,
             &props.chat.name,
             if group {
@@ -525,8 +533,9 @@ fn identity<T: 'static>(
             } else {
                 crate::avatar::AvatarKind::Person
             },
-            None,
+            props.chat.photo.as_deref(),
             AVATAR,
+            props.chat.avatar_seed,
         ))
         .child(
             div()
@@ -922,6 +931,61 @@ fn member_row<T: 'static>(
 // Sub-page bodies
 // ----------------------------------------------------------------
 
+/// The model photo bytes for gallery tile `index`, when
+/// the caller resolved them: index-aligned with the items,
+/// and a short or missing slice reads as unresolved.
+fn gallery_photo_bytes<'a>(
+    photos: &[Option<&'a [u8]>],
+    index: usize,
+) -> Option<&'a [u8]> {
+    photos.get(index).copied().flatten()
+}
+
+/// One media tile's content at the fixed grid measure:
+/// resolved bytes cover-cropped into the square (loading
+/// and failed decode stand on the tile rung, so the grid
+/// never shifts), else the vector image mark centred on
+/// the tile rung. Bytes no known format claims paint the
+/// mark, never a broken image.
+fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>) -> AnyElement {
+    let size = gallery_tile_size(theme);
+    match photo.and_then(crate::avatar::photo_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            img(source)
+                .w(px(size))
+                .h(px(size))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .size(px(size))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || gallery_tile_placeholder(fallback).into_any_element())
+                .into_any_element()
+        }
+        None => gallery_tile_placeholder(theme).into_any_element(),
+    }
+}
+
+/// The labelled placeholder a drawer tile stands on until
+/// pixels resolve.
+fn gallery_tile_placeholder(theme: Theme) -> Div {
+    div()
+        .size(px(gallery_tile_size(theme)))
+        .bg(theme.colors.bg_tile.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element_resting(
+            Icon::Image,
+            icons::SIZE_LARGE,
+            theme.colors.text_faint,
+        ))
+}
+
 /// Gallery: tab chips over a media grid or a links/docs
 /// list. Items come from the caller; an unloaded tab shows
 /// the native empty state, never placeholder tiles.
@@ -980,11 +1044,13 @@ fn media_body<T: 'static>(
                     .map(|(offset, item)| {
                         let index = row_index * 3 + offset;
                         // A grid thumbnail cell: square, fixed
-                        // measure, no caption text inside. No
-                        // pixels reach the dock yet, so the
-                        // cell is the honest tile rung with
-                        // the vector image mark; the caption
-                        // rides only in the accessible label.
+                        // measure, no caption text inside.
+                        // Resolved model bytes paint
+                        // cover-cropped into the cell; until
+                        // they resolve the cell is the honest
+                        // tile rung with the vector image
+                        // mark. The caption rides only in the
+                        // accessible label either way.
                         div()
                             .id(("info-gallery-tile", index))
                             .size(px(gallery_tile_size(theme)))
@@ -992,9 +1058,6 @@ fn media_body<T: 'static>(
                             .rounded(px(theme.radius.micro))
                             .overflow_hidden()
                             .bg(theme.colors.bg_tile.gpui())
-                            .flex()
-                            .items_center()
-                            .justify_center()
                             .cursor_pointer()
                             .role(gpui::Role::Button)
                             .aria_label(if item.title.is_empty() {
@@ -1002,10 +1065,9 @@ fn media_body<T: 'static>(
                             } else {
                                 item.title.to_string()
                             })
-                            .child(icons::element_resting(
-                                Icon::Image,
-                                icons::SIZE_LARGE,
-                                theme.colors.text_faint,
+                            .child(gallery_tile_content(
+                                theme,
+                                gallery_photo_bytes(props.gallery_photos, index),
                             ))
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, InfoAction::OpenGalleryItem(index), cx);
@@ -1542,6 +1604,21 @@ mod tests {
         assert!((tile - 122.666_67).abs() < 0.01);
         assert!((3.0 * tile + 2.0 * 4.0 + 2.0 * 16.0 - WIDTH).abs() < 0.01);
         assert_eq!(tile, gallery_tile_size(Theme::light()));
+    }
+
+    #[test]
+    fn gallery_photo_bytes_are_index_aligned_and_optional() {
+        let png = crate::model::DEMO_PHOTO_PNG;
+        let photos: [Option<&[u8]>; 2] = [Some(png), None];
+        // Tile 0 paints the resolved bytes; the sniffer
+        // claims them, so the tile is pixels, not the mark.
+        let resolved = gallery_photo_bytes(&photos, 0).expect("tile 0 resolved");
+        assert!(crate::avatar::photo_source(resolved).is_some());
+        // An unresolved entry and an index past a short
+        // slice both read as the placeholder tile.
+        assert!(gallery_photo_bytes(&photos, 1).is_none());
+        assert!(gallery_photo_bytes(&photos, 7).is_none());
+        assert!(gallery_photo_bytes(&[], 0).is_none());
     }
 
     #[test]
