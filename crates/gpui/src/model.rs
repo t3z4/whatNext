@@ -771,6 +771,16 @@ pub struct Settings {
     pub own_photo: Option<PhotoBytes>,
     pub theme: Theme,
     pub notifications_enabled: bool,
+    /// The granular local notification switches
+    /// (Settings > Notifications), the egui
+    /// `notify_messages` family. Local app preferences:
+    /// no wire command carries them, the live adapter
+    /// persists them beside the session (see live.rs).
+    pub notify_messages: bool,
+    pub notify_groups: bool,
+    pub notify_status: bool,
+    pub notify_calls: bool,
+    pub notification_sound: bool,
     pub message_preview_in_notifications: bool,
     pub enter_to_send: bool,
     pub keep_chats_archived: bool,
@@ -786,9 +796,18 @@ impl Default for Settings {
             own_photo: None,
             theme: Theme::Dark,
             notifications_enabled: true,
-            message_preview_in_notifications: true,
+            notify_messages: true,
+            notify_groups: true,
+            notify_status: false,
+            notify_calls: true,
+            notification_sound: true,
+            // The egui defaults: message text in OS
+            // notifications is the privacy-sensitive
+            // behaviour, so preview rests off, and chats
+            // stay archived under the native rule.
+            message_preview_in_notifications: false,
             enter_to_send: true,
-            keep_chats_archived: false,
+            keep_chats_archived: true,
             read_receipts: true,
             last_seen_privacy: Privacy::Everyone,
         }
@@ -2617,6 +2636,7 @@ mod tests {
     #[test]
     fn receive_respects_keep_archived_setting() {
         let mut model = DemoModel::demo();
+        model.settings.keep_chats_archived = false;
         assert!(model.receive_message(ChatId(6), "Dimas Saputra", "Hi.").is_some());
         assert!(!model.chat(ChatId(6)).unwrap().archived);
 
@@ -2793,6 +2813,9 @@ mod tests {
         let mut model = DemoModel::demo();
         assert_eq!(model.settings.theme, Theme::Dark);
         assert!(model.settings.notifications_enabled);
+        assert!(model.settings.keep_chats_archived);
+        assert!(!model.settings.message_preview_in_notifications);
+        assert!(!model.settings.notify_status);
         model.toggle_theme();
         assert_eq!(model.settings.theme, Theme::Light);
         model.toggle_theme();

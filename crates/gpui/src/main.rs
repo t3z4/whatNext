@@ -144,6 +144,7 @@ fn spawn_live() -> LiveBackend {
     let (db_key, archive_search) = open_archive(&data_dir);
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
+    let settings_path = data_dir.join("accounts").join(ACCOUNT_ID).join("settings.json");
     let config = backend::BackendConfig { data_dir, account_id: ACCOUNT_ID.to_owned(), db_key };
     #[cfg(feature = "whatsapp")]
     let channels = {
@@ -169,7 +170,11 @@ fn spawn_live() -> LiveBackend {
             Arc::new(|| {}),
         )
     };
-    let live = LiveBackend::new(channels);
+    // The slot-local settings document: local preferences
+    // (theme, enter to send, keep archived, notifications)
+    // persist beside this slot's archive, never in the
+    // egui app's own settings document.
+    let live = LiveBackend::new(channels).with_settings_file(settings_path);
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(search) => {

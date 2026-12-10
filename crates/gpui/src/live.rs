@@ -208,6 +208,67 @@ use crate::model::{
 /// chat row, the same filter the egui app applies to its roster.
 const STATUS_BROADCAST_JID: &str = "status@broadcast";
 
+/// The local-preference half of the port settings, as
+/// one comparable tuple: what the settings document
+/// carries and nothing the wire owns.
+fn local_settings_of(
+    settings: &Settings,
+) -> (crate::model::Theme, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+    (
+        settings.theme,
+        settings.enter_to_send,
+        settings.keep_chats_archived,
+        settings.notifications_enabled,
+        settings.notify_messages,
+        settings.notify_groups,
+        settings.notify_status,
+        settings.notify_calls,
+        settings.notification_sound,
+        settings.message_preview_in_notifications,
+    )
+}
+
+/// Applies one parsed settings document's local keys
+/// over `settings`, the egui loader's fallbacks (which
+/// are the model defaults). Unknown keys and wrong
+/// types are ignored, never an error.
+fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
+    // The egui ThemeId spellings; Auto has no port
+    // standing yet, so it leaves the scheme standing.
+    match doc["theme"].as_str() {
+        Some("Light") => settings.theme = crate::model::Theme::Light,
+        Some("Dark") => settings.theme = crate::model::Theme::Dark,
+        _ => {}
+    }
+    settings.enter_to_send = doc["enter_sends"].as_bool().unwrap_or(true);
+    settings.keep_chats_archived = doc["keep_archived"].as_bool().unwrap_or(true);
+    settings.notifications_enabled = doc["notifications_enabled"].as_bool().unwrap_or(true);
+    settings.notify_messages = doc["notify_messages"].as_bool().unwrap_or(true);
+    settings.notify_groups = doc["notify_groups"].as_bool().unwrap_or(true);
+    settings.notify_status = doc["notify_status"].as_bool().unwrap_or(false);
+    settings.notify_calls = doc["notify_calls"].as_bool().unwrap_or(true);
+    settings.notification_sound = doc["notify_sound"].as_bool().unwrap_or(true);
+    settings.message_preview_in_notifications = doc["notify_preview"].as_bool().unwrap_or(false);
+}
+
+/// Stamps the local preferences into a settings
+/// document under the egui key names.
+fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
+    doc["theme"] = serde_json::json!(match settings.theme {
+        crate::model::Theme::Light => "Light",
+        crate::model::Theme::Dark => "Dark",
+    });
+    doc["enter_sends"] = serde_json::json!(settings.enter_to_send);
+    doc["keep_archived"] = serde_json::json!(settings.keep_chats_archived);
+    doc["notifications_enabled"] = serde_json::json!(settings.notifications_enabled);
+    doc["notify_messages"] = serde_json::json!(settings.notify_messages);
+    doc["notify_groups"] = serde_json::json!(settings.notify_groups);
+    doc["notify_status"] = serde_json::json!(settings.notify_status);
+    doc["notify_calls"] = serde_json::json!(settings.notify_calls);
+    doc["notify_sound"] = serde_json::json!(settings.notification_sound);
+    doc["notify_preview"] = serde_json::json!(settings.message_preview_in_notifications);
+}
+
 /// How many archive hits one port search asks the store for. The
 /// port has no paging yet, so this bounds one result list the way
 /// the egui global search bounds its own.
@@ -879,6 +940,11 @@ pub struct LiveBackend {
     /// first is kept, the backend's ringing-slot rule.
     waiting_call: Option<LiveCall>,
     settings: Settings,
+    /// The slot-local settings document the local
+    /// preferences persist in, when the host attached
+    /// one (`with_settings_file`). `None` keeps them
+    /// session-only, the demo and test standing.
+    settings_file: Option<std::path::PathBuf>,
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
     privacy: BTreeMap<String, String>,
@@ -964,6 +1030,7 @@ impl LiveBackend {
             live_call: None,
             waiting_call: None,
             settings: Settings::default(),
+            settings_file: None,
             qr: None,
             privacy: BTreeMap::new(),
             privacy_exceptions: BTreeMap::new(),
@@ -978,6 +1045,56 @@ impl LiveBackend {
     pub fn with_search(mut self, search: ArchiveSearch) -> Self {
         self.search = Some(search);
         self
+    }
+
+    /// Attaches the slot-local settings document and
+    /// loads the local preferences from it: theme, enter
+    /// to send, keep archived and the notification
+    /// switches, under the egui document's key names
+    /// (`enter_sends`, `keep_archived`, `notify_preview`
+    /// and family) so both shells read one vocabulary.
+    /// The file lives in this slot's own directory, never
+    /// the egui app's document, so neither shell rewrites
+    /// the other's keys. A missing or malformed document
+    /// leaves the defaults standing; account state
+    /// (name, about, privacy) is never read from disk,
+    /// it lands from the wire.
+    #[must_use]
+    pub fn with_settings_file(mut self, path: std::path::PathBuf) -> Self {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) {
+                apply_local_settings(&mut self.settings, &doc);
+            }
+        }
+        self.settings_file = Some(path);
+        self
+    }
+
+    /// Writes the local preferences back to the attached
+    /// document, merging over whatever keys already
+    /// stand so a newer build's keys survive an older
+    /// one's save. Best effort like the egui persist: a
+    /// failed write logs and the session keeps the
+    /// value, it never fails the settings change.
+    fn persist_local_settings(&self) {
+        let Some(path) = &self.settings_file else { return };
+        let mut doc = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .filter(serde_json::Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}));
+        write_local_settings(&mut doc, &self.settings);
+        let Some(parent) = path.parent() else { return };
+        if let Err(error) = std::fs::create_dir_all(parent) {
+            eprintln!("whatNext-gpui: could not create settings dir: {error}");
+            return;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let result =
+            std::fs::write(&tmp, doc.to_string()).and_then(|()| std::fs::rename(&tmp, path));
+        if let Err(error) = result {
+            eprintln!("whatNext-gpui: could not save settings: {error}");
+        }
     }
 
     /// Whether the wire session reported itself connected and
@@ -6773,8 +6890,9 @@ impl BackendPort for LiveBackend {
         // Account state goes on the wire; the rest of the port
         // settings (theme, notifications, enter to send, keep
         // archived, preview in notifications) are local app
-        // preferences the backend contract has no command for,
-        // and stay in this cache for the shell to persist.
+        // preferences the backend contract has no command for.
+        // They persist in the slot's settings document when
+        // the host attached one, below.
         let name_changed = settings.profile_name != self.settings.profile_name;
         let about_changed = settings.about != self.settings.about;
         let photo_changed = settings.own_photo != self.settings.own_photo;
@@ -6805,7 +6923,11 @@ impl BackendPort for LiveBackend {
                 value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
             })?;
         }
+        let local_changed = local_settings_of(&settings) != local_settings_of(&self.settings);
         self.settings = settings;
+        if local_changed {
+            self.persist_local_settings();
+        }
         let snapshot = self.settings.clone();
         self.pending.push(PortEvent::SettingsChanged(snapshot));
         Ok(())
@@ -10087,6 +10209,55 @@ mod tests {
         // Theme is a local preference: stored, no wire command.
         assert_eq!(live.settings().theme, crate::model::Theme::Light);
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn local_settings_persist_through_the_slot_document() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"future_key":7}"#,
+        )
+        .unwrap();
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        let settings = live.settings();
+        assert_eq!(settings.theme, crate::model::Theme::Light);
+        assert!(!settings.enter_to_send);
+        assert!(!settings.keep_chats_archived);
+        assert!(settings.message_preview_in_notifications);
+        assert!(settings.notify_status);
+        // Absent keys take the egui fallbacks.
+        assert!(settings.notify_messages);
+        assert!(settings.notifications_enabled);
+
+        let mut changed = settings;
+        changed.theme = crate::model::Theme::Dark;
+        changed.enter_to_send = true;
+        changed.notify_groups = false;
+        live.update_settings(changed).unwrap();
+        // Local preferences never ride the wire.
+        assert!(cmd_rx.try_recv().is_err());
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["theme"], "Dark");
+        assert_eq!(doc["enter_sends"], true);
+        assert_eq!(doc["notify_groups"], false);
+        assert_eq!(doc["keep_archived"], false);
+        // A newer build's key survives the merge.
+        assert_eq!(doc["future_key"], 7);
+
+        // A fresh adapter over the same document reads
+        // the standing values back.
+        let (fresh, _cmd_rx) = manual();
+        let fresh = fresh.with_settings_file(path);
+        assert_eq!(fresh.settings().theme, crate::model::Theme::Dark);
+        assert!(!fresh.settings().notify_groups);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

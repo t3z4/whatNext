@@ -2235,3 +2235,83 @@ Main and staging are never touched. PR #624 stays draft.
   has landed in this shell yet), every new live wire
   path against a real linked account (no QR scan in
   this lane), and GPU-window compositing.
+
+- Batch 18 shell wire lane (branch
+  `feat/gpui-shell18-wire`, base `f166361`): the shell,
+  settings and Meta AI gaps closed over the standing
+  port. The generic unavailable fallbacks (Business,
+  Status, Channel, Community, New chat and Search
+  action) were audited variant by variant: every
+  variant is either settled by its module `apply` or
+  named in the shell match, so those arms are
+  defensive only and no real action hides behind
+  them; the named unavailable toasts that remain name
+  their reason (no contract command, no surface, or
+  no OS backend). Local settings now persist through
+  the port: the port settings carry the granular
+  notification switches beside the master and preview
+  ones, the shell seeds and syncs them whole, and the
+  live adapter loads and writes the slot-local
+  settings document (`accounts/gpui/settings.json`,
+  never the egui app's document) under the egui key
+  names (`theme`, `enter_sends`, `keep_archived`,
+  `notify_messages` and family, `notify_preview`),
+  merging over unknown keys; account state still
+  lands from the wire only. Defaults follow the egui
+  loader: keep archived on, notification preview and
+  status notifications off. Enter to send is real in
+  the composer (Enter breaks the line while it is
+  off, mention completion still wins, the send button
+  always sends). Theme and about already routed to
+  their deep settings pages through
+  `Surface::deep_route` and location to the media
+  picker; only the lock unlock screen stays generic,
+  its rotary PIN dial unsliced, and the shell header
+  doc now says so. The Meta AI rail stop already
+  opened the roster bot through `is_meta_ai_jid`; the
+  conversation header now offers no call actions to
+  the bot, channels or broadcasts, the egui header
+  rule, instead of buttons that silently refused.
+  The update check is real, the egui worker shape:
+  the rail entry and Settings > Help > Check for
+  updates run a background HTTPS check of the latest
+  GitHub release through the shared `core::update`
+  parser, a newer release opens the offer dialog
+  with its notes and the rail dot, up to date and
+  failure answer through the update toast (the
+  failure keeps its retry), Later closes the dialog
+  while the offer stands, and the Help rows open
+  their real pages (WhatsApp Help Center, Privacy
+  Policy and legal index, this project's releases
+  and issue form; the connect help and terms rows
+  likewise). Still honestly unavailable: the update
+  download behind a standing offer (no download,
+  verify and swap stands in this shell yet; the
+  release page opens instead), the silent daily
+  auto-check (its last-check stamp has no persisted
+  home in this shell yet), a test notification (no
+  OS notification posting wired), the audience
+  contact list picker, archive, clear and delete
+  all chats (no confirm surface stands for the bulk
+  writes), and the own-profile, backup, storage and
+  account rows the contract has no command for.
+  Gate on the lane box (folk-upstash-146,
+  settled-sailfish-55387, refused to resume twice
+  with a 500, so the gate ran on its replacement
+  folk-upstash-146b, good-adder-57448, cloned at
+  `f166361`, patch `git diff f166361..HEAD` gzip
+  applied with sha256 verified identical local and
+  box, formatted files synced back hash-identical;
+  the box needed pkg-config, fontconfig, xcb,
+  xkbcommon, wayland and ssl dev packages): fmt
+  clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 491 tests
+  passed in both configurations (1 ignored capture
+  with the feature), four of them new (composer
+  Enter rule, header call actions, slot settings
+  persistence, update offer comparison). Still
+  UNVERIFIED: the update check against the real
+  GitHub endpoint from a running window, settings
+  persistence across a real relaunch, the Meta AI
+  header and the offer dialog in a real GPU window,
+  and GPU-window compositing.

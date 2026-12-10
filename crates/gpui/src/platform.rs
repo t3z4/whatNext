@@ -1110,7 +1110,14 @@ pub struct NotifySettings {
 
 impl Default for NotifySettings {
     fn default() -> Self {
-        Self { messages: true, groups: true, status: true, calls: true, sound: true, preview: true }
+        Self {
+            messages: true,
+            groups: true,
+            status: false,
+            calls: true,
+            sound: true,
+            preview: false,
+        }
     }
 }
 
@@ -3098,7 +3105,11 @@ mod tests {
         assert!(!conversation_on_screen(false, true, true, false));
         assert!(should_notify_call(settings, false, false, false));
         assert!(!should_notify_call(settings, false, false, true));
-        assert!(should_notify_status(settings, false, false));
+        // Status notifications rest off (the egui
+        // default); the switch turns them on.
+        assert!(!should_notify_status(settings, false, false));
+        let status_on = NotifySettings { status: true, ..settings };
+        assert!(should_notify_status(status_on, false, false));
         assert!(!should_notify_status(settings, true, false));
         assert!(is_history(10, Some(20)));
         assert!(!is_history(20, Some(20)));
@@ -3113,7 +3124,9 @@ mod tests {
         let cut = preview_text(&long).unwrap();
         assert_eq!(cut.chars().count(), NOTIFICATION_PREVIEW_MAX_CHARS);
         assert!(cut.ends_with('\u{2026}'));
-        let settings = NotifySettings::default();
+        // Preview rests off (the egui default); this
+        // compose is the switched-on standing.
+        let settings = NotifySettings { preview: true, ..NotifySettings::default() };
         let popup = compose_popup(settings, &req(9), "New message");
         assert_eq!(popup.title, "Ada");
         assert_eq!(popup.body, "hello");

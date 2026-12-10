@@ -53,7 +53,7 @@ use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus,
+    format_clock, format_day_label, Chat, ChatKind, Message, MessageId, MessageKind, MessageStatus,
     PhotoBytes, Sender,
 };
 use crate::theme::Theme;
@@ -486,6 +486,25 @@ impl<'a> Conversation<'a> {
 // Header
 // ----------------------------------------------------------------
 
+/// The header action row for one chat, in native order.
+/// Channels, broadcasts and the Meta AI bot take no
+/// calls, so their headers offer no call actions at all
+/// (the egui header rule) instead of buttons that would
+/// silently refuse; search and the overflow stay.
+#[must_use]
+pub fn header_actions(chat: &Chat) -> Vec<ConversationAction> {
+    if chat.meta_ai || matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast) {
+        vec![ConversationAction::Search, ConversationAction::More]
+    } else {
+        vec![
+            ConversationAction::VideoCall,
+            ConversationAction::VoiceCall,
+            ConversationAction::Search,
+            ConversationAction::More,
+        ]
+    }
+}
+
 fn header<T: 'static>(
     theme: Theme,
     chat: &Chat,
@@ -536,13 +555,25 @@ fn header<T: 'static>(
             on_action(this, ConversationAction::OpenInfo, cx);
         }));
 
-    let actions = [
-        (Icon::Videocam, i18n::t("conversation.video_call", locale), ConversationAction::VideoCall),
-        (Icon::Phone, i18n::t("conversation.voice_call", locale), ConversationAction::VoiceCall),
-        (Icon::Search, i18n::t("search.in_chat_hint", locale), ConversationAction::Search),
-        // No core i18n key for the overflow label yet.
-        (Icon::MoreVert, "More options", ConversationAction::More),
-    ];
+    let actions: Vec<_> = header_actions(chat)
+        .into_iter()
+        .map(|action| {
+            let (icon, label) = match action {
+                ConversationAction::VideoCall => {
+                    (Icon::Videocam, i18n::t("conversation.video_call", locale))
+                }
+                ConversationAction::VoiceCall => {
+                    (Icon::Phone, i18n::t("conversation.voice_call", locale))
+                }
+                ConversationAction::Search => {
+                    (Icon::Search, i18n::t("search.in_chat_hint", locale))
+                }
+                // No core i18n key for the overflow label yet.
+                _ => (Icon::MoreVert, "More options"),
+            };
+            (icon, label, action)
+        })
+        .collect();
     let buttons: Vec<_> = actions
         .into_iter()
         .enumerate()
@@ -1418,6 +1449,23 @@ mod tests {
         let messages = model.messages_for(ChatId(1));
         let rows = build_rows(&chat, &messages, model.now_minutes(), None);
         (model, rows)
+    }
+
+    #[test]
+    fn header_offers_no_calls_to_meta_ai_channels_or_broadcasts() {
+        let model = DemoModel::demo();
+        let bot = model.chats().iter().find(|chat| chat.meta_ai).expect("demo bot");
+        assert_eq!(header_actions(bot), vec![ConversationAction::Search, ConversationAction::More]);
+        let plain = model.chat(ChatId(1)).unwrap();
+        assert_eq!(header_actions(plain).len(), 4);
+        for kind in [ChatKind::Channel, ChatKind::Broadcast] {
+            let mut chat = plain.clone();
+            chat.kind = kind;
+            assert_eq!(
+                header_actions(&chat),
+                vec![ConversationAction::Search, ConversationAction::More]
+            );
+        }
     }
 
     #[test]
