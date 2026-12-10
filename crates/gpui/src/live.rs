@@ -802,11 +802,13 @@ impl LiveBackend {
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
-                if let Some(community) = refetch
-                    && self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_ok()
-                    && let Some(entry) = self.chats.get_mut(&jid)
-                {
-                    entry.avatar_asked = true;
+                if let Some(community) = refetch {
+                    let sent = self.send(WireCommand::FetchAvatar { jid: jid.clone(), community });
+                    if sent.is_ok() {
+                        if let Some(entry) = self.chats.get_mut(&jid) {
+                            entry.avatar_asked = true;
+                        }
+                    }
                 }
             }
             WireEvent::OwnProfile(profile) => {
@@ -867,8 +869,6 @@ impl LiveBackend {
         let id = self.ids().chat(&live.jid);
         let previous = self.chats.get(&live.jid);
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
-        let about = previous.and_then(|entry| entry.chat.about.clone());
-        let photo = previous.and_then(|entry| entry.chat.photo.clone());
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
         // Identity details the roster row does not carry
