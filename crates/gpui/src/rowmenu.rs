@@ -77,8 +77,11 @@ pub enum RowMenuRow {
     /// Opens the label checklist for the chat.
     List,
     /// Block or unblock, direct chats only, no confirm:
-    /// the flip is the feedback, the egui rule.
-    ToggleBlock,
+    /// the flip is the feedback, the egui rule. The
+    /// target rides the row as painted, so a block state
+    /// that moved under the open menu cannot turn the
+    /// Block row into an unblock.
+    SetBlocked(bool),
     ClearChat,
     DeleteChat,
 }
@@ -86,7 +89,7 @@ pub enum RowMenuRow {
 impl RowMenuRow {
     /// The i18n key the row's label resolves through.
     #[must_use]
-    pub fn label_key(self, has_list: bool, blocked: bool) -> &'static str {
+    pub fn label_key(self, has_list: bool) -> &'static str {
         match self {
             Self::SetArchived(true) => "chats.archive_chat",
             Self::SetArchived(false) => "chats.unarchive_chat",
@@ -105,13 +108,8 @@ impl RowMenuRow {
                     "lists.add_to_list"
                 }
             }
-            Self::ToggleBlock => {
-                if blocked {
-                    "common.unblock"
-                } else {
-                    "conversation.safety_block"
-                }
-            }
+            Self::SetBlocked(true) => "conversation.safety_block",
+            Self::SetBlocked(false) => "common.unblock",
             Self::ClearChat => "chat.clear_menu",
             Self::DeleteChat => "chat.delete_menu",
         }
@@ -128,7 +126,7 @@ impl RowMenuRow {
             Self::MarkUnread | Self::MarkRead => Icon::Chat,
             Self::SetFavorite(_) => Icon::Heart,
             Self::List => Icon::ListBulleted,
-            Self::ToggleBlock => Icon::Block,
+            Self::SetBlocked(_) => Icon::Block,
             Self::ClearChat | Self::DeleteChat => Icon::Delete,
         }
     }
@@ -136,7 +134,7 @@ impl RowMenuRow {
     /// Destructive tail rows wear the danger ink.
     #[must_use]
     pub fn danger(self) -> bool {
-        matches!(self, Self::ToggleBlock | Self::ClearChat | Self::DeleteChat)
+        matches!(self, Self::SetBlocked(_) | Self::ClearChat | Self::DeleteChat)
     }
 
     /// Rows that open a flyout beside the menu and carry
@@ -161,7 +159,7 @@ pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
         RowMenuRow::List,
     ];
     if chat.kind == ChatKind::Direct {
-        rows.push(RowMenuRow::ToggleBlock);
+        rows.push(RowMenuRow::SetBlocked(!chat.blocked));
     }
     rows.push(RowMenuRow::ClearChat);
     rows.push(RowMenuRow::DeleteChat);
@@ -221,6 +219,135 @@ pub fn mute_flyout_origin(
     };
     let y = (menu_origin.1 + 9.0 + 41.0).min(viewport.1 - 4.0 - flyout_height).max(4.0);
     (x, y)
+}
+
+/// The list kebab's measured width, the egui
+/// `KEBAB_MENU_WIDTH`.
+pub const KEBAB_MENU_W: f32 = 220.0;
+
+/// One row of the chat-list kebab. The native personal
+/// rows stand first in native order (New group, Starred,
+/// Labels for a known business account, Select chats,
+/// separator, Log out), the egui `list_kebab_menu` set;
+/// the shell rows this rewrite already carried stand
+/// after them as the named deviation, Business tools
+/// gated on the same known-business fact as Labels so a
+/// business row never shows on a guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KebabRow {
+    NewGroup,
+    Starred,
+    Labels,
+    SelectChats,
+    Separator,
+    LogOut,
+    BusinessTools,
+    Media,
+    Shortcuts,
+    Settings,
+    LinkedDevices,
+    About,
+}
+
+impl KebabRow {
+    /// The i18n key the row's label resolves through;
+    /// empty for the separator.
+    #[must_use]
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::NewGroup => "chats.new_group",
+            Self::Starred => "profile.starred_messages",
+            Self::Labels => "nav.labels",
+            Self::SelectChats => "chats.select_chats",
+            Self::Separator => "",
+            Self::LogOut => "account.log_out",
+            Self::BusinessTools => "business.tools",
+            Self::Media => "profile.media",
+            Self::Shortcuts => "settings.panel_shortcuts",
+            Self::Settings => "nav.settings",
+            Self::LinkedDevices => "connect.linked_devices",
+            Self::About => "settings.about",
+        }
+    }
+
+    /// The row's icon-gutter glyph: the egui kebab set
+    /// for the native rows, the facade glyph for the
+    /// shell rows beside them.
+    #[must_use]
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::NewGroup => Icon::GroupAdd,
+            Self::Starred => Icon::Star,
+            Self::Labels => Icon::Label,
+            Self::SelectChats => Icon::CheckCircle,
+            Self::Separator => Icon::Check,
+            Self::LogOut => Icon::LogOut,
+            Self::BusinessTools => Icon::Storefront,
+            Self::Media => Icon::Image,
+            Self::Shortcuts => Icon::Keyboard,
+            Self::Settings => Icon::Settings,
+            Self::LinkedDevices => Icon::Link,
+            Self::About => Icon::Info,
+        }
+    }
+}
+
+/// The kebab rows for the standing account. Labels and
+/// Business tools stand only while the account is known
+/// to be a business account, the egui gating.
+#[must_use]
+pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
+    let mut rows = vec![KebabRow::NewGroup, KebabRow::Starred];
+    if is_business {
+        rows.push(KebabRow::Labels);
+    }
+    rows.extend([
+        KebabRow::SelectChats,
+        KebabRow::Separator,
+        KebabRow::LogOut,
+        KebabRow::Separator,
+    ]);
+    if is_business {
+        rows.push(KebabRow::BusinessTools);
+    }
+    rows.extend([
+        KebabRow::Media,
+        KebabRow::Shortcuts,
+        KebabRow::Settings,
+        KebabRow::LinkedDevices,
+        KebabRow::About,
+    ]);
+    rows
+}
+
+/// The label checklist's painted height: the egui
+/// `labels * 41 + 20` (200 for the empty state), capped
+/// to the viewport less 16 so a long list scrolls inside
+/// the surface instead of running off the window foot.
+#[must_use]
+pub fn checklist_height(label_count: usize, viewport_height: f32) -> f32 {
+    let content = if label_count == 0 { 200.0 } else { label_count as f32 * 41.0 + 20.0 };
+    content.min((viewport_height - 16.0).max(0.0))
+}
+
+/// Where the label checklist stands: clamped inside the
+/// screen at the egui margins (right less 32, bottom
+/// less 8, never past 8 from the top or left), not
+/// flipped above the row like the row menu.
+#[must_use]
+pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
+    (
+        anchor.0.min(viewport.0 - size.0 - 32.0).max(8.0),
+        anchor.1.min(viewport.1 - size.1 - 8.0).max(8.0),
+    )
+}
+
+/// How many rows one Page key steps: the list viewport's
+/// own height in rows, not the whole window's, so the
+/// header, search and chip rows never inflate the step.
+#[must_use]
+pub fn page_rows(list_top: f32, window_height: f32, row_height: f32) -> usize {
+    (((window_height - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
 }
 
 /// The standing Select chats mode: the picked chats and
@@ -401,7 +528,7 @@ mod tests {
         assert_eq!(rows.len(), 9);
         assert_eq!(rows[0], RowMenuRow::SetArchived(true));
         assert_eq!(rows[3], RowMenuRow::MarkRead);
-        assert_eq!(rows[6], RowMenuRow::ToggleBlock);
+        assert_eq!(rows[6], RowMenuRow::SetBlocked(true));
         assert_eq!(rows[7], RowMenuRow::ClearChat);
         assert_eq!(rows[8], RowMenuRow::DeleteChat);
         assert!(rows[1].submenu() && rows[5].submenu());
@@ -415,7 +542,7 @@ mod tests {
         assert_eq!(group.kind, ChatKind::Group);
         let rows = row_menu_rows(&group);
         assert_eq!(rows.len(), 8);
-        assert!(!rows.contains(&RowMenuRow::ToggleBlock));
+        assert!(!rows.contains(&RowMenuRow::SetBlocked(true)));
     }
 
     #[test]
@@ -427,16 +554,16 @@ mod tests {
         chat.unread_count = 0;
         chat.favorite = true;
         let rows = row_menu_rows(&chat);
-        assert_eq!(rows[0].label_key(false, false), "chats.unarchive_chat");
+        assert_eq!(rows[0].label_key(false), "chats.unarchive_chat");
         assert_eq!(rows[1], RowMenuRow::Unmute);
-        assert_eq!(rows[1].label_key(false, false), "chats.unmute_chat");
-        assert_eq!(rows[2].label_key(false, false), "conversation.unpin");
+        assert_eq!(rows[1].label_key(false), "chats.unmute_chat");
+        assert_eq!(rows[2].label_key(false), "conversation.unpin");
         assert_eq!(rows[3], RowMenuRow::MarkUnread);
-        assert_eq!(rows[4].label_key(false, false), "profile.remove_favorite");
-        assert_eq!(rows[5].label_key(false, false), "lists.add_to_list");
-        assert_eq!(rows[5].label_key(true, false), "lists.change_list");
-        assert_eq!(rows[6].label_key(false, false), "conversation.safety_block");
-        assert_eq!(rows[6].label_key(false, true), "common.unblock");
+        assert_eq!(rows[4].label_key(false), "profile.remove_favorite");
+        assert_eq!(rows[5].label_key(false), "lists.add_to_list");
+        assert_eq!(rows[5].label_key(true), "lists.change_list");
+        assert_eq!(rows[6].label_key(false), "conversation.safety_block");
+        assert_eq!(RowMenuRow::SetBlocked(false).label_key(false), "common.unblock");
     }
 
     #[test]
@@ -522,5 +649,40 @@ mod tests {
         }));
         let delete = bulk_plan(BulkAction::Delete, &selection, &roster);
         assert_eq!(delete.ids.len(), 2);
+    }
+    #[test]
+    fn kebab_rows_carry_the_native_set_and_business_gating() {
+        let personal = kebab_rows(false);
+        assert_eq!(
+            &personal[..5],
+            &[
+                KebabRow::NewGroup,
+                KebabRow::Starred,
+                KebabRow::SelectChats,
+                KebabRow::Separator,
+                KebabRow::LogOut,
+            ]
+        );
+        assert!(!personal.contains(&KebabRow::Labels));
+        assert!(!personal.contains(&KebabRow::BusinessTools));
+        let business = kebab_rows(true);
+        assert_eq!(business[2], KebabRow::Labels, "Labels after Starred, the native slot");
+        assert!(business.contains(&KebabRow::BusinessTools));
+        assert_eq!(KEBAB_MENU_W, 220.0);
+    }
+
+    #[test]
+    fn checklist_clamps_inside_the_screen_and_caps_to_the_viewport() {
+        assert_eq!(checklist_height(0, 900.0), 200.0);
+        assert_eq!(checklist_height(3, 900.0), 143.0);
+        assert_eq!(checklist_height(40, 900.0), 884.0, "capped at viewport less 16");
+        let origin = checklist_origin((1300.0, 850.0), (240.0, 143.0), (1440.0, 900.0));
+        assert_eq!(origin, (1440.0 - 240.0 - 32.0, 900.0 - 143.0 - 8.0));
+        assert_eq!(
+            checklist_origin((100.0, 100.0), (240.0, 143.0), (1440.0, 900.0)),
+            (100.0, 100.0)
+        );
+        assert_eq!(page_rows(168.0, 900.0, 72.0), 10);
+        assert_eq!(page_rows(880.0, 900.0, 72.0), 1, "never below one row");
     }
 }

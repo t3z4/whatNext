@@ -5088,6 +5088,34 @@ impl LiveBackend {
         }
     }
 
+    /// The mute a roster upsert settles on: the flag and
+    /// its end ride together, the egui `protect_mute`
+    /// rule. An arrival upsert does not learn either
+    /// field, so a reported unmuted or zero end must not
+    /// unmute a chat this client knows is muted, nor
+    /// turn a timed mute indefinite by zeroing its end;
+    /// a timed mute whose end already passed is spent
+    /// and carries as unmuted, never as a permanent mute
+    /// the expiry pass cannot lift. Real unmutes and
+    /// re-mutes arrive through MuteChanged, never here.
+    fn protect_mute(reported: (bool, i64), known: Option<(bool, i64)>, now: i64) -> (bool, i64) {
+        let (mut muted, mut mute_until) = reported;
+        if !muted {
+            if let Some((known_muted, known_until)) = known {
+                let spent = known_until != 0 && known_until <= now;
+                muted = known_muted && !spent;
+            }
+        }
+        if mute_until == 0 {
+            if let Some((known_muted, known_until)) = known {
+                if known_muted && known_until > now {
+                    mute_until = known_until;
+                }
+            }
+        }
+        (muted, mute_until)
+    }
+
     fn upsert_chat(&mut self, live: LiveChat) {
         // The status address is never a chat row. A
         // broadcast list is one, under its own kind, the
@@ -5109,6 +5137,11 @@ impl LiveBackend {
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
+        let (muted, mute_until) = Self::protect_mute(
+            (live.muted, live.mute_until),
+            previous.map(|entry| (entry.chat.muted, entry.mute_until)),
+            now_unix_seconds(),
+        );
         let mut entry = ChatEntry {
             chat: Chat {
                 id,
@@ -5134,7 +5167,7 @@ impl LiveBackend {
                 unread_count: live.unread,
                 pinned: live.pinned,
                 archived: live.archived,
-                muted: live.muted,
+                muted,
                 favorite,
                 locked: live.locked,
                 blocked: self.blocked_jids.contains(&live.jid),
@@ -5146,7 +5179,7 @@ impl LiveBackend {
             parent_jid: live.parent_jid,
             is_parent: live.is_parent,
             ephemeral_secs: live.ephemeral_secs,
-            mute_until: live.mute_until,
+            mute_until,
             presence,
             typing,
             about_asked,
@@ -12866,6 +12899,25 @@ mod tests {
             Ok(WireCommand::ChatAction { action: ChatAction::Mute, .. })
         ));
         assert!(live.chat(chat_id).unwrap().muted);
+    }
+
+    #[test]
+    fn roster_upsert_protects_the_known_mute_pair() {
+        let now = 1_000_000;
+        let end = now + 28_800;
+        // An arrival upsert reporting unmuted with no end
+        // keeps the timed mute whole.
+        assert_eq!(LiveBackend::protect_mute((false, 0), Some((true, end)), now), (true, end));
+        // One reporting muted with no end keeps the end,
+        // never turning the timed mute indefinite.
+        assert_eq!(LiveBackend::protect_mute((true, 0), Some((true, end)), now), (true, end));
+        // A spent timed mute carries as unmuted.
+        assert_eq!(LiveBackend::protect_mute((false, 0), Some((true, now - 1)), now), (false, 0));
+        // An indefinite known mute survives; a fresh chat
+        // takes the report as it stands.
+        assert_eq!(LiveBackend::protect_mute((false, 0), Some((true, 0)), now), (true, 0));
+        assert_eq!(LiveBackend::protect_mute((false, 0), None, now), (false, 0));
+        assert_eq!(LiveBackend::protect_mute((true, end), None, now), (true, end));
     }
 
     #[test]

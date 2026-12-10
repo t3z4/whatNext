@@ -32,7 +32,7 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, Div, Stateful};
+use gpui::{div, prelude::*, px, Context, Div, ScrollHandle, Stateful};
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
@@ -66,7 +66,7 @@ pub enum NavKey {
     Activate,
     /// Escape: dismiss without picking.
     Escape,
-    /// Tab: move focus forward (dialog trap, menu close).
+    /// Tab: move focus forward (dialog trap, menu cycle).
     Tab,
     /// Shift+Tab: move focus backward.
     BackTab,
@@ -338,8 +338,9 @@ impl MenuState {
         }
     }
 
-    /// One keyboard step. Tab closes (focus moves on, the native
-    /// menu rule); Escape closes; Activate picks the highlight.
+    /// One keyboard step. Tab and Shift+Tab cycle inside
+    /// the menu, the egui `menus_nav` rule; Escape closes;
+    /// Activate picks the highlight.
     pub fn handle_key(&mut self, items: &[MenuItem], key: NavKey) -> MenuOutcome {
         if !self.open {
             return MenuOutcome::None;
@@ -368,7 +369,15 @@ impl MenuState {
                 },
                 None => MenuOutcome::None,
             },
-            NavKey::Escape | NavKey::Tab | NavKey::BackTab => {
+            NavKey::Tab => {
+                self.move_highlight(items, 1);
+                MenuOutcome::Highlighted
+            }
+            NavKey::BackTab => {
+                self.move_highlight(items, -1);
+                MenuOutcome::Highlighted
+            }
+            NavKey::Escape => {
                 self.close();
                 MenuOutcome::Closed
             }
@@ -1054,9 +1063,18 @@ pub fn surface(theme: Theme) -> Div {
         .text_color(theme.colors.text_primary.gpui())
 }
 
-/// One menu row at the standard metrics. `context` switches to
-/// the measured context-menu anatomy (41 pt row, label at 52 pt,
-/// wash mixed off the context fill).
+/// One menu row at the measured metrics. Context rows
+/// are the native anatomy the egui shell measured: 41 pt
+/// row, wash inset 6 pt, 20 pt icon centred 30 pt from
+/// the surface edge, label at 52 pt truncating before
+/// the submenu chevron (the WDS ChevronRight centred
+/// 18 pt from the right edge). The label checklist row
+/// is its own egui anatomy: dot centred 18 pt, name at
+/// 40 pt truncating before the 16 pt check centred
+/// 16 pt from the right edge, wash full width. Standard
+/// rows are the egui `menu_item_row`: 32 pt, icon
+/// centred 19 pt in the secondary ink, label at 38 pt
+/// (16 pt for a text-only row), hint at the right edge.
 #[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     theme: Theme,
@@ -1092,24 +1110,52 @@ fn menu_row<T: 'static>(
         colors.text_primary
     };
     let wash = if context { colors.context_menu_hover() } else { colors.menu_hover() };
-    let label_inset = if context { 52.0 } else { 38.0 };
+    // The checklist row is the one carrying a label dot;
+    // it keeps the egui label-picker anatomy instead of
+    // the context row's.
+    let checklist = context && item.dot.is_some();
+    let has_gutter = item.dot.is_some() || item.glyph_icon.is_some() || item.icon.is_some();
+    // Gutter width and the padding around it, summing to
+    // the measured label inset per family: context
+    // 6 + 6 + 36 + 4 = 52 (icon centre 30), checklist
+    // 36 + 4 = 40 (dot centre 18), standard 38 + 0 = 38
+    // (icon centre 19), text-only 16.
+    let (margin_x, pad_left, gutter_w, gap) = if checklist {
+        (0.0, 0.0, 36.0, 4.0)
+    } else if context {
+        (6.0, 6.0, 36.0, 4.0)
+    } else if has_gutter {
+        (0.0, 0.0, 38.0, 0.0)
+    } else {
+        (0.0, 16.0, 0.0, 0.0)
+    };
+    let pad_right = if checklist || item.submenu {
+        0.0
+    } else if context || item.hint.is_some() {
+        10.0
+    } else {
+        16.0
+    };
     let row = menu_item_node(item, highlighted).apply(
         div()
             .id((id_prefix, index))
             .h(px(if context { CONTEXT_ROW_H } else { MENU_ROW_H }))
+            .mx(px(margin_x))
+            .pl(px(pad_left))
+            .pr(px(pad_right))
             .flex()
             .items_center()
-            .px(px(theme.spacing.s4))
-            .gap(px(theme.spacing.s3))
+            .gap(px(gap))
             .rounded(px(theme.radius.micro))
             .text_color(ink.gpui())
             .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
             .when(highlighted, |row| row.bg(wash.gpui()))
             .when(item.pickable(), |row| row.cursor_pointer()),
     );
-    let row = match (&item.dot, &item.glyph_icon, &item.icon) {
-        (Some(dot), _, _) => row.child(
-            div().w(px(label_inset - theme.spacing.s4)).flex().justify_center().child(
+    let row = if gutter_w > 0.0 {
+        let gutter = div().w(px(gutter_w)).flex_none().flex().justify_center();
+        let gutter = match (&item.dot, &item.glyph_icon, &item.icon) {
+            (Some(dot), _, _) => gutter.child(
                 div()
                     .size(px(24.0))
                     .rounded_full()
@@ -1119,44 +1165,57 @@ fn menu_row<T: 'static>(
                     .justify_center()
                     .child(div().size(px(12.0)).rounded_full().bg(dot.gpui())),
             ),
-        ),
-        (None, Some(icon), _) => row.child(
-            div()
-                .w(px(label_inset - theme.spacing.s4))
-                .flex()
-                .justify_center()
-                .child(icons::element_resting(*icon, icons::SIZE_MENU, ink)),
-        ),
-        (None, None, Some(glyph)) => row.child(
-            div()
-                .w(px(label_inset - theme.spacing.s4))
-                .flex()
-                .justify_center()
-                .child(glyph.clone()),
-        ),
-        (None, None, None) => row.child(div().w(px(label_inset - theme.spacing.s4))),
+            (None, Some(icon), _) => {
+                // Standard rows paint the glyph in the
+                // secondary ink, the egui menu_item_icon
+                // rule; context rows carry the row ink.
+                let glyph_ink = if context || item.disabled || item.danger {
+                    ink
+                } else {
+                    colors.text_secondary
+                };
+                gutter.child(icons::element_resting(*icon, icons::SIZE_MENU, glyph_ink))
+            }
+            (None, None, Some(glyph)) => gutter.child(glyph.clone()),
+            (None, None, None) => gutter,
+        };
+        row.child(gutter)
+    } else {
+        row
     };
-    let row = row.child(div().flex_1().child(item.label.clone()));
+    // The label truncates inside its budget, never
+    // wrapping or painting under the trailing seat.
+    let row = row.child(
+        div().flex_1().min_w(px(0.0)).overflow_hidden().truncate().child(item.label.clone()),
+    );
     let row = match &item.hint {
         Some(hint) => row.child(
             div()
+                .flex_none()
+                .ml(px(24.0))
                 .text_color(colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(hint.clone()),
         ),
         None => row,
     };
-    let row = if item.submenu {
-        row.child(div().text_color(colors.text_faint.gpui()).child("\u{203a}"))
-    } else {
-        row
-    };
-    let row = if item.checked == Some(true) {
-        row.child(icons::element_resting(Icon::Check, icons::SIZE_MENU, colors.accent))
-    } else if item.checked == Some(false) {
-        row.child(div().w(px(icons::SIZE_MENU)))
-    } else {
-        row
+    let row =
+        if item.submenu {
+            row.child(div().w(px(6.0)).flex_none()).child(
+                div().w(px(24.0)).flex_none().flex().justify_center().child(
+                    icons::element_resting(Icon::ChevronRight, icons::SIZE_ROW, colors.text_faint),
+                ),
+            )
+        } else {
+            row
+        };
+    let row = match item.checked {
+        Some(checked) => {
+            row.child(div().w(px(32.0)).flex_none().flex().justify_center().when(checked, |seat| {
+                seat.child(icons::element_resting(Icon::Check, icons::SIZE_ROW, colors.accent))
+            }))
+        }
+        None => row,
     };
     if item.pickable() {
         let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
@@ -1248,7 +1307,7 @@ pub fn context_menu_with_header<T: 'static>(
     on_pick: PickHandler<T>,
     header: Option<Div>,
 ) -> Stateful<Div> {
-    context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, None, header)
+    context_menu_full(theme, state, items, width, 520.0, None, id_prefix, cx, on_pick, None, header)
 }
 
 /// [`context_menu`] reporting row hovers, for a menu
@@ -1265,7 +1324,52 @@ pub fn context_menu_with_hover<T: 'static>(
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
 ) -> Stateful<Div> {
-    context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, Some(on_hover), None)
+    context_menu_full(
+        theme,
+        state,
+        items,
+        width,
+        520.0,
+        None,
+        id_prefix,
+        cx,
+        on_pick,
+        Some(on_hover),
+        None,
+    )
+}
+
+/// [`context_menu`] capped to the caller's height and
+/// tracked by the caller's scroll handle, so keyboard
+/// highlight can scroll its row into view: the label
+/// checklist, whose cap follows the viewport, the egui
+/// label menu rule.
+#[allow(clippy::too_many_arguments)]
+pub fn context_menu_capped<T: 'static>(
+    theme: Theme,
+    state: &ContextMenuState,
+    items: &[MenuItem],
+    width: f32,
+    max_height: f32,
+    scroll: &ScrollHandle,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    header: Option<Div>,
+) -> Stateful<Div> {
+    context_menu_full(
+        theme,
+        state,
+        items,
+        width,
+        max_height,
+        Some(scroll),
+        id_prefix,
+        cx,
+        on_pick,
+        None,
+        header,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1274,6 +1378,8 @@ fn context_menu_full<T: 'static>(
     state: &ContextMenuState,
     items: &[MenuItem],
     width: f32,
+    max_height: f32,
+    scroll: Option<&ScrollHandle>,
     id_prefix: &'static str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
@@ -1303,8 +1409,9 @@ fn context_menu_full<T: 'static>(
         // A long checklist scrolls inside the capped
         // surface instead of running off the window foot,
         // the egui label menu rule.
-        .max_h(px(520.0))
+        .max_h(px(max_height))
         .overflow_y_scroll()
+        .when_some(scroll, |menu, scroll| menu.track_scroll(scroll))
         .py(px(CONTEXT_PAD_Y))
         .flex()
         .flex_col()
@@ -1331,11 +1438,15 @@ pub enum DialogAction {
 }
 
 /// A centered dialog over the tinted WDS scrim: radius 32,
-/// 24 pt padding, 20 pt title, 15 pt body, safe action first as
-/// the quiet outline and the confirming action last in the
-/// accent (danger only when the action itself is destructive).
-/// Fills its parent; the caller renders it as the top layer and
-/// feeds Escape through [`DialogState`].
+/// 24 pt padding, 20 pt title, 15 pt body, the quiet
+/// Cancel at the left and the confirming action at the
+/// right in the accent (danger only when the action
+/// itself is destructive), the egui modal anatomy. A
+/// backdrop click cancels; the trapped focus index
+/// paints its ring on the control Enter will run, so
+/// the trap is never invisible. Fills its parent; the
+/// caller renders it as the top layer and feeds Escape
+/// through [`DialogState`].
 #[allow(clippy::too_many_arguments)]
 pub fn dialog<T: 'static>(
     theme: Theme,
@@ -1346,7 +1457,7 @@ pub fn dialog<T: 'static>(
     confirm_danger: bool,
     cx: &mut Context<T>,
     on_action: fn(&mut T, DialogAction, &mut Context<T>),
-) -> Div {
+) -> Stateful<Div> {
     dialog_with_checkbox(
         theme,
         title,
@@ -1355,6 +1466,7 @@ pub fn dialog<T: 'static>(
         cancel_label,
         confirm_label,
         confirm_danger,
+        0,
         cx,
         on_action,
     )
@@ -1375,132 +1487,168 @@ pub fn dialog_with_checkbox<T: 'static>(
     cancel_label: &str,
     confirm_label: &str,
     confirm_danger: bool,
+    focus_index: usize,
     cx: &mut Context<T>,
     on_action: fn(&mut T, DialogAction, &mut Context<T>),
-) -> Div {
+) -> Stateful<Div> {
+    // Trap order: Cancel, the checkbox when it stands,
+    // Confirm. The ring marks the trapped control.
+    let confirm_focus = if checkbox.is_some() { 2 } else { 1 };
     let colors = theme.colors;
     let confirm_bg = if confirm_danger { colors.danger } else { colors.accent };
     let confirm_ink = if confirm_danger { colors.on_danger } else { colors.on_accent };
-    let card = dialog_node(title, confirm_danger).apply(
-        div()
-            .id("dialog-card")
-            .w_full()
-            .max_w(px(400.0))
-            .p(px(theme.layout.dialog_padding))
-            .flex()
-            .flex_col()
-            .gap(px(theme.spacing.s3))
-            .bg(colors.popup.gpui())
-            .border_1()
-            .border_color(colors.hairline.gpui())
-            .rounded(px(theme.radius.dialog))
-            .shadow_lg()
-            .child(
-                div()
-                    .text_color(colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.dialog_title))
-                    .child(title.to_string()),
-            )
-            .when(!body.is_empty(), |card| {
-                card.child(
+    let card = dialog_node(title, confirm_danger)
+        .apply(
+            div()
+                .id("dialog-card")
+                .w_full()
+                .max_w(px(400.0))
+                .p(px(theme.layout.dialog_padding))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s3))
+                .bg(colors.popup.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .rounded(px(theme.radius.dialog))
+                .shadow_lg()
+                .child(
                     div()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.dialog_body))
-                        .child(body.to_string()),
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.dialog_title))
+                        .child(title.to_string()),
                 )
-            })
-            .when_some(checkbox, |card, (label, checked)| {
-                let label = label.to_owned();
-                card.child(
-                    a11y::checkbox(
-                        label.clone(),
-                        if checked { a11y::TriState::On } else { a11y::TriState::Off },
-                    )
-                    .apply(
+                .when(!body.is_empty(), |card| {
+                    card.child(
                         div()
-                            .id("dialog-checkbox")
-                            .flex()
-                            .items_center()
-                            .gap(px(theme.spacing.s2_5))
-                            .cursor_pointer()
-                            .child(
+                            .text_color(colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.dialog_body))
+                            .child(body.to_string()),
+                    )
+                })
+                .when_some(checkbox, |card, (label, checked)| {
+                    let label = label.to_owned();
+                    card.child(
+                        a11y::checkbox(
+                            label.clone(),
+                            if checked { a11y::TriState::On } else { a11y::TriState::Off },
+                        )
+                        .apply(
+                            div()
+                                .id("dialog-checkbox")
+                                .flex()
+                                .items_center()
+                                .gap(px(theme.spacing.s2_5))
+                                .px(px(theme.spacing.s2))
+                                .py(px(theme.spacing.s1_5))
+                                .rounded(px(theme.radius.small))
+                                .border_2()
+                                .border_color(
+                                    if focus_index == 1 { colors.accent } else { colors.popup }
+                                        .gpui(),
+                                )
+                                .cursor_pointer()
+                                .child(
+                                    div()
+                                        .size(px(20.0))
+                                        .flex_none()
+                                        .rounded(px(theme.radius.micro))
+                                        .border_1()
+                                        .border_color(
+                                            if checked { colors.accent } else { colors.text_faint }
+                                                .gpui(),
+                                        )
+                                        .when(checked, |box_| box_.bg(colors.accent.gpui()))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .when(checked, |box_| {
+                                            box_.child(icons::element_resting(
+                                                Icon::Check,
+                                                14.0,
+                                                colors.on_accent,
+                                            ))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(colors.text_primary.gpui())
+                                        .text_size(px(theme.type_scale.dialog_body))
+                                        .child(label),
+                                ),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _event, _window, cx| {
+                                on_action(this, DialogAction::ToggleCheckbox, cx);
+                            },
+                        )),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap(px(theme.spacing.s2))
+                        .pt(px(theme.spacing.s3))
+                        .child(
+                            a11y::button(cancel_label.to_owned()).apply(
                                 div()
-                                    .size(px(20.0))
-                                    .flex_none()
-                                    .rounded(px(theme.radius.micro))
-                                    .border_1()
+                                    .id("dialog-cancel")
+                                    .px(px(theme.spacing.s4))
+                                    .py(px(theme.spacing.s2))
+                                    .rounded(px(theme.radius.button_medium))
+                                    .border_2()
                                     .border_color(
-                                        if checked { colors.accent } else { colors.text_faint }
-                                            .gpui(),
+                                        if focus_index == 0 {
+                                            colors.accent
+                                        } else {
+                                            colors.hairline
+                                        }
+                                        .gpui(),
                                     )
-                                    .when(checked, |box_| box_.bg(colors.accent.gpui()))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(checked, |box_| {
-                                        box_.child(icons::element_resting(
-                                            Icon::Check,
-                                            14.0,
-                                            colors.on_accent,
-                                        ))
-                                    }),
-                            )
-                            .child(
-                                div()
                                     .text_color(colors.text_primary.gpui())
-                                    .text_size(px(theme.type_scale.dialog_body))
-                                    .child(label),
+                                    .text_size(px(theme.type_scale.body2))
+                                    .cursor_pointer()
+                                    .child(cancel_label.to_string())
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        on_action(this, DialogAction::Cancel, cx);
+                                    })),
                             ),
-                    )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, DialogAction::ToggleCheckbox, cx);
-                    })),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(theme.spacing.s2))
-                    .pt(px(theme.spacing.s3))
-                    .child(
-                        a11y::button(cancel_label.to_owned()).apply(
-                            div()
-                                .id("dialog-cancel")
-                                .px(px(theme.spacing.s4))
-                                .py(px(theme.spacing.s2))
-                                .rounded(px(theme.radius.button_medium))
-                                .border_1()
-                                .border_color(colors.hairline.gpui())
-                                .text_color(colors.text_primary.gpui())
-                                .text_size(px(theme.type_scale.body2))
-                                .cursor_pointer()
-                                .child(cancel_label.to_string())
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
-                                    on_action(this, DialogAction::Cancel, cx);
-                                })),
+                        )
+                        .child(
+                            a11y::default_button(confirm_label.to_owned()).apply(
+                                div()
+                                    .id("dialog-confirm")
+                                    .px(px(theme.spacing.s4))
+                                    .py(px(theme.spacing.s2))
+                                    .rounded(px(theme.radius.button_medium))
+                                    .border_2()
+                                    .border_color(
+                                        if focus_index == confirm_focus {
+                                            colors.accent
+                                        } else {
+                                            confirm_bg
+                                        }
+                                        .gpui(),
+                                    )
+                                    .bg(confirm_bg.gpui())
+                                    .text_color(confirm_ink.gpui())
+                                    .text_size(px(theme.type_scale.body2))
+                                    .cursor_pointer()
+                                    .child(confirm_label.to_string())
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        on_action(this, DialogAction::Confirm, cx);
+                                    })),
+                            ),
                         ),
-                    )
-                    .child(
-                        a11y::default_button(confirm_label.to_owned()).apply(
-                            div()
-                                .id("dialog-confirm")
-                                .px(px(theme.spacing.s4))
-                                .py(px(theme.spacing.s2))
-                                .rounded(px(theme.radius.button_medium))
-                                .bg(confirm_bg.gpui())
-                                .text_color(confirm_ink.gpui())
-                                .text_size(px(theme.type_scale.body2))
-                                .cursor_pointer()
-                                .child(confirm_label.to_string())
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
-                                    on_action(this, DialogAction::Confirm, cx);
-                                })),
-                        ),
-                    ),
-            ),
-    );
+                ),
+        )
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(|_this, _event, _window, cx| cx.stop_propagation()),
+        );
     div()
+        .id("dialog-backdrop")
         .size_full()
         .px(px(theme.spacing.s4))
         .flex()
@@ -1508,6 +1656,12 @@ pub fn dialog_with_checkbox<T: 'static>(
         .justify_center()
         .bg(colors.modal_backdrop.gpui())
         .child(card)
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, DialogAction::Cancel, cx);
+            }),
+        )
 }
 
 /// A combobox: the trigger row (selected label or placeholder,
@@ -1737,6 +1891,12 @@ mod tests {
         assert_eq!(menu.highlighted, Some(0), "wraps to the top");
         menu.handle_key(&items, NavKey::Up);
         assert_eq!(menu.highlighted, Some(4), "wraps to the bottom");
+        assert_eq!(menu.handle_key(&items, NavKey::Tab), MenuOutcome::Highlighted);
+        assert_eq!(menu.highlighted, Some(0), "Tab cycles inside the menu");
+        assert_eq!(menu.handle_key(&items, NavKey::BackTab), MenuOutcome::Highlighted);
+        assert_eq!(menu.highlighted, Some(4), "Shift+Tab cycles back");
+        assert!(menu.open, "Tab never closes the menu");
+        menu.handle_key(&items, NavKey::End);
         assert_eq!(menu.handle_key(&items, NavKey::Activate), MenuOutcome::Picked(4));
         assert!(!menu.open);
     }

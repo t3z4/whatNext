@@ -4984,7 +4984,9 @@ Main and staging are never touched. PR #624 stays draft.
   with the mode or an emptied selection; rows toggle
   with the avatar check disc and picked wash, the row
   menu stays shut while selecting, the selection prunes
-  to the visible list on every snapshot rebuild, and
+  to the visible list on every snapshot rebuild, filter
+  or search change, destination change and bulk entry,
+  and
   Escape or the close leaves the mode. Menu rows carry
   the egui icon set through the primitives gutter, the
   menu hugs its longest label inside the measured
@@ -4994,8 +4996,12 @@ Main and staging are never touched. PR #624 stays draft.
   The capture grows 102 to 106 shots: the row menu and
   Select chats standing over the shell list in both
   schemes. Named deviations: the kebab keeps the extra
-  rows this shell already carried beside the native
-  Select chats slot; a right-click on another row while
+  rows this shell already carried after the native row
+  set (New group, Starred, Labels for a known business
+  account, Select chats, Log out, each with its glyph
+  at the measured 220 width; Business tools gated on
+  the same known-business fact); a right-click on
+  another row while
   the menu stands closes it instead of re-anchoring in
   one gesture. The independent critic pass closed the
   gaps it found against the egui shell: the keyboard
@@ -5019,6 +5025,35 @@ Main and staging are never touched. PR #624 stays draft.
   flyout from a sibling row, the dismissal catcher
   owning its click, and the clearing and deleting
   notices resolving through i18n (2 more keys).
+  The second independent critic pass closed its twelve
+  gaps: selection pruning on filter, search, destination
+  and bulk entry so bulk never reaches an invisible
+  pick; the roster upsert protecting the known mute
+  flag and timed end together (a spent end carries as
+  unmuted); the check disc centred at the avatar centre
+  plus 15; context rows at the measured anatomy (icon
+  centre 30, label 52 truncating, WDS ChevronRight at
+  right less 18) and checklist rows at theirs (dot
+  centre 18, name 40 truncating, 16 pt check at right
+  less 16); the native kebab set above; the clear and
+  delete dialog cancelling on backdrop click, painting
+  its trapped focus ring, and splitting Cancel left
+  from the confirm right; clearing and deleting as
+  busy notices that stand until the confirming or
+  failure report, bulk delete included; the keyboard
+  walk entering at the first row from search, Tab and
+  Shift+Tab cycling inside menus, flyout and checklist,
+  Page stepping the list viewport, the menu anchor
+  reading the painted row-list top under the wrapping
+  Archived explainer, and the focus ring standing only
+  while the list holds focus; the checklist clamped at
+  the egui screen margins, capped to the viewport less
+  16, with keyboard highlight scrolling its row into
+  view; the hover chevron anchoring from its painted
+  bounds on the row surface fill; the Block row
+  carrying its painted target; and the open chat's
+  selected fill standing through Select chats with the
+  picked wash over it.
   Gate once on the lane box (folk-upstash-localsettle27,
   proud-boxer-80526, reset to the lane head, patch gzip
   sha256 `32686faf` verified identical local and box,
@@ -5030,7 +5065,21 @@ Main and staging are never touched. PR #624 stays draft.
   the feature, 2 ignored doc tests), the 106-shot
   capture green with `missing_tiles=0` on every shot
   including the row-menu and Select chats pairs in
-  both schemes, box paused after. Still UNVERIFIED: every wire
+  both schemes, box paused after. The second critic
+  fix gated once on the same lane box (reset to the
+  lane head, patch gzip sha256 `6b3e3a20` verified
+  identical local and box, the formatted tree pulled
+  back byte-identical, tree diff sha256 `d4ddd075`):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 649 tests passed in both
+  configurations (646 at the lane head, the kebab
+  gating, checklist placement and mute protection
+  seams 3 new; 1 ignored capture with the feature,
+  2 ignored doc tests), the 106-shot capture green
+  with `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after. Still UNVERIFIED: every wire
   write against a real linked account (no QR scan in
   this lane), the menu, flyout, checklist and selection
   bar in a real GPU window, and hover chevron paint

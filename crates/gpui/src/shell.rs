@@ -153,7 +153,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     deferred, div, prelude::*, px, App, Context, Div, Entity, FocusHandle, FontWeight, ImageSource,
-    KeyDownEvent, ListState, MouseButton, RenderImage, Subscription, Task, Window, WindowOptions,
+    KeyDownEvent, ListState, MouseButton, RenderImage, ScrollHandle, Subscription, Task, Window,
+    WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -198,7 +199,7 @@ use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
 };
-use crate::rowmenu::{self, BulkAction, ChatSelection, MuteChoice, RowMenuRow};
+use crate::rowmenu::{self, BulkAction, ChatSelection, KebabRow, MuteChoice, RowMenuRow};
 use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{
     self, AppLockError, AppLockStage, LanguageChoice, SettingToggle, SettingsAction,
@@ -2041,6 +2042,14 @@ pub struct Shell {
     mute_flyout: Option<ChatId>,
     flyout_state: MenuState,
     flyout_focused: bool,
+    /// The open kebab's rows as they stood at open, so a
+    /// business answer landing under the menu cannot
+    /// re-mean an index.
+    kebab_rows: Vec<KebabRow>,
+    /// The label checklist's scroll, tracked so keyboard
+    /// highlight reveals its row inside the capped
+    /// surface.
+    checklist_scroll: ScrollHandle,
     /// The standing Select chats mode, entered from the
     /// list kebab and left by its close, Escape, or a
     /// bulk action.
@@ -2401,6 +2410,8 @@ impl Shell {
             mute_flyout: None,
             flyout_state: MenuState::new(),
             flyout_focused: false,
+            kebab_rows: Vec::new(),
+            checklist_scroll: ScrollHandle::new(),
             chat_selection: None,
             clear_keep_starred: false,
             row_menu_point: None,
@@ -2960,6 +2971,8 @@ impl Shell {
         self.mute_flyout = None;
         self.flyout_state = MenuState::new();
         self.flyout_focused = false;
+        self.kebab_rows = Vec::new();
+        self.checklist_scroll = ScrollHandle::new();
         self.chat_selection = None;
         self.menu_anchor_point = None;
         self.strip_highlight = None;
@@ -3179,10 +3192,12 @@ impl Shell {
                     roster_moved = true;
                 }
                 BackendEvent::ChatCleared(chat_id) => {
+                    self.toasts.clear_busy();
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
                 BackendEvent::ChatDeleted(chat_id) => {
+                    self.toasts.clear_busy();
                     roster_moved = true;
                     if Some(chat_id) == self.open_chat {
                         self.open_chat = None;
@@ -4267,6 +4282,7 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
+        self.prune_selection();
         // The settings root search paints a query but has
         // no focus action; the shell edits it while the
         // settings panel stands and the root holds focus.
@@ -5111,18 +5127,17 @@ impl Shell {
             }
         }
         match kind {
-            MenuKind::ListKebab => vec![
-                MenuItem::new(self.label("chats.new_group", "New group")),
-                MenuItem::new(self.label("profile.starred_messages", "Starred messages")),
-                MenuItem::new(i18n::t("chats.select_chats", self.locale)),
-                MenuItem::new(self.label("business.tools", "Business tools")),
-                MenuItem::new(self.label("profile.media", "Media, links and docs")),
-                MenuItem::separator(),
-                MenuItem::new(self.label("settings.panel_shortcuts", "Keyboard shortcuts")),
-                MenuItem::new(self.label("nav.settings", "Settings")),
-                MenuItem::new(self.label("connect.linked_devices", "Linked devices")),
-                MenuItem::new(self.label("settings.about", "About")),
-            ],
+            MenuKind::ListKebab => self
+                .kebab_rows
+                .iter()
+                .map(|row| {
+                    if *row == KebabRow::Separator {
+                        MenuItem::separator()
+                    } else {
+                        MenuItem::new(i18n::t(row.label_key(), self.locale)).with_icon(row.icon())
+                    }
+                })
+                .collect(),
             MenuKind::ConversationMore => {
                 let group = self
                     .open_chat
@@ -5154,11 +5169,10 @@ impl Shell {
                     return Vec::new();
                 };
                 let has_list = self.chat_has_list(id);
-                let blocked = chat.blocked;
                 rowmenu::row_menu_rows(chat)
                     .iter()
                     .map(|row| {
-                        let label = i18n::t(row.label_key(has_list, blocked), self.locale);
+                        let label = i18n::t(row.label_key(has_list), self.locale);
                         let item = if row.danger() {
                             MenuItem::danger(label)
                         } else {
@@ -5404,6 +5418,17 @@ impl Shell {
             }
             _ => Vec::new(),
         };
+        if kind == MenuKind::ListKebab {
+            // The business rows key off the account's own
+            // business profile; ask for it so the answer
+            // is on hand, the egui header rule. Until it
+            // lands the menu is the personal one.
+            let _ = self.backend.request_own_business_profile(false);
+            self.drain_backend_events();
+            let is_business =
+                matches!(self.backend.own_business_profile(), BusinessProfileState::Loaded(_));
+            self.kebab_rows = rowmenu::kebab_rows(is_business);
+        }
         let items = self.menu_items(kind);
         let strip = match kind {
             MenuKind::Message(id) => self
@@ -5413,8 +5438,8 @@ impl Shell {
         };
         let context =
             matches!(kind, MenuKind::Message(_) | MenuKind::RowChat(_) | MenuKind::RowLabels(_));
-        let height = if matches!(kind, MenuKind::RowLabels(_)) && items.is_empty() {
-            200.0
+        let height = if matches!(kind, MenuKind::RowLabels(_)) {
+            rowmenu::checklist_height(items.len(), viewport.1)
         } else if context {
             items.len() as f32 * primitives::CONTEXT_ROW_H
                 + primitives::CONTEXT_PAD_Y * 2.0
@@ -5429,12 +5454,14 @@ impl Shell {
             MenuKind::RowChat(_) => rowmenu::row_menu_width(
                 items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0),
             ),
+            MenuKind::ListKebab => rowmenu::KEBAB_MENU_W,
+            MenuKind::RowLabels(_) => 240.0_f32.min((viewport.0 - 40.0).max(0.0)),
             _ => 240.0,
         };
         let (x, y) = match kind {
             MenuKind::ListKebab => {
                 let rail = if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
-                (rail + platform::LIST_PANEL_WIDTH - 256.0, 56.0)
+                (rail + platform::LIST_PANEL_WIDTH - 16.0 - rowmenu::KEBAB_MENU_W, 56.0)
             }
             MenuKind::ConversationMore => (viewport.0 - 272.0, 56.0),
             MenuKind::Message(id) => {
@@ -5473,10 +5500,20 @@ impl Shell {
                 // stood: the pick stashed the point in
                 // row_menu_point before opening.
                 let point = self.row_menu_point.map_or((120.0, 240.0), |(_, x, y)| (x, y));
-                rowmenu::row_menu_origin(point, (self.menu_width, height), viewport)
+                rowmenu::checklist_origin(point, (self.menu_width, height), viewport)
             }
         };
-        self.menu_origin = primitives::clamp_origin(x, y, self.menu_width, height, viewport, 8.0);
+        self.menu_origin = if matches!(kind, MenuKind::RowLabels(_)) {
+            // The checklist clamp already ran at the egui
+            // margins; the generic 8 pt clamp would undo
+            // its right less 32.
+            (x, y)
+        } else {
+            primitives::clamp_origin(x, y, self.menu_width, height, viewport, 8.0)
+        };
+        if matches!(kind, MenuKind::RowLabels(_)) {
+            self.checklist_scroll.set_offset(gpui::Point::default());
+        }
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("shell-menu".to_owned());
         self.menu = Some(kind);
@@ -5511,10 +5548,12 @@ impl Shell {
         self.backend.labels().iter().any(|label| label.chat_ids.contains(&id))
     }
 
-    /// Open one chat's row menu at a window point. A
-    /// right-click on another row re-anchors the standing
-    /// menu to that chat, the egui rule; while Select
-    /// chats stands no menu opens.
+    /// Open one chat's row menu at a window point. While
+    /// Select chats stands no menu opens. A right-click
+    /// on another row while the menu stands closes it
+    /// instead of re-anchoring in one gesture, the named
+    /// PARITY deviation: the dismissal catcher owns that
+    /// click.
     fn open_row_menu(&mut self, id: ChatId, x: f32, y: f32, cx: &mut Context<Self>) {
         if self.chat_selection.is_some() || self.model().chat(id).is_none() {
             return;
@@ -5556,6 +5595,22 @@ impl Shell {
     /// Hover over a row-menu row: the Mute row opens its
     /// flyout, a sibling row drops it, the native submenu
     /// rule. Hover inside the flyout washes its row.
+    /// The native log out confirm, worded as the egui
+    /// shell words it; the confirm button is the accent
+    /// primary, not danger, because nothing is deleted,
+    /// only this linked session ends. Shared by the
+    /// account menu and the list kebab.
+    fn confirm_log_out(&mut self, cx: &mut Context<Self>) {
+        if self.backend.can_log_out() {
+            let title = self.label("account.log_out_title", "Log out?");
+            let body = self.label("account.log_out_body", "Do you want to log out?");
+            let label = self.label("account.log_out", "Log out");
+            self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
+        } else {
+            self.unavailable("Log out", cx);
+        }
+    }
+
     fn on_menu_hover(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(MenuKind::RowChat(id)) = self.menu else { return };
         self.menu_state.highlighted = Some(index);
@@ -5640,33 +5695,46 @@ impl Shell {
         let menu_width = self.menu_width;
         self.close_menu();
         match (kind, index) {
-            (MenuKind::ListKebab, 0) => {
-                self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
+            (MenuKind::ListKebab, index) => {
+                match self.kebab_rows.get(index).copied() {
+                    Some(KebabRow::NewGroup) => {
+                        self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
+                    }
+                    Some(KebabRow::Starred) => {
+                        self.open_search_page(search::SearchPage::Starred, cx)
+                    }
+                    Some(KebabRow::Labels) => self.open_search_page(search::SearchPage::Labels, cx),
+                    Some(KebabRow::SelectChats) => {
+                        // Select chats enters the
+                        // multi-select mode with an empty
+                        // selection, the egui kebab door;
+                        // the row menu carries no such row,
+                        // exactly as native.
+                        self.chat_selection = Some(ChatSelection::new());
+                        cx.notify();
+                    }
+                    Some(KebabRow::LogOut) => self.confirm_log_out(cx),
+                    Some(KebabRow::BusinessTools) => {
+                        // The tools entry always stands on
+                        // the own business, never a browsed
+                        // chat's catalog.
+                        self.business_browse_chat = None;
+                        self.business_state.page = business::BusinessPage::Tools;
+                        self.go(Destination::Business, cx);
+                    }
+                    Some(KebabRow::Media) => {
+                        self.gallery_state = GalleryState::global();
+                        self.go(Destination::Surface(Surface::Media), cx);
+                    }
+                    Some(KebabRow::Shortcuts) => self.open_dialog(DialogKind::Shortcuts, cx),
+                    Some(KebabRow::Settings) => {
+                        self.go(Destination::Surface(Surface::Settings), cx)
+                    }
+                    Some(KebabRow::LinkedDevices) => self.go(Destination::Connect, cx),
+                    Some(KebabRow::About) => self.go(Destination::Surface(Surface::About), cx),
+                    Some(KebabRow::Separator) | None => {}
+                }
             }
-            (MenuKind::ListKebab, 1) => self.open_search_page(search::SearchPage::Starred, cx),
-            (MenuKind::ListKebab, 3) => {
-                // The tools entry always stands on the own
-                // business, never a browsed chat's catalog.
-                self.business_browse_chat = None;
-                self.business_state.page = business::BusinessPage::Tools;
-                self.go(Destination::Business, cx);
-            }
-            (MenuKind::ListKebab, 4) => {
-                self.gallery_state = GalleryState::global();
-                self.go(Destination::Surface(Surface::Media), cx);
-            }
-            (MenuKind::ListKebab, 2) => {
-                // Select chats enters the multi-select
-                // mode with an empty selection, the egui
-                // kebab door; the row menu carries no such
-                // row, exactly as native.
-                self.chat_selection = Some(ChatSelection::new());
-                cx.notify();
-            }
-            (MenuKind::ListKebab, 6) => self.open_dialog(DialogKind::Shortcuts, cx),
-            (MenuKind::ListKebab, 7) => self.go(Destination::Surface(Surface::Settings), cx),
-            (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
-            (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
@@ -5751,10 +5819,7 @@ impl Shell {
                 self.open_menu(MenuKind::RowLabels(id), cx);
                 return;
             }
-            RowMenuRow::ToggleBlock => {
-                let blocked = self.model().chat(id).is_some_and(|chat| chat.blocked);
-                self.backend.set_blocked(id, !blocked)
-            }
+            RowMenuRow::SetBlocked(blocked) => self.backend.set_blocked(id, blocked),
             RowMenuRow::ClearChat => {
                 self.confirm_chat(id, ConfirmAction::ClearChat, cx);
                 return;
@@ -5998,16 +6063,20 @@ impl Shell {
                 // empties when the backend confirms.
                 match self.backend.clear_chat(id, self.clear_keep_starred) {
                     Ok(()) => {
-                        self.drain_backend_events();
-                        if Some(id) == self.open_chat {
-                            self.refresh_rows(RowsRefresh::Reset);
-                        }
+                        // Busy until the confirming or
+                        // failure report, the egui notice;
+                        // raised before the drain so an
+                        // immediate report retires it.
                         self.toast(
-                            ToastKind::Info,
+                            ToastKind::Busy,
                             i18n::t("notice.clearing_chat", self.locale),
                             None,
                             cx,
                         );
+                        self.drain_backend_events();
+                        if Some(id) == self.open_chat {
+                            self.refresh_rows(RowsRefresh::Reset);
+                        }
                     }
                     Err(error) => {
                         self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -6037,14 +6106,14 @@ impl Shell {
             }
             ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
                 Ok(()) => {
-                    self.drain_backend_events();
-                    self.refresh_rows(RowsRefresh::Reset);
                     self.toast(
-                        ToastKind::Info,
+                        ToastKind::Busy,
                         i18n::t("notice.deleting_chat", self.locale),
                         None,
                         cx,
                     );
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
                 }
                 Err(error) => {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -6300,6 +6369,7 @@ impl Shell {
             ChatListAction::SelectFilter(filter) => {
                 self.filter = filter;
                 self.view.set_filter(filter);
+                self.prune_selection();
                 cx.notify();
             }
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
@@ -6315,6 +6385,7 @@ impl Shell {
                 self.search_text.clear();
                 self.search_query.clear();
                 self.view.clear_search();
+                self.prune_selection();
                 cx.notify();
             }
             ChatListAction::RowMenu(id, x, y) => self.open_row_menu(id, x, y, cx),
@@ -6348,6 +6419,10 @@ impl Shell {
     /// itself and the rest still dispatch, the all-chats
     /// sweep's accounting.
     fn run_bulk(&mut self, action: BulkAction, cx: &mut Context<Self>) {
+        // Prune at the bulk door too: a bulk action never
+        // reaches a chat the user can no longer see
+        // picked, the egui select rule.
+        self.prune_selection();
         let Some(selection) = self.chat_selection.clone() else { return };
         if selection.count() == 0 {
             return;
@@ -6380,6 +6455,13 @@ impl Shell {
             }
         }
         self.chat_selection = None;
+        if action == BulkAction::Delete {
+            // The busy notice stands until the deleting
+            // reports land, the egui per-chat rule; raised
+            // before the drain so an immediate confirming
+            // report retires it instead of stranding it.
+            self.toast(ToastKind::Busy, i18n::t("notice.deleting_chat", self.locale), None, cx);
+        }
         self.drain_backend_events();
         if action == BulkAction::Delete {
             self.refresh_rows(RowsRefresh::Reset);
@@ -14319,19 +14401,7 @@ impl Shell {
             }
             ConnectAction::LogOut => {
                 self.account_open = false;
-                if self.backend.can_log_out() {
-                    // The native confirm, worded as the
-                    // egui shell words it; the confirm
-                    // button is the accent primary, not
-                    // danger, because nothing is deleted,
-                    // only this linked session ends.
-                    let title = self.label("account.log_out_title", "Log out?");
-                    let body = self.label("account.log_out_body", "Do you want to log out?");
-                    let label = self.label("account.log_out", "Log out");
-                    self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
-                } else {
-                    self.unavailable("Log out", cx);
-                }
+                self.confirm_log_out(cx);
             }
             ConnectAction::BannerRetry => {
                 self.banner_dismissed = false;
@@ -15316,6 +15386,7 @@ impl Shell {
             self.search_text.clear();
             self.search_query.clear();
             self.view.clear_search();
+            self.prune_selection();
         } else if self.recording.is_some() {
             // Escape cancels a live recording before it
             // can close the chat over a hot microphone,
@@ -15718,7 +15789,14 @@ impl Shell {
                         self.close_menu();
                         cx.notify();
                     }
-                    primitives::MenuOutcome::Highlighted => cx.notify(),
+                    primitives::MenuOutcome::Highlighted => {
+                        if matches!(kind, MenuKind::RowLabels(_)) {
+                            if let Some(index) = self.menu_state.highlighted {
+                                self.checklist_scroll.scroll_to_item(index);
+                            }
+                        }
+                        cx.notify();
+                    }
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
@@ -15753,11 +15831,22 @@ impl Shell {
         {
             let visible: Vec<ChatId> =
                 self.model().visible_chats().iter().map(|chat| chat.id).collect();
-            let current = self
-                .chat_list_state
-                .focused
-                .and_then(|id| visible.iter().position(|held| *held == id));
-            let page = ((self.platform.window.height / chat_list::ROW_H).floor() as usize).max(1);
+            // Down from the search pill enters at the
+            // first row, never from a stale focused row,
+            // the egui walk rule.
+            let from_search = self.text_target == TextTarget::ChatSearch;
+            let current = if from_search {
+                None
+            } else {
+                self.chat_list_state
+                    .focused
+                    .and_then(|id| visible.iter().position(|held| *held == id))
+            };
+            let page = rowmenu::page_rows(
+                self.chat_list_state.rows_top().unwrap_or(0.0),
+                self.platform.window.height,
+                chat_list::ROW_H,
+            );
             let delta = match key {
                 "down" => Some(1),
                 "up" => Some(-1),
@@ -15809,25 +15898,28 @@ impl Shell {
                     event.keystroke.modifiers.platform,
                 ) {
                     // Anchor under the focused row at the
-                    // egui inset, from the panel geometry
-                    // the list paints.
+                    // egui inset, from the row list's
+                    // painted top: the Archived explainer
+                    // wraps, so no flat chrome estimate
+                    // stands in for the real top edge.
                     let rail =
                         if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
-                    let mut top = 8.0 + 40.0;
-                    if self.chat_selection.is_some() {
-                        top += 40.0;
-                    }
-                    if self.model().filter() == ChatFilter::Archived {
-                        top += 42.0;
-                    } else {
-                        top += 8.0 + 40.0 + 6.0 + 28.0;
-                        if self.model().filter() == ChatFilter::All
-                            && self.model().search_query().is_empty()
-                            && self.model().archived_count() > 0
-                        {
-                            top += 4.0 + chat_list::ENTRY_ROW_H;
+                    let top = self.chat_list_state.rows_top().unwrap_or_else(|| {
+                        let mut top = 8.0 + 40.0;
+                        if self.chat_selection.is_some() {
+                            top += 40.0;
                         }
-                    }
+                        if self.model().filter() != ChatFilter::Archived {
+                            top += 8.0 + 40.0 + 6.0 + 28.0;
+                            if self.model().filter() == ChatFilter::All
+                                && self.model().search_query().is_empty()
+                                && self.model().archived_count() > 0
+                            {
+                                top += 4.0 + chat_list::ENTRY_ROW_H;
+                            }
+                        }
+                        top + 4.0
+                    });
                     let y = top
                         + (index as f32 + 1.0) * chat_list::ROW_H
                         + self.chat_list_state.scroll_offset_y();
@@ -16079,6 +16171,7 @@ impl Shell {
                 self.search_query = self.search_text.trim().to_owned();
                 let query = self.search_query.clone();
                 self.view.set_search_query(&query);
+                self.prune_selection();
             }
             TextTarget::SettingsSearch => edit(&mut self.settings_search),
             TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
@@ -16918,6 +17011,8 @@ impl Shell {
                 &self.chat_list_state,
                 self.locale,
                 self.chat_selection.as_ref(),
+                self.focus_stop.as_deref() == Some("chat-list")
+                    && self.text_target == TextTarget::None,
                 cx,
                 Self::on_chat_list_action,
             )
@@ -17922,11 +18017,13 @@ impl Shell {
                                 .child(i18n::t("labels.empty", self.locale)),
                         )
                 });
-                primitives::context_menu_with_header(
+                primitives::context_menu_capped(
                     theme,
                     &self.context_menu_state,
                     &items,
                     self.menu_width,
+                    rowmenu::checklist_height(items.len(), self.platform.window.height),
+                    &self.checklist_scroll,
                     "shell-label-menu",
                     cx,
                     Self::on_menu_pick,
@@ -17938,7 +18035,7 @@ impl Shell {
                 theme,
                 &self.menu_state,
                 &items,
-                240.0,
+                self.menu_width,
                 "shell-menu",
                 cx,
                 Self::on_menu_pick,
@@ -18350,6 +18447,7 @@ impl Shell {
                         self.label("common.cancel", "Cancel"),
                         &confirm_label,
                         danger,
+                        self.dialog_state.focus_index,
                         cx,
                         Self::on_dialog_action,
                     ),

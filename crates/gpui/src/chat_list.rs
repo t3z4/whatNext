@@ -44,10 +44,12 @@
 //! font weights need the bundled families registered before the
 //! medium/semibold steps paint as measured.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful, UniformListScrollHandle,
+    canvas, div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful,
+    UniformListScrollHandle,
 };
 
 use crate::a11y;
@@ -89,6 +91,12 @@ pub struct ChatListState {
     /// The keyboard-focused row, whose focus ring stands
     /// and whose menu the Menu key opens.
     pub focused: Option<ChatId>,
+    /// The row list's painted top edge in window points,
+    /// captured each frame: the keyboard walk's page size
+    /// and menu anchor read the real chrome height (the
+    /// Archived explainer wraps), never a flat estimate.
+    /// Zero until the first paint.
+    pub rows_top: Rc<Cell<f32>>,
 }
 
 impl ChatListState {
@@ -111,6 +119,14 @@ impl ChatListState {
     #[must_use]
     pub fn scroll_offset_y(&self) -> f32 {
         f32::from(self.scroll.0.borrow().base_handle.offset().y)
+    }
+
+    /// The painted row-list top, when a frame has
+    /// captured it.
+    #[must_use]
+    pub fn rows_top(&self) -> Option<f32> {
+        let top = self.rows_top.get();
+        (top > 0.0).then_some(top)
     }
 }
 
@@ -164,23 +180,34 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    render_localized(theme, model, state, Locale::default(), None, cx, on_action)
+    render_localized(theme, model, state, Locale::default(), None, true, cx, on_action)
 }
 
 /// [`render`] in the caller's locale: core strings and every
 /// accessibility label resolve through `i18n` for `locale`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_localized<T: 'static>(
     theme: Theme,
     model: &DemoModel,
     state: &ChatListState,
     locale: Locale,
     selection: Option<&ChatSelection>,
+    list_focused: bool,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let archived = model.filter() == ChatFilter::Archived;
-    let rows: Rc<[RowData]> =
-        snapshot(model, locale, selection, state.hovered, state.focused).into();
+    // The focus ring stands only while the list itself
+    // holds keyboard focus, the egui rule: a focused row
+    // left behind by a focus move paints no ring.
+    let rows: Rc<[RowData]> = snapshot(
+        model,
+        locale,
+        selection,
+        state.hovered,
+        if list_focused { state.focused } else { None },
+    )
+    .into();
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -661,19 +688,40 @@ fn row_list<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let count = rows.len();
-    div().flex_1().min_w(px(0.0)).w_full().pt(px(theme.spacing.s1)).child(
-        uniform_list(
-            "chat-list-rows",
-            count,
-            cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
-                range
-                    .map(|index| chat_row(theme, &rows[index], index, count, locale, cx, on_action))
-                    .collect::<Vec<_>>()
-            }),
+    let rows_top = state.rows_top.clone();
+    div()
+        .relative()
+        .flex_1()
+        .min_w(px(0.0))
+        .w_full()
+        .pt(px(theme.spacing.s1))
+        .child(
+            canvas(
+                move |bounds, _window, _cx| {
+                    rows_top.set(f32::from(bounds.origin.y));
+                },
+                |_bounds, _state, _window, _cx| {},
+            )
+            .absolute()
+            .top(px(theme.spacing.s1))
+            .left(px(0.0))
+            .size(px(1.0)),
         )
-        .track_scroll(&state.scroll)
-        .size_full(),
-    )
+        .child(
+            uniform_list(
+                "chat-list-rows",
+                count,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            chat_row(theme, &rows[index], index, count, locale, cx, on_action)
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&state.scroll)
+            .size_full(),
+        )
 }
 
 fn chat_row<T: 'static>(
@@ -729,7 +777,7 @@ fn chat_row<T: 'static>(
             .rounded(px(theme.radius.small))
             .border_1()
             .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
-            .when(row.selected && !row.selecting, |row| row.bg(selected_fill.gpui()))
+            .when(row.selected, |row| row.bg(selected_fill.gpui()))
             .when(row.picked, |row| {
                 // The picked wash: accent at low alpha over
                 // the panel, the egui selection overlay.
@@ -747,7 +795,7 @@ fn chat_row<T: 'static>(
                     .flex_col()
                     .gap(px(theme.spacing.half))
                     .child(title_line(theme, row))
-                    .child(snippet_line(theme, row, locale, cx, on_action)),
+                    .child(snippet_line(theme, row, hover, locale, cx, on_action)),
             ),
     )
     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
@@ -811,7 +859,11 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
         div()
             .absolute()
             .left(px(TEXT_X / 2.0 + 4.0))
-            .top(px(ROW_H / 2.0 + 4.0))
+            // Centre at the avatar centre +15/+15, r 11,
+            // the egui disc: the seat is the 49 pt avatar
+            // centred in the row, so the disc top sits at
+            // 49/2 + 15 - 11 inside the seat.
+            .top(px(theme.layout.avatar_list / 2.0 + 4.0))
             .size(px(22.0))
             .rounded_full()
             .border_1()
@@ -864,6 +916,7 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
 fn snippet_line<T: 'static>(
     theme: Theme,
     row: &RowData,
+    surface: Color,
     locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
@@ -898,18 +951,41 @@ fn snippet_line<T: 'static>(
         // click event carries the point, and the shell
         // opens the menu instead of the row.
         let id = row.id;
+        // The chevron's painted bounds, captured at
+        // prepaint: the menu anchors at the chevron
+        // rect's left-bottom exactly, wherever inside
+        // the 28 pt seat the click lands, the egui rule.
+        let chevron_anchor: Rc<Cell<(f32, f32)>> = Rc::new(Cell::new((0.0, 0.0)));
+        let captured = chevron_anchor.clone();
         line = line.child(
             a11y::button(i18n::t("conversation.more_options", locale))
                 .apply(
                     div()
                         .id(("chat-list-row-menu", id.0 as usize))
+                        .relative()
                         .size(px(28.0))
                         .flex_none()
                         .rounded(px(theme.radius.micro))
+                        .bg(surface.gpui())
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .child(
+                            canvas(
+                                move |bounds, _window, _cx| {
+                                    captured.set((
+                                        f32::from(bounds.origin.x),
+                                        f32::from(bounds.origin.y + bounds.size.height),
+                                    ));
+                                },
+                                |_bounds, _state, _window, _cx| {},
+                            )
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full(),
+                        )
                         .child(icons::element_resting(
                             Icon::ChevronDown,
                             icons::SIZE_MENU,
@@ -917,9 +993,14 @@ fn snippet_line<T: 'static>(
                         )),
                 )
                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _window, cx| {
-                    let position = event.position();
-                    let (x, y) = (f32::from(position.x), f32::from(position.y));
-                    on_action(this, ChatListAction::RowMenu(id, x - 14.0, y + 14.0), cx);
+                    let (x, y) = chevron_anchor.get();
+                    let (x, y) = if x > 0.0 || y > 0.0 {
+                        (x, y)
+                    } else {
+                        let position = event.position();
+                        (f32::from(position.x) - 14.0, f32::from(position.y) + 14.0)
+                    };
+                    on_action(this, ChatListAction::RowMenu(id, x, y), cx);
                     cx.stop_propagation();
                 })),
         );
