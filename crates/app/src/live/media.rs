@@ -917,8 +917,7 @@ impl crate::state::App {
         } else {
             return;
         };
-        let info =
-            video::VideoInfo { width: 0, height: 0, duration_secs: f64::from(seconds) };
+        let info = video::VideoInfo { width: 0, height: 0, duration_secs: f64::from(seconds) };
         let mut player = video::VideoPlayer::start(msg_id, source, info);
         // A GIF plays on sight and loops (the viewer's pump
         // restarts it at the end): it is not a video the user

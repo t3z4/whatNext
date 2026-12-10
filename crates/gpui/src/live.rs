@@ -211,7 +211,7 @@ use crate::model::{
     ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
     Label, MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy,
     Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
-    StatusUpdate, StatusViewer, StatusVideoSource, MAX_PINNED_CHATS,
+    StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -4112,8 +4112,7 @@ impl LiveBackend {
         // copy) and a failed fetch's standing, so the
         // viewer never loses pixels it already holds.
         let kept_bytes = previous.and_then(|entry| entry.status.media_bytes.clone());
-        let kept_video_source =
-            previous.and_then(|entry| entry.status.video_source.clone());
+        let kept_video_source = previous.and_then(|entry| entry.status.video_source.clone());
         let kept_fetch = previous.map(|entry| entry.status.media_fetch);
         // Viewers and the per-actor reaction map are
         // session facts no redelivery carries: they stand
@@ -4150,7 +4149,8 @@ impl LiveBackend {
         }
         .filter(|bytes| !bytes.is_empty())
         .map(|bytes| -> PhotoBytes { std::sync::Arc::from(bytes) });
-        let media_fetch = if kept_bytes.is_some() || kept_video_source.is_some()
+        let media_fetch = if kept_bytes.is_some()
+            || kept_video_source.is_some()
             || matches!(
                 kind,
                 StatusKind::Text { .. } | StatusKind::Voice { .. } | StatusKind::Other(_)

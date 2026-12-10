@@ -356,11 +356,17 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.viewer_menu", "More options"),
     ("updates.voice", "Voice message"),
     ("video.audio_codec_type", "MPEG-4 audio (type {type})"),
-    ("video.audio_codec_unsupported", "This video uses {codec} audio, which whatNext cannot play yet."),
+    (
+        "video.audio_codec_unsupported",
+        "This video uses {codec} audio, which whatNext cannot play yet.",
+    ),
     ("video.audio_decode_failed", "This video's audio track could not be decoded."),
     ("video.audio_read_failed", "This video's audio track could not be read."),
     ("video.audio_too_long", "This video's audio track is too long to play."),
-    ("video.codec_unsupported", "This video uses the {name} codec, which whatNext cannot play yet."),
+    (
+        "video.codec_unsupported",
+        "This video uses the {name} codec, which whatNext cannot play yet.",
+    ),
     ("video.decode_failed", "That video could not be decoded."),
     ("video.decoder_start_failed", "The video decoder could not start on this device."),
     ("video.file_read_failed", "That video's downloaded file could not be read."),
@@ -4481,13 +4487,8 @@ fn viewer_stage<T: 'static>(
                 duration_secs: playback.duration_secs,
                 muted: playback.muted,
             };
-            let mut foot = div()
-                .absolute()
-                .left(px(0.0))
-                .right(px(0.0))
-                .bottom(px(0.0))
-                .flex()
-                .flex_col();
+            let mut foot =
+                div().absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0)).flex().flex_col();
             if let Some(note) = &playback.audio_note {
                 foot = foot.child(crate::video_stage::render_audio_note(theme, note));
             }

@@ -7377,9 +7377,9 @@ impl Shell {
                             failed: stage
                                 .failed()
                                 .map(|error| video_stage::video_error_text(error, self.locale)),
-                            audio_note: stage.audio_note().map(|error| {
-                                video_stage::video_error_text(error, self.locale)
-                            }),
+                            audio_note: stage
+                                .audio_note()
+                                .map(|error| video_stage::video_error_text(error, self.locale)),
                         }
                     }),
             },
@@ -7613,7 +7613,11 @@ impl Shell {
             let run = if viewer.mine {
                 status::status_run(&data.mine, None, self.snapshot_now_unix())
             } else {
-                status::status_run(&data.feed, viewer.author_id.as_deref(), self.snapshot_now_unix())
+                status::status_run(
+                    &data.feed,
+                    viewer.author_id.as_deref(),
+                    self.snapshot_now_unix(),
+                )
             };
             run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
                 let seconds = match &item.kind {
@@ -7668,13 +7672,10 @@ impl Shell {
                         shell.status_video_timer = None;
                         return false;
                     }
-                    let paused = shell
-                        .status_state
-                        .viewer
-                        .as_ref()
-                        .is_some_and(|viewer| viewer.paused())
-                        || shell.status_state.delete_confirm.is_some()
-                        || shell.media_overlay == Some(MediaOverlay::Forward);
+                    let paused =
+                        shell.status_state.viewer.as_ref().is_some_and(|viewer| viewer.paused())
+                            || shell.status_state.delete_confirm.is_some()
+                            || shell.media_overlay == Some(MediaOverlay::Forward);
                     if let Some(stage) = &mut shell.status_video {
                         stage.sync_viewer_paused(paused);
                         let changed = stage.pump();

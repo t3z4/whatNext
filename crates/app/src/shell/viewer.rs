@@ -28,11 +28,9 @@ fn video_error_text(error: &video::VideoError) -> String {
         VideoError::AudioCodecUnsupported { codec } => {
             let codec = match codec {
                 AudioCodecName::Named(name) => name.clone(),
-                AudioCodecName::Mpeg4AudioType(kind) => crate::i18n::tf(
-                    "video.audio_codec_type",
-                    "type",
-                    &format!("0x{kind:02X}"),
-                ),
+                AudioCodecName::Mpeg4AudioType(kind) => {
+                    crate::i18n::tf("video.audio_codec_type", "type", &format!("0x{kind:02X}"))
+                }
             };
             crate::i18n::tf("video.audio_codec_unsupported", "codec", &codec)
         }

@@ -360,8 +360,6 @@ dependencies = [
  "spellbook",
  "stickers",
  "store",
- "symphonia-codec-aac",
- "symphonia-core",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tracing",
@@ -373,6 +371,7 @@ dependencies = [
  "ui-kit",
  "unicode-segmentation",
  "ureq",
+ "video",
  "winreg 0.55.0",
  "winresource",
  "zbus 4.4.0",
@@ -3940,6 +3939,7 @@ dependencies = [
  "tz-rs",
  "tzdb",
  "ureq",
+ "video",
  "winreg 0.55.0",
  "zbus 4.4.0",
 ]
@@ -10568,6 +10568,17 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "video"
+version = "0.2.0"
+dependencies = [
+ "cpal",
+ "openh264",
+ "symphonia-codec-aac",
+ "symphonia-core",
+ "tracing",
+]
 
 [[package]]
 name = "vswhom"
