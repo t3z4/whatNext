@@ -65,8 +65,8 @@
 //! drawer-push desktop composition, the composer with its emoji
 //! picker and attach menu standing over the conversation, a
 //! primitives sheet, the account switcher, the update dialog
-//! in its up-to-date state, and the generic location slicing
-//! the shell still routes to). The video transport seek pair
+//! in its up-to-date state, and the deep location picker over
+//! its empty state). The video transport seek pair
 //! stands unshot: the demo model carries no video item, and
 //! inventing one would paint fixture data as if it were real.
 //! The test platform window has a fixed scale factor
@@ -1067,7 +1067,6 @@ mod driver {
     };
     use crate::shell;
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
-    use crate::surfaces;
     use crate::theme::{Scheme, Theme};
 
     /// Every surface the driver composes from public module
@@ -2225,12 +2224,25 @@ mod driver {
                 ShotKind::Primitives => self.primitives_element(cx),
                 ShotKind::AccountSwitcher => self.account_switcher_element(cx),
                 ShotKind::UpdateDialog => self.update_dialog_element(cx),
-                // The generic slicing the shell still routes
-                // location to; shooting it names that honestly
-                // instead of dressing it as a deep page.
+                // The deep location picker over its empty
+                // state: no pin, no places, no tile image, so
+                // the shot paints the search field, the map
+                // ground with its pin seat and the disabled
+                // send row exactly as an unloaded picker
+                // stands. The generic location slicing this
+                // shot used to paint is a stand-in no door
+                // should route to (see
+                // `surfaces::Surface::deep_route`).
                 ShotKind::Location => {
-                    surfaces::render(surfaces::Surface::Location, theme.scheme == Scheme::Dark)
-                        .into_any_element()
+                    let location_state = media::LocationState::default();
+                    let props = media::LocationProps {
+                        theme,
+                        state: &location_state,
+                        places: &[],
+                        map: None,
+                        width: 440.0,
+                    };
+                    media::render_location(&props, cx, ignore_media)
                 }
             };
             div()
