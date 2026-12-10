@@ -39,15 +39,19 @@
 //! No invented data: names, phone, blocked and locked rows,
 //! storage figures and the version string arrive from the
 //! caller, and an unloaded value renders the native empty or
-//! pending line instead of a fabricated one. Glyphs stand in
-//! for the WDS SVG icons until the asset pipeline lands, the
-//! same stand-in `surfaces` uses. Light and dark paint through
+//! pending line instead of a fabricated one. Row icons paint
+//! through the vector [`crate::icons`] facade (WDS and
+//! Material paths, never font glyphs); the one exception is
+//! the font-size row, whose native mark is a letter and whose
+//! Material counterpart is not in the bundled subset, so it
+//! keeps its letter. Light and dark paint through
 //! the one [`Theme`] token set; the custom-theme accent values
 //! port `AccentChoice::rgb` from core, green resolving to the
 //! scheme's own native accent untouched.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
 
+use crate::icons::{self, Icon};
 use crate::model::Privacy;
 use crate::primitives::{slider, SliderState};
 use crate::theme::{Color, Theme};
@@ -220,6 +224,19 @@ impl AudienceKind {
             Self::Status => "Status",
             Self::Groups => "Groups",
             Self::Calls => "Calls",
+        }
+    }
+
+    /// Row icon in the privacy list, the native mark for
+    /// each audience.
+    const fn icon(self) -> Icon {
+        match self {
+            Self::LastSeen => Icon::Schedule,
+            Self::ProfilePhoto => Icon::Person,
+            Self::About => Icon::Info,
+            Self::Status => Icon::Status,
+            Self::Groups => Icon::Group,
+            Self::Calls => Icon::Phone,
         }
     }
 
@@ -1692,11 +1709,13 @@ fn header<T: 'static>(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(theme.colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.heading))
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                    .child("\u{2190}")
+                    .child(icons::element_resting(
+                        Icon::ArrowBack,
+                        icons::SIZE_MENU,
+                        theme.colors.text_primary,
+                    ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::Back, cx);
                     })),
@@ -1713,7 +1732,7 @@ fn header<T: 'static>(
 /// One root menu entry before search filtering.
 struct RootEntry {
     page: SettingsPage,
-    glyph: &'static str,
+    icon: Icon,
     title: &'static str,
     subtitle: &'static str,
 }
@@ -1722,43 +1741,43 @@ struct RootEntry {
 const ROOT_WHATSAPP: &[RootEntry] = &[
     RootEntry {
         page: SettingsPage::Account,
-        glyph: "\u{26bf}",
+        icon: Icon::Key,
         title: "Account",
         subtitle: "Security notifications, account info",
     },
     RootEntry {
         page: SettingsPage::Privacy,
-        glyph: "\u{25c9}",
+        icon: Icon::Lock,
         title: "Privacy",
         subtitle: "Blocked contacts, disappearing messages",
     },
     RootEntry {
         page: SettingsPage::Chats,
-        glyph: "\u{25a4}",
+        icon: Icon::ChatLines,
         title: "Chats",
         subtitle: "Theme, wallpaper, chat settings",
     },
     RootEntry {
         page: SettingsPage::Notifications,
-        glyph: "\u{266a}",
+        icon: Icon::Bell,
         title: "Notifications",
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
         page: SettingsPage::Storage,
-        glyph: "\u{25a6}",
+        icon: Icon::Database,
         title: "Storage and data",
         subtitle: "Network usage, auto-download",
     },
     RootEntry {
         page: SettingsPage::Shortcuts,
-        glyph: "\u{2318}",
+        icon: Icon::Keyboard,
         title: "Keyboard shortcuts",
         subtitle: "Quick actions",
     },
     RootEntry {
         page: SettingsPage::Help,
-        glyph: "?",
+        icon: Icon::Help,
         title: "Help and feedback",
         subtitle: "Help Center, contact us, Privacy Policy",
     },
@@ -1769,19 +1788,19 @@ const ROOT_WHATSAPP: &[RootEntry] = &[
 const ROOT_WHATNEXT: &[RootEntry] = &[
     RootEntry {
         page: SettingsPage::Advanced,
-        glyph: "\u{2699}",
+        icon: Icon::Settings,
         title: "Advanced",
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
         page: SettingsPage::CustomTheme,
-        glyph: "\u{25d0}",
+        icon: Icon::Contrast,
         title: "Custom theme",
         subtitle: "Accent, gradient, radius",
     },
     RootEntry {
         page: SettingsPage::AppLockSetup,
-        glyph: "\u{26bf}",
+        icon: Icon::Lock,
         title: "App lock",
         subtitle: "Require a code to open whatNext",
     },
@@ -1845,12 +1864,11 @@ fn search_field<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .bg(theme.colors.bg_search.gpui())
-            .child(
-                div()
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .child("\u{2315}"),
-            )
+            .child(icons::element_resting(
+                Icon::Search,
+                icons::SIZE_MENU,
+                theme.colors.text_secondary,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -1876,9 +1894,12 @@ fn search_field<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.colors.text_secondary.gpui())
                         .cursor_pointer()
-                        .child("\u{00d7}")
+                        .child(icons::element_resting(
+                            Icon::X,
+                            icons::SIZE_ROW,
+                            theme.colors.text_secondary,
+                        ))
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, SettingsAction::ClearSearch, cx);
                         })),
@@ -1958,7 +1979,7 @@ fn root_row<T: 'static>(
         .rounded(px(theme.radius.small))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icon_glyph(theme, entry.glyph))
+        .child(icon_seat(theme, entry.icon.into()))
         .child(text_block(theme, entry.title.to_string(), entry.subtitle.to_string()))
         .when(page == SettingsPage::Help && props.update_available, |row| {
             row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui()))
@@ -2017,7 +2038,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-name",
-            "\u{25c9}",
+            Icon::Person,
             "Name",
             name,
             SettingsAction::EditProfile,
@@ -2027,7 +2048,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-about",
-            "\u{2139}",
+            Icon::Info,
             "About",
             about,
             SettingsAction::EditAbout,
@@ -2037,7 +2058,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-phone",
-            "\u{260e}",
+            Icon::Phone,
             "Phone number",
             phone,
             SettingsAction::ChangeNumber,
@@ -2057,7 +2078,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-two-step",
-            "\u{26bf}",
+            Icon::Key,
             "Two-step verification",
             if state.two_step_enabled { "On" } else { "Off" }.to_string(),
             SettingsAction::TwoStepVerification,
@@ -2068,7 +2089,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-change-number",
-            "\u{21c4}",
+            Icon::SwapHoriz,
             "Change number",
             "Move your account to a new phone number".to_string(),
             SettingsAction::ChangeNumber,
@@ -2078,7 +2099,7 @@ fn account_body<T: 'static>(
         nav_row(
             props,
             "settings-account-request-info",
-            "\u{25a4}",
+            Icon::Document,
             "Request account info",
             "Create a report of your account information".to_string(),
             SettingsAction::RequestAccountInfo,
@@ -2114,7 +2135,7 @@ fn privacy_body<T: 'static>(
             nav_row(
                 props,
                 id,
-                "\u{25c9}",
+                kind.icon(),
                 kind.title(),
                 value,
                 SettingsAction::OpenPage(SettingsPage::PrivacyAudience(kind)),
@@ -2172,7 +2193,7 @@ fn privacy_body<T: 'static>(
         nav_row(
             props,
             "settings-privacy-default-timer",
-            "\u{25f7}",
+            Icon::Timer,
             "Default message timer",
             state.default_timer.label().to_string(),
             SettingsAction::OpenPage(SettingsPage::DefaultTimer),
@@ -2195,7 +2216,7 @@ fn privacy_body<T: 'static>(
         nav_row(
             props,
             "settings-privacy-blocked",
-            "\u{2298}",
+            Icon::Block,
             "Blocked contacts",
             blocked_value,
             SettingsAction::OpenPage(SettingsPage::BlockedContacts),
@@ -2205,7 +2226,7 @@ fn privacy_body<T: 'static>(
         nav_row(
             props,
             "settings-privacy-locked",
-            "\u{26bf}",
+            Icon::Lock,
             "Locked chats",
             locked_value,
             SettingsAction::OpenPage(SettingsPage::LockedChats),
@@ -2314,7 +2335,7 @@ fn blocked_body<T: 'static>(
     let mut children: Vec<AnyElement> = vec![nav_row(
         props,
         "settings-blocked-add",
-        "\u{ff0b}",
+        Icon::Plus,
         "Block a contact",
         String::new(),
         SettingsAction::BlockContact,
@@ -2424,7 +2445,7 @@ fn chats_body<T: 'static>(
         nav_row(
             props,
             "settings-chats-theme",
-            "\u{25d0}",
+            Icon::Contrast,
             "Theme",
             state.theme_choice.label().to_string(),
             SettingsAction::OpenPage(SettingsPage::ThemePicker),
@@ -2434,7 +2455,7 @@ fn chats_body<T: 'static>(
         nav_row(
             props,
             "settings-chats-wallpaper",
-            "\u{25a3}",
+            Icon::Image,
             "Chat wallpaper",
             state.wallpaper.label().to_string(),
             SettingsAction::OpenPage(SettingsPage::Wallpaper),
@@ -2501,7 +2522,7 @@ fn chats_body<T: 'static>(
         nav_row(
             props,
             "settings-chats-backup",
-            "\u{21bb}",
+            Icon::Update,
             "Chat backup",
             state.backup_frequency.label().to_string(),
             SettingsAction::OpenPage(SettingsPage::Backup),
@@ -2511,7 +2532,7 @@ fn chats_body<T: 'static>(
         nav_row(
             props,
             "settings-chats-history",
-            "\u{25a4}",
+            Icon::Archive,
             "Chat history",
             "Archive, export or delete chats".to_string(),
             SettingsAction::OpenPage(SettingsPage::ChatHistory),
@@ -2562,9 +2583,11 @@ fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) ->
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(colors.on_accent.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .child("\u{27a4}"),
+                    .child(icons::element_resting(
+                        Icon::Send,
+                        icons::SIZE_MENU,
+                        colors.on_accent,
+                    )),
             ),
         )
 }
@@ -2596,7 +2619,7 @@ fn theme_body<T: 'static>(
     children.push(nav_row(
         props,
         "settings-theme-wallpaper",
-        "\u{25a3}",
+        Icon::Image,
         "Chat wallpaper",
         props.state.wallpaper.label().to_string(),
         SettingsAction::OpenPage(SettingsPage::Wallpaper),
@@ -2654,7 +2677,13 @@ fn wallpaper_body<T: 'static>(
                         .text_color(theme.colors.accent.gpui())
                         .text_size(px(theme.type_scale.heading))
                         .cursor_pointer()
-                        .when(selected, |tile| tile.child("\u{2713}"))
+                        .when(selected, |tile| {
+                            tile.child(icons::element_resting(
+                                Icon::Check,
+                                icons::SIZE_MENU,
+                                theme.colors.accent,
+                            ))
+                        })
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, SettingsAction::SetWallpaper(choice), cx);
                         })),
@@ -2689,7 +2718,7 @@ fn wallpaper_body<T: 'static>(
     children.push(nav_row(
         props,
         "settings-wallpaper-photo",
-        "\u{25a3}",
+        Icon::AddPhoto,
         "Choose a photo",
         "Set a photo as the wallpaper for chats".to_string(),
         SettingsAction::PickWallpaperPhoto,
@@ -2749,7 +2778,7 @@ fn backup_body<T: 'static>(
         nav_row(
             props,
             "settings-backup-now",
-            "\u{21bb}",
+            Icon::Update,
             "Back up now",
             last,
             SettingsAction::BackUpNow,
@@ -2813,7 +2842,7 @@ fn history_body<T: 'static>(
         nav_row(
             props,
             "settings-history-archive-all",
-            "\u{25a4}",
+            Icon::Archive,
             "Archive all chats",
             String::new(),
             SettingsAction::ArchiveAllChats,
@@ -2823,7 +2852,7 @@ fn history_body<T: 'static>(
         nav_row(
             props,
             "settings-history-export",
-            "\u{21e9}",
+            Icon::Share,
             "Export chat",
             "Send a copy of a chat history".to_string(),
             SettingsAction::ExportChat,
@@ -2939,7 +2968,7 @@ fn notifications_body<T: 'static>(
         nav_row(
             props,
             "settings-notifications-test",
-            "\u{266a}",
+            Icon::Bell,
             "Send a test notification",
             String::new(),
             SettingsAction::SendTestNotification,
@@ -3011,7 +3040,7 @@ fn storage_body<T: 'static>(
             children.push(nav_row(
                 props,
                 "settings-storage-manage",
-                "\u{25a6}",
+                Icon::Database,
                 "Manage storage",
                 "Review and delete large items".to_string(),
                 SettingsAction::ManageStorage,
@@ -3140,7 +3169,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-about",
-            "\u{2139}",
+            Icon::Info,
             "About",
             version,
             SettingsAction::CheckForUpdates,
@@ -3150,7 +3179,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-updates",
-            "\u{21bb}",
+            Icon::Update,
             "Check for updates",
             if props.update_available {
                 "A new version is available.".to_string()
@@ -3164,7 +3193,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-releases",
-            "\u{25a4}",
+            Icon::Document,
             "Releases",
             String::new(),
             SettingsAction::OpenReleases,
@@ -3174,7 +3203,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-report",
-            "\u{2691}",
+            Icon::BugReport,
             "Report a bug",
             String::new(),
             SettingsAction::ReportBug,
@@ -3201,7 +3230,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-contact",
-            "\u{2709}",
+            Icon::Mail,
             "Contact us",
             String::new(),
             SettingsAction::ContactUs,
@@ -3211,7 +3240,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-privacy-policy",
-            "\u{25a4}",
+            Icon::Shield,
             "Privacy Policy",
             String::new(),
             SettingsAction::OpenPrivacyPolicy,
@@ -3221,7 +3250,7 @@ fn help_body<T: 'static>(
         nav_row(
             props,
             "settings-help-terms",
-            "\u{25a4}",
+            Icon::Document,
             "Terms and privacy policy",
             String::new(),
             SettingsAction::OpenTerms,
@@ -3341,7 +3370,7 @@ fn advanced_body<T: 'static>(
         nav_row(
             props,
             "settings-advanced-custom-theme",
-            "\u{25d0}",
+            Icon::Contrast,
             "Custom theme",
             "Accent, gradient, radius".to_string(),
             SettingsAction::OpenPage(SettingsPage::CustomTheme),
@@ -3352,7 +3381,7 @@ fn advanced_body<T: 'static>(
         nav_row(
             props,
             "settings-advanced-app-lock",
-            "\u{26bf}",
+            Icon::Lock,
             "App lock",
             if state.app_lock_enabled { "On" } else { "Off" }.to_string(),
             SettingsAction::OpenPage(SettingsPage::AppLockSetup),
@@ -3421,7 +3450,13 @@ fn custom_theme_body<T: 'static>(
                         .justify_center()
                         .text_color(theme.colors.on_accent.gpui())
                         .cursor_pointer()
-                        .when(selected, |disc| disc.child("\u{2713}"))
+                        .when(selected, |disc| {
+                            disc.child(icons::element_resting(
+                                Icon::Check,
+                                icons::SIZE_ROW,
+                                theme.colors.on_accent,
+                            ))
+                        })
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, SettingsAction::SetAccent(choice), cx);
                         })),
@@ -3510,7 +3545,7 @@ fn custom_theme_body<T: 'static>(
     // SliderState::set_fraction once the shell reports track
     // bounds; the step controls and keyboard steps report
     // RadiusStep, so the value is reachable either way.
-    let step_button = |id: &'static str, glyph: &'static str, steps: i32| {
+    let step_button = |id: &'static str, icon: Icon, steps: i32| {
         div()
             .id(id)
             .size(px(theme.layout.hit_target_min))
@@ -3519,10 +3554,12 @@ fn custom_theme_body<T: 'static>(
             .flex()
             .items_center()
             .justify_center()
-            .text_color(theme.colors.text_primary.gpui())
-            .text_size(px(theme.type_scale.body))
             .cursor_pointer()
-            .child(glyph)
+            .child(icons::element_resting(
+                icon,
+                icons::SIZE_MENU,
+                theme.colors.text_primary,
+            ))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, SettingsAction::RadiusStep(steps), cx);
             }))
@@ -3553,9 +3590,9 @@ fn custom_theme_body<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s2))
-                    .child(step_button("settings-radius-down", "\u{2212}", -1))
+                    .child(step_button("settings-radius-down", Icon::Minus, -1))
                     .child(slider(theme, &state.radius_slider, WIDTH - 112.0))
-                    .child(step_button("settings-radius-up", "\u{ff0b}", 1)),
+                    .child(step_button("settings-radius-up", Icon::Plus, 1)),
             )
             .into_any_element(),
     );
@@ -3563,7 +3600,7 @@ fn custom_theme_body<T: 'static>(
     children.push(nav_row(
         props,
         "settings-custom-reset",
-        "\u{21bb}",
+        Icon::Update,
         "Reset to native",
         "Exact WhatsApp native colors and corners".to_string(),
         SettingsAction::ResetCustomTheme,
@@ -3605,7 +3642,7 @@ fn app_lock_body<T: 'static>(
             children.push(nav_row(
                 props,
                 "settings-app-lock-now",
-                "\u{26bf}",
+                Icon::Lock,
                 "Lock whatNext",
                 "Show the lock screen now".to_string(),
                 SettingsAction::LockNow,
@@ -3615,7 +3652,7 @@ fn app_lock_body<T: 'static>(
             children.push(nav_row(
                 props,
                 "settings-app-lock-change",
-                "\u{270e}",
+                Icon::Edit,
                 "Change lock code",
                 String::new(),
                 SettingsAction::ChangeAppLockCode,
@@ -3674,9 +3711,11 @@ fn app_lock_body<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.large_title))
-                .child("\u{26bf}"),
+                .child(icons::element_resting(
+                    Icon::Lock,
+                    icons::SIZE_DISPLAY,
+                    theme.colors.accent,
+                )),
         )
         .child(div().text_size(px(theme.type_scale.dialog_title)).child(stage.title()))
         .child(
@@ -3738,7 +3777,7 @@ fn app_lock_body<T: 'static>(
     children.push(nav_row(
         props,
         "settings-app-lock-password-toggle",
-        "\u{25a4}",
+        Icon::Keyboard,
         if state.pin_use_password { "Use PIN instead" } else { "Use password instead" },
         String::new(),
         SettingsAction::TogglePinPassword,
@@ -3748,7 +3787,7 @@ fn app_lock_body<T: 'static>(
     children.push(nav_row(
         props,
         "settings-app-lock-cancel",
-        "\u{00d7}",
+        Icon::X,
         "Cancel",
         String::new(),
         SettingsAction::CancelAppLockSetup,
@@ -3786,11 +3825,13 @@ fn keypad<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.heading))
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                        .child("\u{232b}")
+                        .child(icons::element_resting(
+                            Icon::Backspace,
+                            icons::SIZE_MENU,
+                            theme.colors.text_primary,
+                        ))
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, SettingsAction::PinDelete, cx);
                         }))
@@ -3864,7 +3905,28 @@ enum Trailing {
     None,
 }
 
-/// One settings row: optional icon glyph, title and subtitle
+/// What marks a row's icon seat: a vector icon from the
+/// facade, or the one letter mark the subset cannot paint
+/// (font size, module note).
+#[derive(Clone, Copy)]
+enum RowMark {
+    Vector(Icon),
+    Letter(&'static str),
+}
+
+impl From<Icon> for RowMark {
+    fn from(icon: Icon) -> Self {
+        Self::Vector(icon)
+    }
+}
+
+impl From<&'static str> for RowMark {
+    fn from(letter: &'static str) -> Self {
+        Self::Letter(letter)
+    }
+}
+
+/// One settings row: optional icon, title and subtitle
 /// stacked, trailing control, whole row the click target with
 /// the native hover wash. Flat on the page, no card fill, the
 /// reference presentation the egui shell settled.
@@ -3872,7 +3934,7 @@ enum Trailing {
 fn row<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id: RowId,
-    glyph: Option<&'static str>,
+    mark: Option<RowMark>,
     title: String,
     subtitle: String,
     trailing: Trailing,
@@ -3892,8 +3954,8 @@ fn row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()));
-    if let Some(glyph) = glyph {
-        el = el.child(icon_glyph(theme, glyph));
+    if let Some(mark) = mark {
+        el = el.child(icon_seat(theme, mark));
     }
     el = el.child(
         div()
@@ -3946,7 +4008,7 @@ fn row<T: 'static>(
 fn nav_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id: &'static str,
-    glyph: &'static str,
+    mark: impl Into<RowMark>,
     title: &'static str,
     value: String,
     action: SettingsAction,
@@ -3956,7 +4018,7 @@ fn nav_row<T: 'static>(
     row(
         props,
         id.into(),
-        Some(glyph),
+        Some(mark.into()),
         title.to_string(),
         value,
         Trailing::Chevron,
@@ -4261,16 +4323,21 @@ fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
         })
 }
 
-/// Icon glyph on the shared axis, secondary ink. Stands in
-/// for the WDS SVG until the asset pipeline lands.
-fn icon_glyph(theme: Theme, glyph: &'static str) -> Div {
-    div()
-        .w(px(24.0))
-        .flex()
-        .justify_center()
-        .text_color(theme.colors.text_secondary.gpui())
-        .text_size(px(theme.type_scale.body))
-        .child(glyph)
+/// Icon seat on the shared axis, secondary ink: the vector
+/// icon at menu size, or the letter mark at body size.
+fn icon_seat(theme: Theme, mark: RowMark) -> Div {
+    let seat = div().w(px(24.0)).flex_none().flex().justify_center();
+    match mark {
+        RowMark::Vector(icon) => seat.child(icons::element_resting(
+            icon,
+            icons::SIZE_MENU,
+            theme.colors.text_secondary,
+        )),
+        RowMark::Letter(letter) => seat
+            .text_color(theme.colors.text_secondary.gpui())
+            .text_size(px(theme.type_scale.body))
+            .child(letter),
+    }
 }
 
 /// Initial avatar disc on the search rung.
@@ -4288,10 +4355,11 @@ fn avatar_disc(theme: Theme, initial: &str, size: f32) -> Div {
 }
 
 fn chevron(theme: Theme) -> Div {
-    div()
-        .text_color(theme.colors.text_faint.gpui())
-        .text_size(px(theme.type_scale.heading))
-        .child("\u{203a}")
+    div().child(icons::element_resting(
+        Icon::ChevronRight,
+        icons::SIZE_MENU,
+        theme.colors.text_faint,
+    ))
 }
 
 /// The native switch: accent track when on, search-rung
