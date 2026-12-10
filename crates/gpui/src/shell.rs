@@ -1664,6 +1664,22 @@ impl Shell {
             .map(|message| message.body.clone())
     }
 
+    /// A retry gesture against the standing lists: ask
+    /// the backend for fresh channel, community and
+    /// profile data and repaint from whatever lands. The
+    /// demo backend answers from its standing data.
+    fn refresh_lists(&mut self, cx: &mut Context<Self>) {
+        match self.backend.request_lists() {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => {
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+    }
+
     fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
         self.toast(ToastKind::Info, format!("{what} is not available in this build yet"), None, cx);
     }
@@ -2624,7 +2640,7 @@ impl Shell {
                 self.sync_status_shown();
                 cx.notify();
             }
-            StatusAction::RetryFeed => self.unavailable("Status refresh", cx),
+            StatusAction::RetryFeed => self.refresh_lists(cx),
             StatusAction::ReactHeart { id, active, .. } => {
                 if let Ok(raw) = id.parse::<u32>() {
                     let next = if active { None } else { Some('\u{2764}') };
@@ -2940,13 +2956,40 @@ impl Shell {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
             }
-            ChannelsAction::RetryFollowed
-            | ChannelsAction::RetryDirectory
-            | ChannelsAction::LoadMoreDirectory
-            | ChannelsAction::RetryPosts
-            | ChannelsAction::LoadOlderPosts
-            | ChannelsAction::RetryInfo
-            | ChannelsAction::RetryFollowers => self.unavailable("Channel refresh", cx),
+            ChannelsAction::RetryFollowed | ChannelsAction::RetryDirectory => {
+                self.refresh_lists(cx)
+            }
+            ChannelsAction::RetryPosts | ChannelsAction::LoadOlderPosts => {
+                match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
+                    Some(raw) => match self.backend.request_channel_history(ChannelId(raw)) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    },
+                    None => self.refresh_lists(cx),
+                }
+            }
+            ChannelsAction::RetryInfo | ChannelsAction::RetryFollowers => {
+                match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
+                    Some(raw) => match self.backend.request_channel_info(ChannelId(raw)) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    },
+                    None => self.refresh_lists(cx),
+                }
+            }
+            // No directory paging stands behind the port;
+            // the directory itself is an honest empty list.
+            ChannelsAction::LoadMoreDirectory => self.unavailable("Channel directory", cx),
             ChannelsAction::ShareChannel(_) => self.unavailable("Share channel", cx),
             ChannelsAction::PickCreatePhoto | ChannelsAction::ChangePicture => {
                 self.unavailable("Photo picker", cx)
@@ -3096,7 +3139,7 @@ impl Shell {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
                 self.toast(ToastKind::Info, "Invite link copied", None, cx);
             }
-            CommunitiesAction::RetryLoad => self.unavailable("Communities refresh", cx),
+            CommunitiesAction::RetryLoad => self.refresh_lists(cx),
             CommunitiesAction::OpenExamples => self.unavailable("Community examples", cx),
             CommunitiesAction::PickCreatePhoto => self.unavailable("Photo picker", cx),
             CommunitiesAction::LinkGroup(_) => self.unavailable("Link group", cx),
@@ -3126,9 +3169,10 @@ impl Shell {
                     contact
                 })
                 .collect(),
-            // No own number is known, so no Message
-            // yourself row is invented.
-            self_contact: None,
+            // The own identity when the backend knows it;
+            // no Message yourself row is invented without
+            // one.
+            self_contact: self.backend.self_contact(),
             is_business: false,
             countries: Vec::new(),
             broadcast_lists: Vec::new(),
@@ -3225,7 +3269,15 @@ impl Shell {
                 cx.notify();
             }
             NewChatAction::ResolveContact(_) => self.unavailable("Contact lookup", cx),
-            NewChatAction::OpenSelfChat => self.unavailable("Message yourself", cx),
+            NewChatAction::OpenSelfChat => match self.backend.open_self_chat() {
+                Ok(id) => {
+                    self.drain_backend_events();
+                    self.activate_chat(id, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
             NewChatAction::PickGroupPicture => self.unavailable("Photo picker", cx),
             NewChatAction::OpenBroadcast(_) => self.unavailable("Broadcast chat", cx),
             NewChatAction::EditBroadcast(_) => self.unavailable("Edit broadcast list", cx),
@@ -3234,7 +3286,18 @@ impl Shell {
             // No failure settle exists for labels; the
             // editor and its draft stay standing.
             NewChatAction::SaveLabel => self.unavailable("Save label", cx),
-            NewChatAction::Retry => self.unavailable("Contacts refresh", cx),
+            NewChatAction::Retry => {
+                let ids: Vec<ChatId> = self
+                    .view
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.kind == ChatKind::Direct)
+                    .map(|chat| chat.id)
+                    .collect();
+                let _ = self.backend.request_contact_details(&ids);
+                self.drain_backend_events();
+                cx.notify();
+            }
             _ => self.unavailable("New chat action", cx),
         }
     }
@@ -3438,7 +3501,7 @@ impl Shell {
                 cx.notify();
             }
             SearchAction::OpenDateFilter => self.unavailable("Date filter", cx),
-            SearchAction::Retry => self.unavailable("Search refresh", cx),
+            SearchAction::Retry => self.refresh_lists(cx),
             _ => self.unavailable("Search action", cx),
         }
     }
@@ -3734,8 +3797,38 @@ impl Shell {
                 self.gallery_state.clear_selection();
                 cx.notify();
             }
+            // Forwarding needs a destination picker the
+            // shell does not paint yet; deleting runs
+            // through the port's message delete, one wire
+            // command per selected item.
             MediaAction::ForwardSelection => self.unavailable("Forward media", cx),
-            MediaAction::DeleteSelection => self.unavailable("Delete media", cx),
+            MediaAction::DeleteSelection => {
+                let selected: Vec<MessageId> =
+                    self.gallery_state.selection.iter().map(|id| MessageId(id.0)).collect();
+                let mut deleted = 0usize;
+                for id in selected {
+                    if self.backend.delete_message(id).is_ok() {
+                        deleted += 1;
+                    }
+                }
+                self.gallery_state.clear_selection();
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Reset);
+                if deleted > 0 {
+                    self.toast(
+                        ToastKind::Info,
+                        if deleted == 1 {
+                            "Message deleted".to_owned()
+                        } else {
+                            format!("{deleted} messages deleted")
+                        },
+                        None,
+                        cx,
+                    );
+                } else {
+                    cx.notify();
+                }
+            }
             MediaAction::OpenItemMenu(id) => {
                 self.gallery_state.menu_for = Some(id);
                 cx.notify();
@@ -4028,7 +4121,15 @@ impl Shell {
             }
             media::ItemAction::Forward => self.unavailable("Forward media", cx),
             media::ItemAction::Download => self.unavailable("Download media", cx),
-            media::ItemAction::Delete => self.unavailable("Delete media", cx),
+            media::ItemAction::Delete => {
+                if self.backend.delete_message(MessageId(id.0)).is_ok() {
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
+                    self.toast(ToastKind::Info, "Message deleted", None, cx);
+                } else {
+                    cx.notify();
+                }
+            }
         }
     }
 

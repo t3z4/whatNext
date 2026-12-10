@@ -505,6 +505,36 @@ pub trait BackendPort {
         Ok(())
     }
 
+    /// Asks for one channel's newest history page, the
+    /// posts retry gesture. The demo data stands already,
+    /// so the default is a no-op; the live adapter sends
+    /// the wire `FetchChannelHistory` at the egui page
+    /// size.
+    fn request_channel_history(&mut self, _id: ChannelId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks for one channel's metadata and follower
+    /// sample, the info and followers retry gesture
+    /// (wire `FetchChannelInfo` live, no-op in demo).
+    fn request_channel_info(&mut self, _id: ChannelId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// The own identity for the Message yourself row,
+    /// `(name, phone)`, when the backend knows it. The
+    /// demo account has no number and invents none.
+    fn self_contact(&self) -> Option<(String, String)> {
+        None
+    }
+
+    /// Opens (creating the roster row when the session
+    /// has none yet) the chat with this account itself
+    /// and answers its id. The default refuses.
+    fn open_self_chat(&mut self) -> BackendResult<ChatId> {
+        Err(BackendError::Unsupported("message yourself"))
+    }
+
     /// One owned render snapshot assembled from the port reads:
     /// every chat (archived included), every cached message,
     /// statuses, channels, communities, calls and settings.

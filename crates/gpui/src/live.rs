@@ -2732,6 +2732,95 @@ impl BackendPort for LiveBackend {
         LiveBackend::request_lists(self)
     }
 
+    fn request_channel_history(&mut self, id: ChannelId) -> BackendResult<()> {
+        self.poll();
+        let jid = self
+            .ids()
+            .channel_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.channels.contains_key(jid))
+            .ok_or(BackendError::UnknownChannel(id))?;
+        let channel_name =
+            self.channels.get(&jid).map_or_else(String::new, |entry| entry.channel.name.clone());
+        self.send(WireCommand::FetchChannelHistory {
+            jid,
+            channel_name,
+            count: 30,
+            before: None,
+        })
+    }
+
+    fn request_channel_info(&mut self, id: ChannelId) -> BackendResult<()> {
+        self.poll();
+        let jid = self
+            .ids()
+            .channel_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.channels.contains_key(jid))
+            .ok_or(BackendError::UnknownChannel(id))?;
+        self.send(WireCommand::FetchChannelInfo { jid })
+    }
+
+    fn self_contact(&self) -> Option<(String, String)> {
+        let phone = self.own_jid.split('@').next().filter(|user| !user.is_empty())?;
+        if !self.own_jid.ends_with("@s.whatsapp.net") {
+            return None;
+        }
+        Some((self.settings.profile_name.clone(), phone.to_owned()))
+    }
+
+    fn open_self_chat(&mut self) -> BackendResult<ChatId> {
+        self.poll();
+        if self.own_jid.is_empty() {
+            return Err(BackendError::Unavailable(
+                "the own number is not known yet".to_owned(),
+            ));
+        }
+        let jid = self.own_jid.clone();
+        let id = self.ids().chat(&jid);
+        if !self.chats.contains_key(&jid) {
+            // The roster has no self row yet; file one
+            // under the own identity so the conversation
+            // can open and send. A later roster upsert
+            // replaces it whole.
+            let entry = ChatEntry {
+                chat: Chat {
+                    id,
+                    name: self.settings.profile_name.clone(),
+                    kind: ChatKind::Direct,
+                    subtitle: String::new(),
+                    about: None,
+                    avatar_seed: avatar_seed(&jid),
+                    photo: self.settings.own_photo.clone(),
+                    meta_ai: false,
+                    unread_count: 0,
+                    pinned: false,
+                    archived: false,
+                    muted: false,
+                    favorite: false,
+                    last_activity: 0,
+                },
+                preview: String::new(),
+                wire_kind: LiveChatKind::Dm,
+                parent_jid: None,
+                is_parent: false,
+                ephemeral_secs: 0,
+                presence: String::new(),
+                typing: false,
+                about_asked: false,
+                avatar_asked: false,
+                avatar_missing: false,
+                picture_id: None,
+            };
+            let snapshot = entry.chat.clone();
+            self.chats.insert(jid, entry);
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
+        }
+        Ok(id)
+    }
+
     /// The cache assembled on the wall clock, in the same
     /// local whole minutes the wire timestamps map to, so
     /// clock and day labels read the device's local time.
@@ -3513,6 +3602,60 @@ mod tests {
             link_preview: None,
         });
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
+    fn self_chat_opens_from_the_own_profile_and_channel_refresh_dispatches() {
+        let (mut live, cmd_rx) = manual();
+        assert_eq!(live.self_contact(), None);
+        assert!(live.open_self_chat().is_err(), "no own number, no invented self");
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan T".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        assert_eq!(
+            live.self_contact(),
+            Some(("Rifan T".to_owned(), "10000000000".to_owned()))
+        );
+        let id = live.open_self_chat().unwrap();
+        assert_eq!(live.chat(id).unwrap().name, "Rifan T");
+        // Opening again answers the same row.
+        assert_eq!(live.open_self_chat().unwrap(), id);
+
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        live.request_channel_history(channel_id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::FetchChannelHistory { jid, channel_name, count, before }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(channel_name, "City News");
+                assert_eq!(count, 30);
+                assert_eq!(before, None);
+            }
+            other => panic!("expected channel history fetch, got {other:?}"),
+        }
+        live.request_channel_info(channel_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
+        ));
     }
 
     #[test]
