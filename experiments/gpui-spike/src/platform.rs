@@ -1,0 +1,3113 @@
+//! Platform state for the GPUI rewrite: window sizing, drawer
+//! placement, keyboard shortcuts, tray, notifications, deep
+//! links, autostart, updates, crash and bug reports, and the
+//! connect (QR and passkey) flow.
+//!
+//! The module is pure state plus a thin facade. Every decision
+//! that can be made without an operating system lives here as
+//! a plain value or a state transition, ported from the egui
+//! shell's settled rules (`state/layout.rs`, `shortcuts.rs`,
+//! `tray/mod.rs`, `notify.rs`, `deep_link.rs`, `autostart.rs`,
+//! `update.rs`, `bug_center.rs`, `live/mod.rs`), so the GPUI
+//! shell and the egui shell cannot drift on behaviour while
+//! both exist. The shell entity owns one [`Platform`], feeds
+//! it events (resize, close request, tray pick, backend
+//! outcome), and renders from it; side effects stay with the
+//! caller, which acts on the decisions returned here.
+//!
+//! GPUI touchpoints are only the ones the official GPUI-CE
+//! documentation (docs.rs/gpui-ce) describes:
+//!
+//! * windows: [`WindowOptions`] with `window_bounds` and
+//!   `window_min_size`, [`WindowBounds::Windowed`] over
+//!   [`Bounds::new`], opened through `App::open_window`;
+//! * commands: unit actions declared with `actions!`, bound
+//!   with [`KeyBinding::new`] (keystroke, action, optional key
+//!   context predicate) and registered through
+//!   `App::bind_keys`; the shell element carries the matching
+//!   `key_context` and `on_action` handlers, and app-wide
+//!   commands may instead register through `App::on_action`;
+//! * notifications: [`SystemNotification`] with a stable
+//!   `tag`, `title`, `body`, and `actions`; posting the same
+//!   tag replaces the earlier notification where the platform
+//!   supports it. This module only builds the value; the
+//!   caller posts it through the app context.
+//!
+//! GPUI-CE has no system tray API in its documented surface,
+//! so the tray is modelled here as state plus a menu model,
+//! and a platform backend (StatusNotifierItem on Linux,
+//! `Shell_NotifyIcon` on Windows, `NSStatusItem` on macOS, as
+//! in the egui shell) renders it and reports picks back as
+//! [`TrayAction`] values. The same split holds for autostart
+//! registration, deep-link scheme registration, the update
+//! download, and the passkey ceremony: this module decides,
+//! a backend performs.
+//!
+//! Time is injected as plain numbers (milliseconds or unix
+//! seconds, named per type), never read from a clock, so
+//! every transition is deterministic under test.
+
+use std::path::Path;
+
+use gpui::{
+    actions, point, px, size, App, Bounds, KeyBinding, SystemNotification, WindowBounds,
+    WindowOptions,
+};
+
+// ---------------------------------------------------------------------------
+// Window sizing and layout mode
+// ---------------------------------------------------------------------------
+
+/// Navigation rail width, in points: the native client's
+/// measured width (80 screenshot px at 125 percent scaling).
+pub const RAIL_WIDTH: f32 = 64.0;
+/// The list panel's desktop width floor, in points: the
+/// native panel spans 550 screenshot px at 125 percent
+/// scaling, which is 440 points. Fixed, never draggable.
+pub const LIST_PANEL_WIDTH: f32 = 440.0;
+/// Past the floor the list panel grows at this share of the
+/// window width, matching the reference client's rule.
+pub const LIST_PANEL_SHARE: f32 = 0.30;
+/// The list panel's narrow floor in the yielding band.
+pub const LIST_PANEL_MIN_WIDTH: f32 = 300.0;
+/// The conversation column's desktop minimum width; also the
+/// drawer overlay threshold (see [`drawer_layout`]).
+pub const CHAT_MIN_WIDTH: f32 = 550.0;
+/// The conversation column's narrow floor, kept while the
+/// list panel yields.
+pub const CHAT_FLOOR_WIDTH: f32 = 440.0;
+/// Below this width (rail plus both narrow floors, 804) the
+/// shell goes single-pane instead of crushing both panes.
+pub const SINGLE_PANE_BREAKPOINT: f32 =
+    RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
+/// The phone-shape gate: height must clear width by this
+/// factor before a single-pane window counts as a true 9:16
+/// phone (16/9 is 1.7778; the 1.75 cutoff leaves rounding
+/// room, while 480x800 at 1.6667 stays wide and keeps the
+/// rail instead of taking the bottom bar).
+pub const PORTRAIT_MIN_ASPECT: f32 = 1.75;
+/// The info drawer's full width, in points.
+pub const DRAWER_WIDTH: f32 = 408.0;
+/// The drawer's share cap of the zone beside the chat list.
+pub const DRAWER_ZONE_SHARE: f32 = 0.55;
+
+/// Default window size on first launch, in points.
+pub const DEFAULT_WINDOW_WIDTH: f32 = 1440.0;
+/// Default window height on first launch, in points.
+pub const DEFAULT_WINDOW_HEIGHT: f32 = 900.0;
+/// Smallest size the user can resize the window to.
+pub const MIN_WINDOW_WIDTH: f32 = 320.0;
+/// Smallest height the user can resize the window to.
+pub const MIN_WINDOW_HEIGHT: f32 = 480.0;
+
+/// How the shell arranges its panes at a given window size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LayoutMode {
+    /// Rail, list panel, and conversation side by side.
+    #[default]
+    TwoPane,
+    /// List and conversation take turns full-width, rail kept.
+    SinglePane,
+    /// True 9:16 phone shape: no rail, bottom navigation
+    /// bar, full-screen pages. Single-pane behaviour applies
+    /// on top of this mode.
+    Portrait,
+}
+
+impl LayoutMode {
+    /// Whether list and conversation take turns (true for
+    /// both small modes).
+    #[must_use]
+    pub const fn is_single_pane(self) -> bool {
+        !matches!(self, Self::TwoPane)
+    }
+
+    /// Whether the bottom navigation bar replaces the rail.
+    /// Only the true 9:16 portrait mode takes it.
+    #[must_use]
+    pub const fn shows_bottom_bar(self) -> bool {
+        matches!(self, Self::Portrait)
+    }
+
+    /// Whether the navigation rail is on screen.
+    #[must_use]
+    pub const fn shows_rail(self) -> bool {
+        !matches!(self, Self::Portrait)
+    }
+
+    /// The small modes step the whole UI down, type included;
+    /// layout budget math divides the factor back out so the
+    /// breakpoints never move.
+    #[must_use]
+    pub const fn density_factor(self) -> f32 {
+        match self {
+            Self::TwoPane => 1.0,
+            Self::SinglePane => 0.97,
+            Self::Portrait => 0.94,
+        }
+    }
+}
+
+/// The layout mode for a window of `width` by `height`
+/// points. Non-finite or non-positive sizes fall back to the
+/// desktop arrangement rather than a phone shape no real
+/// window has.
+#[must_use]
+pub fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return LayoutMode::TwoPane;
+    }
+    if width >= SINGLE_PANE_BREAKPOINT {
+        LayoutMode::TwoPane
+    } else if height >= width * PORTRAIT_MIN_ASPECT {
+        LayoutMode::Portrait
+    } else {
+        LayoutMode::SinglePane
+    }
+}
+
+/// The list panel's width at a window width: its desktop
+/// floor or its share of the window, whichever is wider,
+/// yielding toward its narrow floor when the window cannot
+/// hold the floor plus the conversation's narrow floor. A
+/// pure function of the window width; no stored split
+/// position exists.
+#[must_use]
+pub fn list_panel_width(window_width: f32) -> f32 {
+    if !window_width.is_finite() || window_width <= 0.0 {
+        return LIST_PANEL_WIDTH;
+    }
+    let grown = (window_width * LIST_PANEL_SHARE).max(LIST_PANEL_WIDTH);
+    let yield_cap = window_width - RAIL_WIDTH - CHAT_FLOOR_WIDTH;
+    grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
+}
+
+/// The conversation zone's width: what remains beside the
+/// rail and the list panel in two-pane mode, the full width
+/// in portrait, and the width beside the rail in plain
+/// single-pane. Never negative.
+#[must_use]
+pub fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
+    let width = match mode {
+        LayoutMode::TwoPane => window_width - RAIL_WIDTH - list_panel_width(window_width),
+        LayoutMode::SinglePane => window_width - RAIL_WIDTH,
+        LayoutMode::Portrait => window_width,
+    };
+    if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// A window size in points, sanitized at construction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Default for WindowSize {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_WINDOW_WIDTH,
+            height: DEFAULT_WINDOW_HEIGHT,
+        }
+    }
+}
+
+impl WindowSize {
+    /// A size clamped to the window minimums; non-finite
+    /// components fall back to the defaults, so a corrupt
+    /// stored size can never open an unusable window.
+    #[must_use]
+    pub fn sanitized(width: f32, height: f32) -> Self {
+        let fallback = Self::default();
+        Self {
+            width: if width.is_finite() {
+                width.max(MIN_WINDOW_WIDTH)
+            } else {
+                fallback.width
+            },
+            height: if height.is_finite() {
+                height.max(MIN_WINDOW_HEIGHT)
+            } else {
+                fallback.height
+            },
+        }
+    }
+
+    /// The layout mode this size arranges into.
+    #[must_use]
+    pub fn layout_mode(self) -> LayoutMode {
+        layout_mode_for_size(self.width, self.height)
+    }
+}
+
+/// A remembered window placement: origin, size, and whether
+/// the window was maximized. The size is the restore size
+/// when maximized, matching `WindowBounds` semantics.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowPlacement {
+    pub x: f32,
+    pub y: f32,
+    pub size: WindowSize,
+    pub maximized: bool,
+}
+
+impl Default for WindowPlacement {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            size: WindowSize::default(),
+            maximized: false,
+        }
+    }
+}
+
+impl WindowPlacement {
+    /// A placement with a sanitized size and finite origin;
+    /// a non-finite origin falls back to the screen corner,
+    /// where the platform repositions it anyway.
+    #[must_use]
+    pub fn sanitized(x: f32, y: f32, width: f32, height: f32, maximized: bool) -> Self {
+        Self {
+            x: if x.is_finite() { x } else { 0.0 },
+            y: if y.is_finite() { y } else { 0.0 },
+            size: WindowSize::sanitized(width, height),
+            maximized,
+        }
+    }
+
+    fn bounds(self) -> Bounds<gpui::Pixels> {
+        Bounds::new(
+            point(px(self.x), px(self.y)),
+            size(px(self.size.width), px(self.size.height)),
+        )
+    }
+}
+
+/// The main window's GPUI options for a remembered
+/// placement: the placement as windowed or maximized bounds
+/// (the size is the restore size when maximized) plus the
+/// resize minimums. Everything else stays at the platform
+/// defaults (focused, shown, resizable, titlebar present).
+#[must_use]
+pub fn main_window_options(placement: WindowPlacement) -> WindowOptions {
+    let bounds = placement.bounds();
+    WindowOptions {
+        window_bounds: Some(if placement.maximized {
+            WindowBounds::Maximized(bounds)
+        } else {
+            WindowBounds::Windowed(bounds)
+        }),
+        window_min_size: Some(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT))),
+        ..WindowOptions::default()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drawer (info dock) placement
+// ---------------------------------------------------------------------------
+
+/// Where the info drawer sits for one frame, and the width
+/// it takes. The drawer is a push column at desktop widths:
+/// the conversation shrinks to fit beside it. Only when the
+/// zone beside the chat list cannot hold even the
+/// conversation at its minimum does it overlay the
+/// conversation at the zone's right edge, with the chat
+/// list staying fully visible. In single-pane modes the
+/// drawer is the only screen, at the zone's full width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DrawerPlacement {
+    /// The drawer is closed; it takes no width.
+    Closed,
+    /// A real third column the conversation shrinks around.
+    Push { width: f32 },
+    /// Docked over the conversation's right edge; the
+    /// conversation keeps its full width underneath.
+    Overlay { width: f32 },
+    /// The only thing on screen (single-pane modes).
+    FullScreen { width: f32 },
+}
+
+impl DrawerPlacement {
+    /// The width the drawer takes, zero when closed.
+    #[must_use]
+    pub const fn width(self) -> f32 {
+        match self {
+            Self::Closed => 0.0,
+            Self::Push { width } | Self::Overlay { width } | Self::FullScreen { width } => width,
+        }
+    }
+
+    /// Whether the conversation column shrinks for the
+    /// drawer (push) or keeps its width underneath it.
+    #[must_use]
+    pub const fn pushes_conversation(self) -> bool {
+        matches!(self, Self::Push { .. })
+    }
+}
+
+/// Whether the drawer overlays instead of taking layout
+/// space: only a zone under the conversation minimum
+/// overlays. At the minimum itself the drawer is a column,
+/// even though its share then leaves the conversation under
+/// that minimum.
+#[must_use]
+pub fn drawer_overlays(zone_width: f32) -> bool {
+    zone_width.is_finite() && zone_width < CHAT_MIN_WIDTH
+}
+
+/// The drawer placement for a conversation zone of
+/// `zone_width` points. In the two-pane band the width is
+/// capped at the drawer's full width and at just over half
+/// the zone; single-pane modes give it the whole zone.
+#[must_use]
+pub fn drawer_layout(zone_width: f32, mode: LayoutMode, open: bool) -> DrawerPlacement {
+    if !open || !zone_width.is_finite() || zone_width <= 0.0 {
+        return DrawerPlacement::Closed;
+    }
+    if mode.is_single_pane() {
+        return DrawerPlacement::FullScreen { width: zone_width };
+    }
+    let width = (zone_width * DRAWER_ZONE_SHARE).min(DRAWER_WIDTH);
+    if drawer_overlays(zone_width) {
+        DrawerPlacement::Overlay { width }
+    } else {
+        DrawerPlacement::Push { width }
+    }
+}
+
+/// The conversation column's width once the drawer is
+/// placed: shrunk by a push drawer, untouched under an
+/// overlay, and gone under a full-screen drawer.
+#[must_use]
+pub fn conversation_width(zone_width: f32, placement: DrawerPlacement) -> f32 {
+    let width = match placement {
+        DrawerPlacement::Closed | DrawerPlacement::Overlay { .. } => zone_width,
+        DrawerPlacement::Push { width } => zone_width - width,
+        DrawerPlacement::FullScreen { .. } => 0.0,
+    };
+    if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts
+// ---------------------------------------------------------------------------
+
+// One unit action per shortcut, in the `whatnext` namespace,
+// so keymap names read `whatnext::NewChat` and cannot collide
+// with another crate's actions. The shell handles them with
+// `on_action` on the element carrying the matching key
+// context; menus and buttons dispatch the same actions.
+actions!(
+    whatnext,
+    [
+        NewChat,
+        NewGroup,
+        NextChat,
+        PrevChat,
+        CloseChat,
+        ToggleArchive,
+        TogglePin,
+        ToggleMute,
+        MarkUnread,
+        BlockChat,
+        FocusSearch,
+        SearchChat,
+        OpenSettings,
+        ProfileAbout,
+        ChatInfo,
+        AttachOptions,
+        EmojiPanel,
+        StickerPanel,
+        VoiceSpeedUp,
+        VoiceSpeedDown,
+        SendPtt,
+        EditLastMessage,
+        CallCamera,
+        CallMute,
+        CallHand,
+        CallEnd,
+    ]
+);
+
+/// Key context the shell root declares; main shortcuts bind
+/// under it, so they answer anywhere inside the shell.
+pub const CONTEXT_WORKSPACE: &str = "Workspace";
+/// Key context the call surface declares; call shortcuts
+/// bind under it and stay inert outside a call.
+pub const CONTEXT_CALL: &str = "Call";
+
+/// What a shortcut does when its chord lands. Mirrors the
+/// egui shell's action set one for one: a native chord is
+/// bound only where the action behind it exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShortcutAction {
+    NewChat,
+    NewGroup,
+    NextChat,
+    PrevChat,
+    CloseChat,
+    ToggleArchive,
+    TogglePin,
+    ToggleMute,
+    MarkUnread,
+    BlockChat,
+    FocusSearch,
+    SearchChat,
+    OpenSettings,
+    ProfileAbout,
+    ChatInfo,
+    AttachOptions,
+    EmojiPanel,
+    StickerPanel,
+    VoiceSpeedUp,
+    VoiceSpeedDown,
+    SendPtt,
+    EditLastMessage,
+    CallCamera,
+    CallMute,
+    CallHand,
+    CallEnd,
+}
+
+impl ShortcutAction {
+    /// Whether the chord switches screens. While the connect
+    /// gate holds, these are suppressed so no chord becomes a
+    /// back door out of the link flow (see
+    /// [`ShortcutGate::decision`]).
+    #[must_use]
+    pub const fn switches_screen(self) -> bool {
+        matches!(
+            self,
+            Self::FocusSearch | Self::OpenSettings | Self::NewGroup
+        )
+    }
+}
+
+/// Which shortcuts-dialog section a row belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutSection {
+    Main,
+    Calls,
+}
+
+/// One shortcut: its dialog row id, label key, display chord,
+/// GPUI keystroke, action, section, and key context. The
+/// registry is the single source of truth for both the
+/// bindings ([`key_bindings`]) and the shortcuts dialog, so
+/// what the dialog lists is exactly what the app answers.
+///
+/// Keystrokes use GPUI's `secondary` modifier (Command on
+/// macOS, Control elsewhere) wherever the reference chord
+/// says Ctrl, which is the platform convention the egui
+/// shell's command modifier already followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shortcut {
+    pub id: &'static str,
+    pub label_key: &'static str,
+    /// The chord as the dialog prints it, one key cap per
+    /// `+`-separated part.
+    pub chord: &'static str,
+    /// The chord as GPUI parses it for `KeyBinding::new`.
+    pub keystroke: &'static str,
+    pub action: ShortcutAction,
+    pub section: ShortcutSection,
+    /// The key context predicate the binding requires.
+    pub context: &'static str,
+}
+
+const fn main_shortcut(
+    id: &'static str,
+    label_key: &'static str,
+    chord: &'static str,
+    keystroke: &'static str,
+    action: ShortcutAction,
+) -> Shortcut {
+    Shortcut {
+        id,
+        label_key,
+        chord,
+        keystroke,
+        action,
+        section: ShortcutSection::Main,
+        context: CONTEXT_WORKSPACE,
+    }
+}
+
+const fn call_shortcut(
+    id: &'static str,
+    label_key: &'static str,
+    chord: &'static str,
+    keystroke: &'static str,
+    action: ShortcutAction,
+) -> Shortcut {
+    Shortcut {
+        id,
+        label_key,
+        chord,
+        keystroke,
+        action,
+        section: ShortcutSection::Calls,
+        context: CONTEXT_CALL,
+    }
+}
+
+/// The shortcut registry, in the reference dialog's
+/// row-major order: each native row's left entry, then its
+/// right entry, bound rows only. Native chords with no
+/// backed action here stay absent rather than bound to
+/// nothing.
+pub const SHORTCUTS: &[Shortcut] = &[
+    main_shortcut("shortcut_mark_unread", "shortcuts.mark_unread", "Ctrl+Alt+Shift+U", "secondary-alt-shift-u", ShortcutAction::MarkUnread),
+    main_shortcut("shortcut_mute", "shortcuts.mute", "Ctrl+Alt+Shift+M", "secondary-alt-shift-m", ShortcutAction::ToggleMute),
+    main_shortcut("shortcut_archive", "shortcuts.archive", "Ctrl+Alt+Shift+E", "secondary-alt-shift-e", ShortcutAction::ToggleArchive),
+    main_shortcut("shortcut_pin", "shortcuts.pin", "Ctrl+Alt+Shift+P", "secondary-alt-shift-p", ShortcutAction::TogglePin),
+    main_shortcut("shortcut_search", "shortcuts.search", "Ctrl+Alt+/", "secondary-alt-/", ShortcutAction::FocusSearch),
+    main_shortcut("shortcut_search_chat", "shortcuts.search_chat", "Ctrl+Shift+F", "secondary-shift-f", ShortcutAction::SearchChat),
+    main_shortcut("shortcut_new_chat", "shortcuts.new_chat", "Ctrl+Alt+N", "secondary-alt-n", ShortcutAction::NewChat),
+    main_shortcut("shortcut_next_chat", "shortcuts.next_chat", "Ctrl+Alt+Shift+]", "secondary-alt-shift-]", ShortcutAction::NextChat),
+    main_shortcut("shortcut_prev_chat", "shortcuts.prev_chat", "Ctrl+Alt+Shift+[", "secondary-alt-shift-[", ShortcutAction::PrevChat),
+    main_shortcut("shortcut_close_chat", "shortcuts.close_chat", "Escape", "escape", ShortcutAction::CloseChat),
+    main_shortcut("shortcut_new_group", "shortcuts.new_group", "Ctrl+Alt+Shift+N", "secondary-alt-shift-n", ShortcutAction::NewGroup),
+    main_shortcut("shortcut_profile_about", "shortcuts.profile_about", "Ctrl+Alt+P", "secondary-alt-p", ShortcutAction::ProfileAbout),
+    main_shortcut("shortcut_voice_speed_up", "shortcuts.voice_speed_up", "Shift+.", "shift-.", ShortcutAction::VoiceSpeedUp),
+    main_shortcut("shortcut_voice_speed_down", "shortcuts.voice_speed_down", "Shift+,", "shift-,", ShortcutAction::VoiceSpeedDown),
+    main_shortcut("shortcut_open_settings", "shortcuts.open_settings", "Ctrl+Alt+,", "secondary-alt-,", ShortcutAction::OpenSettings),
+    main_shortcut("shortcut_emoji_panel", "shortcuts.emoji_panel", "Ctrl+Alt+E", "secondary-alt-e", ShortcutAction::EmojiPanel),
+    main_shortcut("shortcut_sticker_panel", "shortcuts.sticker_panel", "Ctrl+Alt+S", "secondary-alt-s", ShortcutAction::StickerPanel),
+    main_shortcut("shortcut_chat_info", "shortcuts.chat_info", "Alt+I", "alt-i", ShortcutAction::ChatInfo),
+    main_shortcut("shortcut_block", "shortcuts.block", "Ctrl+Shift+B", "secondary-shift-b", ShortcutAction::BlockChat),
+    main_shortcut("shortcut_attach_options", "shortcuts.attach_options", "Alt+A", "alt-a", ShortcutAction::AttachOptions),
+    main_shortcut("shortcut_send_ptt", "shortcuts.send_ptt", "Ctrl+Enter", "secondary-enter", ShortcutAction::SendPtt),
+    main_shortcut("shortcut_edit_last", "shortcuts.edit_last", "Ctrl+ArrowUp", "secondary-up", ShortcutAction::EditLastMessage),
+    call_shortcut("shortcut_call_camera", "shortcuts.call_camera", "Ctrl+Alt+V", "secondary-alt-v", ShortcutAction::CallCamera),
+    call_shortcut("shortcut_call_mute", "shortcuts.call_mute", "Ctrl+Alt+M", "secondary-alt-m", ShortcutAction::CallMute),
+    call_shortcut("shortcut_call_hand", "shortcuts.call_hand", "Ctrl+Alt+H", "secondary-alt-h", ShortcutAction::CallHand),
+    call_shortcut("shortcut_call_end", "shortcuts.call_end", "Ctrl+Alt+W", "secondary-alt-w", ShortcutAction::CallEnd),
+];
+
+/// The registry row for an action, for dialog and tooltip
+/// lookups. Display text for a live binding still comes from
+/// GPUI (`Window::keystroke_text_for`), which formats for
+/// the platform; this is the static fallback.
+#[must_use]
+pub fn shortcut_for(action: ShortcutAction) -> Option<&'static Shortcut> {
+    SHORTCUTS.iter().find(|s| s.action == action)
+}
+
+/// Every GPUI key binding for the registry, in registry
+/// order. Kept beside [`SHORTCUTS`] by hand because each
+/// binding carries its own action type; the registry test
+/// pins the table's internal consistency, and a new shortcut
+/// lands in both places in the same change.
+#[must_use]
+pub fn key_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("secondary-alt-shift-u", MarkUnread, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-m", ToggleMute, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-e", ToggleArchive, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-p", TogglePin, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-/", FocusSearch, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-shift-f", SearchChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-n", NewChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-]", NextChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-[", PrevChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("escape", CloseChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-shift-n", NewGroup, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-p", ProfileAbout, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("shift-.", VoiceSpeedUp, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("shift-,", VoiceSpeedDown, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-,", OpenSettings, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-e", EmojiPanel, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-s", StickerPanel, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("alt-i", ChatInfo, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-shift-b", BlockChat, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("alt-a", AttachOptions, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-enter", SendPtt, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-up", EditLastMessage, Some(CONTEXT_WORKSPACE)),
+        KeyBinding::new("secondary-alt-v", CallCamera, Some(CONTEXT_CALL)),
+        KeyBinding::new("secondary-alt-m", CallMute, Some(CONTEXT_CALL)),
+        KeyBinding::new("secondary-alt-h", CallHand, Some(CONTEXT_CALL)),
+        KeyBinding::new("secondary-alt-w", CallEnd, Some(CONTEXT_CALL)),
+    ]
+}
+
+/// Registers every shortcut binding with the app. Call once
+/// at startup, before opening the main window.
+pub fn bind_shortcuts(cx: &mut App) {
+    cx.bind_keys(key_bindings());
+}
+
+/// The surfaces that stand between a chord and its action.
+/// The shell fills this in per dispatch; the decision rule
+/// itself is pure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShortcutGate {
+    /// A modal that answers its own keys is open (code
+    /// prompt, confirmation): every chord stands down.
+    pub modal_open: bool,
+    /// The app lock screen is up: no chord answers.
+    pub locked: bool,
+    /// The shortcuts dialog itself is open: only Escape
+    /// answers, and it closes the dialog.
+    pub shortcuts_dialog_open: bool,
+    /// The connect gate holds: the link flow is on screen
+    /// and no session is linked, so screen-switching chords
+    /// must not become a back door into the chats.
+    pub connect_gate: bool,
+}
+
+/// What the shell does with a dispatched shortcut action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutDecision {
+    /// Run the action.
+    Run,
+    /// Swallow the chord; nothing changes.
+    Suppress,
+    /// Escape while the shortcuts dialog stands: close the
+    /// dialog instead of running CloseChat.
+    CloseShortcutsDialog,
+}
+
+impl ShortcutGate {
+    /// The gate rule, in the egui shell's order: lock and
+    /// modal first, then the shortcuts dialog, then the
+    /// connect gate's screen-switch suppression. Everything
+    /// else runs and keeps its own per-action gates (an open
+    /// conversation, an active call) at the handler.
+    #[must_use]
+    pub const fn decision(self, action: ShortcutAction) -> ShortcutDecision {
+        if self.locked || self.modal_open {
+            return ShortcutDecision::Suppress;
+        }
+        if self.shortcuts_dialog_open {
+            return if matches!(action, ShortcutAction::CloseChat) {
+                ShortcutDecision::CloseShortcutsDialog
+            } else {
+                ShortcutDecision::Suppress
+            };
+        }
+        if self.connect_gate && action.switches_screen() {
+            return ShortcutDecision::Suppress;
+        }
+        ShortcutDecision::Run
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tray
+// ---------------------------------------------------------------------------
+
+/// How long a requested hide may stay unproven before a
+/// later close still finding the window on screen proves
+/// the hide never took, in milliseconds.
+pub const TRAY_HIDE_VERIFY_GRACE_MS: u64 = 1_000;
+
+/// An action the user picked in the tray: the menu's Open
+/// or Quit, or a click on the tray icon itself, which is
+/// Open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayAction {
+    Open,
+    Quit,
+}
+
+/// One tray menu row, as the backend renders it. Labels are
+/// i18n keys; the backend resolves them in the active
+/// interface language so the menu cannot drift from the
+/// window's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrayMenuItem {
+    pub action: TrayAction,
+    pub label_key: &'static str,
+    pub enabled: bool,
+}
+
+/// What the shell does with a window close request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseDecision {
+    /// Hide to the tray instead of quitting. A hide is a
+    /// request, not a fact: the caller records it with
+    /// [`TrayState::record_hide`] and the state verifies it.
+    HideToTray,
+    /// Close for real and quit.
+    Quit,
+    /// Nothing to intercept: the window is already hidden,
+    /// so the close proceeds as the platform sees fit.
+    PassThrough,
+}
+
+/// What the shell does with a tray pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayEffect {
+    /// Unhide, un-minimize, then focus, in that order.
+    RaiseWindow,
+    /// Quit for real; the next close is not intercepted.
+    QuitApp,
+}
+
+/// Tray residence state: while the setting is on and the
+/// tray is genuinely hosted, closing the window hides the
+/// app to the tray instead of quitting. The safety-critical
+/// rule is the hide verification: a compositor can silently
+/// keep a window it was asked to unmap, so a hide that
+/// provably never took latches for the rest of the run and
+/// closes are real closes from then on. A close request
+/// can therefore never be cancelled forever by a hide that
+/// did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayState {
+    /// The user's tray-residence setting.
+    pub enabled: bool,
+    /// Whether a tray host genuinely hosts the icon right
+    /// now, as the backend reports it.
+    pub hosted: bool,
+    /// Whether the window is on screen.
+    pub window_visible: bool,
+    /// A quit is already requested (tray Quit, app menu).
+    pub quit_requested: bool,
+    /// A hide provably failed once; latched for the run.
+    pub hide_failed: bool,
+    /// When the current hide was requested, in milliseconds
+    /// on the caller's monotonic clock.
+    pub hidden_since_ms: Option<u64>,
+    /// Total unread count the tray text carries.
+    pub unread: u32,
+}
+
+impl Default for TrayState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hosted: false,
+            window_visible: true,
+            quit_requested: false,
+            hide_failed: false,
+            hidden_since_ms: None,
+            unread: 0,
+        }
+    }
+}
+
+impl TrayState {
+    /// Whether the tray can take the window right now: the
+    /// setting is on, a host genuinely hosts the icon, no
+    /// quit is in flight, and no hide has provably failed.
+    #[must_use]
+    pub const fn live(&self) -> bool {
+        self.enabled && self.hosted && !self.quit_requested && !self.hide_failed
+    }
+
+    /// Whether the window is currently hidden to the tray.
+    #[must_use]
+    pub const fn hidden(&self) -> bool {
+        self.hidden_since_ms.is_some() && !self.window_visible
+    }
+
+    /// The tray text: the app name alone, or with the unread
+    /// count in parentheses through the shared badge
+    /// formatter, so a five-figure backlog reads the same
+    /// here as on the rail badge.
+    #[must_use]
+    pub fn title(&self) -> String {
+        if self.unread > 0 {
+            format!("whatNext ({})", format_count(u64::from(self.unread)))
+        } else {
+            "whatNext".to_owned()
+        }
+    }
+
+    /// The tray menu: Open and Quit, always both present.
+    /// Open stays enabled even while the window is visible;
+    /// raising a visible window is harmless and keeps the
+    /// menu stable across platforms.
+    #[must_use]
+    pub const fn menu(&self) -> [TrayMenuItem; 2] {
+        [
+            TrayMenuItem {
+                action: TrayAction::Open,
+                label_key: "shell.tray_open",
+                enabled: true,
+            },
+            TrayMenuItem {
+                action: TrayAction::Quit,
+                label_key: "shell.tray_quit",
+                enabled: true,
+            },
+        ]
+    }
+
+    /// Whether a hide requested at `hidden_since_ms` has
+    /// provably failed by `now_ms`: the window is still on
+    /// screen past the verify grace.
+    #[must_use]
+    pub fn hide_proven_failed(&self, now_ms: u64) -> bool {
+        match self.hidden_since_ms {
+            Some(since) => {
+                self.window_visible
+                    && now_ms.saturating_sub(since) >= TRAY_HIDE_VERIFY_GRACE_MS
+            }
+            None => false,
+        }
+    }
+
+    /// Decides a window close request at `now_ms`. A close
+    /// that finds a previous hide provably failed latches
+    /// the failure and quits for real; a live tray hides; a
+    /// hidden window passes through; anything else quits.
+    pub fn decide_close(&mut self, now_ms: u64) -> CloseDecision {
+        if self.hide_proven_failed(now_ms) {
+            self.hide_failed = true;
+            self.hidden_since_ms = None;
+            return CloseDecision::Quit;
+        }
+        if !self.window_visible {
+            return CloseDecision::PassThrough;
+        }
+        if self.live() {
+            CloseDecision::HideToTray
+        } else {
+            CloseDecision::Quit
+        }
+    }
+
+    /// Records that a hide was requested at `now_ms`. The
+    /// window is marked hidden optimistically; if the
+    /// platform kept it on screen, the shell reports it
+    /// visible again and [`Self::decide_close`] proves the
+    /// failure after the grace.
+    pub fn record_hide(&mut self, now_ms: u64) {
+        self.hidden_since_ms = Some(now_ms);
+        self.window_visible = false;
+    }
+
+    /// Records the window back on screen, clearing any
+    /// recorded hide.
+    pub fn record_show(&mut self) {
+        self.hidden_since_ms = None;
+        self.window_visible = true;
+    }
+
+    /// Whether a hidden window must come back because its
+    /// tray hosting disappeared: a window hidden to a tray
+    /// that no longer exists would be unreachable.
+    #[must_use]
+    pub const fn should_unhide(&self) -> bool {
+        self.hidden() && !self.hosted && !self.quit_requested
+    }
+
+    /// Applies a tray pick and returns the effect for the
+    /// shell to perform.
+    pub fn apply(&mut self, action: TrayAction) -> TrayEffect {
+        match action {
+            TrayAction::Open => {
+                self.record_show();
+                TrayEffect::RaiseWindow
+            }
+            TrayAction::Quit => {
+                self.quit_requested = true;
+                TrayEffect::QuitApp
+            }
+        }
+    }
+}
+
+/// The shared badge count formatter: plain under a thousand,
+/// then a floored `K+` or `M+` form.
+#[must_use]
+pub fn format_count(count: u64) -> String {
+    if count < 1_000 {
+        count.to_string()
+    } else if count < 1_000_000 {
+        format!("{}K+", count / 1_000)
+    } else {
+        format!("{}M+", count / 1_000_000)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+/// Longest preview an OS popup carries, in characters. The
+/// popup is a glance, not a reading surface: past this the
+/// text is cut with an ellipsis instead of handing the
+/// desktop an unbounded body.
+pub const NOTIFICATION_PREVIEW_MAX_CHARS: usize = 140;
+/// Most popups one drain may fire. Per-chat coalescing
+/// already keeps the count at one per chat; this cap bounds
+/// even many chats landing in the same frame, folding the
+/// overflow into a single combined summary.
+pub const MAX_POPUPS_PER_DRAIN: usize = 3;
+
+/// The kind of chat a notification request came from, for
+/// the messages and groups toggle split.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyChatKind {
+    Direct,
+    Group,
+    Channel,
+}
+
+/// The user's notification settings, copied out of app
+/// state (Settings > Notifications).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotifySettings {
+    pub messages: bool,
+    pub groups: bool,
+    pub status: bool,
+    pub calls: bool,
+    pub sound: bool,
+    pub preview: bool,
+}
+
+impl Default for NotifySettings {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            groups: true,
+            status: true,
+            calls: true,
+            sound: true,
+            preview: true,
+        }
+    }
+}
+
+/// One pending notification request, queued for a genuinely
+/// new incoming message only. History (messages stamped
+/// before the current connection came up) never queues at
+/// all; see [`is_history`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifyRequest {
+    pub chat_id: u64,
+    /// Chat title for the notification heading.
+    pub title: String,
+    pub kind: NotifyChatKind,
+    /// Per-chat silent mode.
+    pub muted: bool,
+    /// The chat or the sender is blocked.
+    pub blocked: bool,
+    /// Sender display name for group messages, when known.
+    pub sender: Option<String>,
+    /// Message body, used only when the preview toggle is on.
+    pub body: String,
+    /// A locked chat's popup carries no title, sender, or
+    /// text at all: its existence behind the lock code is
+    /// itself protected content.
+    pub locked: bool,
+    /// The chat stays archived under the keep-archived rule;
+    /// archived chats do not notify, with one exception.
+    pub archived: bool,
+    /// The message mentions the account holder: the one
+    /// exception that still notifies from an archived group.
+    pub mentions_me: bool,
+}
+
+/// Decides whether a queued request becomes an OS
+/// notification. `looking_at_it` is true when the chat is
+/// open in a focused window (see [`conversation_on_screen`]),
+/// where a desktop popup would be noise.
+#[must_use]
+pub fn should_notify(settings: NotifySettings, req: &NotifyRequest, looking_at_it: bool) -> bool {
+    if looking_at_it || req.muted || req.blocked {
+        return false;
+    }
+    match req.kind {
+        NotifyChatKind::Direct => settings.messages,
+        NotifyChatKind::Group | NotifyChatKind::Channel => settings.groups,
+    }
+}
+
+/// Whether the selected conversation is the surface the
+/// user is actually looking at: the window holds focus, the
+/// screen draws the conversation beside its panel, a
+/// conversation is open, and no community home covers it.
+/// Focus alone is not looking.
+#[must_use]
+pub const fn conversation_on_screen(
+    focused: bool,
+    list_screen: bool,
+    conversation_open: bool,
+    community_home_covers: bool,
+) -> bool {
+    focused && list_screen && conversation_open && !community_home_covers
+}
+
+/// Whether an incoming call earns an OS popup: the Calls
+/// toggle gates it, with the same mute, block, and focus
+/// suppression messages get. Archiving does not silence
+/// ringing.
+#[must_use]
+pub const fn should_notify_call(
+    settings: NotifySettings,
+    muted: bool,
+    blocked: bool,
+    focused: bool,
+) -> bool {
+    settings.calls && !muted && !blocked && !focused
+}
+
+/// Whether a new status post earns an OS popup: the Status
+/// toggle gates it, a blocked author's post never pops up,
+/// and the user's own post is not news.
+#[must_use]
+pub const fn should_notify_status(settings: NotifySettings, from_me: bool, blocked: bool) -> bool {
+    settings.status && !from_me && !blocked
+}
+
+/// Whether a message counts as history for notification
+/// purposes: stamped before the current connection came up
+/// (unix seconds), so it arrived as first-sync or offline
+/// catch-up rather than live. Nothing is live before the
+/// first connect completes, so a missing stamp is history.
+#[must_use]
+pub fn is_history(message_ts: i64, connected_at: Option<i64>) -> bool {
+    match connected_at {
+        Some(connected) => message_ts < connected,
+        None => true,
+    }
+}
+
+/// The popup-ready form of a body: whitespace runs collapse
+/// to single spaces and the result is capped at
+/// [`NOTIFICATION_PREVIEW_MAX_CHARS`]. `None` when nothing
+/// printable remains, so callers fall back to their generic
+/// body instead of showing a blank popup. Bidi overrides
+/// and format controls are dropped so a crafted body cannot
+/// reorder the popup text around itself; zero-width joiners
+/// stay, emoji sequences need them.
+#[must_use]
+pub fn preview_text(body: &str) -> Option<String> {
+    let cleaned: String = body
+        .chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
+            ) && (!c.is_control() || c.is_whitespace())
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    if collapsed.chars().count() > NOTIFICATION_PREVIEW_MAX_CHARS {
+        let cut: String = collapsed
+            .chars()
+            .take(NOTIFICATION_PREVIEW_MAX_CHARS - 1)
+            .collect();
+        Some(format!("{}\u{2026}", cut.trim_end()))
+    } else {
+        Some(collapsed)
+    }
+}
+
+/// One popup ready to post: a stable tag, a title, a body,
+/// and whether it sounds. The tag is per chat, so a newer
+/// popup for the same chat replaces the earlier one in the
+/// OS notification center; a locked chat shares one generic
+/// tag so even the tag identifies nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotificationPopup {
+    pub tag: String,
+    pub title: String,
+    pub body: String,
+    pub sound: bool,
+    /// The chat a click on the popup opens, when it names
+    /// one. Locked and overflow popups open the app only.
+    pub chat_id: Option<u64>,
+}
+
+impl NotificationPopup {
+    /// The GPUI system notification for this popup. The
+    /// caller posts it through the app context; posting the
+    /// same tag again replaces the earlier notification
+    /// where the platform supports it, and a response
+    /// carries the tag back, which [`Self::chat_id`] mirrors
+    /// for the shell's own routing.
+    #[must_use]
+    pub fn to_system_notification(&self) -> SystemNotification {
+        SystemNotification {
+            tag: self.tag.clone().into(),
+            title: self.title.clone().into(),
+            body: self.body.clone().into(),
+            actions: Vec::new(),
+        }
+    }
+}
+
+fn popup_tag(req: &NotifyRequest) -> String {
+    if req.locked {
+        "whatnext-locked".to_owned()
+    } else {
+        format!("whatnext-chat-{}", req.chat_id)
+    }
+}
+
+/// Composes one popup from a single request, honoring the
+/// preview toggle: off means the message text never leaves
+/// the app. `new_message` is the localized generic body,
+/// injected so this module stays locale-free.
+#[must_use]
+pub fn compose_popup(
+    settings: NotifySettings,
+    req: &NotifyRequest,
+    new_message: &str,
+) -> NotificationPopup {
+    if req.locked {
+        return NotificationPopup {
+            tag: popup_tag(req),
+            title: "whatNext".to_owned(),
+            body: new_message.to_owned(),
+            sound: settings.sound,
+            chat_id: None,
+        };
+    }
+    let title = req.title.trim();
+    let heading = match (&req.sender, req.kind) {
+        (Some(sender), NotifyChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
+            format!("{} ({})", sender.trim(), title)
+        }
+        _ if !title.is_empty() => title.to_owned(),
+        // A chat whose title has not resolved yet still gets
+        // a named popup, never a blank heading.
+        _ => "whatNext".to_owned(),
+    };
+    let body = if settings.preview {
+        preview_text(&req.body).unwrap_or_else(|| new_message.to_owned())
+    } else {
+        new_message.to_owned()
+    };
+    NotificationPopup {
+        tag: popup_tag(req),
+        title: heading,
+        body,
+        sound: settings.sound,
+        chat_id: Some(req.chat_id),
+    }
+}
+
+/// Localized summary lines the popup planner needs, injected
+/// by the shell from its locale table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotificationStrings<'a> {
+    /// The generic body: "New message".
+    pub new_message: &'a str,
+    /// Count summary for one chat, formatted by the caller
+    /// through [`NotificationStrings::count_summary`]'s
+    /// inputs; see [`plan_popups`].
+    pub count_summary: fn(usize) -> String,
+    /// Overflow summary for chats folded past the cap:
+    /// messages, then chats.
+    pub overflow_summary: fn(usize, usize) -> String,
+}
+
+/// Turns a drained request queue into the popups to fire:
+/// settings filtering first (a muted, toggled-off, blocked,
+/// looked-at, or still-archived chat never contributes, not
+/// even to a count), then one popup per chat in
+/// first-appearance order, a per-chat count summary when
+/// several of its messages landed together, and one
+/// combined summary for whatever exceeds
+/// [`MAX_POPUPS_PER_DRAIN`]. Count summaries carry no
+/// message text, so they are safe with the preview toggle
+/// off and on alike.
+#[must_use]
+pub fn plan_popups(
+    settings: NotifySettings,
+    requests: &[NotifyRequest],
+    looking_at: Option<u64>,
+    strings: NotificationStrings<'_>,
+) -> Vec<NotificationPopup> {
+    let mut groups: Vec<(&NotifyRequest, usize)> = Vec::new();
+    for req in requests {
+        if req.archived && !req.mentions_me {
+            continue;
+        }
+        if !should_notify(settings, req, looking_at == Some(req.chat_id)) {
+            continue;
+        }
+        match groups.iter_mut().find(|(rep, _)| rep.chat_id == req.chat_id) {
+            Some((_, count)) => *count += 1,
+            None => groups.push((req, 1)),
+        }
+    }
+    let (head, tail) = if groups.len() > MAX_POPUPS_PER_DRAIN {
+        groups.split_at(MAX_POPUPS_PER_DRAIN - 1)
+    } else {
+        (&groups[..], &groups[..0])
+    };
+    let mut popups: Vec<NotificationPopup> = head
+        .iter()
+        .map(|(rep, count)| {
+            if *count == 1 {
+                compose_popup(settings, rep, strings.new_message)
+            } else if rep.locked || rep.title.trim().is_empty() {
+                NotificationPopup {
+                    tag: popup_tag(rep),
+                    title: "whatNext".to_owned(),
+                    body: (strings.count_summary)(*count),
+                    sound: settings.sound,
+                    chat_id: if rep.locked { None } else { Some(rep.chat_id) },
+                }
+            } else {
+                NotificationPopup {
+                    tag: popup_tag(rep),
+                    title: rep.title.trim().to_owned(),
+                    body: (strings.count_summary)(*count),
+                    sound: settings.sound,
+                    chat_id: Some(rep.chat_id),
+                }
+            }
+        })
+        .collect();
+    if !tail.is_empty() {
+        let messages: usize = tail.iter().map(|(_, count)| count).sum();
+        popups.push(NotificationPopup {
+            tag: "whatnext-overflow".to_owned(),
+            title: "whatNext".to_owned(),
+            body: (strings.overflow_summary)(messages, tail.len()),
+            sound: settings.sound,
+            chat_id: None,
+        });
+    }
+    popups
+}
+
+/// The pending notification queue. The message path queues
+/// requests; the shell drains once per frame into popups.
+/// A missing notification daemon or a denied authorization
+/// makes posting a silent no-op at the caller, never an
+/// error the user sees.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotificationState {
+    queue: Vec<NotifyRequest>,
+}
+
+impl NotificationState {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Queues one request for the next drain.
+    pub fn queue(&mut self, req: NotifyRequest) {
+        self.queue.push(req);
+    }
+
+    /// Drops queued requests for one chat, for when the
+    /// user opens it before the drain runs.
+    pub fn clear_chat(&mut self, chat_id: u64) {
+        self.queue.retain(|req| req.chat_id != chat_id);
+    }
+
+    /// Drops the whole queue, for logout: a queued popup
+    /// must never fire for the next account.
+    pub fn clear(&mut self) {
+        self.queue.clear();
+    }
+
+    #[must_use]
+    pub fn pending(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Drains the queue into the popups to post now.
+    pub fn drain(
+        &mut self,
+        settings: NotifySettings,
+        looking_at: Option<u64>,
+        strings: NotificationStrings<'_>,
+    ) -> Vec<NotificationPopup> {
+        let requests = std::mem::take(&mut self.queue);
+        plan_popups(settings, &requests, looking_at, strings)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Deep links
+// ---------------------------------------------------------------------------
+
+/// The registered scheme: `whatNext`. Matching is
+/// case-insensitive, as URL schemes are. Registration with
+/// the OS is the backend's job (desktop entry on Linux,
+/// bundle declaration on macOS, protocol keys on Windows);
+/// parsing and holding the action are this module's.
+pub const DEEP_LINK_SCHEMES: [&str; 1] = ["whatNext"];
+
+/// The link length cap: 4 KiB is far beyond a JID or an
+/// invite code, and bounds what a forwarded link can make
+/// the running app read.
+pub const MAX_LINK_LEN: usize = 4096;
+
+/// One validated link payload. A link navigates or
+/// pre-fills a confirmation dialog; it never sends, joins,
+/// or changes a setting by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkAction {
+    /// Open the conversation with this JID (a user JID or a
+    /// group JID the account already has).
+    OpenChat { jid: String },
+    /// Open the Join Group dialog with this invite code
+    /// pre-filled. Never a join by itself.
+    JoinGroup { code: String },
+}
+
+/// Captures a positional argv token into `slot` when it
+/// carries a registered scheme prefix and the slot is
+/// empty. Raw capture only; validation is [`parse_link`]'s
+/// job, at the point of use.
+pub fn capture_link_arg(slot: &mut Option<String>, token: &str) {
+    if slot.is_some() {
+        return;
+    }
+    let lower = token.to_ascii_lowercase();
+    if DEEP_LINK_SCHEMES
+        .iter()
+        .any(|scheme| lower.starts_with(&format!("{}://", scheme.to_ascii_lowercase())))
+    {
+        *slot = Some(token.to_owned());
+    }
+}
+
+/// Decodes one level of percent-encoding. A malformed
+/// escape, or a decoded byte outside printable ASCII,
+/// rejects the segment.
+fn percent_decode(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = (*bytes.get(i + 1)? as char).to_digit(16)?;
+            let lo = (*bytes.get(i + 2)? as char).to_digit(16)?;
+            out.push(u8::try_from(hi * 16 + lo).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    if out.iter().any(|b| !b.is_ascii_graphic() && *b != b' ') {
+        return None;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// A WhatsApp JID: a user JID is a phone number at
+/// `s.whatsapp.net`; a group JID is digits (legacy groups
+/// carry one hyphenated segment) at `g.us`. Anything else
+/// is not a chat this handler opens.
+fn valid_jid(jid: &str) -> bool {
+    if let Some(local) = jid.strip_suffix("@s.whatsapp.net") {
+        !local.is_empty() && local.len() <= 20 && local.bytes().all(|b| b.is_ascii_digit())
+    } else if let Some(local) = jid.strip_suffix("@g.us") {
+        let digits =
+            |p: &str| !p.is_empty() && p.len() <= 25 && p.bytes().all(|b| b.is_ascii_digit());
+        let mut parts = local.split('-');
+        let head = parts.next().unwrap_or("");
+        digits(head) && parts.all(digits) && local.split('-').count() <= 2
+    } else {
+        false
+    }
+}
+
+/// An invite code: a single segment of ASCII alphanumerics.
+/// Real codes are 22 characters; the bounds reject
+/// truncations and padded junk without pinning the length.
+fn valid_invite_code(code: &str) -> Option<String> {
+    if (8..=128).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        Some(code.to_owned())
+    } else {
+        None
+    }
+}
+
+/// The invite code inside a full `https://chat.whatsapp.com/`
+/// link, when `raw` is exactly one.
+fn https_invite_code(raw: &str) -> Option<String> {
+    valid_invite_code(raw.strip_prefix("https://chat.whatsapp.com/")?)
+}
+
+/// Parses raw link text into an action, failing closed on
+/// anything outside the two payloads: the scheme must be
+/// registered, the host an allowlisted payload name
+/// (`chat`, `join`), and any query, fragment, credential,
+/// port, or control or whitespace character rejects the
+/// whole link, so payloads carrying secrets or extra
+/// instructions are invalid by construction.
+#[must_use]
+pub fn parse_link(raw: &str) -> Option<LinkAction> {
+    if raw.is_empty() || raw.len() > MAX_LINK_LEN {
+        return None;
+    }
+    if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    // A bare invite link is a join payload in its own right.
+    if let Some(code) = https_invite_code(raw) {
+        return Some(LinkAction::JoinGroup { code });
+    }
+    let (scheme, rest) = raw.split_once("://")?;
+    if !DEEP_LINK_SCHEMES
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(scheme))
+    {
+        return None;
+    }
+    // No query and no fragment: there are no valid keys,
+    // and an unknown key must reject rather than be
+    // half-supported.
+    if rest.contains(['?', '#']) {
+        return None;
+    }
+    let (host, path) = rest.split_once('/')?;
+    // The host segment carries no credentials and no port.
+    if host.contains(['@', ':']) {
+        return None;
+    }
+    match host.to_ascii_lowercase().as_str() {
+        "chat" => {
+            if path.contains('/') {
+                return None;
+            }
+            let jid = percent_decode(path)?;
+            valid_jid(&jid).then_some(LinkAction::OpenChat { jid })
+        }
+        "join" => {
+            if let Some(code) = https_invite_code(path) {
+                return Some(LinkAction::JoinGroup { code });
+            }
+            if path.contains(['/', '%']) {
+                return None;
+            }
+            valid_invite_code(path).map(|code| LinkAction::JoinGroup { code })
+        }
+        _ => None,
+    }
+}
+
+/// A validated link waiting for a session that can act on
+/// it. A cold start carries its link here until the live
+/// session links; logout discards it unread, so a forwarded
+/// link can never act on the next account.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PendingLink {
+    action: Option<LinkAction>,
+}
+
+impl PendingLink {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Validates raw link text and holds it when valid,
+    /// replacing any earlier held link (the newest click
+    /// wins). Returns whether a link is now held. An
+    /// invalid link holds nothing and leaves any earlier
+    /// held link untouched: a malformed link must not
+    /// become a way to make the app show notices on demand.
+    pub fn hold(&mut self, raw: &str) -> bool {
+        match parse_link(raw) {
+            Some(action) => {
+                self.action = Some(action);
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.action.is_some()
+    }
+
+    /// Takes the held action when a linked session can act
+    /// on it; while unlinked the link stays held.
+    pub fn take_when_linked(&mut self, linked: bool) -> Option<LinkAction> {
+        if linked {
+            self.action.take()
+        } else {
+            None
+        }
+    }
+
+    /// Discards the held link unread, on logout.
+    pub fn discard(&mut self) {
+        self.action = None;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Autostart
+// ---------------------------------------------------------------------------
+
+/// The bundle id; the macOS LaunchAgent carries it as its
+/// `Label` and the plist file is named after it.
+pub const BUNDLE_ID: &str = "dev.rifan.whatNext";
+/// The Windows per-user Run value name. The installer
+/// removes a value with this exact name on uninstall; the
+/// two must never drift apart.
+pub const AUTOSTART_RUN_VALUE_NAME: &str = "whatNext";
+/// The Linux XDG autostart entry file name, under
+/// `~/.config/autostart/`.
+pub const AUTOSTART_DESKTOP_FILE: &str = "whatNext.desktop";
+
+/// Encodes `exec_path` as the single argument of a desktop
+/// entry `Exec` command, following the Desktop Entry
+/// Specification: a literal `%` is doubled, and a path
+/// carrying a reserved character (a space above all) is
+/// wrapped in double quotes with the characters that stay
+/// special inside quotes backslash-escaped.
+fn desktop_entry_exec(exec_path: &Path) -> String {
+    const RESERVED: &[char] = &[
+        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(',
+        ')', '`',
+    ];
+    let escaped = exec_path.display().to_string().replace('%', "%%");
+    if !escaped.chars().any(|c| RESERVED.contains(&c)) {
+        return escaped;
+    }
+    let mut out = String::with_capacity(escaped.len() + 2);
+    out.push('"');
+    for c in escaped.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+/// The Linux autostart entry text for `exec_path`: the
+/// shipped desktop entry shape plus the GNOME autostart
+/// flag. Pure, so tests assert on it without a home
+/// directory.
+#[must_use]
+pub fn linux_autostart_entry(exec_path: &Path) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=whatNext\n\
+         Comment=A fast, native WhatsApp client\n\
+         Exec={}\n\
+         Icon=whatNext\n\
+         Terminal=false\n\
+         Categories=Network;InstantMessaging;Chat;\n\
+         StartupWMClass=whatNext\n\
+         X-GNOME-Autostart-enabled=true\n",
+        desktop_entry_exec(exec_path)
+    )
+}
+
+/// The Windows Run value for `exec_path`: the quoted
+/// absolute path, no arguments. Quoting is mandatory even
+/// though the install path has no spaces today; a portable
+/// copy can sit under a path that does.
+#[must_use]
+pub fn windows_run_value(exec_path: &Path) -> String {
+    format!("\"{}\"", exec_path.display())
+}
+
+/// The macOS LaunchAgent plist text for `exec_path`, with
+/// `RunAtLoad` set and the bundle id as its label.
+#[must_use]
+pub fn macos_launch_agent_plist(exec_path: &Path) -> String {
+    let escaped = exec_path
+        .display()
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
+         \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n\
+         \t<key>Label</key>\n\
+         \t<string>{BUNDLE_ID}</string>\n\
+         \t<key>ProgramArguments</key>\n\
+         \t<array>\n\
+         \t\t<string>{escaped}</string>\n\
+         \t</array>\n\
+         \t<key>RunAtLoad</key>\n\
+         \t<true/>\n\
+         </dict>\n\
+         </plist>\n"
+    )
+}
+
+/// What the backend must do to make the OS registration
+/// match the stored setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutostartReconcile {
+    /// Write the registration for the running executable.
+    /// Compare-first at the backend: a steady state costs
+    /// one comparison, and a moved binary repairs its entry
+    /// because the entry is keyed to the executable path,
+    /// never to a version.
+    Register,
+    /// Remove the registration. Already absent is success,
+    /// not an error.
+    Unregister,
+    /// The OS state already matches, or is not yet known
+    /// and the setting is off: nothing to do.
+    None,
+}
+
+/// Autostart state: the stored setting, the last known OS
+/// registration, and the last failure. The startup
+/// reconcile is silent (desktop integration must never
+/// block the app from starting); a settings toggle is
+/// user-initiated, so there the caller surfaces the error
+/// and the setting reverts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AutostartState {
+    /// The stored setting (Settings > Notifications).
+    pub desired: bool,
+    /// The OS registration as last read or written; `None`
+    /// before the first read.
+    pub registered: Option<bool>,
+    /// The last reconcile failure, for the settings surface.
+    pub last_error: Option<String>,
+}
+
+impl AutostartState {
+    /// The reconcile step that makes the OS match the
+    /// setting. An unknown registration with the setting on
+    /// registers (writing repairs whatever stands); with
+    /// the setting off it waits for a read rather than
+    /// deleting blind.
+    #[must_use]
+    pub const fn reconcile(&self) -> AutostartReconcile {
+        match (self.desired, self.registered) {
+            (true, Some(true)) | (false, Some(false)) | (false, None) => {
+                AutostartReconcile::None
+            }
+            (true, _) => AutostartReconcile::Register,
+            (false, Some(true)) => AutostartReconcile::Unregister,
+        }
+    }
+
+    /// Records a successful reconcile: the OS now matches.
+    pub fn record_success(&mut self) {
+        self.registered = Some(self.desired);
+        self.last_error = None;
+    }
+
+    /// Records a failed reconcile. A user-initiated toggle
+    /// reverts the setting to the registered state, so the
+    /// switch never promises what the OS does not hold; the
+    /// silent startup reconcile keeps the setting and
+    /// retries next launch.
+    pub fn record_failure(&mut self, message: String, user_initiated: bool) {
+        if user_initiated {
+            if let Some(registered) = self.registered {
+                self.desired = registered;
+            }
+        }
+        self.last_error = Some(message);
+    }
+
+    /// Applies a settings toggle and returns the reconcile
+    /// step to perform.
+    pub fn set_desired(&mut self, desired: bool) -> AutostartReconcile {
+        self.desired = desired;
+        self.reconcile()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Updates
+// ---------------------------------------------------------------------------
+
+/// Seconds between silent update checks: a day.
+pub const AUTO_CHECK_INTERVAL_SECS: u64 = 86_400;
+
+/// Why an update step failed, for the dialog's wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateErrorKind {
+    Network,
+    /// The downloaded file's hash differs from the
+    /// published one; the download is discarded.
+    Checksum,
+    /// The release publishes no binary for this platform.
+    NoAsset,
+    /// The download's size differs from the published size.
+    Size,
+    Io,
+}
+
+/// One update failure: its kind and its user-readable
+/// message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateFailure {
+    pub kind: UpdateErrorKind,
+    pub message: String,
+}
+
+impl UpdateFailure {
+    #[must_use]
+    pub fn new(kind: UpdateErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+/// What the updater is doing right now, mirrored in
+/// Settings > About and on the rail button.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum UpdatePhase {
+    /// Nothing checked yet in this session.
+    #[default]
+    Idle,
+    /// A check is running on a worker.
+    Checking,
+    /// The newest release is the one already running.
+    UpToDate,
+    /// A newer release exists and can be offered.
+    Available,
+    /// Downloading and verifying the new binary.
+    Downloading,
+    /// The download is verified and staged; finishing
+    /// launches the staged binary (or installer).
+    Ready,
+    /// The last step failed.
+    Failed(UpdateFailure),
+}
+
+/// What a click on the rail update button does, decided
+/// from the phase alone so the rule is testable without a
+/// UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateClick {
+    /// A standing offer or staged restart needs a decision;
+    /// only those two ever open the dialog.
+    ShowDialog,
+    /// Start a background manual check and report by toast.
+    /// No modal ever rides a check.
+    CheckInBackground,
+    /// Work is already running; the click answers with a
+    /// busy toast and nothing else changes.
+    ReportBusy,
+}
+
+/// The rail click rule.
+#[must_use]
+pub fn update_click(phase: &UpdatePhase) -> UpdateClick {
+    match phase {
+        UpdatePhase::Idle | UpdatePhase::UpToDate | UpdatePhase::Failed(_) => {
+            UpdateClick::CheckInBackground
+        }
+        UpdatePhase::Checking | UpdatePhase::Downloading => UpdateClick::ReportBusy,
+        UpdatePhase::Available | UpdatePhase::Ready => UpdateClick::ShowDialog,
+    }
+}
+
+/// Download progress as a 0.0..=1.0 fraction, or `None`
+/// when the total is unknown (the spinner speaks instead
+/// of a bar that would sit at zero). An overrun clamps to
+/// full: the counters are advisory UI state, never a
+/// verdict.
+#[must_use]
+pub fn progress_fraction(received: u64, total: u64) -> Option<f32> {
+    if total == 0 {
+        return None;
+    }
+    Some(((received as f64 / total as f64).min(1.0)) as f32)
+}
+
+/// Whether the silent startup check should fire: only when
+/// the user has not opted out, and only when the last
+/// completed check is at least a day old. Manual checks
+/// never consult this; they are the user's own action.
+#[must_use]
+pub fn auto_check_due(auto_check: bool, last_check_unix: u64, now_unix: u64) -> bool {
+    auto_check && now_unix.saturating_sub(last_check_unix) >= AUTO_CHECK_INTERVAL_SECS
+}
+
+/// The update state machine. Transitions that the current
+/// phase does not allow are refused (`false`) and change
+/// nothing, so a stale worker message can never move the
+/// machine backwards.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpdateState {
+    pub phase: UpdatePhase,
+    /// The offered or staged version, when one stands.
+    pub offered_version: Option<String>,
+    /// Download counters for the progress bar.
+    pub received_bytes: u64,
+    pub total_bytes: u64,
+    /// When the last check completed, unix seconds.
+    pub last_check_unix: u64,
+}
+
+impl UpdateState {
+    /// Starts a check from a resting phase. A standing
+    /// offer re-checks too (the offer may have moved); a
+    /// staged download does not.
+    pub fn start_check(&mut self) -> bool {
+        match self.phase {
+            UpdatePhase::Idle
+            | UpdatePhase::UpToDate
+            | UpdatePhase::Available
+            | UpdatePhase::Failed(_) => {
+                self.phase = UpdatePhase::Checking;
+                true
+            }
+            UpdatePhase::Checking | UpdatePhase::Downloading | UpdatePhase::Ready => false,
+        }
+    }
+
+    /// Completes a check: a newer version stands as an
+    /// offer, otherwise the running build is current.
+    pub fn check_completed(&mut self, newer_version: Option<String>, now_unix: u64) -> bool {
+        if self.phase != UpdatePhase::Checking {
+            return false;
+        }
+        self.last_check_unix = now_unix;
+        match newer_version {
+            Some(version) => {
+                self.offered_version = Some(version);
+                self.phase = UpdatePhase::Available;
+            }
+            None => {
+                self.offered_version = None;
+                self.phase = UpdatePhase::UpToDate;
+            }
+        }
+        true
+    }
+
+    /// Starts downloading the standing offer.
+    pub fn start_download(&mut self, total_bytes: u64) -> bool {
+        if self.phase != UpdatePhase::Available {
+            return false;
+        }
+        self.received_bytes = 0;
+        self.total_bytes = total_bytes;
+        self.phase = UpdatePhase::Downloading;
+        true
+    }
+
+    /// Records download progress; the counters never move
+    /// backwards.
+    pub fn record_progress(&mut self, received_bytes: u64) {
+        if self.phase == UpdatePhase::Downloading {
+            self.received_bytes = self.received_bytes.max(received_bytes);
+        }
+    }
+
+    /// The progress fraction for the bar, when downloading.
+    #[must_use]
+    pub fn fraction(&self) -> Option<f32> {
+        if self.phase == UpdatePhase::Downloading {
+            progress_fraction(self.received_bytes, self.total_bytes)
+        } else {
+            None
+        }
+    }
+
+    /// The download verified and staged: ready to restart
+    /// into it.
+    pub fn download_completed(&mut self) -> bool {
+        if self.phase != UpdatePhase::Downloading {
+            return false;
+        }
+        self.phase = UpdatePhase::Ready;
+        true
+    }
+
+    /// A running step failed. The offer, when one stood,
+    /// is kept so the dialog can still name it; the click
+    /// rule turns the next press into the retry.
+    pub fn fail(&mut self, failure: UpdateFailure) -> bool {
+        match self.phase {
+            UpdatePhase::Checking | UpdatePhase::Downloading => {
+                self.phase = UpdatePhase::Failed(failure);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a restart into the staged update may launch.
+    #[must_use]
+    pub fn can_restart(&self) -> bool {
+        self.phase == UpdatePhase::Ready
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Crash and bug reports
+// ---------------------------------------------------------------------------
+
+/// Entries kept in the bug log: a session record, not an
+/// archive. Older entries drop off once the cap is hit, so
+/// a failure storm cannot grow the list without bound.
+pub const MAX_BUG_ENTRIES: usize = 50;
+
+/// What kind of failure an entry records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BugKind {
+    /// A transient error notice the user saw.
+    Error,
+    /// A crash report from a previous run, read off disk.
+    /// There is no crash banner: the bug center is the sole
+    /// surface that lists the pending report.
+    Crash,
+}
+
+/// Where an issue stands in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IssueState {
+    #[default]
+    New,
+    Seen,
+    Reported,
+    Fixed,
+}
+
+impl IssueState {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Seen => "seen",
+            Self::Reported => "reported",
+            Self::Fixed => "fixed",
+        }
+    }
+}
+
+/// How much an issue matters. A crash is critical; a
+/// recurring error bumps a step at its fifth sighting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Severity {
+    #[default]
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Severity {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Critical => "critical",
+        }
+    }
+
+    const fn bumped(self) -> Self {
+        match self {
+            Self::Low => Self::Medium,
+            Self::Medium => Self::High,
+            Self::High | Self::Critical => Self::Critical,
+        }
+    }
+}
+
+/// The bug center's state filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IssueFilter {
+    #[default]
+    All,
+    New,
+    Seen,
+    Reported,
+    Fixed,
+}
+
+impl IssueFilter {
+    pub const ALL: [Self; 5] = [Self::All, Self::New, Self::Seen, Self::Reported, Self::Fixed];
+
+    #[must_use]
+    pub const fn matches(self, state: IssueState) -> bool {
+        match self {
+            Self::All => true,
+            Self::New => matches!(state, IssueState::New),
+            Self::Seen => matches!(state, IssueState::Seen),
+            Self::Reported => matches!(state, IssueState::Reported),
+            Self::Fixed => matches!(state, IssueState::Fixed),
+        }
+    }
+}
+
+/// One collected failure, newest first in the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BugEntry {
+    pub message: String,
+    pub kind: BugKind,
+    pub state: IssueState,
+    pub severity: Severity,
+    /// How many times this same failure fired.
+    pub count: u32,
+    /// First sighting, unix seconds.
+    pub first_unix: i64,
+    /// Most recent sighting, unix seconds.
+    pub last_unix: i64,
+    /// The version the issue was fixed in, when fixed.
+    pub fixed_in: Option<String>,
+}
+
+/// The bug log: deduplicated failures, newest first, with
+/// the pending crash report loaded once per session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BugLog {
+    entries: Vec<BugEntry>,
+    crash_loaded: bool,
+    /// Whether the center has been opened since the last
+    /// new entry landed; drives the unseen badge.
+    opened: bool,
+}
+
+impl BugLog {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn entries(&self) -> &[BugEntry] {
+        &self.entries
+    }
+
+    fn trim(&mut self) {
+        self.entries.truncate(MAX_BUG_ENTRIES);
+    }
+
+    fn record(&mut self, kind: BugKind, message: &str, severity: Severity, now_unix: i64) {
+        if let Some(pos) = self
+            .entries
+            .iter()
+            .position(|e| e.kind == kind && e.message == message)
+        {
+            let mut entry = self.entries.remove(pos);
+            entry.count += 1;
+            entry.last_unix = now_unix;
+            // A recurrence after a fix is a regression: the
+            // issue reopens instead of staying fixed.
+            if entry.state == IssueState::Fixed {
+                entry.state = IssueState::New;
+                entry.fixed_in = None;
+            }
+            if entry.count == 5 {
+                entry.severity = entry.severity.bumped();
+            }
+            self.entries.insert(0, entry);
+        } else {
+            self.entries.insert(
+                0,
+                BugEntry {
+                    message: message.to_owned(),
+                    kind,
+                    state: IssueState::New,
+                    severity,
+                    count: 1,
+                    first_unix: now_unix,
+                    last_unix: now_unix,
+                    fixed_in: None,
+                },
+            );
+            self.trim();
+        }
+        self.opened = false;
+    }
+
+    /// Records an error the user saw.
+    pub fn log_error(&mut self, message: &str, severity: Severity, now_unix: i64) {
+        self.record(BugKind::Error, message, severity, now_unix);
+    }
+
+    /// Records the pending crash report from a previous
+    /// run, once per session. Later calls change nothing,
+    /// whatever they carry.
+    pub fn load_crash_once(&mut self, report: Option<(&str, i64)>) {
+        if self.crash_loaded {
+            return;
+        }
+        self.crash_loaded = true;
+        if let Some((message, at_unix)) = report {
+            self.record(BugKind::Crash, message, Severity::Critical, at_unix);
+        }
+    }
+
+    /// Entries the user has not seen yet, for the badge:
+    /// new entries while the center stands unopened.
+    #[must_use]
+    pub fn unseen_count(&self) -> usize {
+        if self.opened {
+            0
+        } else {
+            self.entries
+                .iter()
+                .filter(|e| e.state == IssueState::New)
+                .count()
+        }
+    }
+
+    /// The center was opened: the badge clears, entries keep
+    /// their own states until individually seen.
+    pub fn mark_opened(&mut self) {
+        self.opened = true;
+    }
+
+    /// Moves one entry to a new state. Fixing records the
+    /// version; any other state clears it.
+    pub fn set_state(&mut self, index: usize, state: IssueState, fixed_in: Option<String>) {
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.state = state;
+            entry.fixed_in = if state == IssueState::Fixed {
+                fixed_in
+            } else {
+                None
+            };
+        }
+    }
+
+    /// Removes one entry.
+    pub fn dismiss(&mut self, index: usize) {
+        if index < self.entries.len() {
+            self.entries.remove(index);
+        }
+    }
+
+    /// Empties the log. The crash-loaded latch stays: a
+    /// cleared crash does not reload this session.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.opened = true;
+    }
+
+    /// Indices of the entries a filter shows, newest first.
+    #[must_use]
+    pub fn visible_indices(&self, filter: IssueFilter) -> Vec<usize> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| filter.matches(e.state))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Counts for the summary line: total, new, critical.
+    #[must_use]
+    pub fn summary_counts(&self) -> (usize, usize, usize) {
+        let new = self
+            .entries
+            .iter()
+            .filter(|e| e.state == IssueState::New)
+            .count();
+        let critical = self
+            .entries
+            .iter()
+            .filter(|e| e.severity == Severity::Critical)
+            .count();
+        (self.entries.len(), new, critical)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Connect: QR, pairing code, passkey
+// ---------------------------------------------------------------------------
+
+/// How the user links this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PairMode {
+    #[default]
+    Qr,
+    Code,
+}
+
+/// Where the link flow stands, mirroring the backend's
+/// link status one for one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ConnectPhase {
+    /// Backend started, nothing heard yet.
+    #[default]
+    Starting,
+    /// A QR payload is on screen, waiting for a scan.
+    WaitingQr,
+    /// A pairing code is on screen.
+    CodeReady,
+    /// The server gated the link behind a passkey check;
+    /// the assertion step is outstanding.
+    PasskeyRequired,
+    /// The passkey link is at the verification stage; the
+    /// user must confirm the code before the link completes.
+    PasskeyConfirm,
+    /// Linked and connected.
+    Linked,
+    /// A log out was confirmed here and is in flight.
+    LoggingOut,
+    /// Logged out, phone or server side.
+    LoggedOut,
+    /// Temporarily banned by the server, seconds remaining.
+    Banned(u32),
+    /// Connection lost; the backend reconnects on its own.
+    Lost(String),
+    /// The worker crashed; the supervisor restarted it when
+    /// possible.
+    Crashed(String),
+    /// A persistent failure state.
+    Failed(String),
+}
+
+impl ConnectPhase {
+    #[must_use]
+    pub const fn is_linked(&self) -> bool {
+        matches!(self, Self::Linked)
+    }
+
+    /// Whether pairing can still complete from here without
+    /// a restart of the flow.
+    #[must_use]
+    pub const fn is_pairing(&self) -> bool {
+        matches!(
+            self,
+            Self::Starting
+                | Self::WaitingQr
+                | Self::CodeReady
+                | Self::PasskeyRequired
+                | Self::PasskeyConfirm
+        )
+    }
+}
+
+/// The passkey gate's stage, when the server presents one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PasskeyStage {
+    /// The server presented WebAuthn request options; an
+    /// assertion from the authenticator holding the
+    /// account's passkey is still outstanding. The options
+    /// JSON is kept verbatim: the ceremony signs against it,
+    /// and reformatting it would break the ceremony.
+    AwaitingAssertion { request_options_json: String },
+    /// The assertion was accepted; the user must confirm
+    /// this verification code matches the primary device
+    /// before the link completes.
+    AwaitingConfirmation { code: String },
+}
+
+/// The connect flow's state. The QR gate is the
+/// safety-critical rule: the screen may paint a QR only
+/// from a current server-issued payload held by a pairable
+/// session, never a stale one after logout, link, or
+/// failure.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConnectState {
+    pub phase: ConnectPhase,
+    pub pair_mode: PairMode,
+    /// The current QR payload, when the server issued one.
+    pub qr_payload: Option<String>,
+    /// The current pairing code, when one stands.
+    pub pair_code: Option<String>,
+    /// The passkey stage, when the gate stands.
+    pub passkey: Option<PasskeyStage>,
+    /// Whether the in-app passkey ceremony is running.
+    pub ceremony_running: bool,
+}
+
+impl ConnectState {
+    /// Whether the QR may paint: pairing by QR, waiting for
+    /// a scan, with a current payload in hand.
+    #[must_use]
+    pub fn can_show_qr(&self) -> bool {
+        self.pair_mode == PairMode::Qr
+            && self.phase == ConnectPhase::WaitingQr
+            && self.qr_payload.is_some()
+    }
+
+    /// Whether the connect gate holds: no session is
+    /// linked, so no shortcut or deep link may leave the
+    /// link flow for the chats.
+    #[must_use]
+    pub fn gate_holds(&self) -> bool {
+        !self.phase.is_linked()
+    }
+
+    fn clear_pairing_secrets(&mut self) {
+        self.qr_payload = None;
+        self.pair_code = None;
+        self.passkey = None;
+        self.ceremony_running = false;
+    }
+
+    /// A fresh QR payload arrived (first issue or rotation).
+    /// Refused once linked or ended, so a late payload can
+    /// never repaint a QR over a settled session.
+    pub fn qr_received(&mut self, payload: String) -> bool {
+        if !self.phase.is_pairing() {
+            return false;
+        }
+        self.qr_payload = Some(payload);
+        if self.passkey.is_none() {
+            self.phase = ConnectPhase::WaitingQr;
+        }
+        true
+    }
+
+    /// A pairing code was issued for the typed number.
+    pub fn code_ready(&mut self, code: String) -> bool {
+        if !self.phase.is_pairing() {
+            return false;
+        }
+        self.pair_code = Some(code);
+        self.pair_mode = PairMode::Code;
+        if self.passkey.is_none() {
+            self.phase = ConnectPhase::CodeReady;
+        }
+        true
+    }
+
+    /// The server gated the link behind a passkey check.
+    /// The QR and code retire: the passkey panel replaces
+    /// them, and no stale payload may paint behind it.
+    pub fn passkey_required(&mut self, request_options_json: String) -> bool {
+        if !self.phase.is_pairing() {
+            return false;
+        }
+        self.qr_payload = None;
+        self.pair_code = None;
+        self.passkey = Some(PasskeyStage::AwaitingAssertion {
+            request_options_json,
+        });
+        self.phase = ConnectPhase::PasskeyRequired;
+        true
+    }
+
+    /// The assertion was accepted; the verification code
+    /// now waits for the user's confirmation.
+    pub fn passkey_assertion_accepted(&mut self, code: String) -> bool {
+        if !matches!(self.passkey, Some(PasskeyStage::AwaitingAssertion { .. })) {
+            return false;
+        }
+        self.ceremony_running = false;
+        self.passkey = Some(PasskeyStage::AwaitingConfirmation { code });
+        self.phase = ConnectPhase::PasskeyConfirm;
+        true
+    }
+
+    /// Whether the confirm action may dispatch: only at the
+    /// confirmation stage, code in hand.
+    #[must_use]
+    pub fn can_confirm_passkey(&self) -> bool {
+        matches!(self.passkey, Some(PasskeyStage::AwaitingConfirmation { .. }))
+    }
+
+    /// The passkey ceremony or gate failed: the stage
+    /// retires and the flow settles as failed, so the user
+    /// restarts pairing from a clean state.
+    pub fn passkey_failed(&mut self, message: String) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Failed(message);
+    }
+
+    /// The link completed. Every pairing secret retires
+    /// with it.
+    pub fn linked(&mut self) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Linked;
+    }
+
+    /// The session ended logged out. Pairing may start
+    /// again from here; nothing stale survives.
+    pub fn logged_out(&mut self) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::LoggedOut;
+        self.pair_mode = PairMode::Qr;
+    }
+
+    /// Restarts pairing from a settled state (logged out,
+    /// failed, banned, lost): back to Starting, QR mode.
+    /// Refused while linked or mid-pairing, where a restart
+    /// would tear down a live flow.
+    pub fn restart_pairing(&mut self) -> bool {
+        if self.phase.is_linked() || self.phase.is_pairing() {
+            return false;
+        }
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Starting;
+        self.pair_mode = PairMode::Qr;
+        true
+    }
+}
+
+/// The pairing code's eight display tiles: the code's
+/// characters in order, dashes and spaces skipped, empty
+/// tiles where the code has not reached yet.
+#[must_use]
+pub fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
+    let mut tiles = [None; 8];
+    if let Some(code) = code {
+        for (tile, c) in tiles
+            .iter_mut()
+            .zip(code.chars().filter(|c| c.is_ascii_alphanumeric()))
+        {
+            *tile = Some(c.to_ascii_uppercase());
+        }
+    }
+    tiles
+}
+
+// ---------------------------------------------------------------------------
+// Facade
+// ---------------------------------------------------------------------------
+
+/// The platform facade the shell entity owns: one value
+/// holding every platform state machine, with the cross
+/// cutting decisions (resize, close, logout) in one place.
+/// Rendering reads it; handlers mutate it, then notify.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Platform {
+    pub window: WindowSize,
+    pub mode: LayoutMode,
+    pub drawer_open: bool,
+    pub tray: TrayState,
+    pub notifications: NotificationState,
+    pub pending_link: PendingLink,
+    pub autostart: AutostartState,
+    pub update: UpdateState,
+    pub bugs: BugLog,
+    pub connect: ConnectState,
+}
+
+impl Platform {
+    #[must_use]
+    pub fn new(window: WindowSize) -> Self {
+        Self {
+            mode: window.layout_mode(),
+            window,
+            ..Self::default()
+        }
+    }
+
+    /// A resize landed: the mode follows the size, and the
+    /// drawer placement derives from both on demand.
+    pub fn on_resize(&mut self, width: f32, height: f32) {
+        self.window = WindowSize::sanitized(width, height);
+        self.mode = self.window.layout_mode();
+    }
+
+    /// The drawer placement for the current window.
+    #[must_use]
+    pub fn drawer(&self) -> DrawerPlacement {
+        drawer_layout(
+            conversation_zone_width(self.window.width, self.mode),
+            self.mode,
+            self.drawer_open,
+        )
+    }
+
+    /// A window close request at `now_ms` on the caller's
+    /// monotonic clock, decided by the tray state.
+    pub fn on_close_request(&mut self, now_ms: u64) -> CloseDecision {
+        let decision = self.tray.decide_close(now_ms);
+        if decision == CloseDecision::HideToTray {
+            self.tray.record_hide(now_ms);
+        }
+        decision
+    }
+
+    /// Logout cleanup across every machine: queued popups
+    /// and a held deep link die with the account, and the
+    /// connect flow settles logged out.
+    pub fn on_logout(&mut self) {
+        self.notifications.clear();
+        self.pending_link.discard();
+        self.connect.logged_out();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+
+    // -- Window sizing -------------------------------------------------------
+
+    #[test]
+    fn layout_mode_bands_and_phone_gate() {
+        assert_eq!(layout_mode_for_size(1440.0, 900.0), LayoutMode::TwoPane);
+        assert_eq!(layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0), LayoutMode::TwoPane);
+        assert_eq!(layout_mode_for_size(803.0, 600.0), LayoutMode::SinglePane);
+        // True 9:16 takes the phone arrangement and bottom bar.
+        assert_eq!(layout_mode_for_size(405.0, 720.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(720.0, 1280.0), LayoutMode::Portrait);
+        // 480x800 (5:3) was ruled still wide: rail, no bottom bar.
+        let ruled_wide = layout_mode_for_size(480.0, 800.0);
+        assert_eq!(ruled_wide, LayoutMode::SinglePane);
+        assert!(ruled_wide.shows_rail());
+        assert!(!ruled_wide.shows_bottom_bar());
+        assert!(LayoutMode::Portrait.shows_bottom_bar());
+        assert!(!LayoutMode::Portrait.shows_rail());
+        // Square and degenerate sizes never go portrait.
+        assert_eq!(layout_mode_for_size(600.0, 600.0), LayoutMode::SinglePane);
+        assert_eq!(layout_mode_for_size(f32::NAN, 900.0), LayoutMode::TwoPane);
+        assert_eq!(layout_mode_for_size(0.0, 0.0), LayoutMode::TwoPane);
+    }
+
+    #[test]
+    fn list_panel_floor_share_and_yield() {
+        // Desktop floor holds across ordinary windows.
+        assert_eq!(list_panel_width(1100.0), LIST_PANEL_WIDTH);
+        assert_eq!(list_panel_width(1440.0), LIST_PANEL_WIDTH);
+        // Wide windows grow the panel at its share.
+        assert_eq!(list_panel_width(2000.0), 600.0);
+        // Narrow two-pane band: the panel yields so the
+        // conversation keeps its floor.
+        assert_eq!(list_panel_width(900.0), 900.0 - RAIL_WIDTH - CHAT_FLOOR_WIDTH);
+        // At the breakpoint both narrow floors exactly fit.
+        assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT), LIST_PANEL_MIN_WIDTH);
+        assert_eq!(list_panel_width(f32::INFINITY), LIST_PANEL_WIDTH);
+    }
+
+    #[test]
+    fn window_size_and_placement_sanitize() {
+        let size = WindowSize::sanitized(100.0, f32::NAN);
+        assert_eq!(size.width, MIN_WINDOW_WIDTH);
+        assert_eq!(size.height, DEFAULT_WINDOW_HEIGHT);
+        let placement = WindowPlacement::sanitized(f32::NAN, 40.0, 1440.0, 900.0, true);
+        assert_eq!(placement.x, 0.0);
+        assert_eq!(placement.y, 40.0);
+        let options = main_window_options(placement);
+        assert!(matches!(options.window_bounds, Some(WindowBounds::Maximized(_))));
+        assert!(options.window_min_size.is_some());
+        let windowed = main_window_options(WindowPlacement::default());
+        assert!(matches!(windowed.window_bounds, Some(WindowBounds::Windowed(_))));
+    }
+
+    #[test]
+    fn drawer_push_overlay_and_full_screen() {
+        // Desktop zone: push column, conversation shrinks.
+        let push = drawer_layout(656.0, LayoutMode::TwoPane, true);
+        assert_eq!(push, DrawerPlacement::Push { width: (656.0 * DRAWER_ZONE_SHARE).min(DRAWER_WIDTH) });
+        assert!(push.pushes_conversation());
+        assert_eq!(conversation_width(656.0, push), 656.0 - push.width());
+        // At the chat minimum the drawer is still a column.
+        assert!(!drawer_overlays(CHAT_MIN_WIDTH));
+        assert!(matches!(drawer_layout(CHAT_MIN_WIDTH, LayoutMode::TwoPane, true), DrawerPlacement::Push { .. }));
+        // One point under the minimum it overlays, list intact.
+        assert!(drawer_overlays(CHAT_MIN_WIDTH - 1.0));
+        let overlay = drawer_layout(500.0, LayoutMode::TwoPane, true);
+        assert!(matches!(overlay, DrawerPlacement::Overlay { .. }));
+        assert_eq!(conversation_width(500.0, overlay), 500.0);
+        // Wide zone caps at the full drawer width.
+        assert_eq!(drawer_layout(1200.0, LayoutMode::TwoPane, true).width(), DRAWER_WIDTH);
+        // Single-pane: the drawer is the only screen.
+        let full = drawer_layout(405.0, LayoutMode::Portrait, true);
+        assert_eq!(full, DrawerPlacement::FullScreen { width: 405.0 });
+        assert_eq!(conversation_width(405.0, full), 0.0);
+        // Closed takes no width in any band.
+        assert_eq!(drawer_layout(656.0, LayoutMode::TwoPane, false), DrawerPlacement::Closed);
+    }
+
+    // -- Shortcuts -----------------------------------------------------------
+
+    #[test]
+    fn registry_is_consistent_and_complete() {
+        assert_eq!(SHORTCUTS.len(), 26);
+        let mut ids = HashSet::new();
+        let mut chords = HashSet::new();
+        let mut actions_seen = HashSet::new();
+        for s in SHORTCUTS {
+            assert!(ids.insert(s.id), "duplicate id {}", s.id);
+            assert!(
+                chords.insert((s.keystroke, s.context)),
+                "duplicate chord {} in {}",
+                s.keystroke,
+                s.context
+            );
+            assert!(actions_seen.insert(s.action), "duplicate action {:?}", s.action);
+            assert_eq!(shortcut_for(s.action), Some(s));
+            // Calls rows bind under the call context, the rest
+            // under the workspace.
+            match s.section {
+                ShortcutSection::Main => assert_eq!(s.context, CONTEXT_WORKSPACE),
+                ShortcutSection::Calls => assert_eq!(s.context, CONTEXT_CALL),
+            }
+        }
+        assert_eq!(key_bindings().len(), SHORTCUTS.len());
+    }
+
+    #[test]
+    fn shortcut_gate_order() {
+        let open = ShortcutGate::default();
+        assert_eq!(open.decision(ShortcutAction::NewChat), ShortcutDecision::Run);
+        let locked = ShortcutGate { locked: true, ..open };
+        assert_eq!(locked.decision(ShortcutAction::CloseChat), ShortcutDecision::Suppress);
+        let modal = ShortcutGate { modal_open: true, ..open };
+        assert_eq!(modal.decision(ShortcutAction::NewChat), ShortcutDecision::Suppress);
+        let dialog = ShortcutGate { shortcuts_dialog_open: true, ..open };
+        assert_eq!(dialog.decision(ShortcutAction::CloseChat), ShortcutDecision::CloseShortcutsDialog);
+        assert_eq!(dialog.decision(ShortcutAction::NewChat), ShortcutDecision::Suppress);
+        // Connect gate suppresses only screen switches.
+        let gate = ShortcutGate { connect_gate: true, ..open };
+        assert_eq!(gate.decision(ShortcutAction::FocusSearch), ShortcutDecision::Suppress);
+        assert_eq!(gate.decision(ShortcutAction::OpenSettings), ShortcutDecision::Suppress);
+        assert_eq!(gate.decision(ShortcutAction::NewGroup), ShortcutDecision::Suppress);
+        assert_eq!(gate.decision(ShortcutAction::NewChat), ShortcutDecision::Run);
+        assert_eq!(gate.decision(ShortcutAction::BlockChat), ShortcutDecision::Run);
+    }
+
+    // -- Tray ----------------------------------------------------------------
+
+    fn live_tray() -> TrayState {
+        TrayState { enabled: true, hosted: true, ..TrayState::default() }
+    }
+
+    #[test]
+    fn tray_title_and_menu() {
+        let mut tray = live_tray();
+        assert_eq!(tray.title(), "whatNext");
+        tray.unread = 7;
+        assert_eq!(tray.title(), "whatNext (7)");
+        tray.unread = 12_345;
+        assert_eq!(tray.title(), "whatNext (12K+)");
+        let menu = tray.menu();
+        assert_eq!(menu[0].action, TrayAction::Open);
+        assert_eq!(menu[1].action, TrayAction::Quit);
+        assert!(menu.iter().all(|item| item.enabled));
+        assert_eq!(format_count(999), "999");
+        assert_eq!(format_count(1_000), "1K+");
+        assert_eq!(format_count(2_500_000), "2M+");
+    }
+
+    #[test]
+    fn tray_close_hide_verify_and_latch() {
+        let mut tray = live_tray();
+        assert_eq!(tray.decide_close(0), CloseDecision::HideToTray);
+        tray.record_hide(0);
+        assert!(tray.hidden());
+        assert_eq!(tray.decide_close(10), CloseDecision::PassThrough);
+        // Hosting disappears while hidden: come back.
+        tray.hosted = false;
+        assert!(tray.should_unhide());
+        tray.hosted = true;
+        assert_eq!(tray.apply(TrayAction::Open), TrayEffect::RaiseWindow);
+        assert!(tray.window_visible);
+        // A hide the platform ignored: still visible past the
+        // grace, the next close proves it and quits for real.
+        tray.record_hide(1_000);
+        tray.window_visible = true;
+        assert_eq!(tray.decide_close(1_500), CloseDecision::HideToTray);
+        assert_eq!(tray.decide_close(2_500), CloseDecision::Quit);
+        assert!(tray.hide_failed);
+        // Latched: closes stay real for the rest of the run.
+        assert_eq!(tray.decide_close(3_000), CloseDecision::Quit);
+    }
+
+    #[test]
+    fn tray_quit_and_disabled_close_for_real() {
+        let mut tray = live_tray();
+        assert_eq!(tray.apply(TrayAction::Quit), TrayEffect::QuitApp);
+        assert_eq!(tray.decide_close(0), CloseDecision::Quit);
+        let mut off = TrayState::default();
+        assert_eq!(off.decide_close(0), CloseDecision::Quit);
+    }
+
+    // -- Notifications -------------------------------------------------------
+
+    fn req(chat_id: u64) -> NotifyRequest {
+        NotifyRequest {
+            chat_id,
+            title: "Ada".to_owned(),
+            kind: NotifyChatKind::Direct,
+            muted: false,
+            blocked: false,
+            sender: None,
+            body: "hello".to_owned(),
+            locked: false,
+            archived: false,
+            mentions_me: false,
+        }
+    }
+
+    fn strings() -> NotificationStrings<'static> {
+        NotificationStrings {
+            new_message: "New message",
+            count_summary: |n| format!("{n} new messages"),
+            overflow_summary: |m, c| format!("{m} new messages in {c} chats"),
+        }
+    }
+
+    #[test]
+    fn notification_gates() {
+        let settings = NotifySettings::default();
+        assert!(should_notify(settings, &req(1), false));
+        assert!(!should_notify(settings, &req(1), true));
+        let mut muted = req(1);
+        muted.muted = true;
+        assert!(!should_notify(settings, &muted, false));
+        let mut group = req(2);
+        group.kind = NotifyChatKind::Group;
+        let no_groups = NotifySettings { groups: false, ..settings };
+        assert!(!should_notify(no_groups, &group, false));
+        assert!(conversation_on_screen(true, true, true, false));
+        assert!(!conversation_on_screen(true, true, false, false));
+        assert!(!conversation_on_screen(false, true, true, false));
+        assert!(should_notify_call(settings, false, false, false));
+        assert!(!should_notify_call(settings, false, false, true));
+        assert!(should_notify_status(settings, false, false));
+        assert!(!should_notify_status(settings, true, false));
+        assert!(is_history(10, Some(20)));
+        assert!(!is_history(20, Some(20)));
+        assert!(is_history(10, None));
+    }
+
+    #[test]
+    fn notification_preview_and_compose() {
+        assert_eq!(preview_text("  a\n b\tc ").as_deref(), Some("a b c"));
+        assert_eq!(preview_text("   "), None);
+        let long = "x".repeat(200);
+        let cut = preview_text(&long).unwrap();
+        assert_eq!(cut.chars().count(), NOTIFICATION_PREVIEW_MAX_CHARS);
+        assert!(cut.ends_with('\u{2026}'));
+        let settings = NotifySettings::default();
+        let popup = compose_popup(settings, &req(9), "New message");
+        assert_eq!(popup.title, "Ada");
+        assert_eq!(popup.body, "hello");
+        assert_eq!(popup.tag, "whatnext-chat-9");
+        assert_eq!(popup.chat_id, Some(9));
+        // Preview off: the text never leaves the app.
+        let quiet = NotifySettings { preview: false, ..settings };
+        assert_eq!(compose_popup(quiet, &req(9), "New message").body, "New message");
+        // Locked: nothing identifies the chat, tag included.
+        let mut locked = req(9);
+        locked.locked = true;
+        let popup = compose_popup(settings, &locked, "New message");
+        assert_eq!(popup.title, "whatNext");
+        assert_eq!(popup.tag, "whatnext-locked");
+        assert_eq!(popup.chat_id, None);
+        // Group sender rides in the heading.
+        let mut group = req(3);
+        group.kind = NotifyChatKind::Group;
+        group.title = "Team".to_owned();
+        group.sender = Some("Bo".to_owned());
+        assert_eq!(compose_popup(settings, &group, "New message").title, "Bo (Team)");
+    }
+
+    #[test]
+    fn notification_plan_coalesces_and_caps() {
+        let settings = NotifySettings::default();
+        let mut archived = req(5);
+        archived.archived = true;
+        let requests = vec![req(1), req(1), req(2), archived, req(3), req(4)];
+        let popups = plan_popups(settings, &requests, None, strings());
+        // Chat 1 coalesces, archived stays silent, the tail
+        // past the cap folds into one overflow summary.
+        assert_eq!(popups.len(), MAX_POPUPS_PER_DRAIN);
+        assert_eq!(popups[0].body, "2 new messages");
+        assert_eq!(popups[2].tag, "whatnext-overflow");
+        assert_eq!(popups[2].body, "2 new messages in 2 chats");
+        // An archived mention still notifies.
+        let mut mention = req(5);
+        mention.archived = true;
+        mention.mentions_me = true;
+        assert_eq!(plan_popups(settings, &[mention], None, strings()).len(), 1);
+        // The looked-at chat never contributes.
+        assert!(plan_popups(settings, &[req(1)], Some(1), strings()).is_empty());
+        // Queue drains once.
+        let mut state = NotificationState::new();
+        state.queue(req(1));
+        assert_eq!(state.pending(), 1);
+        assert_eq!(state.drain(settings, None, strings()).len(), 1);
+        assert_eq!(state.pending(), 0);
+    }
+
+    // -- Deep links ----------------------------------------------------------
+
+    #[test]
+    fn deep_link_parse_fails_closed() {
+        assert_eq!(
+            parse_link("whatNext://chat/12345@s.whatsapp.net"),
+            Some(LinkAction::OpenChat { jid: "12345@s.whatsapp.net".to_owned() })
+        );
+        assert_eq!(
+            parse_link("whatnext://chat/12345%40g.us"),
+            Some(LinkAction::OpenChat { jid: "12345@g.us".to_owned() })
+        );
+        assert_eq!(
+            parse_link("whatNext://join/AbCdEfGh12345678"),
+            Some(LinkAction::JoinGroup { code: "AbCdEfGh12345678".to_owned() })
+        );
+        assert_eq!(
+            parse_link("https://chat.whatsapp.com/AbCdEfGh12345678"),
+            Some(LinkAction::JoinGroup { code: "AbCdEfGh12345678".to_owned() })
+        );
+        for bad in [
+            "",
+            "whatNext://chat/12345@s.whatsapp.net?x=1",
+            "whatNext://chat/12345@s.whatsapp.net#frag",
+            "whatNext://evil/12345@s.whatsapp.net",
+            "whatNext://chat/not-a-jid",
+            "whatNext://chat/12345@evil.example",
+            "whatNext://join/short",
+            "whatNext://join/AbCdEfGh12345678/extra",
+            "https://chat.whatsapp.com/AbCdEfGh12345678/extra",
+            "whatNext://user@chat/12345@s.whatsapp.net",
+            "whatNext://chat:443/12345@s.whatsapp.net",
+            "other://chat/12345@s.whatsapp.net",
+            "whatNext://chat/12345 @s.whatsapp.net",
+        ] {
+            assert_eq!(parse_link(bad), None, "{bad}");
+        }
+        assert_eq!(parse_link(&"x".repeat(MAX_LINK_LEN + 1)), None);
+    }
+
+    #[test]
+    fn pending_link_holds_until_linked() {
+        let mut slot = None;
+        capture_link_arg(&mut slot, "--flag");
+        assert!(slot.is_none());
+        capture_link_arg(&mut slot, "whatNext://join/AbCdEfGh12345678");
+        capture_link_arg(&mut slot, "whatNext://join/ZzYyXxWw98765432");
+        assert_eq!(slot.as_deref(), Some("whatNext://join/AbCdEfGh12345678"));
+        let mut pending = PendingLink::new();
+        assert!(!pending.hold("nonsense"));
+        assert!(pending.hold(slot.as_deref().unwrap()));
+        assert_eq!(pending.take_when_linked(false), None);
+        assert!(pending.is_held());
+        assert!(matches!(pending.take_when_linked(true), Some(LinkAction::JoinGroup { .. })));
+        assert!(!pending.is_held());
+        assert!(pending.hold("whatNext://join/AbCdEfGh12345678"));
+        pending.discard();
+        assert_eq!(pending.take_when_linked(true), None);
+    }
+
+    // -- Autostart -----------------------------------------------------------
+
+    #[test]
+    fn autostart_reconcile_and_revert() {
+        let mut state = AutostartState::default();
+        assert_eq!(state.reconcile(), AutostartReconcile::None);
+        assert_eq!(state.set_desired(true), AutostartReconcile::Register);
+        state.record_success();
+        assert_eq!(state.reconcile(), AutostartReconcile::None);
+        assert_eq!(state.set_desired(false), AutostartReconcile::Unregister);
+        // A failed user toggle reverts to the registered state.
+        state.record_failure("denied".to_owned(), true);
+        assert!(state.desired);
+        assert_eq!(state.last_error.as_deref(), Some("denied"));
+        // A failed silent reconcile keeps the setting.
+        let mut silent = AutostartState { desired: true, registered: Some(false), last_error: None };
+        silent.record_failure("io".to_owned(), false);
+        assert!(silent.desired);
+    }
+
+    #[test]
+    fn autostart_entry_texts() {
+        let plain = linux_autostart_entry(&PathBuf::from("/home/user/whatNext"));
+        assert!(plain.contains("Exec=/home/user/whatNext\n"));
+        assert!(plain.contains("X-GNOME-Autostart-enabled=true\n"));
+        let spaced = linux_autostart_entry(&PathBuf::from("/home/user/My Apps/whatNext"));
+        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatNext\"\n"));
+        let percent = linux_autostart_entry(&PathBuf::from("/home/user/100%/whatNext"));
+        assert!(percent.contains("Exec=/home/user/100%%/whatNext\n"));
+        assert_eq!(
+            windows_run_value(&PathBuf::from("C:\\My Apps\\whatNext.exe")),
+            "\"C:\\My Apps\\whatNext.exe\""
+        );
+        let plist = macos_launch_agent_plist(&PathBuf::from("/Applications/whatNext.app"));
+        assert!(plist.contains("<string>dev.rifan.whatNext</string>"));
+        assert!(plist.contains("<true/>"));
+    }
+
+    // -- Updates -------------------------------------------------------------
+
+    #[test]
+    fn update_click_rule_and_auto_check() {
+        assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckInBackground);
+        assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ReportBusy);
+        assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
+        let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "offline"));
+        assert_eq!(update_click(&failed), UpdateClick::CheckInBackground);
+        assert!(auto_check_due(true, 0, AUTO_CHECK_INTERVAL_SECS));
+        assert!(!auto_check_due(true, 0, AUTO_CHECK_INTERVAL_SECS - 1));
+        assert!(!auto_check_due(false, 0, u64::MAX));
+        assert_eq!(progress_fraction(1, 0), None);
+        assert_eq!(progress_fraction(3, 2), Some(1.0));
+    }
+
+    #[test]
+    fn update_state_machine_refuses_stale_steps() {
+        let mut update = UpdateState::default();
+        assert!(!update.start_download(10));
+        assert!(update.start_check());
+        assert!(!update.start_check());
+        assert!(update.check_completed(Some("0.3.0".to_owned()), 100));
+        assert_eq!(update.phase, UpdatePhase::Available);
+        assert_eq!(update.last_check_unix, 100);
+        assert!(update.start_download(200));
+        update.record_progress(50);
+        update.record_progress(10);
+        assert_eq!(update.received_bytes, 50);
+        assert_eq!(update.fraction(), Some(0.25));
+        assert!(update.download_completed());
+        assert!(update.can_restart());
+        // A staged update does not re-check or fail backwards.
+        assert!(!update.start_check());
+        assert!(!update.fail(UpdateFailure::new(UpdateErrorKind::Io, "late")));
+        assert_eq!(update.phase, UpdatePhase::Ready);
+        // Failure from a running step keeps the offer named.
+        let mut retry = UpdateState::default();
+        assert!(retry.start_check());
+        assert!(retry.check_completed(Some("0.3.0".to_owned()), 0));
+        assert!(retry.start_download(10));
+        assert!(retry.fail(UpdateFailure::new(UpdateErrorKind::Checksum, "mismatch")));
+        assert_eq!(retry.offered_version.as_deref(), Some("0.3.0"));
+        assert!(retry.start_check());
+        assert!(retry.check_completed(None, 200));
+        assert_eq!(retry.phase, UpdatePhase::UpToDate);
+        assert_eq!(retry.offered_version, None);
+    }
+
+    // -- Crash and bug reports ----------------------------------------------
+
+    #[test]
+    fn bug_log_dedupes_reopens_and_caps() {
+        let mut log = BugLog::new();
+        log.log_error("send failed", Severity::Medium, 10);
+        log.log_error("send failed", Severity::Medium, 20);
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries()[0].count, 2);
+        assert_eq!(log.entries()[0].last_unix, 20);
+        assert_eq!(log.unseen_count(), 1);
+        log.mark_opened();
+        assert_eq!(log.unseen_count(), 0);
+        // Fixed, then seen again: a regression reopens it.
+        log.set_state(0, IssueState::Fixed, Some("0.3.0".to_owned()));
+        assert_eq!(log.entries()[0].fixed_in.as_deref(), Some("0.3.0"));
+        log.log_error("send failed", Severity::Medium, 30);
+        assert_eq!(log.entries()[0].state, IssueState::New);
+        assert_eq!(log.entries()[0].fixed_in, None);
+        // Fifth sighting bumps severity.
+        log.log_error("send failed", Severity::Medium, 40);
+        log.log_error("send failed", Severity::Medium, 50);
+        assert_eq!(log.entries()[0].count, 5);
+        assert_eq!(log.entries()[0].severity, Severity::High);
+        // Crash loads once, critical, and never twice.
+        log.load_crash_once(Some(("panic in sync", 5)));
+        log.load_crash_once(Some(("another panic", 6)));
+        assert_eq!(log.entries()[0].kind, BugKind::Crash);
+        assert_eq!(log.entries()[0].severity, Severity::Critical);
+        assert_eq!(log.summary_counts(), (2, 2, 1));
+        assert_eq!(log.visible_indices(IssueFilter::New), vec![0, 1]);
+        log.dismiss(0);
+        assert_eq!(log.entries().len(), 1);
+        // The cap drops the oldest entries.
+        let mut storm = BugLog::new();
+        for i in 0..(MAX_BUG_ENTRIES + 10) {
+            storm.log_error(&format!("failure {i}"), Severity::Low, i as i64);
+        }
+        assert_eq!(storm.entries().len(), MAX_BUG_ENTRIES);
+        assert_eq!(storm.entries()[0].message, format!("failure {}", MAX_BUG_ENTRIES + 9));
+    }
+
+    // -- Connect -------------------------------------------------------------
+
+    #[test]
+    fn connect_qr_gate_and_link_retires_secrets() {
+        let mut connect = ConnectState::default();
+        assert!(connect.gate_holds());
+        assert!(!connect.can_show_qr());
+        assert!(connect.qr_received("payload-1".to_owned()));
+        assert!(connect.can_show_qr());
+        // Rotation replaces the payload in place.
+        assert!(connect.qr_received("payload-2".to_owned()));
+        assert_eq!(connect.qr_payload.as_deref(), Some("payload-2"));
+        connect.linked();
+        assert!(!connect.gate_holds());
+        assert!(!connect.can_show_qr());
+        assert_eq!(connect.qr_payload, None);
+        // A late payload never repaints over a linked session.
+        assert!(!connect.qr_received("payload-3".to_owned()));
+        assert!(!connect.restart_pairing());
+        connect.logged_out();
+        assert!(connect.restart_pairing());
+        assert_eq!(connect.phase, ConnectPhase::Starting);
+    }
+
+    #[test]
+    fn connect_passkey_flow() {
+        let mut connect = ConnectState::default();
+        assert!(connect.qr_received("payload".to_owned()));
+        assert!(connect.passkey_required("{\"challenge\":\"x\"}".to_owned()));
+        assert_eq!(connect.phase, ConnectPhase::PasskeyRequired);
+        assert!(!connect.can_show_qr());
+        assert_eq!(connect.qr_payload, None);
+        assert!(!connect.can_confirm_passkey());
+        connect.ceremony_running = true;
+        assert!(connect.passkey_assertion_accepted("ABCD-1234".to_owned()));
+        assert_eq!(connect.phase, ConnectPhase::PasskeyConfirm);
+        assert!(connect.can_confirm_passkey());
+        assert!(!connect.ceremony_running);
+        connect.linked();
+        assert_eq!(connect.passkey, None);
+        // Failure retires the stage and settles the flow.
+        let mut failed = ConnectState::default();
+        assert!(failed.passkey_required("{}".to_owned()));
+        failed.passkey_failed("no credential".to_owned());
+        assert_eq!(failed.passkey, None);
+        assert!(matches!(failed.phase, ConnectPhase::Failed(_)));
+        assert!(failed.restart_pairing());
+    }
+
+    #[test]
+    fn pair_code_tiles_fill_eight() {
+        assert_eq!(pair_code_tiles(None), [None; 8]);
+        let tiles = pair_code_tiles(Some("abcd-1234"));
+        assert_eq!(
+            tiles,
+            [Some('A'), Some('B'), Some('C'), Some('D'), Some('1'), Some('2'), Some('3'), Some('4')]
+        );
+        assert_eq!(pair_code_tiles(Some("AB"))[2], None);
+    }
+
+    // -- Facade --------------------------------------------------------------
+
+    #[test]
+    fn platform_resize_close_and_logout() {
+        let mut platform = Platform::new(WindowSize::sanitized(1440.0, 900.0));
+        assert_eq!(platform.mode, LayoutMode::TwoPane);
+        platform.on_resize(405.0, 720.0);
+        assert_eq!(platform.mode, LayoutMode::Portrait);
+        platform.drawer_open = true;
+        assert!(matches!(platform.drawer(), DrawerPlacement::FullScreen { .. }));
+        platform.on_resize(1440.0, 900.0);
+        assert!(matches!(platform.drawer(), DrawerPlacement::Push { .. }));
+        // Close hides only with a live tray.
+        assert_eq!(platform.on_close_request(0), CloseDecision::Quit);
+        platform.tray = live_tray();
+        assert_eq!(platform.on_close_request(0), CloseDecision::HideToTray);
+        assert!(platform.tray.hidden());
+        // Logout clears account-bound platform state.
+        platform.notifications.queue(req(1));
+        assert!(platform.pending_link.hold("whatNext://join/AbCdEfGh12345678"));
+        platform.connect.linked();
+        platform.on_logout();
+        assert_eq!(platform.notifications.pending(), 0);
+        assert!(!platform.pending_link.is_held());
+        assert_eq!(platform.connect.phase, ConnectPhase::LoggedOut);
+    }
+}
