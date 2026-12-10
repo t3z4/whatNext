@@ -3746,3 +3746,54 @@ Main and staging are never touched. PR #624 stays draft.
   and live playback and live log out against a real
   linked account, plus the Indonesian deep settings
   paint on a real desktop window.
+
+- Batch 25 atlas lane (branch `feat/gpui-atlas25`, base
+  `c07740b`): RenderImage atlas eviction across a long
+  video, the batch 23 UNVERIFIED item. The audit
+  corrects that entry: gpui-ce 0.2.2 does expose an
+  eviction call, `App::drop_image` over
+  `Window::drop_image`, verified in the locked crate
+  source; the stage simply never called it. Each
+  presented frame mints a new image id and
+  `ImageSource::Render` bypasses the asset and image
+  caches, so every painted frame left its atlas tile
+  behind and a long video grew the atlas one tile per
+  frame. Now the stage's frame slot hands the frame
+  it replaces to `drop_image` on present, and closing
+  or stepping away retires the held frame for
+  eviction on the next render, window in hand,
+  because a viewer tap closes inside a window update
+  where `drop_image` without the current window
+  would miss that window's atlas. A unit test
+  measures the bound: 120 presented frames keep one
+  live image, every replaced frame is evicted, a
+  same-timestamp repaint evicts nothing, and retire
+  leaves none. The poster and avatar audit found no
+  per-frame growth there: encoded-byte sources key
+  the asset cache by content hash, so a source
+  rebuilt per render still decodes once, and gallery
+  `retain_all` caches evict every tile when their
+  element state unmounts. What remains unbounded is
+  the app-wide asset cache across distinct images
+  seen in a session (`remove_asset` exists but drops
+  no atlas tile, and nothing calls it), where the
+  egui shell caps its texture caches by LRU entry and
+  byte budgets; bounding that cache is its own lane,
+  not faked here. Gate on the lane box
+  (folk-upstash-atlas25, ample-mouse-81464, created
+  for this lane, cloned at `c07740b`, patch gzip
+  sha256
+  `cd7174e0cc541fe3177788c388ea0eb8d5d09bf4714c406fb77bbd9c6c47c2e9`
+  verified identical local and box, dev packages
+  installed with sudo): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app
+  with and without `headless-shots`, and 555 tests
+  passed in both configurations (554 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests). Still UNVERIFIED: the
+  real GPU atlas on a desktop window across a long
+  video (the bound is proven at the slot seam and by
+  the eviction call's source, never measured on a
+  GPU window), the app-wide asset cache bound above,
+  and live status video playback against a real
+  linked account.

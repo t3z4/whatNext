@@ -146,12 +146,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window,
-    WindowOptions,
+    FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, RenderImage, Subscription, Task,
+    Window, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -1465,6 +1466,11 @@ pub struct Shell {
     /// source stands. Dropping it stops the decode
     /// worker, the egui viewer's close rule.
     status_video: Option<VideoStage>,
+    /// Frames closed stages retired, evicted from the
+    /// atlas on the next render, when the window is in
+    /// hand. At most one per close or step between
+    /// renders, and every render drains it.
+    status_video_retired: Vec<Arc<RenderImage>>,
     /// The video frame cadence, while a stage stands.
     status_video_timer: Option<Task<()>>,
     channels_state: ChannelsState,
@@ -1834,6 +1840,7 @@ impl Shell {
             status_staged: None,
             status_timer: None,
             status_video: None,
+            status_video_retired: Vec::new(),
             status_video_timer: None,
             channels_state: ChannelsState::default(),
             channels_favorites: HashSet::new(),
@@ -7654,6 +7661,19 @@ impl Shell {
         self.status_state.note_shown(&id);
     }
 
+    /// Closes the status video stage, retiring its
+    /// held frame for atlas eviction on the next
+    /// render. Every path that drops the stage goes
+    /// through here, never a bare assignment, so a
+    /// viewed video leaves no tile behind.
+    fn drop_status_video(&mut self) {
+        if let Some(stage) = self.status_video.take() {
+            if let Some(frame) = stage.into_retired_frame() {
+                self.status_video_retired.push(frame);
+            }
+        }
+    }
+
     /// The shown item's video stage, kept in step with
     /// the viewer: a video item whose fetched source has
     /// landed starts its player (paused on the first
@@ -7682,7 +7702,7 @@ impl Shell {
             })
         });
         let Some(Some((id, Some(seconds)))) = shown else {
-            self.status_video = None;
+            self.drop_status_video();
             return;
         };
         if self.status_video.as_ref().is_some_and(|stage| stage.key() == id) {
@@ -7696,6 +7716,9 @@ impl Shell {
                 .find(|update| update.id == StatusId(raw))
                 .and_then(|update| update.video_source.clone())
         });
+        // Stepping to another item closes the old stage
+        // first, evicting its last frame's tile.
+        self.drop_status_video();
         self.status_video = source.map(|source| {
             let source = match source {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
@@ -7722,7 +7745,7 @@ impl Shell {
             let keep = this
                 .update(cx, |shell, cx| {
                     if shell.status_state.viewer.is_none() || shell.status_video.is_none() {
-                        shell.status_video = None;
+                        shell.drop_status_video();
                         shell.status_video_timer = None;
                         return false;
                     }
@@ -7732,7 +7755,7 @@ impl Shell {
                             || shell.media_overlay == Some(MediaOverlay::Forward);
                     if let Some(stage) = &mut shell.status_video {
                         stage.sync_viewer_paused(paused);
-                        let changed = stage.pump();
+                        let changed = stage.pump(cx);
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -7973,7 +7996,7 @@ impl Shell {
         }
         if settled {
             if self.status_state.viewer.is_none() {
-                self.status_video = None;
+                self.drop_status_video();
             }
             self.sync_status_video_player();
             self.ensure_status_timer(cx);
@@ -15338,6 +15361,14 @@ impl Render for Shell {
         // Opt-in frame cadence probe (frame_probe.rs); a cached
         // no-op unless its env var armed it for this launch.
         crate::frame_probe::tick(window);
+        // Retired video frames leave the atlas here,
+        // window in hand: closing a stage inside a
+        // window update cannot name that window to
+        // drop_image, so the eviction waits for this
+        // render, before the new tree paints.
+        for frame in std::mem::take(&mut self.status_video_retired) {
+            cx.drop_image(frame, Some(window));
+        }
         // Window bounds are the layout truth: mirror them into
         // the platform state, then paint the mode they imply.
         let viewport = window.viewport_size();

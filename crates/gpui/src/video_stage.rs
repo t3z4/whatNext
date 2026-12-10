@@ -18,7 +18,14 @@
 //! frame and the result rides an
 //! [`ImageSource::Render`]. A fresh `RenderImage` is
 //! built only when the presented frame's timestamp
-//! changes, never per repaint.
+//! changes, never per repaint. That source bypasses
+//! GPUI's asset and image caches, and every
+//! `RenderImage` mints a new image id, so a painted
+//! frame's atlas tile stays until it is evicted by
+//! hand: presenting a frame evicts the one it replaces
+//! through `App::drop_image`, and closing the stage
+//! evicts the last one, so a long video holds one
+//! frame tile, never one per presented frame.
 //!
 //! The transport is the egui bar rule for rule: a 40pt
 //! black-alpha bar inside the stage's bottom edge, the
@@ -38,7 +45,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, Bounds, Context, Div, ImageSource, MouseButton,
+    canvas, div, prelude::*, px, AnyElement, App, Bounds, Context, Div, ImageSource, MouseButton,
     Pixels, RenderImage, Stateful,
 };
 
@@ -92,6 +99,52 @@ pub struct TransportState {
     pub muted: Option<bool>,
 }
 
+/// The one presented frame and its timestamp. A frame
+/// the slot stops holding is handed to the caller's
+/// eviction, never just dropped: dropping the `Arc`
+/// frees the pixels but leaves the painted atlas tile
+/// behind, which is the growth a long video must not
+/// accumulate. The eviction is a callback so the
+/// bounding is measurable without a window; the stage
+/// binds it to `App::drop_image`.
+#[derive(Default)]
+struct FrameSlot {
+    frame: Option<Arc<RenderImage>>,
+    pts_bits: Option<u64>,
+}
+
+impl FrameSlot {
+    /// Presents `next` for `pts_bits`, evicting the
+    /// frame it replaces. The same timestamp presents
+    /// nothing and evicts nothing, so a paused stage
+    /// repaints its one tile. Returns whether what
+    /// paints changed.
+    fn present(
+        &mut self,
+        pts_bits: u64,
+        next: Option<Arc<RenderImage>>,
+        evict: impl FnOnce(Arc<RenderImage>),
+    ) -> bool {
+        if self.pts_bits == Some(pts_bits) {
+            return false;
+        }
+        self.pts_bits = Some(pts_bits);
+        if let Some(old) = std::mem::replace(&mut self.frame, next) {
+            evict(old);
+        }
+        true
+    }
+
+    /// Evicts the held frame, if any: the stage is
+    /// closing or stepping away.
+    fn retire(&mut self, evict: impl FnOnce(Arc<RenderImage>)) {
+        self.pts_bits = None;
+        if let Some(old) = self.frame.take() {
+            evict(old);
+        }
+    }
+}
+
 /// A playing (or paused) video on one viewer surface.
 pub struct VideoStage {
     /// The item this stage shows, so the shell can tell
@@ -100,8 +153,7 @@ pub struct VideoStage {
     player: video::VideoPlayer,
     /// The presented frame as GPUI pixels, rebuilt only
     /// when the frame's timestamp changes.
-    frame: Option<Arc<RenderImage>>,
-    frame_pts_bits: Option<u64>,
+    slot: FrameSlot,
     /// The viewer froze playback (hold, menu, viewers
     /// sheet, reply focus): resume on release only when
     /// the freeze, not the user, paused it.
@@ -120,7 +172,7 @@ impl VideoStage {
         // stage's own key is the caller's item id, so the
         // numeric slot rests unused here.
         let player = video::VideoPlayer::start(0, source, info);
-        Self { key, player, frame: None, frame_pts_bits: None, viewer_paused: false }
+        Self { key, player, slot: FrameSlot::default(), viewer_paused: false }
     }
 
     /// The item this stage shows.
@@ -130,33 +182,55 @@ impl VideoStage {
     }
 
     /// Advances the player and presents the frame whose
-    /// time has come. Returns true when what paints
-    /// changed and the caller should repaint.
-    pub fn pump(&mut self) -> bool {
+    /// time has come, evicting the replaced frame's
+    /// atlas tile. Returns true when what paints
+    /// changed and the caller should repaint. The
+    /// eviction runs outside any window update, so no
+    /// current window is passed: every window's atlas
+    /// drops the tile, and the repaint this returns
+    /// true for paints the new frame before anything
+    /// presents again.
+    pub fn pump(&mut self, cx: &mut App) -> bool {
         let changed = self.player.pump();
         let Some(frame) = &self.player.current else {
             return changed;
         };
         let pts_bits = frame.pts.to_bits();
-        if self.frame_pts_bits == Some(pts_bits) {
+        if self.slot.pts_bits == Some(pts_bits) {
             return changed;
         }
-        self.frame_pts_bits = Some(pts_bits);
-        self.frame = frame_source(frame.width, frame.height, &frame.rgba);
+        let next = frame_source(frame.width, frame.height, &frame.rgba);
+        self.slot.present(pts_bits, next, |old| cx.drop_image(old, None));
         true
+    }
+
+    /// Closes the stage: the player drops, which stops
+    /// the decode worker, and the held frame comes
+    /// back for the caller to evict from the atlas.
+    /// The frame returns instead of evicting here
+    /// because closing often runs inside a window
+    /// update (a viewer tap), where `App::drop_image`
+    /// without the current window would miss that
+    /// window's atlas; the caller drains retired
+    /// frames on its next render, window in hand.
+    #[must_use]
+    pub fn into_retired_frame(mut self) -> Option<Arc<RenderImage>> {
+        let mut retired = None;
+        self.slot.retire(|old| retired = Some(old));
+        retired
     }
 
     /// The presented frame's pixels, once one presents.
     /// `None` while the poster still covers the stage.
     #[must_use]
     pub fn frame(&self) -> Option<ImageSource> {
-        self.frame.clone().map(ImageSource::Render)
+        self.slot.frame.clone().map(ImageSource::Render)
     }
 
     /// Whether a frame has presented yet.
     #[must_use]
     pub fn has_frame(&self) -> bool {
-        self.frame.is_some()
+        self.slot.frame.is_some()
     }
 
     /// The transport facts for this frame's paint.
@@ -541,6 +615,46 @@ mod tests {
         assert_eq!(pixels, vec![30, 20, 10, 255, 3, 2, 1, 128]);
         assert!(frame_source(2, 1, &[0; 7]).is_none());
         assert!(frame_source(1, 1, &[255, 0, 0, 255]).is_some());
+    }
+
+    #[test]
+    fn presented_frames_evict_the_frame_they_replace() {
+        // A long video presents frame after frame; the
+        // slot must hold one live image at a time and
+        // hand every replaced one to eviction, so the
+        // atlas tiles the stage owns stay at one. The
+        // eviction here drops the image, as drop_image
+        // drops its tile; the weak handles measure what
+        // is still alive.
+        let mut slot = FrameSlot::default();
+        let mut evicted = 0usize;
+        let mut presented = Vec::new();
+        for pts in 0..120u64 {
+            let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
+            presented.push(Arc::downgrade(&frame));
+            assert!(slot.present(pts, Some(frame), |_old| evicted += 1));
+            let live = presented.iter().filter(|weak| weak.upgrade().is_some()).count();
+            assert_eq!(live, 1, "one live frame after presenting {pts}");
+            assert_eq!(evicted, pts as usize, "every replaced frame evicted");
+        }
+        // The same timestamp again (a paused repaint)
+        // presents and evicts nothing.
+        let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
+        assert!(!slot.present(119, Some(frame), |_old| evicted += 1));
+        assert_eq!(evicted, 119);
+        // A frame that presents nothing (a torn decode)
+        // still evicts the frame it replaces.
+        assert!(slot.present(120, None, |_old| evicted += 1));
+        assert_eq!(evicted, 120);
+        assert!(slot.frame.is_none());
+        // Closing evicts the last held frame, leaving
+        // none live.
+        let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
+        presented.push(Arc::downgrade(&frame));
+        assert!(slot.present(121, Some(frame), |_old| evicted += 1));
+        slot.retire(|_old| evicted += 1);
+        assert_eq!(evicted, 121);
+        assert_eq!(presented.iter().filter(|weak| weak.upgrade().is_some()).count(), 0);
     }
 
     #[test]
