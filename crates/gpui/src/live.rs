@@ -2754,6 +2754,11 @@ impl LiveBackend {
                 view_once,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                server_id: None,
+                poll: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                views: None,
             },
         );
         self.messages.insert(key, message);
