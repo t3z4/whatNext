@@ -286,3 +286,39 @@ fn panel_step_fill_separates_from_the_panel_in_both_schemes() {
     assert!((i32::from(fill.g()) - i32::from(dark.bg_panel_alt.1)).abs() <= 1);
     assert!((i32::from(fill.b()) - i32::from(dark.bg_panel_alt.2)).abs() <= 1);
 }
+
+/// The bundled Roboto digits share one advance, so clocks,
+/// counts and timers keep their width as the digits change
+/// (tabular figures by construction, no layout shift in
+/// the meta row or the badge). Pin it through the real
+/// layout path: every digit, and same-length clock strings
+/// with different digits, measure the same width.
+#[test]
+fn roboto_digits_are_tabular() {
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    // Fonts exist only after the first pass.
+    let mut warm = ctx.run_pass(egui::RawInput::default(), |_| {});
+    warm.textures_delta.clear();
+    let width = |text: &str| {
+        ctx.fonts_mut(|f| {
+            f.layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(TEXT_LABEL),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x
+        })
+    };
+    let digit = width("0");
+    for d in "123456789".chars() {
+        assert!(
+            (width(&d.to_string()) - digit).abs() < 0.01,
+            "digit {d} width {} vs 0 width {digit}",
+            width(&d.to_string())
+        );
+    }
+    assert!((width("11:11") - width("08:59")).abs() < 0.01);
+    assert!((width("111") - width("888")).abs() < 0.01);
+}

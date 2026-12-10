@@ -179,3 +179,20 @@ pub(super) fn trace_media_summary(
         _ => return None,
     })
 }
+
+/// The trace summary for one upserted message: chat and
+/// sender by JID only, the body attached for the local
+/// inspector (see `trace_event`).
+pub(super) fn trace_message_upsert(
+    message: &backend::LiveMessage,
+) -> (&'static str, String, Option<String>) {
+    (
+        "message",
+        format!(
+            "MessageUpsert in {} from {}",
+            message.chat_jid,
+            message.sender_jid.as_deref().unwrap_or(if message.from_me { "me" } else { "unknown" })
+        ),
+        Some(message.body.clone()),
+    )
+}

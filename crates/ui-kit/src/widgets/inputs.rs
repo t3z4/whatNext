@@ -124,7 +124,12 @@ pub fn text_field_password_reveal(
                 .hint_text(hint)
                 .desired_width((width - 50.0).max(0.0));
             let resp = ui.add(edit.frame(egui::Frame::NONE));
-            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            let (irect, islot) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            // Same contract as the search clear disc: the
+            // 24 pt slot is layout, the hit rect expands to
+            // the shared floor.
+            let grow = (widgets::HIT_TARGET_MIN - 24.0) / 2.0;
+            let iresp = ui.interact(irect.expand(grow), islot.id, Sense::click());
             // The eye answers the pointer like the search
             // pill's clear disc: a wash disc on the hover
             // spring, a pressed step and dip while held, and

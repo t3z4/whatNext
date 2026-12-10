@@ -11,6 +11,9 @@ versioning.
 - The country picker is a keyboard combobox: opening it
   focuses the search field, arrow keys move the
   highlighted match, and Enter picks it
+- All-caps section labels carry overline tracking, and
+  the search clear disc and password reveal eye answer
+  on a wider hit target without moving their layout
 
 - The Custom Theme radius scale slider wears the
   native track and thumb anatomy
