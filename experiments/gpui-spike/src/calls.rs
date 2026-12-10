@@ -118,8 +118,8 @@ use gpui::{
 };
 
 use crate::a11y;
-use crate::icons::{self, Icon};
 use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -160,7 +160,8 @@ pub const ROSTER_SHOWN: usize = 6;
 pub const GRID_TILES: usize = 12;
 /// The six call reactions, in the native order (egui
 /// `REACTIONS`).
-pub const REACTIONS: [&str; 6] = ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
+pub const REACTIONS: [&str; 6] =
+    ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
 
 // ----------------------------------------------------------------
 // Strings
@@ -183,10 +184,7 @@ pub fn s(key: &str, locale: Locale) -> &str {
 }
 
 fn lookup(table: &[(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
-        .ok()
-        .map(|i| table[i].1)
+    table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok().map(|i| table[i].1)
 }
 
 /// [`s`] with one named placeholder filled, the catalogs'
@@ -220,10 +218,7 @@ pub const EN: &[(&str, &str)] = &[
     ("call.join_link", "Join with a link"),
     ("call.link_created_note", "Anyone with this link can ask to join the call."),
     ("call.link_error_empty", "Paste a call link first."),
-    (
-        "call.link_error_failed",
-        "This call link couldn't be opened. Check the link and try again.",
-    ),
+    ("call.link_error_failed", "This call link couldn't be opened. Check the link and try again."),
     ("call.link_kind_audio", "Voice call link"),
     ("call.link_kind_video", "Video call link"),
     ("call.link_paste_hint", "Paste a call link"),
@@ -282,7 +277,10 @@ pub const ID: &[(&str, &str)] = &[
     ("call.is_sharing_screen", "sedang membagikan layarnya"),
     ("call.join_call", "Gabung panggilan"),
     ("call.join_link", "Gabung dengan tautan"),
-    ("call.link_created_note", "Siapa pun yang memiliki tautan ini dapat meminta untuk bergabung dalam panggilan."),
+    (
+        "call.link_created_note",
+        "Siapa pun yang memiliki tautan ini dapat meminta untuk bergabung dalam panggilan.",
+    ),
     ("call.link_error_empty", "Tempel tautan panggilan terlebih dahulu."),
     (
         "call.link_error_failed",
@@ -313,7 +311,10 @@ pub const ID: &[(&str, &str)] = &[
     ("call.waiting_for_host", "Menunggu penyelenggara mengizinkan Anda masuk\u{2026}"),
     ("call.waiting_room", "Ruang tunggu"),
     ("calls.clear_history", "Hapus riwayat panggilan?"),
-    ("calls.clear_history_body", "Panggilan dari kontak ini akan dihapus dari riwayat panggilan Anda."),
+    (
+        "calls.clear_history_body",
+        "Panggilan dari kontak ini akan dihapus dari riwayat panggilan Anda.",
+    ),
     ("calls.history_detail", "Info panggilan"),
     ("calls.no_match", "Tidak ada panggilan yang cocok dengan filter ini."),
     ("calls.picker_empty", "Tidak ada kontak yang cocok dengan pencarian ini."),
@@ -354,7 +355,11 @@ impl CallKind {
     /// The kind a video flag names, the backend's spelling.
     #[must_use]
     pub const fn from_video(video: bool) -> Self {
-        if video { Self::Video } else { Self::Voice }
+        if video {
+            Self::Video
+        } else {
+            Self::Voice
+        }
     }
 
     /// The trailing action glyph: camera for video, handset
@@ -614,12 +619,7 @@ pub fn time_label(unix: i64, tz_offset_minutes: i32) -> String {
 /// active locale. Decided on the local day grid, never by
 /// matching a formatter's words. Ported from the egui log.
 #[must_use]
-pub fn relative_day(
-    unix: i64,
-    now_unix: i64,
-    tz_offset_minutes: i32,
-    locale: Locale,
-) -> String {
+pub fn relative_day(unix: i64, now_unix: i64, tz_offset_minutes: i32, locale: Locale) -> String {
     let day = local_day(unix, tz_offset_minutes);
     let today = local_day(now_unix, tz_offset_minutes);
     match day - today {
@@ -902,9 +902,7 @@ pub fn link_shaped(text: &str) -> bool {
 #[must_use]
 pub fn link_creator_name(title: Option<&str>, locale: Locale) -> String {
     match title {
-        Some(title) if !title.trim().is_empty() && !title.contains('@') => {
-            title.trim().to_owned()
-        }
+        Some(title) if !title.trim().is_empty() && !title.contains('@') => title.trim().to_owned(),
         _ => s("call.unknown", locale).to_owned(),
     }
 }
@@ -1315,11 +1313,7 @@ impl ActiveCall {
             peer_name: Some(self.title.clone()),
             address: None,
             kind: self.kind,
-            direction: if self.shape.outgoing {
-                Direction::Outgoing
-            } else {
-                Direction::Incoming
-            },
+            direction: if self.shape.outgoing { Direction::Outgoing } else { Direction::Incoming },
             missed: self.outcome() == CallOutcome::Missed,
             started_at: self.started_at,
             duration_secs: if self.connected { seconds } else { 0 },
@@ -1365,11 +1359,7 @@ impl ActiveCall {
     #[must_use]
     pub fn stage_caption(&self, locale: Locale) -> Option<String> {
         if let Some(sharing) = self.participants.iter().find(|p| p.sharing) {
-            return Some(format!(
-                "{} {}",
-                sharing.name,
-                s("call.is_sharing_screen", locale)
-            ));
+            return Some(format!("{} {}", sharing.name, s("call.is_sharing_screen", locale)));
         }
         if self.shape.group {
             return self.stage_holder().map(|p| p.name.clone());
@@ -1543,11 +1533,8 @@ impl ActiveCall {
         if self.phase != CallPhase::Active {
             return None;
         }
-        let next = if self.my_reaction.as_deref() == Some(emoji) {
-            None
-        } else {
-            Some(emoji.to_owned())
-        };
+        let next =
+            if self.my_reaction.as_deref() == Some(emoji) { None } else { Some(emoji.to_owned()) };
         self.reaction_queue.push(self.my_reaction.clone());
         self.my_reaction = next.clone();
         self.note_control_send(ControlKind::Reaction);
@@ -1840,9 +1827,7 @@ impl DialState {
     /// formatted with the number that earned it.
     #[must_use]
     pub fn not_found_line(&self, locale: Locale) -> Option<String> {
-        self.not_found
-            .as_deref()
-            .map(|phone| sf("chats.not_on_whatsapp", locale, "phone", phone))
+        self.not_found.as_deref().map(|phone| sf("chats.not_on_whatsapp", locale, "phone", phone))
     }
 }
 
@@ -2691,11 +2676,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
-    let node = a11y::search_input(
-        placeholder.to_owned(),
-        query.to_owned(),
-        placeholder.to_owned(),
-    );
+    let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut row = div()
         .id(id)
         .h(px(theme.layout.search_pill))
@@ -2708,21 +2689,14 @@ fn search_field<T: 'static>(
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
         .cursor_pointer()
-        .child(icons::element(
-            Icon::Search,
-            icons::SIZE_MENU,
-            colors.text_secondary,
-            false,
-        ))
+        .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
             div()
                 .flex_1()
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body2))
-                .text_color(
-                    if empty { colors.text_secondary } else { colors.text_primary }.gpui(),
-                )
+                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
                 .child(if empty { placeholder.to_owned() } else { query.to_owned() }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -3035,28 +3009,29 @@ fn error_line(theme: Theme, locale: Locale, error: &str) -> Div {
 /// empty text while a fetch stands.
 fn loading_rows(theme: Theme, count: usize) -> Div {
     let colors = theme.colors;
-    div()
-        .flex()
-        .flex_col()
-        .children((0..count).map(|i| {
-            div()
-                .id(("calls-loading", i))
-                .h(px(ROW_H))
-                .px(px(theme.spacing.s4))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .child(div().size(px(49.0)).flex_none().rounded_full().bg(colors.bg_tile.gpui()))
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.s2))
-                        .child(div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()))
-                        .child(div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui())),
-                )
-        }))
+    div().flex().flex_col().children((0..count).map(|i| {
+        div()
+            .id(("calls-loading", i))
+            .h(px(ROW_H))
+            .px(px(theme.spacing.s4))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .child(div().size(px(49.0)).flex_none().rounded_full().bg(colors.bg_tile.gpui()))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.s2))
+                    .child(
+                        div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()),
+                    )
+                    .child(
+                        div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui()),
+                    ),
+            )
+    }))
 }
 
 // ----------------------------------------------------------------
@@ -3210,22 +3185,19 @@ fn panel_header<T: 'static>(
     }
     let mut header = div().flex().flex_col().child(row);
     if matches!(state.page, CallsPage::List) && (!props.portrait || state.search_open) {
-        header = header.child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
-                .child(search_field(
-                    theme,
-                    locale,
-                    "calls-search",
-                    &state.search,
-                    s("calls.search_hint", locale),
-                    Field::PanelSearch,
-                    state.focused,
-                    cx,
-                    on_action,
-                )),
-        );
+        header = header.child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(
+            search_field(
+                theme,
+                locale,
+                "calls-search",
+                &state.search,
+                s("calls.search_hint", locale),
+                Field::PanelSearch,
+                state.focused,
+                cx,
+                on_action,
+            ),
+        ));
     }
     if props.portrait && matches!(state.page, CallsPage::List) {
         header = header.child(
@@ -3326,20 +3298,21 @@ fn list_body<T: 'static>(
     if props.history.is_empty() {
         return match props.history_load {
             LoadState::Loading => body.child(loading_rows(theme, 6)),
-            LoadState::Failed(message) => {
-                body.child(failed_state(props, message, cx, on_action))
-            }
+            LoadState::Failed(message) => body.child(failed_state(props, message, cx, on_action)),
             LoadState::Ready => body.child(empty_state(props, cx, on_action)),
         };
     }
     if rows.is_empty() {
         return body.child(no_match_state(props));
     }
-    body = body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    body =
+        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = rows.len();
-    body.children(rows.into_iter().enumerate().map(|(i, row)| {
-        history_row(props, &row, i + 1, total, cx, on_action)
-    }))
+    body.children(
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, row)| history_row(props, &row, i + 1, total, cx, on_action)),
+    )
 }
 
 /// Favorites section: header with See all, three rows.
@@ -3499,9 +3472,8 @@ fn history_row<T: 'static>(
     let locale = props.locale;
     let entry = &row.entry;
     let contact = props.contact(&entry.peer_id);
-    let name = contact
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| entry.display_name(locale).to_owned());
+    let name =
+        contact.map(|c| c.name.clone()).unwrap_or_else(|| entry.display_name(locale).to_owned());
     let subtitle = if entry.missed {
         format!(
             "{} \u{00b7} {}",
@@ -3559,12 +3531,7 @@ fn history_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(
-            theme,
-            &name,
-            contact.and_then(|c| c.avatar.as_ref()),
-            49.0,
-        ))
+        .child(avatar(theme, &name, contact.and_then(|c| c.avatar.as_ref()), 49.0))
         .child(
             div()
                 .flex_1()
@@ -3903,25 +3870,18 @@ fn history_detail<T: 'static>(
     if entries.is_empty() {
         return body.child(no_match_state(props));
     }
-    body = body.child(section_header(
-        theme,
-        locale,
-        s("calls.recent", locale),
-        false,
-        cx,
-        on_action,
-    ));
+    body =
+        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = entries.len();
-    body = body.children(entries.into_iter().enumerate().map(|(i, entry)| {
-        detail_entry_row(props, entry, i + 1, total, cx, on_action)
-    }));
+    body = body.children(
+        entries
+            .into_iter()
+            .enumerate()
+            .map(|(i, entry)| detail_entry_row(props, entry, i + 1, total, cx, on_action)),
+    );
     body.child(
-        div()
-            .px(px(theme.spacing.s4))
-            .pt(px(theme.spacing.s5))
-            .flex()
-            .justify_center()
-            .child(pill_button(
+        div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s5)).flex().justify_center().child(
+            pill_button(
                 theme,
                 "calls-clear-peer-history",
                 s("common.delete", locale).to_owned(),
@@ -3930,7 +3890,8 @@ fn history_detail<T: 'static>(
                 CallsAction::AskClearPeerHistory,
                 cx,
                 on_action,
-            )),
+            ),
+        ),
     )
 }
 
@@ -4150,11 +4111,7 @@ fn menu_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
-            div()
-                .flex_1()
-                .text_size(px(theme.type_scale.body))
-                .text_color(ink.gpui())
-                .child(label),
+            div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -4209,7 +4166,14 @@ fn kebab_sheet<T: 'static>(
             cx,
             on_action,
         ));
-    sheet(theme, locale, s("conversation.more_options", locale).to_owned(), body.into_any_element(), cx, on_action)
+    sheet(
+        theme,
+        locale,
+        s("conversation.more_options", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 /// The new-call picker: search, then contacts. A row tap
@@ -4225,21 +4189,17 @@ fn picker_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let targets = picker_targets(props.contacts, &state.picker_search);
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s2))
-        .child(search_field(
-            theme,
-            locale,
-            "calls-picker-search",
-            &state.picker_search,
-            s("calls.search_hint", locale),
-            Field::PickerSearch,
-            state.focused,
-            cx,
-            on_action,
-        ));
+    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
+        theme,
+        locale,
+        "calls-picker-search",
+        &state.picker_search,
+        s("calls.search_hint", locale),
+        Field::PickerSearch,
+        state.focused,
+        cx,
+        on_action,
+    ));
     if targets.is_empty() {
         body = body.child(
             div()
@@ -4248,7 +4208,12 @@ fn picker_sheet<T: 'static>(
                 .flex_col()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .child(icons::element(Icon::Phone, icons::SIZE_LARGE, theme.colors.text_faint, false))
+                .child(icons::element(
+                    Icon::Phone,
+                    icons::SIZE_LARGE,
+                    theme.colors.text_faint,
+                    false,
+                ))
                 .child(
                     div()
                         .text_size(px(theme.type_scale.body2))
@@ -4258,11 +4223,21 @@ fn picker_sheet<T: 'static>(
         );
     } else {
         let total = targets.len();
-        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
-            picker_row(props, contact, i + 1, total, cx, on_action)
-        }));
+        body = body.children(
+            targets
+                .into_iter()
+                .enumerate()
+                .map(|(i, contact)| picker_row(props, contact, i + 1, total, cx, on_action)),
+        );
     }
-    sheet(theme, locale, s("calls.new_call", locale).to_owned(), body.into_any_element(), cx, on_action)
+    sheet(
+        theme,
+        locale,
+        s("calls.new_call", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 /// One picker row: avatar, name, trailing discs. Selected
@@ -4414,16 +4389,12 @@ fn dialpad_sheet<T: 'static>(
                 ),
         )
         .child(
-            div()
-                .pt(px(theme.spacing.s2))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("chats.enter_phone_start", locale).to_owned()),
-                ),
+            div().pt(px(theme.spacing.s2)).flex().justify_center().child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(s("chats.enter_phone_start", locale).to_owned()),
+            ),
         )
         .child(
             div()
@@ -4435,23 +4406,24 @@ fn dialpad_sheet<T: 'static>(
                 .child(state_line),
         )
         .child(dialpad_keys(props, cx, on_action))
-        .child(
-            div()
-                .pt(px(theme.spacing.s4))
-                .flex()
-                .justify_center()
-                .child(pill_button(
-                    theme,
-                    "calls-dial-submit",
-                    s("calls.voice", locale).to_owned(),
-                    dial.can_submit(),
-                    true,
-                    CallsAction::DialSubmit,
-                    cx,
-                    on_action,
-                )),
-        );
-    sheet(theme, locale, s("empty.calls_dial", locale).to_owned(), body.into_any_element(), cx, on_action)
+        .child(div().pt(px(theme.spacing.s4)).flex().justify_center().child(pill_button(
+            theme,
+            "calls-dial-submit",
+            s("calls.voice", locale).to_owned(),
+            dial.can_submit(),
+            true,
+            CallsAction::DialSubmit,
+            cx,
+            on_action,
+        )));
+    sheet(
+        theme,
+        locale,
+        s("empty.calls_dial", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 /// The keypad: three columns, digits carrying their letter
@@ -4463,16 +4435,13 @@ fn dialpad_keys<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    div()
-        .pt(px(theme.spacing.s2))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s1))
-        .children(DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
+    div().pt(px(theme.spacing.s2)).flex().flex_col().gap(px(theme.spacing.s1)).children(
+        DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
             div().flex().children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
                 dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
             }))
-        }))
+        }),
+    )
 }
 
 /// One dialpad key.
@@ -4486,11 +4455,8 @@ fn dial_key<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let label = if main == "<" {
-        s("common.delete", props.locale).to_owned()
-    } else {
-        main.to_owned()
-    };
+    let label =
+        if main == "<" { s("common.delete", props.locale).to_owned() } else { main.to_owned() };
     let node = a11y::button(label);
     let content: AnyElement = if main == "<" {
         icons::element(Icon::Backspace, 26.0, colors.text_primary, false)
@@ -4508,10 +4474,7 @@ fn dial_key<T: 'static>(
             )
             .when(!sub.is_empty(), |col| {
                 col.child(
-                    div()
-                        .text_size(px(10.0))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(sub),
+                    div().text_size(px(10.0)).text_color(colors.text_secondary.gpui()).child(sub),
                 )
             })
             .into_any_element()
@@ -4649,22 +4612,16 @@ fn link_create_sheet<T: 'static>(
             if let Some(error) = &state.link_error {
                 col = col.child(error_line(theme, locale, error));
             }
-            col.child(
-                div()
-                    .pt(px(theme.spacing.s5))
-                    .flex()
-                    .justify_end()
-                    .child(pill_button(
-                        theme,
-                        "calls-link-create",
-                        s("call.create_link", locale).to_owned(),
-                        !state.link_busy,
-                        true,
-                        CallsAction::CreateLink,
-                        cx,
-                        on_action,
-                    )),
-            )
+            col.child(div().pt(px(theme.spacing.s5)).flex().justify_end().child(pill_button(
+                theme,
+                "calls-link-create",
+                s("call.create_link", locale).to_owned(),
+                !state.link_busy,
+                true,
+                CallsAction::CreateLink,
+                cx,
+                on_action,
+            )))
             .into_any_element()
         }
     };
@@ -4685,10 +4642,7 @@ fn link_join_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(link_field(props, cx, on_action));
+    let mut body = div().flex().flex_col().child(link_field(props, cx, on_action));
     if state.link_busy {
         body = body.child(
             div()
@@ -4794,7 +4748,14 @@ fn link_join_sheet<T: 'static>(
                     )),
             );
     }
-    sheet(theme, locale, s("call.join_link", locale).to_owned(), body.into_any_element(), cx, on_action)
+    sheet(
+        theme,
+        locale,
+        s("call.join_link", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 impl<'a> CallsProps<'a> {
@@ -4835,12 +4796,8 @@ fn link_field<T: 'static>(
         .bg(colors.bg_search.gpui())
         .border_1()
         .border_color(
-            if state.focused == Some(Field::LinkInput) {
-                colors.accent
-            } else {
-                colors.bg_search
-            }
-            .gpui(),
+            if state.focused == Some(Field::LinkInput) { colors.accent } else { colors.bg_search }
+                .gpui(),
         )
         .cursor_pointer()
         .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false))
@@ -4918,16 +4875,12 @@ fn link_send_sheet<T: 'static>(
         ));
     if targets.is_empty() {
         body = body.child(
-            div()
-                .py(px(theme.spacing.s5))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .child(s("calls.picker_empty", locale).to_owned()),
-                ),
+            div().py(px(theme.spacing.s5)).flex().justify_center().child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .child(s("calls.picker_empty", locale).to_owned()),
+            ),
         );
     } else {
         let total = targets.len();
@@ -4973,43 +4926,35 @@ fn invite_sheet<T: 'static>(
         .into_iter()
         .filter(|c| !in_call.contains(c.id.as_str()))
         .collect();
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s2))
-        .child(search_field(
-            theme,
-            locale,
-            "calls-invite-search",
-            &state.invite_search,
-            s("calls.search_hint", locale),
-            Field::InviteSearch,
-            state.focused,
-            cx,
-            on_action,
-        ));
+    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
+        theme,
+        locale,
+        "calls-invite-search",
+        &state.invite_search,
+        s("calls.search_hint", locale),
+        Field::InviteSearch,
+        state.focused,
+        cx,
+        on_action,
+    ));
     if targets.is_empty() {
         body = body.child(
-            div()
-                .py(px(theme.spacing.s5))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .child(
-                            s(
-                                if state.invite_search.trim().is_empty() {
-                                    "call.everyone_here"
-                                } else {
-                                    "calls.picker_empty"
-                                },
-                                locale,
-                            )
-                            .to_owned(),
-                        ),
-                ),
+            div().py(px(theme.spacing.s5)).flex().justify_center().child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .child(
+                        s(
+                            if state.invite_search.trim().is_empty() {
+                                "call.everyone_here"
+                            } else {
+                                "calls.picker_empty"
+                            },
+                            locale,
+                        )
+                        .to_owned(),
+                    ),
+            ),
         );
     } else {
         let total = targets.len();
@@ -5025,7 +4970,14 @@ fn invite_sheet<T: 'static>(
             )
         }));
     }
-    sheet(theme, locale, s("call.add_people", locale).to_owned(), body.into_any_element(), cx, on_action)
+    sheet(
+        theme,
+        locale,
+        s("call.add_people", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 /// One plain contact row for the send and invite pickers:
@@ -5137,7 +5089,14 @@ fn clear_history_sheet<T: 'static>(
                     on_action,
                 )),
         );
-    sheet(theme, locale, s("calls.clear_history", locale).to_owned(), body.into_any_element(), cx, on_action)
+    sheet(
+        theme,
+        locale,
+        s("calls.clear_history", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
 }
 
 // ----------------------------------------------------------------
@@ -5260,20 +5219,16 @@ fn stage_video<T: 'static>(
     }
     if let Some(caption) = call.stage_caption(props.locale) {
         area = area.child(
-            div()
-                .pt(px(theme.spacing.s2))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .px(px(theme.spacing.s3))
-                        .py(px(theme.spacing.s1))
-                        .rounded_full()
-                        .bg(theme.colors.bg_tile.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(theme.colors.text_primary.gpui())
-                        .child(caption),
-                ),
+            div().pt(px(theme.spacing.s2)).flex().justify_center().child(
+                div()
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s1))
+                    .rounded_full()
+                    .bg(theme.colors.bg_tile.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(theme.colors.text_primary.gpui())
+                    .child(caption),
+            ),
         );
     }
     area
@@ -5360,11 +5315,7 @@ fn frame_image(theme: Theme, source: ImageSource, radius: f32) -> AnyElement {
                 .into_any_element()
         })
         .with_fallback(move || {
-            div()
-                .size_full()
-                .rounded(px(radius))
-                .bg(theme.colors.bg_tile.gpui())
-                .into_any_element()
+            div().size_full().rounded(px(radius)).bg(theme.colors.bg_tile.gpui()).into_any_element()
         })
         .into_any_element()
 }
@@ -5442,14 +5393,11 @@ fn participant_tile<T: 'static>(
         marks = marks.child(icons::element(Icon::BackHand, icons::SIZE_ROW, colors.warning, false));
     }
     if participant.sharing {
-        marks = marks.child(icons::element(Icon::ScreenShare, icons::SIZE_ROW, colors.accent, false));
+        marks =
+            marks.child(icons::element(Icon::ScreenShare, icons::SIZE_ROW, colors.accent, false));
     }
     if let Some(reaction) = &participant.reaction {
-        marks = marks.child(
-            div()
-                .text_size(px(theme.type_scale.body))
-                .child(reaction.clone()),
-        );
+        marks = marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
     }
     let participant_id = participant.id.clone();
     let tile = div()
@@ -5550,23 +5498,36 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
     let shown = call.participants.len().min(ROSTER_SHOWN);
-    let mut list = div()
-        .pt(px(theme.spacing.s4))
-        .flex()
-        .flex_col()
-        .children(call.participants.iter().take(shown).enumerate().map(|(i, participant)| {
+    let mut list = div().pt(px(theme.spacing.s4)).flex().flex_col().children(
+        call.participants.iter().take(shown).enumerate().map(|(i, participant)| {
             let mut marks = div().flex().items_center().gap(px(theme.spacing.s2));
             if participant.sharing {
-                marks = marks.child(icons::element(Icon::ScreenShare, icons::SIZE_ROW, colors.accent, false));
+                marks = marks.child(icons::element(
+                    Icon::ScreenShare,
+                    icons::SIZE_ROW,
+                    colors.accent,
+                    false,
+                ));
             }
             if participant.hand_raised {
-                marks = marks.child(icons::element(Icon::BackHand, icons::SIZE_ROW, colors.warning, false));
+                marks = marks.child(icons::element(
+                    Icon::BackHand,
+                    icons::SIZE_ROW,
+                    colors.warning,
+                    false,
+                ));
             }
             if participant.muted {
-                marks = marks.child(icons::element(Icon::MicOff, icons::SIZE_ROW, colors.danger, false));
+                marks = marks.child(icons::element(
+                    Icon::MicOff,
+                    icons::SIZE_ROW,
+                    colors.danger,
+                    false,
+                ));
             }
             if let Some(reaction) = &participant.reaction {
-                marks = marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
+                marks =
+                    marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
             }
             div()
                 .id(("calls-roster", i))
@@ -5601,7 +5562,8 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                         }),
                 )
                 .child(marks)
-        }));
+        }),
+    );
     if call.participants.len() > shown {
         list = list.child(
             div()
@@ -5724,9 +5686,7 @@ fn stage_reactions<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .when(mine, |disc| {
-                    disc.bg(colors.bg_tile_alt.gpui())
-                        .border_1()
-                        .border_color(colors.accent.gpui())
+                    disc.bg(colors.bg_tile_alt.gpui()).border_1().border_color(colors.accent.gpui())
                 })
                 .hover(|style| style.bg(colors.bg_tile.gpui()))
                 .child(div().text_size(px(theme.type_scale.heading)).child(emoji))
@@ -5901,11 +5861,7 @@ fn control_disc<T: 'static>(
     let action = disc.action.clone();
     // Pending dims toward the stage ground, the egui
     // 55-percent disc, without an opacity builder.
-    let bg = if pending {
-        disc.bg.mix(props.theme.colors.bg_app, 0.45)
-    } else {
-        disc.bg
-    };
+    let bg = if pending { disc.bg.mix(props.theme.colors.bg_app, 0.45) } else { disc.bg };
     let mut element = div()
         .id(disc.id)
         .size(px(DISC))
@@ -5916,18 +5872,12 @@ fn control_disc<T: 'static>(
         .items_center()
         .justify_center()
         .shadow_lg()
-        .child(icons::element(
-            disc.icon,
-            icons::SIZE_TAB,
-            disc.ink,
-            disc.pressed.unwrap_or(false),
-        ));
+        .child(icons::element(disc.icon, icons::SIZE_TAB, disc.ink, disc.pressed.unwrap_or(false)));
     if !pending {
-        element = element.cursor_pointer().on_click(cx.listener(
-            move |this, _event, _window, cx| {
+        element =
+            element.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
-            },
-        ));
+            }));
     }
     node.apply(element)
 }
@@ -6086,10 +6036,8 @@ mod tests {
     fn visible_rows_filter_search_and_keep_dropped_peers() {
         let mut dropped = entry("9", "gone", CallKind::Voice, Direction::Incoming, true, 50, 0);
         dropped.peer_name = Some("Dropped Peer".to_owned());
-        let history = vec![
-            entry("1", "a", CallKind::Voice, Direction::Incoming, false, 300, 10),
-            dropped,
-        ];
+        let history =
+            vec![entry("1", "a", CallKind::Voice, Direction::Incoming, false, 300, 10), dropped];
         let contacts = vec![contact("a", "Peer a")];
         assert_eq!(visible_rows(&history, &contacts, CallFilter::All, "").len(), 2);
         let missed = visible_rows(&history, &contacts, CallFilter::Missed, "");
@@ -6199,10 +6147,9 @@ mod tests {
         assert_eq!(state.page, CallsPage::List);
         assert_eq!(state.sheet, Sheet::None);
         // The caller's work returns false, untouched.
-        assert!(!state.apply(CallsAction::StartCall {
-            peer_id: "a".to_owned(),
-            kind: CallKind::Voice,
-        }));
+        assert!(
+            !state.apply(CallsAction::StartCall { peer_id: "a".to_owned(), kind: CallKind::Voice })
+        );
         assert!(!state.apply(CallsAction::RetryHistory));
         assert!(!state.apply(CallsAction::OpenChat("a".to_owned())));
     }
@@ -6235,10 +6182,7 @@ mod tests {
         });
         assert!(!state.link_busy);
         assert!(state.apply(CallsAction::CreateLink), "already created");
-        assert_eq!(
-            state.join_approval_for("https://call.whatsapp.com/voice/abc"),
-            Some(true)
-        );
+        assert_eq!(state.join_approval_for("https://call.whatsapp.com/voice/abc"), Some(true));
         assert_eq!(state.join_approval_for("https://call.whatsapp.com/voice/other"), None);
     }
 
@@ -6329,14 +6273,17 @@ mod tests {
         );
         assert_eq!(call.phase, CallPhase::Ringing);
         assert!(state.note_outgoing(call));
-        assert!(!state.note_outgoing(ActiveCall::fresh(
-            "10",
-            "b",
-            "Bima",
-            CallKind::Voice,
-            CallShape { outgoing: true, group: false, link: false },
-            100,
-        )), "one call at a time");
+        assert!(
+            !state.note_outgoing(ActiveCall::fresh(
+                "10",
+                "b",
+                "Bima",
+                CallKind::Voice,
+                CallShape { outgoing: true, group: false, link: false },
+                100,
+            )),
+            "one call at a time"
+        );
         state.note_phase(CallPhase::Active);
         state.tick();
         state.tick();
@@ -6394,10 +6341,7 @@ mod tests {
         assert_eq!(call.fail_control(ControlKind::Speaker), None);
         // Reactions toggle off by tapping the standing one.
         assert!(!state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
-        assert_eq!(
-            state.active.as_ref().unwrap().my_reaction.as_deref(),
-            Some(REACTIONS[0])
-        );
+        assert_eq!(state.active.as_ref().unwrap().my_reaction.as_deref(), Some(REACTIONS[0]));
         assert!(!state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
         assert!(state.active.as_ref().unwrap().my_reaction.is_none());
     }

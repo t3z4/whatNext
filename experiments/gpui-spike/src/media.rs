@@ -442,7 +442,9 @@ impl GalleryTab {
     #[must_use]
     pub const fn matches(self, kind: &MediaKind) -> bool {
         match self {
-            Self::Photos => matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. }),
+            Self::Photos => {
+                matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. })
+            }
             Self::Videos => matches!(kind, MediaKind::Video { .. }),
             Self::Documents => matches!(kind, MediaKind::Document { .. }),
             Self::Links => matches!(kind, MediaKind::Link { .. }),
@@ -607,7 +609,14 @@ impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
     pub const fn open(current: MediaId) -> Self {
-        Self { current, playing: false, position_secs: 0.0, zoom: 1.0, chrome: true, fullscreen: false }
+        Self {
+            current,
+            playing: false,
+            position_secs: 0.0,
+            zoom: 1.0,
+            chrome: true,
+            fullscreen: false,
+        }
     }
 
     /// Position of the current item in a viewable id list.
@@ -1600,7 +1609,11 @@ pub struct PollDraft {
 
 impl Default for PollDraft {
     fn default() -> Self {
-        Self { question: String::new(), options: vec![String::new(), String::new()], allow_multiple: false }
+        Self {
+            question: String::new(),
+            options: vec![String::new(), String::new()],
+            allow_multiple: false,
+        }
     }
 }
 
@@ -1626,7 +1639,11 @@ impl PollDraft {
     /// Non-empty options, trimmed, in row order.
     #[must_use]
     pub fn filled_options(&self) -> Vec<&str> {
-        self.options.iter().map(|option| option.trim()).filter(|option| !option.is_empty()).collect()
+        self.options
+            .iter()
+            .map(|option| option.trim())
+            .filter(|option| !option.is_empty())
+            .collect()
     }
 
     /// Why sending is blocked, in the egui wording, or `None`.
@@ -1715,7 +1732,8 @@ impl EventDraft {
             return Some("The end time must be after the start time.");
         }
         if !self.end_time.trim().is_empty() {
-            let end_date = if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
+            let end_date =
+                if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
             match event_minutes(end_date, &self.end_time) {
                 Some(end) if end > start => {}
                 _ => return Some("The end time must be after the start time."),
@@ -2274,7 +2292,9 @@ fn form_field<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .bg(colors.bg_search.gpui())
                 .border_1()
-                .border_color(if focused == Some(field) { colors.accent } else { colors.border }.gpui())
+                .border_color(
+                    if focused == Some(field) { colors.accent } else { colors.border }.gpui(),
+                )
                 .cursor_pointer()
                 .child(
                     div()
@@ -2418,7 +2438,13 @@ fn tile_placeholder(theme: Theme, glyph: &'static str, label: &str, size: f32) -
 /// placeholders, so layout never shifts when pixels land.
 /// The caller wraps galleries in `image_cache(retain_all(..))`
 /// so these share one scoped cache.
-fn sized_image(theme: Theme, source: &ImageSource, width: f32, height: f32, fit: ObjectFit) -> AnyElement {
+fn sized_image(
+    theme: Theme,
+    source: &ImageSource,
+    width: f32,
+    height: f32,
+    fit: ObjectFit,
+) -> AnyElement {
     let loading = theme;
     let fallback = theme;
     img(source.clone())
@@ -2515,21 +2541,16 @@ pub fn render_gallery<T: 'static>(
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(gallery_header(props, cx, on_action))
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s3))
-                .child(search_field(
-                    theme,
-                    "media-gallery-search",
-                    &state.query,
-                    "Search media",
-                    FieldId::GallerySearch,
-                    SearchTarget::Gallery,
-                    cx,
-                    on_action,
-                )),
-        )
+        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+            theme,
+            "media-gallery-search",
+            &state.query,
+            "Search media",
+            FieldId::GallerySearch,
+            SearchTarget::Gallery,
+            cx,
+            on_action,
+        )))
         .child(gallery_tabs(props, counts, cx, on_action));
     if state.selecting {
         root = root.child(selection_bar(props, cx, on_action));
@@ -2542,13 +2563,7 @@ pub fn render_gallery<T: 'static>(
         gallery_rows(props, &visible, cx, on_action).into_any_element()
     };
     root = root.child(
-        div()
-            .id("media-gallery-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .child(body),
+        div().id("media-gallery-scroll").flex_1().overflow_y_scroll().flex().flex_col().child(body),
     );
     let mut stack = div().size_full().relative().child(root);
     if let Some(menu_id) = state.menu_for {
@@ -2670,14 +2685,18 @@ fn gallery_tabs<T: 'static>(
                     div()
                         .text_size(px(theme.type_scale.body2))
                         .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .text_color(if active { colors.text_primary } else { colors.text_secondary }.gpui())
+                        .text_color(
+                            if active { colors.text_primary } else { colors.text_secondary }.gpui(),
+                        )
                         .child(format!("{} ({})", tab.label(), counts.of(tab))),
                 )
                 .child(
-                    div()
-                        .w_full()
-                        .h(px(2.0))
-                        .bg(if active { colors.accent } else { colors.border }.gpui()),
+                    div().w_full().h(px(2.0)).bg(if active {
+                        colors.accent
+                    } else {
+                        colors.border
+                    }
+                    .gpui()),
                 )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::SelectTab(tab), cx);
@@ -2703,10 +2722,7 @@ fn selection_bar<T: 'static>(
         .gap(px(theme.spacing.s2))
         .bg(theme.colors.chip_active.gpui())
         .child(
-            div()
-                .flex_1()
-                .text_size(px(theme.type_scale.body2))
-                .child(format!("{count} selected")),
+            div().flex_1().text_size(px(theme.type_scale.body2)).child(format!("{count} selected")),
         )
         .child(text_button(
             theme,
@@ -2968,11 +2984,13 @@ fn gallery_rows<T: 'static>(
         .map(|(index, item)| {
             let (glyph, title, subtitle) = match &item.kind {
                 MediaKind::Document { name, size_bytes, page_count } => {
-                    let pages = page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
+                    let pages =
+                        page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
                     ("\u{25a4}", name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
                 }
                 MediaKind::Link { url, title } => {
-                    let shown = if title.is_empty() { link_host(url).to_string() } else { title.clone() };
+                    let shown =
+                        if title.is_empty() { link_host(url).to_string() } else { title.clone() };
                     ("\u{221e}", shown, url.clone())
                 }
                 kind => ("\u{25a3}", kind.label().to_string(), item.caption.clone()),
@@ -3094,7 +3112,10 @@ fn item_menu<T: 'static>(
                 .items_center()
                 .rounded(px(theme.radius.micro))
                 .text_size(px(theme.type_scale.body2))
-                .text_color(if action.danger() { colors.context_menu_danger } else { colors.text_primary }.gpui())
+                .text_color(
+                    if action.danger() { colors.context_menu_danger } else { colors.text_primary }
+                        .gpui(),
+                )
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.context_menu_hover().gpui()))
                 .child(action.label(item.starred))
@@ -3208,11 +3229,12 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(item.sender.clone()),
                 )
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!("{} \u{b7} {} of {}", item.date_label, position, props.strip.len())),
-                ),
+                .child(div().text_size(px(theme.type_scale.caption)).child(format!(
+                    "{} \u{b7} {} of {}",
+                    item.date_label,
+                    position,
+                    props.strip.len()
+                ))),
         )
         .child(icon_button(
             theme,
@@ -3588,12 +3610,7 @@ pub fn render_attach<T: 'static>(
             }
         })
         .collect();
-    surface(theme)
-        .w(px(260.0))
-        .py(px(theme.layout.menu_pad_y))
-        .flex()
-        .flex_col()
-        .children(rows)
+    surface(theme).w(px(260.0)).py(px(theme.layout.menu_pad_y)).flex().flex_col().children(rows)
 }
 
 /// Render the staged tray above the composer: thumbnails
@@ -3618,7 +3635,9 @@ pub fn render_staged<T: 'static>(
         .map(|(index, item)| {
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(theme, source, tile, tile, ObjectFit::Cover),
-                None => tile_placeholder(theme, "\u{25a4}", item.kind.label(), tile).into_any_element(),
+                None => {
+                    tile_placeholder(theme, "\u{25a4}", item.kind.label(), tile).into_any_element()
+                }
             };
             let id = item.id;
             div()
@@ -3709,20 +3728,15 @@ pub fn render_staged<T: 'static>(
     } else {
         format!("Send {}", props.items.len())
     };
-    tray.child(
-        div()
-            .flex()
-            .justify_end()
-            .child(pill_button(
-                theme,
-                "media-staged-send",
-                send_label,
-                !props.sending,
-                MediaAction::SendStaged,
-                cx,
-                on_action,
-            )),
-    )
+    tray.child(div().flex().justify_end().child(pill_button(
+        theme,
+        "media-staged-send",
+        send_label,
+        !props.sending,
+        MediaAction::SendStaged,
+        cx,
+        on_action,
+    )))
     .into_any_element()
 }
 
@@ -3765,14 +3779,18 @@ pub fn render_picker<T: 'static>(
                     div()
                         .text_size(px(theme.type_scale.body2))
                         .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .text_color(if active { colors.text_primary } else { colors.text_secondary }.gpui())
+                        .text_color(
+                            if active { colors.text_primary } else { colors.text_secondary }.gpui(),
+                        )
                         .child(tab.label()),
                 )
                 .child(
-                    div()
-                        .w_full()
-                        .h(px(2.0))
-                        .bg(if active { colors.accent } else { colors.border }.gpui()),
+                    div().w_full().h(px(2.0)).bg(if active {
+                        colors.accent
+                    } else {
+                        colors.border
+                    }
+                    .gpui()),
                 )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::SelectPickerTab(tab), cx);
@@ -3790,21 +3808,16 @@ pub fn render_picker<T: 'static>(
         .flex()
         .flex_col()
         .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).flex().children(tabs))
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s3))
-                .child(search_field(
-                    theme,
-                    "media-picker-search",
-                    &state.query,
-                    state.tab.search_hint(),
-                    FieldId::PickerSearch,
-                    SearchTarget::Picker,
-                    cx,
-                    on_action,
-                )),
-        )
+        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(search_field(
+            theme,
+            "media-picker-search",
+            &state.query,
+            state.tab.search_hint(),
+            FieldId::PickerSearch,
+            SearchTarget::Picker,
+            cx,
+            on_action,
+        )))
         .child(
             div()
                 .id("media-picker-scroll")
@@ -3989,12 +4002,8 @@ fn sticker_body<T: 'static>(
         on_action,
     )];
     for (index, pack) in props.packs.iter().enumerate() {
-        let initial = pack
-            .name
-            .chars()
-            .next()
-            .map(|ch| ch.to_uppercase().to_string())
-            .unwrap_or_default();
+        let initial =
+            pack.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
         pack_row.push(pack_chip(
             theme,
             index + 1,
@@ -4035,7 +4044,9 @@ fn sticker_body<T: 'static>(
                     .map(|(col_index, sticker)| {
                         let index = row_index * STICKER_COLS + col_index;
                         let content: AnyElement = match &sticker.thumb {
-                            Some(source) => sized_image(theme, source, cell, cell, ObjectFit::Contain),
+                            Some(source) => {
+                                sized_image(theme, source, cell, cell, ObjectFit::Contain)
+                            }
                             None => tile_placeholder(theme, "\u{25a3}", &sticker.label, cell)
                                 .into_any_element(),
                         };
@@ -4077,8 +4088,12 @@ fn sticker_body<T: 'static>(
                                     .items_center()
                                     .justify_center()
                                     .text_color(
-                                        if sticker.favorite { colors.warning } else { colors.text_faint }
-                                            .gpui(),
+                                        if sticker.favorite {
+                                            colors.warning
+                                        } else {
+                                            colors.text_faint
+                                        }
+                                        .gpui(),
                                     )
                                     .text_size(px(theme.type_scale.caption))
                                     .cursor_pointer()
@@ -4179,10 +4194,7 @@ fn gif_body<T: 'static>(
                 "Search covers GIFs on this device only.".to_string(),
             )
         } else {
-            (
-                "No GIFs yet".to_string(),
-                "GIFs you send or save will appear here.".to_string(),
-            )
+            ("No GIFs yet".to_string(), "GIFs you send or save will appear here.".to_string())
         };
         return empty_state(theme, "\u{25b6}", title, body);
     }
@@ -4198,7 +4210,9 @@ fn gif_body<T: 'static>(
                 .map(|(col_index, gif)| {
                     let index = row_index * GIF_COLS + col_index;
                     let content: AnyElement = match &gif.thumb {
-                        Some(source) => sized_image(theme, source, cell_w, cell_h, ObjectFit::Cover),
+                        Some(source) => {
+                            sized_image(theme, source, cell_w, cell_h, ObjectFit::Cover)
+                        }
                         None => div()
                             .w(px(cell_w))
                             .h(px(cell_h))
@@ -4235,7 +4249,10 @@ fn gif_body<T: 'static>(
                                 .bg(colors.modal_backdrop.gpui())
                                 .text_color(colors.popup.gpui())
                                 .text_size(px(theme.type_scale.caption))
-                                .child(format!("GIF \u{b7} {}", format_duration(gif.duration_secs))),
+                                .child(format!(
+                                    "GIF \u{b7} {}",
+                                    format_duration(gif.duration_secs)
+                                )),
                         )
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, MediaAction::PickGif(id), cx);
@@ -4246,12 +4263,7 @@ fn gif_body<T: 'static>(
             div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
         })
         .collect();
-    div()
-        .px(px(theme.spacing.s4))
-        .flex()
-        .flex_col()
-        .gap(px(GRID_GAP))
-        .children(rows)
+    div().px(px(theme.spacing.s4)).flex().flex_col().gap(px(GRID_GAP)).children(rows)
 }
 
 // ----------------------------------------------------------------
@@ -4274,7 +4286,9 @@ pub fn render_location<T: 'static>(
     let map_w = props.width - theme.spacing.s4 * 2.0;
     let map_h = map_w * 0.62;
     let map_content: AnyElement = match (state.tiles, props.map) {
-        (TileState::Ready, Some(source)) => sized_image(theme, source, map_w, map_h, ObjectFit::Cover),
+        (TileState::Ready, Some(source)) => {
+            sized_image(theme, source, map_w, map_h, ObjectFit::Cover)
+        }
         (TileState::Loading, _) => div()
             .w(px(map_w))
             .h(px(map_h))
@@ -4419,18 +4433,16 @@ pub fn render_location<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .child(
-                    div().flex_1().child(search_field(
-                        theme,
-                        "media-location-search",
-                        &state.query,
-                        "Search places",
-                        FieldId::LocationSearch,
-                        SearchTarget::Location,
-                        cx,
-                        on_action,
-                    )),
-                )
+                .child(div().flex_1().child(search_field(
+                    theme,
+                    "media-location-search",
+                    &state.query,
+                    "Search places",
+                    FieldId::LocationSearch,
+                    SearchTarget::Location,
+                    cx,
+                    on_action,
+                )))
                 .child(pill_button(
                     theme,
                     "media-location-search-run",
@@ -4442,61 +4454,58 @@ pub fn render_location<T: 'static>(
                 )),
         )
         .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pt(px(theme.spacing.s3))
-                .child(
-                    div()
-                        .relative()
-                        .w(px(map_w))
-                        .h(px(map_h))
-                        .rounded(px(theme.radius.panel))
-                        .overflow_hidden()
-                        .bg(colors.bg_tile.gpui())
-                        .child(map_content)
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(map_h / 2.0 - 18.0))
-                                .left(px(map_w / 2.0 - 18.0))
-                                .size(px(36.0))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(colors.accent.gpui())
-                                .text_color(colors.on_accent.gpui())
-                                .text_size(px(theme.type_scale.heading))
-                                .child("\u{2316}"),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .right(px(theme.spacing.s3))
-                                .bottom(px(theme.spacing.s3))
-                                .flex()
-                                .flex_col()
-                                .gap(px(theme.spacing.s1))
-                                .child(icon_button(
-                                    theme,
-                                    "media-location-zoom-in",
-                                    "\u{ff0b}",
-                                    "Zoom in",
-                                    MediaAction::LocationZoomBy(1),
-                                    cx,
-                                    on_action,
-                                ))
-                                .child(icon_button(
-                                    theme,
-                                    "media-location-zoom-out",
-                                    "\u{2212}",
-                                    "Zoom out",
-                                    MediaAction::LocationZoomBy(-1),
-                                    cx,
-                                    on_action,
-                                )),
-                        ),
-                ),
+            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(
+                div()
+                    .relative()
+                    .w(px(map_w))
+                    .h(px(map_h))
+                    .rounded(px(theme.radius.panel))
+                    .overflow_hidden()
+                    .bg(colors.bg_tile.gpui())
+                    .child(map_content)
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(map_h / 2.0 - 18.0))
+                            .left(px(map_w / 2.0 - 18.0))
+                            .size(px(36.0))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(colors.accent.gpui())
+                            .text_color(colors.on_accent.gpui())
+                            .text_size(px(theme.type_scale.heading))
+                            .child("\u{2316}"),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(theme.spacing.s3))
+                            .bottom(px(theme.spacing.s3))
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme.spacing.s1))
+                            .child(icon_button(
+                                theme,
+                                "media-location-zoom-in",
+                                "\u{ff0b}",
+                                "Zoom in",
+                                MediaAction::LocationZoomBy(1),
+                                cx,
+                                on_action,
+                            ))
+                            .child(icon_button(
+                                theme,
+                                "media-location-zoom-out",
+                                "\u{2212}",
+                                "Zoom out",
+                                MediaAction::LocationZoomBy(-1),
+                                cx,
+                                on_action,
+                            )),
+                    ),
+            ),
         )
         .child(
             div()
@@ -4519,19 +4528,17 @@ pub fn render_location<T: 'static>(
                         .child(format!("Zoom {}", state.zoom)),
                 ),
         )
-        .child(
-            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
-                theme,
-                "media-location-name",
-                "Place name",
-                &state.name,
-                "Home, office, campus\u{2026}",
-                FieldId::LocationName,
-                None,
-                cx,
-                on_action,
-            )),
-        )
+        .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
+            theme,
+            "media-location-name",
+            "Place name",
+            &state.name,
+            "Home, office, campus\u{2026}",
+            FieldId::LocationName,
+            None,
+            cx,
+            on_action,
+        )))
         .child(div().px(px(theme.spacing.s4)).child(results))
         .child(
             div()
@@ -4540,18 +4547,19 @@ pub fn render_location<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s2))
-                .child(error_line(theme, if state.can_send() { None } else { state.validation_error() }))
-                .child(
-                    div().flex().justify_end().child(pill_button(
-                        theme,
-                        "media-location-send",
-                        "Send location".to_string(),
-                        state.can_send(),
-                        MediaAction::SendLocation,
-                        cx,
-                        on_action,
-                    )),
-                ),
+                .child(error_line(
+                    theme,
+                    if state.can_send() { None } else { state.validation_error() },
+                ))
+                .child(div().flex().justify_end().child(pill_button(
+                    theme,
+                    "media-location-send",
+                    "Send location".to_string(),
+                    state.can_send(),
+                    MediaAction::SendLocation,
+                    cx,
+                    on_action,
+                ))),
         );
     image_cache(retain_all("media-location")).child(panel).into_any_element()
 }
@@ -4675,7 +4683,9 @@ pub fn render_contacts<T: 'static>(
                             .justify_center()
                             .bg(if selected { colors.accent } else { colors.popup }.gpui())
                             .border_1()
-                            .border_color(if selected { colors.accent } else { colors.hairline }.gpui())
+                            .border_color(
+                                if selected { colors.accent } else { colors.hairline }.gpui(),
+                            )
                             .text_color(colors.on_accent.gpui())
                             .text_size(px(theme.type_scale.caption))
                             .when(selected, |disc| disc.child("\u{2713}")),
@@ -4693,18 +4703,16 @@ pub fn render_contacts<T: 'static>(
         .flex()
         .flex_col()
         .child(panel_header(theme, "Contact", MediaAction::CloseContacts, cx, on_action))
-        .child(
-            div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-                theme,
-                "media-contact-search",
-                &state.query,
-                "Search contacts",
-                FieldId::ContactSearch,
-                SearchTarget::Contact,
-                cx,
-                on_action,
-            )),
-        )
+        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+            theme,
+            "media-contact-search",
+            &state.query,
+            "Search contacts",
+            FieldId::ContactSearch,
+            SearchTarget::Contact,
+            cx,
+            on_action,
+        )))
         .child(
             div()
                 .id("media-contact-scroll")
@@ -4721,12 +4729,8 @@ pub fn render_contacts<T: 'static>(
             format!("Send {}", state.selected.len())
         };
         panel = panel.child(
-            div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s4))
-                .flex()
-                .justify_end()
-                .child(pill_button(
+            div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).flex().justify_end().child(
+                pill_button(
                     theme,
                     "media-contact-send",
                     label,
@@ -4734,7 +4738,8 @@ pub fn render_contacts<T: 'static>(
                     MediaAction::SendContacts,
                     cx,
                     on_action,
-                )),
+                ),
+            ),
         );
     }
     image_cache(retain_all("media-contacts")).child(panel).into_any_element()
@@ -4765,19 +4770,17 @@ pub fn render_poll<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .child(
-                    div().flex_1().child(form_field(
-                        theme,
-                        ("media-poll-option", index),
-                        "Option",
-                        option,
-                        "Option",
-                        FieldId::PollOption(index),
-                        props.focused,
-                        cx,
-                        on_action,
-                    )),
-                )
+                .child(div().flex_1().child(form_field(
+                    theme,
+                    ("media-poll-option", index),
+                    "Option",
+                    option,
+                    "Option",
+                    FieldId::PollOption(index),
+                    props.focused,
+                    cx,
+                    on_action,
+                )))
                 .when(draft.options.len() > 2, |row| {
                     row.child(icon_button(
                         theme,
@@ -4817,29 +4820,27 @@ pub fn render_poll<T: 'static>(
                 .children(options),
         );
     if draft.options.len() < POLL_MAX_OPTIONS {
-        panel = panel.child(
-            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s2)).child(text_button(
+        panel = panel.child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s2)).child(
+            text_button(
                 theme,
                 "media-poll-add-option",
                 "Add option",
                 MediaAction::PollAddOption,
                 cx,
                 on_action,
-            )),
-        );
+            ),
+        ));
     }
     panel
-        .child(
-            div().px(px(theme.spacing.s4)).child(toggle_row(
-                theme,
-                "media-poll-multiple",
-                "Allow multiple answers",
-                draft.allow_multiple,
-                MediaAction::PollToggleMultiple,
-                cx,
-                on_action,
-            )),
-        )
+        .child(div().px(px(theme.spacing.s4)).child(toggle_row(
+            theme,
+            "media-poll-multiple",
+            "Allow multiple answers",
+            draft.allow_multiple,
+            MediaAction::PollToggleMultiple,
+            cx,
+            on_action,
+        )))
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -4851,17 +4852,15 @@ pub fn render_poll<T: 'static>(
                     theme,
                     if draft.can_send() { None } else { draft.validation_error() },
                 ))
-                .child(
-                    div().flex().justify_end().child(pill_button(
-                        theme,
-                        "media-poll-send",
-                        "Send poll".to_string(),
-                        draft.can_send(),
-                        MediaAction::SendPoll,
-                        cx,
-                        on_action,
-                    )),
-                ),
+                .child(div().flex().justify_end().child(pill_button(
+                    theme,
+                    "media-poll-send",
+                    "Send poll".to_string(),
+                    draft.can_send(),
+                    MediaAction::SendPoll,
+                    cx,
+                    on_action,
+                ))),
         )
         .text_color(colors.text_primary.gpui())
 }
@@ -5014,17 +5013,15 @@ pub fn render_event<T: 'static>(
                     theme,
                     if draft.can_create() { None } else { draft.validation_error() },
                 ))
-                .child(
-                    div().flex().justify_end().child(pill_button(
-                        theme,
-                        "media-event-create",
-                        "Create event".to_string(),
-                        draft.can_create(),
-                        MediaAction::CreateEvent,
-                        cx,
-                        on_action,
-                    )),
-                ),
+                .child(div().flex().justify_end().child(pill_button(
+                    theme,
+                    "media-event-create",
+                    "Create event".to_string(),
+                    draft.can_create(),
+                    MediaAction::CreateEvent,
+                    cx,
+                    on_action,
+                ))),
         )
 }
 
@@ -5051,7 +5048,11 @@ mod tests {
         video.chat = Some(ChatId(1));
         let mut doc = item(
             3,
-            MediaKind::Document { name: "report.pdf".to_string(), size_bytes: 2048, page_count: Some(4) },
+            MediaKind::Document {
+                name: "report.pdf".to_string(),
+                size_bytes: 2048,
+                page_count: Some(4),
+            },
         );
         doc.chat = Some(ChatId(2));
         let mut link = item(
@@ -5171,14 +5172,38 @@ mod tests {
             id: 1,
             name: "Pack".to_string(),
             stickers: vec![
-                StickerItem { id: 1, label: "wave".to_string(), thumb: None, favorite: true, recent: true },
-                StickerItem { id: 2, label: "nod".to_string(), thumb: None, favorite: false, recent: true },
+                StickerItem {
+                    id: 1,
+                    label: "wave".to_string(),
+                    thumb: None,
+                    favorite: true,
+                    recent: true,
+                },
+                StickerItem {
+                    id: 2,
+                    label: "nod".to_string(),
+                    thumb: None,
+                    favorite: false,
+                    recent: true,
+                },
             ],
         }];
         assert_eq!(picker.visible_stickers(&packs).len(), 2, "favorite recent shows once");
         let gifs = vec![
-            GifItem { id: 1, label: "old".to_string(), thumb: None, duration_secs: 2, recent: false },
-            GifItem { id: 2, label: "new".to_string(), thumb: None, duration_secs: 3, recent: true },
+            GifItem {
+                id: 1,
+                label: "old".to_string(),
+                thumb: None,
+                duration_secs: 2,
+                recent: false,
+            },
+            GifItem {
+                id: 2,
+                label: "new".to_string(),
+                thumb: None,
+                duration_secs: 3,
+                recent: true,
+            },
         ];
         assert_eq!(picker.visible_gifs(&gifs)[0].id, 2, "local recents first");
     }

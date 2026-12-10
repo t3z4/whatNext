@@ -802,8 +802,7 @@ pub fn parse_hhmm(text: &str) -> Option<u32> {
             .flatten()
     };
     let (hours, minutes) = (digits(hours)?, digits(minutes)?);
-    (hours <= 24 && minutes < 60 && (hours < 24 || minutes == 0))
-        .then_some(hours * 60 + minutes)
+    (hours <= 24 && minutes < 60 && (hours < 24 || minutes == 0)).then_some(hours * 60 + minutes)
 }
 
 /// One day's opening hours on a business profile.
@@ -982,12 +981,8 @@ pub enum Recipients {
 
 impl Recipients {
     /// Every choice, native order.
-    pub const ALL: [Self; 4] = [
-        Self::Everyone,
-        Self::NotInAddressBook,
-        Self::EveryoneExcept,
-        Self::OnlySendTo,
-    ];
+    pub const ALL: [Self; 4] =
+        [Self::Everyone, Self::NotInAddressBook, Self::EveryoneExcept, Self::OnlySendTo];
 
     /// The row label.
     #[must_use]
@@ -1179,8 +1174,7 @@ impl LabelDraft {
             return Some("Choose a name for your label.");
         }
         let taken = standing.iter().any(|label| {
-            Some(&label.id) != self.id.as_ref()
-                && label.name.trim().eq_ignore_ascii_case(name)
+            Some(&label.id) != self.id.as_ref() && label.name.trim().eq_ignore_ascii_case(name)
         });
         taken.then_some("This name is in use. Choose a different name.")
     }
@@ -1312,7 +1306,10 @@ pub struct HoursDraft {
 
 impl Default for HoursDraft {
     fn default() -> Self {
-        Self { days: Weekday::WEEK.iter().map(|day| DayForm::closed(*day)).collect(), note: String::new() }
+        Self {
+            days: Weekday::WEEK.iter().map(|day| DayForm::closed(*day)).collect(),
+            note: String::new(),
+        }
     }
 }
 
@@ -1969,19 +1966,15 @@ impl<'a> BusinessProps<'a> {
     #[must_use]
     pub fn open_product(&self) -> Option<&'a Product> {
         let id = self.state.open_product_id.as_deref()?;
-        self.catalog
-            .products
-            .iter()
-            .find(|p| p.id == id)
-            .or_else(|| {
-                self.catalog
-                    .collections
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .flat_map(|c| c.products.iter())
-                    .find(|p| p.id == id)
-            })
+        self.catalog.products.iter().find(|p| p.id == id).or_else(|| {
+            self.catalog
+                .collections
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .flat_map(|c| c.products.iter())
+                .find(|p| p.id == id)
+        })
     }
 
     /// The open order's summary, resolved from the list.
@@ -2185,7 +2178,9 @@ fn form_field<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .bg(colors.bg_search.gpui())
                 .border_1()
-                .border_color(if focused == Some(field) { colors.accent } else { colors.border }.gpui())
+                .border_color(
+                    if focused == Some(field) { colors.accent } else { colors.border }.gpui(),
+                )
                 .cursor_pointer()
                 .child(
                     div()
@@ -2377,9 +2372,7 @@ fn nav_row<T: 'static>(
                 .items_center()
                 .justify_center()
                 .text_size(px(theme.type_scale.body))
-                .text_color(
-                    if enabled { colors.text_secondary } else { colors.text_faint }.gpui(),
-                )
+                .text_color(if enabled { colors.text_secondary } else { colors.text_faint }.gpui())
                 .child(glyph),
         )
         .child(
@@ -2412,11 +2405,11 @@ fn nav_row<T: 'static>(
                 .child("\u{203a}"),
         );
     if enabled {
-        row.cursor_pointer()
-            .hover(|style| style.bg(colors.bg_search.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+        row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())).on_click(cx.listener(
+            move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
-            }))
+            },
+        ))
     } else {
         row
     }
@@ -2523,8 +2516,20 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                         .flex()
                         .flex_col()
                         .gap(px(theme.spacing.s2))
-                        .child(div().h(px(12.0)).w(px(160.0)).rounded(px(theme.radius.tiny)).bg(colors.bg_tile.gpui()))
-                        .child(div().h(px(10.0)).w(px(96.0)).rounded(px(theme.radius.tiny)).bg(colors.bg_tile.gpui())),
+                        .child(
+                            div()
+                                .h(px(12.0))
+                                .w(px(160.0))
+                                .rounded(px(theme.radius.tiny))
+                                .bg(colors.bg_tile.gpui()),
+                        )
+                        .child(
+                            div()
+                                .h(px(10.0))
+                                .w(px(96.0))
+                                .rounded(px(theme.radius.tiny))
+                                .bg(colors.bg_tile.gpui()),
+                        ),
                 )
         })
         .collect();
@@ -2546,13 +2551,15 @@ fn failed_state<T: 'static>(
         .flex()
         .flex_col()
         .child(empty_state(theme, glyph, title, "Check your connection and try again."))
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .pb(px(theme.spacing.s6))
-                .child(pill_button(theme, "business-retry", "Retry".to_owned(), true, retry, cx, on_action)),
-        )
+        .child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
+            theme,
+            "business-retry",
+            "Retry".to_owned(),
+            true,
+            retry,
+            cx,
+            on_action,
+        )))
 }
 
 /// The business-platform notice card: the native tinted
@@ -2641,7 +2648,12 @@ fn price_line(theme: Theme, product: &Product, own: bool) -> Div {
     }
     for note in notes {
         line = line
-            .child(div().text_size(px(theme.type_scale.caption)).text_color(colors.text_faint.gpui()).child("\u{00b7}"))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_faint.gpui())
+                    .child("\u{00b7}"),
+            )
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
@@ -2697,7 +2709,11 @@ fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
             .items_center()
             .justify_center()
             .text_color(colors.text_faint.gpui())
-            .text_size(px(if size > PRODUCT_THUMB { theme.type_scale.title } else { theme.type_scale.body }))
+            .text_size(px(if size > PRODUCT_THUMB {
+                theme.type_scale.title
+            } else {
+                theme.type_scale.body
+            }))
             .child("\u{25a3}")
             .into_any_element(),
     }
@@ -2928,10 +2944,7 @@ fn tools_body<T: 'static>(
     // are account state either way).
     let mut body = div().flex().flex_col();
     if matches!(props.profile, ProfileLoad::NotBusiness) {
-        body = body.child(notice_card(
-            theme,
-            "This account has no business profile.".to_owned(),
-        ));
+        body = body.child(notice_card(theme, "This account has no business profile.".to_owned()));
     }
     let rows: Vec<AnyElement> = TOOLS
         .iter()
@@ -3031,10 +3044,7 @@ fn catalog_body<T: 'static>(
     let query = props.state.catalog_query.trim().to_lowercase();
     let matches = |product: &Product| {
         query.is_empty()
-            || product
-                .name
-                .as_deref()
-                .is_some_and(|name| name.to_lowercase().contains(&query))
+            || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(&query))
             || product
                 .description
                 .as_deref()
@@ -3044,18 +3054,16 @@ fn catalog_body<T: 'static>(
     if !props.business_name.trim().is_empty() {
         body = body.child(prose(theme, props.business_name.trim().to_owned()));
     }
-    body = body.child(
-        div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "business-catalog-search",
-            &props.state.catalog_query,
-            "Search catalog",
-            FieldId::CatalogSearch,
-            SearchTarget::Catalog,
-            cx,
-            on_action,
-        )),
-    );
+    body = body.child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+        theme,
+        "business-catalog-search",
+        &props.state.catalog_query,
+        "Search catalog",
+        FieldId::CatalogSearch,
+        SearchTarget::Catalog,
+        cx,
+        on_action,
+    )));
     if props.own {
         body = body.child(nav_row(
             theme,
@@ -3103,9 +3111,8 @@ fn catalog_body<T: 'static>(
             // what is missing, with its retry, instead of
             // silently presenting a partial catalog as whole.
             if catalog.collections_failed.is_some() {
-                body = body
-                    .child(prose(theme, "Collections could not be loaded.".to_owned()))
-                    .child(
+                body =
+                    body.child(prose(theme, "Collections could not be loaded.".to_owned())).child(
                         div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(text_button(
                             theme,
                             "business-collections-retry",
@@ -3119,8 +3126,8 @@ fn catalog_body<T: 'static>(
             } else if catalog.failed.is_some() && !catalog.has_next_page {
                 body = body
                     .child(prose(theme, "More catalog items could not be loaded.".to_owned()))
-                    .child(
-                        div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(text_button(
+                    .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(
+                        text_button(
                             theme,
                             "business-catalog-retry",
                             "Retry",
@@ -3128,8 +3135,8 @@ fn catalog_body<T: 'static>(
                             BusinessAction::RetryCatalog,
                             cx,
                             on_action,
-                        )),
-                    );
+                        ),
+                    ));
             }
         }
     }
@@ -3147,8 +3154,7 @@ fn catalog_body<T: 'static>(
                 continue;
             }
             any_visible = true;
-            if let Some(name) =
-                collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
+            if let Some(name) = collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
             {
                 body = body.child(
                     div()
@@ -3167,8 +3173,7 @@ fn catalog_body<T: 'static>(
             }
         }
     } else {
-        for product in catalog.products.iter().filter(|p| (props.own || !p.hidden) && matches(p))
-        {
+        for product in catalog.products.iter().filter(|p| (props.own || !p.hidden) && matches(p)) {
             any_visible = true;
             body = body.child(product_row(props, index, product, cx, on_action));
             index += 1;
@@ -3188,21 +3193,16 @@ fn catalog_body<T: 'static>(
         // After a failed page this row is that page's retry,
         // and it says so.
         let label = if catalog.failed.is_some() { "Retry" } else { "Load more" };
-        body = body.child(
-            div()
-                .flex()
-                .justify_center()
-                .py(px(theme.spacing.s4))
-                .child(pill_button(
-                    theme,
-                    "business-catalog-more",
-                    label.to_owned(),
-                    true,
-                    BusinessAction::LoadMoreCatalog,
-                    cx,
-                    on_action,
-                )),
-        );
+        body =
+            body.child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+                theme,
+                "business-catalog-more",
+                label.to_owned(),
+                true,
+                BusinessAction::LoadMoreCatalog,
+                cx,
+                on_action,
+            )));
     }
     body
 }
@@ -3229,10 +3229,13 @@ fn product_detail_body<T: 'static>(
         ));
     };
     let size = (props.width - theme.spacing.s4 * 2.0).clamp(0.0, PRODUCT_IMAGE_MAX);
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(div().flex().justify_center().py(px(theme.spacing.s3)).child(product_image(theme, product, size)));
+    let mut body = div().flex().flex_col().child(
+        div()
+            .flex()
+            .justify_center()
+            .py(px(theme.spacing.s3))
+            .child(product_image(theme, product, size)),
+    );
     let name = product.name.as_deref().unwrap_or_default().trim();
     if !name.is_empty() {
         body = body.child(
@@ -3295,23 +3298,19 @@ fn product_detail_body<T: 'static>(
     // state; an empty name paints no dangling "Sold by".
     let business_name = props.business_name.trim();
     if !business_name.is_empty() {
-        body = body
-            .child(divider(theme))
-            .child(prose(theme, format!("Sold by {business_name}")));
+        body = body.child(divider(theme)).child(prose(theme, format!("Sold by {business_name}")));
     }
     body = body.child(div().h(px(theme.spacing.s5)));
     if props.own {
-        body = body.child(
-            div().flex().justify_center().child(pill_button(
-                theme,
-                "business-product-edit",
-                "Edit item".to_owned(),
-                true,
-                BusinessAction::EditCatalogItem(Some(product.id.clone())),
-                cx,
-                on_action,
-            )),
-        );
+        body = body.child(div().flex().justify_center().child(pill_button(
+            theme,
+            "business-product-edit",
+            "Edit item".to_owned(),
+            true,
+            BusinessAction::EditCatalogItem(Some(product.id.clone())),
+            cx,
+            on_action,
+        )));
     } else {
         body = body.child(
             div()
@@ -3423,11 +3422,11 @@ fn catalog_item_editor_body<T: 'static>(
         cx,
         on_action,
     ));
-    let error = draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error =
+        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().child(pill_button(
+    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
+        pill_button(
             theme,
             "business-item-save",
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
@@ -3435,7 +3434,8 @@ fn catalog_item_editor_body<T: 'static>(
             BusinessAction::SaveCatalogItem,
             cx,
             on_action,
-        )));
+        ),
+    ));
     if draft.id.is_some() {
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
@@ -3596,21 +3596,16 @@ fn cart_body<T: 'static>(
         body = body.child(money_row(theme, "Subtotal", format_money(subtotal, &currency), false));
     }
     body = body
-        .child(prose(
+        .child(prose(theme, "Your order will be sent to the business as a message.".to_owned()))
+        .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
-            "Your order will be sent to the business as a message.".to_owned(),
-        ))
-        .child(
-            div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
-                theme,
-                "business-cart-place-order",
-                "Place order".to_owned(),
-                !props.state.saving,
-                BusinessAction::PlaceOrder,
-                cx,
-                on_action,
-            )),
-        );
+            "business-cart-place-order",
+            "Place order".to_owned(),
+            !props.state.saving,
+            BusinessAction::PlaceOrder,
+            cx,
+            on_action,
+        )));
     body
 }
 
@@ -3831,9 +3826,8 @@ fn order_detail_body<T: 'static>(
             body = body.child(loading_rows(theme, 3));
         }
         Some(OrderLoad::Failed(message)) => {
-            body = body
-                .child(error_line(theme, Some(message.clone())))
-                .child(div().px(px(theme.spacing.s4)).child(text_button(
+            body = body.child(error_line(theme, Some(message.clone()))).child(
+                div().px(px(theme.spacing.s4)).child(text_button(
                     theme,
                     "business-order-retry",
                     "Retry",
@@ -3841,7 +3835,8 @@ fn order_detail_body<T: 'static>(
                     BusinessAction::RetryOrder,
                     cx,
                     on_action,
-                )));
+                )),
+            );
         }
         Some(OrderLoad::Loaded(loaded)) => {
             body = body.child(divider(theme));
@@ -4160,11 +4155,11 @@ fn other_profile_body<T: 'static>(
                                 .child(summary.clone()),
                         ),
                 )
-                .child(
-                    div()
-                        .text_color(colors.text_faint.gpui())
-                        .child(if expanded { "\u{2303}" } else { "\u{2304}" }),
-                )
+                .child(div().text_color(colors.text_faint.gpui()).child(if expanded {
+                    "\u{2303}"
+                } else {
+                    "\u{2304}"
+                }))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, BusinessAction::ToggleHoursExpanded, cx);
                 })),
@@ -4357,8 +4352,8 @@ fn own_profile_body<T: 'static>(
         ));
     body = body.child(section_label(theme, "Links"));
     for (index, site) in draft.websites.iter().enumerate() {
-        body = body.child(
-            div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
+        body =
+            body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
                 theme,
                 ("business-website", index),
                 "Website",
@@ -4368,33 +4363,23 @@ fn own_profile_body<T: 'static>(
                 props.state.focused,
                 cx,
                 on_action,
-            )),
-        );
+            )));
     }
     if draft.websites.len() < MAX_WEBSITES {
-        body = body.child(
-            div().px(px(theme.spacing.s4)).child(text_button(
-                theme,
-                "business-add-website",
-                "Add another website",
-                false,
-                BusinessAction::AddWebsiteBox,
-                cx,
-                on_action,
-            )),
-        );
+        body = body.child(div().px(px(theme.spacing.s4)).child(text_button(
+            theme,
+            "business-add-website",
+            "Add another website",
+            false,
+            BusinessAction::AddWebsiteBox,
+            cx,
+            on_action,
+        )));
     }
     body = body.child(section_label(theme, "Contact information"));
     body = body
         .child(profile_field_block(props, 2, ProfileField::Email, &draft.email, cx, on_action))
-        .child(profile_field_block(
-            props,
-            3,
-            ProfileField::Address,
-            &draft.address,
-            cx,
-            on_action,
-        ));
+        .child(profile_field_block(props, 3, ProfileField::Address, &draft.address, cx, on_action));
     body = body.child(section_label(theme, "Categories"));
     if draft.categories.is_empty() {
         body = body.child(prose(theme, "No more categories to add.".to_owned()));
@@ -4425,13 +4410,8 @@ fn own_profile_body<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        body = body.child(
-            div()
-                .px(px(theme.spacing.s4))
-                .flex()
-                .gap(px(theme.spacing.s2))
-                .children(chips),
-        );
+        body = body
+            .child(div().px(px(theme.spacing.s4)).flex().gap(px(theme.spacing.s2)).children(chips));
     }
     body = body.child(divider(theme)).child(nav_row(
         theme,
@@ -4444,11 +4424,11 @@ fn own_profile_body<T: 'static>(
         cx,
         on_action,
     ));
-    let error = draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error =
+        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    body = body.child(error_line(theme, error)).child(
+        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-profile-save",
             if props.state.saving {
@@ -4460,7 +4440,8 @@ fn own_profile_body<T: 'static>(
             BusinessAction::SaveProfile,
             cx,
             on_action,
-        )));
+        )),
+    );
     body
 }
 
@@ -4584,32 +4565,28 @@ fn hours_body<T: 'static>(
                     .py(px(theme.spacing.s2))
                     .flex()
                     .gap(px(theme.spacing.s3))
-                    .child(
-                        div().flex_1().child(form_field(
-                            theme,
-                            ("business-hours-open", index),
-                            "Opens",
-                            &day.open,
-                            "09:00",
-                            FieldId::HoursOpen(index),
-                            props.state.focused,
-                            cx,
-                            on_action,
-                        )),
-                    )
-                    .child(
-                        div().flex_1().child(form_field(
-                            theme,
-                            ("business-hours-close", index),
-                            "Closes",
-                            &day.close,
-                            "17:00",
-                            FieldId::HoursClose(index),
-                            props.state.focused,
-                            cx,
-                            on_action,
-                        )),
-                    ),
+                    .child(div().flex_1().child(form_field(
+                        theme,
+                        ("business-hours-open", index),
+                        "Opens",
+                        &day.open,
+                        "09:00",
+                        FieldId::HoursOpen(index),
+                        props.state.focused,
+                        cx,
+                        on_action,
+                    )))
+                    .child(div().flex_1().child(form_field(
+                        theme,
+                        ("business-hours-close", index),
+                        "Closes",
+                        &day.close,
+                        "17:00",
+                        FieldId::HoursClose(index),
+                        props.state.focused,
+                        cx,
+                        on_action,
+                    ))),
             );
             if !day.interval_valid() {
                 body = body.child(
@@ -4625,24 +4602,22 @@ fn hours_body<T: 'static>(
             body = body.child(divider(theme));
         }
     }
-    body = body.child(
-        div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).child(form_field(
-            theme,
-            "business-hours-note",
-            "Note",
-            &draft.note,
-            "Add a note (optional)",
-            FieldId::HoursNote,
-            props.state.focused,
-            cx,
-            on_action,
-        )),
-    );
-    let error = draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    body = body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).child(form_field(
+        theme,
+        "business-hours-note",
+        "Note",
+        &draft.note,
+        "Add a note (optional)",
+        FieldId::HoursNote,
+        props.state.focused,
+        cx,
+        on_action,
+    )));
+    let error =
+        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    body = body.child(error_line(theme, error)).child(
+        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-hours-save",
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
@@ -4650,7 +4625,8 @@ fn hours_body<T: 'static>(
             BusinessAction::SaveHours,
             cx,
             on_action,
-        )));
+        )),
+    );
     body
 }
 
@@ -4699,19 +4675,17 @@ fn auto_message_body<T: 'static>(
             cx,
             on_action,
         ))
-        .child(
-            div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field(
-                theme,
-                field_id,
-                "Message",
-                &settings.message,
-                "Enter your message",
-                field,
-                props.state.focused,
-                cx,
-                on_action,
-            )),
-        );
+        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field(
+            theme,
+            field_id,
+            "Message",
+            &settings.message,
+            "Enter your message",
+            field,
+            props.state.focused,
+            cx,
+            on_action,
+        )));
     if kind == AutoKind::Away {
         body = body.child(section_label(theme, "Schedule"));
         for (index, schedule) in AwaySchedule::ALL.iter().enumerate() {
@@ -4763,9 +4737,8 @@ fn auto_message_body<T: 'static>(
     } else {
         props.state.save_failed.clone()
     };
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    body = body.child(error_line(theme, error)).child(
+        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-auto-save",
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
@@ -4773,7 +4746,8 @@ fn auto_message_body<T: 'static>(
             BusinessAction::SaveAutoMessage(kind),
             cx,
             on_action,
-        )));
+        )),
+    );
     body
 }
 
@@ -4922,10 +4896,10 @@ fn quick_reply_editor_body<T: 'static>(
         theme,
         "Type / followed by the shortcut in a chat to insert this message.".to_owned(),
     ));
-    let error = draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().child(pill_button(
+    let error =
+        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
+        pill_button(
             theme,
             "business-quick-save",
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
@@ -4933,7 +4907,8 @@ fn quick_reply_editor_body<T: 'static>(
             BusinessAction::SaveQuickReply,
             cx,
             on_action,
-        )));
+        ),
+    ));
     if draft.id.is_some() {
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
@@ -5138,9 +5113,8 @@ fn label_editor_body<T: 'static>(
         .validation_error(props.labels)
         .map(str::to_owned)
         .or_else(|| props.state.save_failed.clone());
-    body = body
-        .child(error_line(theme, error))
-        .child(div().flex().justify_center().child(pill_button(
+    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
+        pill_button(
             theme,
             "business-label-save",
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
@@ -5148,7 +5122,8 @@ fn label_editor_body<T: 'static>(
             BusinessAction::SaveLabel,
             cx,
             on_action,
-        )));
+        ),
+    ));
     if draft.id.is_some() {
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
@@ -5192,10 +5167,8 @@ fn payments_body<T: 'static>(
     }
     body = body.child(section_label(theme, "Payment methods"));
     if available && props.payment_methods.is_empty() {
-        body = body.child(prose(
-            theme,
-            "Add a payment method to send and receive payments.".to_owned(),
-        ));
+        body = body
+            .child(prose(theme, "Add a payment method to send and receive payments.".to_owned()));
     }
     for (index, method) in props.payment_methods.iter().enumerate() {
         body = body.child(nav_row(
@@ -5435,7 +5408,10 @@ mod tests {
         let mut profile = BusinessProfile {
             hours: vec![DayHours {
                 day: Weekday::Monday,
-                mode: HoursMode::Specific { open_minutes: Some(22 * 60), close_minutes: Some(2 * 60) },
+                mode: HoursMode::Specific {
+                    open_minutes: Some(22 * 60),
+                    close_minutes: Some(2 * 60),
+                },
             }],
             ..BusinessProfile::default()
         };
@@ -5529,12 +5505,8 @@ mod tests {
         reply.shortcut = "thanks".to_owned();
         assert_eq!(reply.validation_error(), None);
 
-        let standing = vec![Label {
-            id: "1".to_owned(),
-            name: "Orders".to_owned(),
-            color: 0,
-            chat_count: 2,
-        }];
+        let standing =
+            vec![Label { id: "1".to_owned(), name: "Orders".to_owned(), color: 0, chat_count: 2 }];
         let mut label = LabelDraft { name: "orders".to_owned(), ..LabelDraft::default() };
         assert!(label.validation_error(&standing).is_some());
         label.id = Some("1".to_owned());

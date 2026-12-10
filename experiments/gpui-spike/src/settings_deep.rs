@@ -2109,21 +2109,19 @@ fn privacy_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let state = props.state;
-    let audience_row = |kind: AudienceKind,
-                        id: &'static str,
-                        value: String,
-                        cx: &mut Context<T>| {
-        nav_row(
-            props,
-            id,
-            "\u{25c9}",
-            kind.title(),
-            value,
-            SettingsAction::OpenPage(SettingsPage::PrivacyAudience(kind)),
-            cx,
-            on_action,
-        )
-    };
+    let audience_row =
+        |kind: AudienceKind, id: &'static str, value: String, cx: &mut Context<T>| {
+            nav_row(
+                props,
+                id,
+                "\u{25c9}",
+                kind.title(),
+                value,
+                SettingsAction::OpenPage(SettingsPage::PrivacyAudience(kind)),
+                cx,
+                on_action,
+            )
+        };
     let blocked_value = if props.blocked.is_empty() {
         "None".to_string()
     } else {
@@ -4413,10 +4411,7 @@ mod tests {
 
     #[test]
     fn accent_pick_clears_the_gradient() {
-        let mut state = SettingsDeepState {
-            gradient_enabled: true,
-            ..Default::default()
-        };
+        let mut state = SettingsDeepState { gradient_enabled: true, ..Default::default() };
         assert!(state.apply(SettingsAction::SetAccent(AccentChoice::Blue)));
         assert_eq!(state.accent, AccentChoice::Blue);
         assert!(!state.gradient_enabled);

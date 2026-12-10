@@ -211,11 +211,7 @@ pub fn navigation<T: 'static>(
                 .child(icons::element(
                     surface.icon(),
                     icons::SIZE_TAB,
-                    if surface == active {
-                        theme.colors.accent
-                    } else {
-                        theme.colors.text_primary
-                    },
+                    if surface == active { theme.colors.accent } else { theme.colors.text_primary },
                     surface == active,
                 ))
                 .id(surface.id())
@@ -661,19 +657,12 @@ fn section_label(theme: Theme, label: &'static str) -> Div {
 }
 
 fn empty_state(theme: Theme, message: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_2()
-        .px_4()
-        .py_6()
-        .child(
-            div()
-                .text_color(theme.colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .child(message),
-        )
+    div().flex().flex_col().items_center().gap_2().px_4().py_6().child(
+        div()
+            .text_color(theme.colors.text_secondary.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .child(message),
+    )
 }
 
 fn banner(theme: Theme, message: &'static str) -> Div {
@@ -731,20 +720,12 @@ fn chips(theme: Theme, labels: &[&'static str]) -> Div {
 }
 
 fn radio_row(theme: Theme, label: &'static str, selected: bool) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .w_full()
-        .child(radio(theme, selected))
-        .child(
-            div()
-                .text_color(theme.colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child(label),
-        )
+    div().flex().items_center().gap_3().px_4().py_3().w_full().child(radio(theme, selected)).child(
+        div()
+            .text_color(theme.colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.body))
+            .child(label),
+    )
 }
 
 fn radio(theme: Theme, selected: bool) -> Div {
@@ -756,10 +737,12 @@ fn radio(theme: Theme, selected: bool) -> Div {
         .items_center()
         .justify_center()
         .child(
-            div()
-                .size(px(if selected { 8. } else { 16. }))
-                .rounded_full()
-                .bg(if selected { theme.colors.on_accent } else { theme.colors.bg_panel }.gpui()),
+            div().size(px(if selected { 8. } else { 16. })).rounded_full().bg(if selected {
+                theme.colors.on_accent
+            } else {
+                theme.colors.bg_panel
+            }
+            .gpui()),
         )
 }
 

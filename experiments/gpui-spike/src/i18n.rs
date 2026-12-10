@@ -86,10 +86,7 @@ pub fn try_t(key: &str, locale: Locale) -> Option<&'static str> {
 }
 
 fn lookup(table: &[(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
-        .ok()
-        .map(|i| table[i].1)
+    table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok().map(|i| table[i].1)
 }
 
 /// [`t`] with named placeholders filled (`{name}` in the
@@ -852,17 +849,10 @@ mod tests {
         // A value carrying another placeholder's text stays
         // verbatim; an unsupplied placeholder is left standing.
         assert_eq!(
-            tf(
-                "presence.last_seen_date",
-                Locale::En,
-                &[("date", "{time}"), ("time", "09:41")]
-            ),
+            tf("presence.last_seen_date", Locale::En, &[("date", "{time}"), ("time", "09:41")]),
             "last seen {time} at 09:41"
         );
-        assert_eq!(
-            tf("presence.last_seen_today", Locale::En, &[]),
-            "last seen today at {time}"
-        );
+        assert_eq!(tf("presence.last_seen_today", Locale::En, &[]), "last seen today at {time}");
     }
 
     #[test]

@@ -384,32 +384,33 @@ fn header<T: 'static>(
 
     let identity = a11y::button(chat.name.clone())
         .with_description(presence.clone())
-        .apply(div()
-        .id("conversation-identity")
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .cursor_pointer()
-        .child(avatar(theme, chat))
-        .child(
+        .apply(
             div()
+                .id("conversation-identity")
                 .flex()
-                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .child(avatar(theme, chat))
                 .child(
                     div()
-                        .text_color(colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.body))
-                        .line_height(px(theme.type_scale.leading_body2))
-                        .child(chat.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_color(presence_color.gpui())
-                        .text_size(px(PRESENCE_SIZE))
-                        .line_height(px(theme.type_scale.leading_caption))
-                        .child(presence),
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_color(colors.text_primary.gpui())
+                                .text_size(px(theme.type_scale.body))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .child(chat.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(presence_color.gpui())
+                                .text_size(px(PRESENCE_SIZE))
+                                .line_height(px(theme.type_scale.leading_caption))
+                                .child(presence),
+                        ),
                 ),
-        )
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ConversationAction::OpenInfo, cx);
@@ -993,19 +994,22 @@ fn failed_disc<T: 'static>(
     let weak = weak.clone();
     // The disc keeps its "!" mark: the icon registry has no
     // error glyph, and inventing one is out of bounds.
-    a11y::button(i18n::t("menu.status_failed", locale)).apply(div()
-        .id(("conversation-failed", id.0 as usize))
-        .size(px(FAILED_DISC))
-        .flex_none()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .bg(colors.danger.gpui())
-        .text_color(colors.on_danger.gpui())
-        .text_size(px(theme.type_scale.caption))
-        .child("!"))
+    a11y::button(i18n::t("menu.status_failed", locale))
+        .apply(
+            div()
+                .id(("conversation-failed", id.0 as usize))
+                .size(px(FAILED_DISC))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .bg(colors.danger.gpui())
+                .text_color(colors.on_danger.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child("!"),
+        )
         .on_click(move |_event, _window, app| {
             let _ = weak.update(app, |this, cx| {
                 on_action(this, ConversationAction::Message(id), cx);
@@ -1038,45 +1042,46 @@ fn scroll_pill<T: 'static>(
     } else {
         node
     };
-    node.apply(div()
-        .id("conversation-scroll-pill")
-        .absolute()
-        .right(px(STREAM_MARGIN))
-        .bottom(px(theme.spacing.s4))
-        .size(px(SCROLL_PILL))
-        .rounded_full()
-        .border_1()
-        .border_color(colors.border.gpui())
-        .bg(colors.popup.gpui())
-        .shadow_lg()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .child(icons::element_resting(Icon::ChevronDown, 24.0, colors.text_secondary))
-        .when(unread_below > 0, |pill| {
-            pill.child(
-                div()
-                    .absolute()
-                    .right(px(-2.0))
-                    .top(px(-2.0))
-                    .min_w(px(20.0))
-                    .h(px(20.0))
-                    .px(px(theme.spacing.s1))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(colors.badge_bg.gpui())
-                    .text_color(colors.badge_text.gpui())
-                    .text_size(px(theme.type_scale.caption))
-                    .child(unread_below.to_string()),
-            )
-        })
-        )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, ConversationAction::ScrollToBottom, cx);
-        }))
+    node.apply(
+        div()
+            .id("conversation-scroll-pill")
+            .absolute()
+            .right(px(STREAM_MARGIN))
+            .bottom(px(theme.spacing.s4))
+            .size(px(SCROLL_PILL))
+            .rounded_full()
+            .border_1()
+            .border_color(colors.border.gpui())
+            .bg(colors.popup.gpui())
+            .shadow_lg()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .child(icons::element_resting(Icon::ChevronDown, 24.0, colors.text_secondary))
+            .when(unread_below > 0, |pill| {
+                pill.child(
+                    div()
+                        .absolute()
+                        .right(px(-2.0))
+                        .top(px(-2.0))
+                        .min_w(px(20.0))
+                        .h(px(20.0))
+                        .px(px(theme.spacing.s1))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(colors.badge_bg.gpui())
+                        .text_color(colors.badge_text.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(unread_below.to_string()),
+                )
+            }),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, ConversationAction::ScrollToBottom, cx);
+    }))
 }
 
 /// No chat open: the native empty right side, centered mark and

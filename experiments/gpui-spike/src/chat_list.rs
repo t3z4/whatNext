@@ -273,50 +273,53 @@ fn search_pill<T: 'static>(
     let hint = i18n::t("chats.search_hint", locale);
     let text = if searching { query.to_owned() } else { hint.to_owned() };
     let ink = if searching { colors.text_primary } else { colors.text_secondary };
-    let pill = a11y::search_input(i18n::t("profile.search", locale), query, hint).apply(div()
-        .id("chat-list-search")
-        .h(px(theme.layout.search_pill))
-        .rounded_full()
-        .px(px(theme.spacing.s4))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .bg(colors.bg_search.gpui())
-        .cursor_pointer()
-        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
-        .child(
+    let pill = a11y::search_input(i18n::t("profile.search", locale), query, hint)
+        .apply(
             div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.dialog_body))
-                .text_color(ink.gpui())
-                .child(text),
-        )
-        .when(searching, |pill| {
-            pill.child(
-                a11y::button(i18n::t("search.clear", locale))
-                    .apply(
-                        div()
-                            .id("chat-list-search-clear")
-                            .size(px(24.0))
-                            .flex_none()
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-                            .child(icons::element_resting(
-                                Icon::X,
-                                icons::SIZE_ROW,
-                                colors.text_secondary,
-                            )),
+                .id("chat-list-search")
+                .h(px(theme.layout.search_pill))
+                .rounded_full()
+                .px(px(theme.spacing.s4))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .bg(colors.bg_search.gpui())
+                .cursor_pointer()
+                .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.dialog_body))
+                        .text_color(ink.gpui())
+                        .child(text),
+                )
+                .when(searching, |pill| {
+                    pill.child(
+                        a11y::button(i18n::t("search.clear", locale))
+                            .apply(
+                                div()
+                                    .id("chat-list-search-clear")
+                                    .size(px(24.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, ChatListAction::ClearSearch, cx);
+                            })),
                     )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, ChatListAction::ClearSearch, cx);
-                    })),
-            )
-        }))
+                }),
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::FocusSearch, cx);
         }));
@@ -420,42 +423,35 @@ fn archived_entry<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, _) = row_washes(theme);
-    a11y::button(format!("{}, {count}", i18n::t("nav.archived", locale))).apply(div()
-        .id("chat-list-archived")
-        .mt(px(theme.spacing.s1))
-        .h(px(ENTRY_ROW_H))
-        .flex()
-        .items_center()
-        .rounded(px(theme.radius.small))
-        .hover(move |style| style.bg(hover.gpui()))
-        .child(
+    a11y::button(format!("{}, {count}", i18n::t("nav.archived", locale)))
+        .apply(
             div()
-                .w(px(TEXT_X))
-                .flex_none()
+                .id("chat-list-archived")
+                .mt(px(theme.spacing.s1))
+                .h(px(ENTRY_ROW_H))
                 .flex()
-                .justify_center()
-                .child(icons::element_resting(
-                    Icon::Archive,
-                    icons::SIZE_MENU,
-                    colors.text_secondary,
-                )),
-        )
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .child(i18n::t("nav.archived", locale)),
-        )
-        .child(
-            div()
-                .pr(px(theme.spacing.s1_5))
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_faint.gpui())
-                .child(count.to_string()),
-        )
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
+                    icons::element_resting(Icon::Archive, icons::SIZE_MENU, colors.text_secondary),
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(i18n::t("nav.archived", locale)),
+                )
+                .child(
+                    div()
+                        .pr(px(theme.spacing.s1_5))
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(count.to_string()),
+                ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenArchived, cx);
@@ -495,11 +491,7 @@ struct RowData {
 }
 
 fn snapshot(model: &DemoModel, locale: Locale) -> Vec<RowData> {
-    model
-        .visible_chats()
-        .into_iter()
-        .map(|chat| RowData::from_chat(model, chat, locale))
-        .collect()
+    model.visible_chats().into_iter().map(|chat| RowData::from_chat(model, chat, locale)).collect()
 }
 
 impl RowData {
@@ -609,29 +601,31 @@ fn chat_row<T: 'static>(
         index + 1,
         count,
     )
-    .apply(div()
-        .id(("chat-list-row", id.0 as usize))
-        .h(px(ROW_H))
-        .flex()
-        .items_center()
-        .rounded(px(theme.radius.small))
-        .when(row.selected, |row| row.bg(selected_fill.gpui()))
-        .hover(move |style| style.bg(hover.gpui()))
-        .child(avatar(theme, row))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .pr(px(theme.spacing.s1_5))
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
-                .child(title_line(theme, row))
-                .child(snippet_line(theme, row, locale)),
-        ))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, ChatListAction::OpenChat(id), cx);
-        }))
+    .apply(
+        div()
+            .id(("chat-list-row", id.0 as usize))
+            .h(px(ROW_H))
+            .flex()
+            .items_center()
+            .rounded(px(theme.radius.small))
+            .when(row.selected, |row| row.bg(selected_fill.gpui()))
+            .hover(move |style| style.bg(hover.gpui()))
+            .child(avatar(theme, row))
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .pr(px(theme.spacing.s1_5))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.half))
+                    .child(title_line(theme, row))
+                    .child(snippet_line(theme, row, locale)),
+            ),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, ChatListAction::OpenChat(id), cx);
+    }))
 }
 
 /// The 49 pt initial disc. The fill is a deterministic pick from

@@ -98,40 +98,34 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window,
-    WindowOptions,
+    FontWeight, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{BackendEvent, BackendPort, DemoBackend};
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::chat_list::{self, ChatListAction, ChatListState};
-use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
-use crate::conversation::{
-    self, Conversation, ConversationAction, ConversationRow,
-};
+use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
+use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
 use crate::i18n::{self, Locale};
 use crate::info_dock::{
-    self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts,
-    MediaTab, Member, StarredEntry,
+    self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts, MediaTab,
+    Member, StarredEntry,
 };
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChatFilter, ChatId, ChatKind, DemoModel, MessageId, MessageKind, Privacy, Sender,
 };
 use crate::platform::{
-    self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction,
-    ShortcutDecision, ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL,
-    CONTEXT_WORKSPACE,
+    self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction, ShortcutDecision,
+    ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
 };
 use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
 };
-use crate::settings_deep::{
-    self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice,
-};
+use crate::settings_deep::{self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice};
 use crate::surfaces::Surface;
 use crate::theme::{Scheme, Theme};
 
@@ -659,10 +653,7 @@ impl Shell {
     /// composer entity after a chat or theme switch.
     fn sync_composer(&mut self, cx: &mut Context<Self>) {
         let scheme = self.scheme;
-        let draft = self
-            .open_chat
-            .map(|id| self.model().draft(id).to_owned())
-            .unwrap_or_default();
+        let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
@@ -686,10 +677,7 @@ impl Shell {
                 }
             }
         }
-        names
-            .into_iter()
-            .map(|name| MentionCandidate::new(name, ""))
-            .collect()
+        names.into_iter().map(|name| MentionCandidate::new(name, "")).collect()
     }
 
     fn save_draft(&mut self, cx: &mut Context<Self>) {
@@ -796,9 +784,7 @@ impl Shell {
         // expires and needs no timer.
         self.toast_timer = kind.ttl().map(|ttl| {
             cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(ttl + Duration::from_millis(50))
-                    .await;
+                cx.background_executor().timer(ttl + Duration::from_millis(50)).await;
                 this.update(cx, |shell, cx| {
                     if shell.toasts.tick(shell.now_ms()) {
                         shell.toast_undo = None;
@@ -950,9 +936,7 @@ impl Shell {
             (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
             (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
-            (MenuKind::ConversationMore, 1) => {
-                self.go(Destination::Surface(Surface::Search), cx)
-            }
+            (MenuKind::ConversationMore, 1) => self.go(Destination::Surface(Surface::Search), cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
             (MenuKind::ConversationMore, 4) => self.confirm_open_chat(ConfirmAction::ClearChat, cx),
             (MenuKind::ConversationMore, 5) => {
@@ -1004,12 +988,7 @@ impl Shell {
     }
 
     fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
-        self.toast(
-            ToastKind::Info,
-            format!("{what} is not available in this build yet"),
-            None,
-            cx,
-        );
+        self.toast(ToastKind::Info, format!("{what} is not available in this build yet"), None, cx);
     }
 
     fn open_dialog(&mut self, kind: DialogKind, cx: &mut Context<Self>) {
@@ -1045,11 +1024,7 @@ impl Shell {
 
     /// Confirm dialog for a chat-scoped danger action, worded
     /// with the chat's real name.
-    fn confirm_open_chat(
-        &mut self,
-        make: fn(ChatId) -> ConfirmAction,
-        cx: &mut Context<Self>,
-    ) {
+    fn confirm_open_chat(&mut self, make: fn(ChatId) -> ConfirmAction, cx: &mut Context<Self>) {
         let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
@@ -1171,18 +1146,12 @@ impl Shell {
         }
     }
 
-    fn on_conversation_action(
-        &mut self,
-        action: ConversationAction,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
         match action {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.unavailable("Video calls", cx),
             ConversationAction::VoiceCall => self.unavailable("Voice calls", cx),
-            ConversationAction::Search => {
-                self.go(Destination::Surface(Surface::Search), cx)
-            }
+            ConversationAction::Search => self.go(Destination::Surface(Surface::Search), cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
             ConversationAction::ScrollToBottom => {
@@ -1208,9 +1177,7 @@ impl Shell {
             }
             InfoAction::AudioCall => self.unavailable("Voice calls", cx),
             InfoAction::VideoCall => self.unavailable("Video calls", cx),
-            InfoAction::SearchInChat => {
-                self.go(Destination::Surface(Surface::Search), cx)
-            }
+            InfoAction::SearchInChat => self.go(Destination::Surface(Surface::Search), cx),
             InfoAction::ToggleMute => self.toggle_mute_open(cx),
             InfoAction::ToggleChatLock => {
                 if let Some(id) = self.open_chat {
@@ -1260,8 +1227,7 @@ impl Shell {
             InfoAction::OpenMember(_) => {}
             InfoAction::ToggleFavorite => {
                 if let Some(id) = self.open_chat {
-                    let favorite =
-                        self.model().chat(id).is_some_and(|chat| chat.favorite);
+                    let favorite = self.model().chat(id).is_some_and(|chat| chat.favorite);
                     let _ = self.backend.set_favorite(id, !favorite);
                     cx.notify();
                 }
@@ -1529,17 +1495,12 @@ impl Shell {
                         page_count: None,
                     },
                     MessageKind::Text => {
-                        let Some(url) = message
-                            .body
-                            .split_whitespace()
-                            .find(|word| word.starts_with("http"))
+                        let Some(url) =
+                            message.body.split_whitespace().find(|word| word.starts_with("http"))
                         else {
                             continue;
                         };
-                        media::MediaKind::Link {
-                            url: url.to_owned(),
-                            title: String::new(),
-                        }
+                        media::MediaKind::Link { url: url.to_owned(), title: String::new() }
                     }
                     MessageKind::Voice | MessageKind::Location => continue,
                 };
@@ -1549,10 +1510,7 @@ impl Shell {
                         Sender::Me => "You".to_owned(),
                         Sender::Other(name) => name.clone(),
                     },
-                    crate::model::format_day_label(
-                        message.sent_at,
-                        self.model().now_minutes(),
-                    ),
+                    crate::model::format_day_label(message.sent_at, self.model().now_minutes()),
                 );
                 item.chat = Some(chat.id);
                 item.chat_name = chat.name.clone();
@@ -1729,9 +1687,7 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::PickSticker(_) => self.unavailable("Send sticker", cx),
-            MediaAction::ToggleStickerFavorite(_) => {
-                self.unavailable("Sticker favorites", cx)
-            }
+            MediaAction::ToggleStickerFavorite(_) => self.unavailable("Sticker favorites", cx),
             MediaAction::PickGif(_) => self.unavailable("Send GIF", cx),
             MediaAction::LocationSearch => self.unavailable("Place search", cx),
             MediaAction::PickPlace(_) => self.unavailable("Pick place", cx),
@@ -1826,11 +1782,8 @@ impl Shell {
                 }
             }
             media::ItemAction::ShowInChat => {
-                let chat = self
-                    .media_items()
-                    .iter()
-                    .find(|item| item.id == id)
-                    .and_then(|item| item.chat);
+                let chat =
+                    self.media_items().iter().find(|item| item.id == id).and_then(|item| item.chat);
                 match chat {
                     Some(chat) => self.activate_chat(chat, cx),
                     None => cx.notify(),
@@ -1958,8 +1911,7 @@ impl Shell {
             }
             ConnectAction::ClosePanel => {
                 self.bug_open = false;
-                self.focus_stop =
-                    self.focus_return.take().or_else(|| self.focus_stop.clone());
+                self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
             ConnectAction::FocusBugSearch => {
@@ -2051,9 +2003,9 @@ impl Shell {
             .collect();
         // The dock lists newest first; rows run oldest first.
         let id = starred.iter().rev().nth(index)?;
-        self.rows.iter().position(|row| {
-            matches!(row, ConversationRow::Message(message) if message.message.id == *id)
-        })
+        self.rows.iter().position(
+            |row| matches!(row, ConversationRow::Message(message) if message.message.id == *id),
+        )
     }
 
     fn toggle_mute_open(&mut self, cx: &mut Context<Self>) {
@@ -2151,9 +2103,7 @@ impl Shell {
             ShortcutDecision::Run => {}
         }
         match action {
-            ShortcutAction::NewChat => {
-                self.on_chat_list_action(ChatListAction::NewChat, cx)
-            }
+            ShortcutAction::NewChat => self.on_chat_list_action(ChatListAction::NewChat, cx),
             ShortcutAction::NewGroup => self.unavailable("New group", cx),
             ShortcutAction::NextChat => self.step_chat(1, cx),
             ShortcutAction::PrevChat => self.step_chat(-1, cx),
@@ -2181,20 +2131,14 @@ impl Shell {
                     cx.notify();
                 }
             }
-            ShortcutAction::BlockChat => {
-                self.confirm_open_chat(ConfirmAction::BlockChat, cx)
-            }
+            ShortcutAction::BlockChat => self.confirm_open_chat(ConfirmAction::BlockChat, cx),
             ShortcutAction::FocusSearch => {
                 self.destination = Destination::Chats;
                 self.mobile_page = MobilePage::Panel;
                 self.on_chat_list_action(ChatListAction::FocusSearch, cx);
             }
-            ShortcutAction::SearchChat => {
-                self.go(Destination::Surface(Surface::Search), cx)
-            }
-            ShortcutAction::OpenSettings => {
-                self.go(Destination::Surface(Surface::Settings), cx)
-            }
+            ShortcutAction::SearchChat => self.go(Destination::Surface(Surface::Search), cx),
+            ShortcutAction::OpenSettings => self.go(Destination::Surface(Surface::Settings), cx),
             ShortcutAction::ProfileAbout => {
                 self.settings_state.page = settings_deep::SettingsPage::Account;
                 self.go(Destination::Surface(Surface::Settings), cx);
@@ -2219,9 +2163,7 @@ impl Shell {
             ShortcutAction::CallCamera
             | ShortcutAction::CallMute
             | ShortcutAction::CallHand
-            | ShortcutAction::CallEnd => {
-                self.toast(ToastKind::Info, "No active call", None, cx)
-            }
+            | ShortcutAction::CallEnd => self.toast(ToastKind::Info, "No active call", None, cx),
         }
     }
 
@@ -2324,12 +2266,7 @@ impl Shell {
     /// focus. Guarded on the shell itself holding focus, so
     /// composer keystrokes bubbling through the root are never
     /// stolen.
-    fn on_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if window.focused(cx) != Some(self.focus_handle.clone()) {
             return;
         }
@@ -2390,9 +2327,7 @@ impl Shell {
             if let Some(nav) = nav {
                 let items = self.menu_items(kind);
                 match self.menu_state.handle_key(&items, nav) {
-                    primitives::MenuOutcome::Picked(index) => {
-                        self.on_menu_pick(index, cx)
-                    }
+                    primitives::MenuOutcome::Picked(index) => self.on_menu_pick(index, cx),
                     primitives::MenuOutcome::Closed => {
                         self.close_menu();
                         cx.notify();
@@ -2488,11 +2423,8 @@ impl Shell {
         };
         if let Some(entry) = next {
             let id = entry.id.clone();
-            self.pending_focus = if id == "composer" {
-                PendingFocus::Composer
-            } else {
-                PendingFocus::Shell
-            };
+            self.pending_focus =
+                if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -2512,12 +2444,8 @@ impl Shell {
             TextTarget::SettingsSearch => edit(&mut self.settings_search),
             TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
             TextTarget::PickerSearch => edit(&mut self.picker_state.query),
-            TextTarget::BusinessCatalogSearch => {
-                edit(&mut self.business_state.catalog_query)
-            }
-            TextTarget::BusinessOrdersSearch => {
-                edit(&mut self.business_state.orders_query)
-            }
+            TextTarget::BusinessCatalogSearch => edit(&mut self.business_state.catalog_query),
+            TextTarget::BusinessOrdersSearch => edit(&mut self.business_state.orders_query),
             TextTarget::BugSearch => edit(&mut self.bug_query),
             TextTarget::LocationSearch => edit(&mut self.location_state.query),
             TextTarget::ContactSearch => edit(&mut self.contact_state.query),
@@ -2529,12 +2457,8 @@ impl Shell {
     fn badge(&self, destination: Destination) -> u32 {
         match destination {
             Destination::Chats => self.backend.unread_badge_count(),
-            Destination::Surface(Surface::Status) => {
-                self.model().unseen_status_count() as u32
-            }
-            Destination::Surface(Surface::Channels) => {
-                self.backend.channel_unread_count()
-            }
+            Destination::Surface(Surface::Status) => self.model().unseen_status_count() as u32,
+            Destination::Surface(Surface::Channels) => self.backend.channel_unread_count(),
             Destination::Surface(Surface::Calls) => self.backend.missed_call_count() as u32,
             Destination::Surface(_) | Destination::Business | Destination::Connect => 0,
         }
@@ -2542,18 +2466,9 @@ impl Shell {
 
     fn rail(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
-        let items: Vec<_> = NAV_ITEMS
-            .iter()
-            .map(|item| self.nav_button(theme, *item, cx))
-            .collect();
-        let initial = self
-            .model()
-            .settings
-            .profile_name
-            .chars()
-            .next()
-            .unwrap_or('Y')
-            .to_string();
+        let items: Vec<_> =
+            NAV_ITEMS.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
+        let initial = self.model().settings.profile_name.chars().next().unwrap_or('Y').to_string();
         div()
             .w(px(theme.layout.rail))
             .h_full()
@@ -2594,24 +2509,24 @@ impl Shell {
                 )
                 .with_accessibility_id("nav-profile")
                 .apply(div().id("nav-profile"))
-                    .size(px(40.0))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(colors.bg_search.gpui())
-                    .text_color(colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .cursor_pointer()
-                    .child(initial)
-                    .on_click(cx.listener(|shell, _event, _window, cx| {
-                        shell.account_open = !shell.account_open;
-                        if shell.account_open {
-                            shell.focus_return = shell.focus_stop.clone();
-                            shell.focus_stop = Some("account-switcher".to_owned());
-                        }
-                        cx.notify();
-                    })),
+                .size(px(40.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_search.gpui())
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .cursor_pointer()
+                .child(initial)
+                .on_click(cx.listener(|shell, _event, _window, cx| {
+                    shell.account_open = !shell.account_open;
+                    if shell.account_open {
+                        shell.focus_return = shell.focus_stop.clone();
+                        shell.focus_stop = Some("account-switcher".to_owned());
+                    }
+                    cx.notify();
+                })),
             )
     }
 
@@ -2625,8 +2540,8 @@ impl Shell {
         let active = self.destination == item.destination;
         let badge = self.badge(item.destination);
         let focused = self.focus_stop.as_deref() == Some(item.id);
-        let mut node = a11y::toggle_button(item.label(self.locale), active)
-            .with_accessibility_id(item.id);
+        let mut node =
+            a11y::toggle_button(item.label(self.locale), active).with_accessibility_id(item.id);
         if badge > 0 {
             node = node.with_description(i18n::plural(
                 "nav.badge_unread_one",
@@ -2644,12 +2559,8 @@ impl Shell {
             .items_center()
             .justify_center()
             .when(active, |button| button.bg(colors.chip_active.gpui()))
-            .when(focused, |button| {
-                button.border_2().border_color(colors.accent.gpui())
-            })
-            .text_color(
-                if active { colors.accent } else { colors.text_secondary }.gpui(),
-            )
+            .when(focused, |button| button.border_2().border_color(colors.accent.gpui()))
+            .text_color(if active { colors.accent } else { colors.text_secondary }.gpui())
             .text_size(px(20.0))
             .cursor_pointer()
             .hover(move |style| style.bg(colors.bg_search.gpui()))
@@ -2703,12 +2614,8 @@ impl Shell {
             id: "bottom-settings",
             bottom_bar: true,
         };
-        let entries: Vec<NavItem> = NAV_ITEMS
-            .iter()
-            .filter(|item| item.bottom_bar)
-            .copied()
-            .chain([settings])
-            .collect();
+        let entries: Vec<NavItem> =
+            NAV_ITEMS.iter().filter(|item| item.bottom_bar).copied().chain([settings]).collect();
         let size = entries.len();
         let items: Vec<_> = entries
             .into_iter()
@@ -2749,10 +2656,7 @@ impl Shell {
                             .child(item.glyph)
                             .when(badge > 0, |pill| {
                                 pill.child(
-                                    badge_disc(theme, badge)
-                                        .absolute()
-                                        .top(px(0.0))
-                                        .right(px(6.0)),
+                                    badge_disc(theme, badge).absolute().top(px(0.0)).right(px(6.0)),
                                 )
                             }),
                     )
@@ -2760,12 +2664,8 @@ impl Shell {
                         div()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(
-                                if active {
-                                    colors.text_primary
-                                } else {
-                                    colors.text_secondary
-                                }
-                                .gpui(),
+                                if active { colors.text_primary } else { colors.text_secondary }
+                                    .gpui(),
                             )
                             .child(item.label(self.locale)),
                     )
@@ -2838,21 +2738,18 @@ impl Shell {
                     })
                     .collect();
                 let settings = &self.model().settings;
-                let mut props =
-                    settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+                let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
                 props.profile_name = &settings.profile_name;
                 props.about = &settings.about;
                 props.blocked = &blocked;
                 props.locked_chats = &locked;
                 props.version = Some(env!("CARGO_PKG_VERSION"));
                 props.search_query = &self.settings_search;
-                settings_deep::render(&props, cx, Self::on_settings_action)
-                    .into_any_element()
+                settings_deep::render(&props, cx, Self::on_settings_action).into_any_element()
             }
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
-                let mut props =
-                    media::GalleryProps::new(theme, &self.gallery_state, &items);
+                let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
                 props.width = width.unwrap_or(440.0);
                 media::render_gallery(&props, cx, Self::on_media_action)
             }
@@ -2896,12 +2793,7 @@ impl Shell {
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
-        let mut pane = Conversation::new(
-            theme,
-            chat,
-            self.rows.clone(),
-            self.list_state.clone(),
-        );
+        let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone());
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
         let column = div()
             .flex_1()
@@ -2933,10 +2825,7 @@ impl Shell {
         let counts = MediaCounts {
             media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
             links: messages.iter().filter(|m| m.body.contains("http")).count(),
-            docs: messages
-                .iter()
-                .filter(|m| m.kind == MessageKind::Document)
-                .count(),
+            docs: messages.iter().filter(|m| m.kind == MessageKind::Document).count(),
         };
         let tab = match self.drawer_subpage {
             InfoSubpage::Media(tab) => tab,
@@ -2949,17 +2838,10 @@ impl Shell {
                 MediaTab::Links => message.body.contains("http"),
                 MediaTab::Docs => message.kind == MessageKind::Document,
             })
-            .map(|message| {
-                (
-                    message.preview(),
-                    crate::model::format_clock(message.sent_at),
-                )
-            })
+            .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))
             .collect();
-        let gallery: Vec<GalleryItem<'_>> = gallery_owned
-            .iter()
-            .map(|(title, subtitle)| GalleryItem { title, subtitle })
-            .collect();
+        let gallery: Vec<GalleryItem<'_>> =
+            gallery_owned.iter().map(|(title, subtitle)| GalleryItem { title, subtitle }).collect();
         let starred_owned: Vec<(String, String, String)> = messages
             .iter()
             .filter(|message| message.starred)
@@ -2969,11 +2851,7 @@ impl Shell {
                     Sender::Me => "You".to_owned(),
                     Sender::Other(name) => name.clone(),
                 };
-                (
-                    sender,
-                    crate::model::format_clock(message.sent_at),
-                    message.preview(),
-                )
+                (sender, crate::model::format_clock(message.sent_at), message.preview())
             })
             .collect();
         let starred: Vec<StarredEntry<'_>> = starred_owned
@@ -2994,11 +2872,7 @@ impl Shell {
         props.gallery_items = &gallery;
         props.starred = &starred;
         props.members = &members;
-        props.disappearing = self
-            .disappearing
-            .get(&chat.id)
-            .copied()
-            .unwrap_or_default();
+        props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();
         props.locked = self.locked_chats.contains(&chat.id);
         props.blocked = self.blocked_chats.contains(&chat.id);
         Some(info_dock::render(&props, cx, Self::on_info_action))
@@ -3015,23 +2889,13 @@ impl Shell {
             self.platform.mode,
             self.platform.drawer_open && self.open_chat.is_some(),
         );
-        let zone = div()
-            .relative()
-            .flex_1()
-            .h_full()
-            .flex()
-            .child(self.conversation_column(theme, cx));
+        let zone =
+            div().relative().flex_1().h_full().flex().child(self.conversation_column(theme, cx));
         match placement {
             DrawerPlacement::Closed => zone,
             DrawerPlacement::Push { width } => match self.drawer(theme, cx) {
-                Some(dock) => zone.child(
-                    div()
-                        .w(px(width))
-                        .h_full()
-                        .flex_none()
-                        .overflow_hidden()
-                        .child(dock),
-                ),
+                Some(dock) => zone
+                    .child(div().w(px(width)).h_full().flex_none().overflow_hidden().child(dock)),
                 None => zone,
             },
             DrawerPlacement::Overlay { width } | DrawerPlacement::FullScreen { width } => {
@@ -3156,19 +3020,11 @@ impl Shell {
         )
     }
 
-    fn dialog_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn dialog_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let kind = self.dialog.clone()?;
         let element = match kind {
-            DialogKind::Confirm { title, body, confirm_label, danger, .. } => div()
-                .absolute()
-                .top(px(0.0))
-                .left(px(0.0))
-                .size_full()
-                .child(primitives::dialog(
+            DialogKind::Confirm { title, body, confirm_label, danger, .. } => {
+                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(primitives::dialog(
                     theme,
                     &title,
                     &body,
@@ -3177,7 +3033,8 @@ impl Shell {
                     danger,
                     cx,
                     Self::on_dialog_action,
-                )),
+                ))
+            }
             DialogKind::Shortcuts => self.shortcuts_dialog(theme, cx),
         };
         Some(deferred(element).with_priority(3).into_any_element())
@@ -3272,11 +3129,7 @@ impl Shell {
             )
     }
 
-    fn emoji_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.emoji_open || self.open_chat.is_none() {
             return None;
         }
@@ -3295,19 +3148,11 @@ impl Shell {
         )
     }
 
-    fn attach_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn attach_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.attach_state.open {
             return None;
         }
-        let props = media::AttachProps {
-            theme,
-            state: &self.attach_state,
-            disabled: &[],
-        };
+        let props = media::AttachProps { theme, state: &self.attach_state, disabled: &[] };
         Some(
             deferred(
                 div()
@@ -3325,11 +3170,7 @@ impl Shell {
     /// conversation, in the dialog layer. Contacts resolve
     /// from the backend's direct chats; places stay empty
     /// until a place search backend exists.
-    fn media_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn media_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let overlay = self.media_overlay?;
         let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
         let body: gpui::AnyElement = match overlay {
@@ -3415,12 +3256,7 @@ impl Shell {
             id: "demo".to_owned(),
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
-            initial: settings
-                .profile_name
-                .chars()
-                .next()
-                .unwrap_or('Y')
-                .to_string(),
+            initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
             unread: self.backend.unread_badge_count(),
         };
         let view = connect::AccountSwitcherView {
@@ -3451,11 +3287,7 @@ impl Shell {
         )
     }
 
-    fn bug_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn bug_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.bug_open {
             return None;
         }
@@ -3513,11 +3345,7 @@ impl Shell {
     /// platform update machine stands in a phase that owns
     /// them. No updater runs in this shell yet, so the
     /// machine rests idle and both stay silent.
-    fn update_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn update_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let strings = self.connect_strings();
         let view = connect::UpdateView {
             state: &self.platform.update,
@@ -3547,20 +3375,11 @@ impl Shell {
                 .into_any_element(),
             );
         }
-        connect::update_toast(theme, &view, &strings, cx, Self::on_connect_action).map(
-            |toast| {
-                deferred(
-                    div()
-                        .absolute()
-                        .left(px(0.0))
-                        .bottom(px(0.0))
-                        .w_full()
-                        .child(toast),
-                )
+        connect::update_toast(theme, &view, &strings, cx, Self::on_connect_action).map(|toast| {
+            deferred(div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(toast))
                 .with_priority(4)
                 .into_any_element()
-            },
-        )
+        })
     }
 
     /// The connect screen as the whole window. Demo mode:
@@ -3601,20 +3420,16 @@ impl Shell {
         self.focus_registry = registry;
     }
 
-    fn toast_overlay(
-        &mut self,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let toast = self.toasts.current()?.clone();
         Some(
             deferred(
-                div()
-                    .absolute()
-                    .left(px(0.0))
-                    .bottom(px(0.0))
-                    .w_full()
-                    .child(primitives::toast(theme, &toast, cx, Self::on_toast_action)),
+                div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(primitives::toast(
+                    theme,
+                    &toast,
+                    cx,
+                    Self::on_toast_action,
+                )),
             )
             .with_priority(4)
             .into_any_element(),
@@ -3627,8 +3442,7 @@ impl Render for Shell {
         // Window bounds are the layout truth: mirror them into
         // the platform state, then paint the mode they imply.
         let viewport = window.viewport_size();
-        self.platform
-            .on_resize(f32::from(viewport.width), f32::from(viewport.height));
+        self.platform.on_resize(f32::from(viewport.width), f32::from(viewport.height));
         if self.toasts.tick(self.now_ms()) {
             self.toast_undo = None;
         }
@@ -3654,31 +3468,31 @@ impl Render for Shell {
             div().size_full().child(self.connect_body(theme, cx))
         } else {
             match mode {
-            LayoutMode::TwoPane => {
-                let panel_width = platform::list_panel_width(self.platform.window.width);
-                div()
+                LayoutMode::TwoPane => {
+                    let panel_width = platform::list_panel_width(self.platform.window.width);
+                    div()
+                        .size_full()
+                        .flex()
+                        .child(self.rail(theme, cx))
+                        .child(self.panel(theme, Some(panel_width), cx))
+                        .child(self.conversation_zone(theme, cx))
+                }
+                LayoutMode::SinglePane => div()
                     .size_full()
                     .flex()
                     .child(self.rail(theme, cx))
-                    .child(self.panel(theme, Some(panel_width), cx))
-                    .child(self.conversation_zone(theme, cx))
-            }
-            LayoutMode::SinglePane => div()
-                .size_full()
-                .flex()
-                .child(self.rail(theme, cx))
-                .child(self.single_pane_page(theme, cx)),
-            LayoutMode::Portrait => {
-                let page_is_panel = self.mobile_page == MobilePage::Panel
-                    && !self.platform.drawer_open;
-                let page = self.single_pane_page(theme, cx);
-                let column = div().size_full().flex().flex_col().child(page);
-                if page_is_panel {
-                    column.child(self.bottom_bar(theme, cx))
-                } else {
-                    column
+                    .child(self.single_pane_page(theme, cx)),
+                LayoutMode::Portrait => {
+                    let page_is_panel =
+                        self.mobile_page == MobilePage::Panel && !self.platform.drawer_open;
+                    let page = self.single_pane_page(theme, cx);
+                    let column = div().size_full().flex().flex_col().child(page);
+                    if page_is_panel {
+                        column.child(self.bottom_bar(theme, cx))
+                    } else {
+                        column
+                    }
                 }
-            }
             }
         };
 
@@ -3842,10 +3656,7 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
     match destination {
         Destination::Surface(Surface::Settings) => Some("nav-settings"),
         Destination::Connect => None,
-        other => NAV_ITEMS
-            .iter()
-            .find(|item| item.destination == other)
-            .map(|item| item.id),
+        other => NAV_ITEMS.iter().find(|item| item.destination == other).map(|item| item.id),
     }
 }
 
@@ -3894,12 +3705,7 @@ fn focus_entries(
         Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
     };
     entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
-    entries.push(FocusEntry::new(
-        "conversation",
-        "Conversation",
-        FocusGroup::Conversation,
-        0,
-    ));
+    entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
     entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
     if drawer_open {
         entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
@@ -3911,12 +3717,7 @@ fn focus_entries(
         entries.push(FocusEntry::new("media-attach", "Attach", FocusGroup::Menu, 1));
     }
     if account_open {
-        entries.push(FocusEntry::new(
-            "account-switcher",
-            "Account",
-            FocusGroup::Menu,
-            2,
-        ));
+        entries.push(FocusEntry::new("account-switcher", "Account", FocusGroup::Menu, 2));
     }
     if modal_overlay_open {
         entries.push(FocusEntry::new("media-picker", "Picker", FocusGroup::Dialog, 0));
@@ -3976,8 +3777,7 @@ fn stepped_chat(visible: &[ChatId], current: Option<ChatId>, delta: i32) -> Opti
     if visible.is_empty() {
         return None;
     }
-    let Some(position) = current.and_then(|id| visible.iter().position(|chat| *chat == id))
-    else {
+    let Some(position) = current.and_then(|id| visible.iter().position(|chat| *chat == id)) else {
         return visible.first().copied();
     };
     let len = visible.len() as i32;
@@ -4081,34 +3881,17 @@ mod tests {
     #[test]
     fn focus_registry_traps_on_dialog_and_walks_the_rail() {
         let mut registry = FocusRegistry::new();
-        for entry in focus_entries(
-            Destination::Chats,
-            Locale::En,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-        ) {
+        for entry in
+            focus_entries(Destination::Chats, Locale::En, false, false, false, false, false, false)
+        {
             registry.register(entry).expect("valid focus entry");
         }
         assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
-        assert_eq!(
-            registry.next(Some("nav-chats")).map(|e| e.id.as_str()),
-            Some("nav-status")
-        );
+        assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-status"));
         let mut trapped = FocusRegistry::new();
-        for entry in focus_entries(
-            Destination::Chats,
-            Locale::En,
-            true,
-            false,
-            false,
-            false,
-            false,
-            false,
-        ) {
+        for entry in
+            focus_entries(Destination::Chats, Locale::En, true, false, false, false, false, false)
+        {
             trapped.register(entry).expect("valid focus entry");
         }
         assert!(trapped.is_trapped());

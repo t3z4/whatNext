@@ -316,8 +316,7 @@ pub const WDS_FAMILY_FILLED: &str = "whatNext WDS Filled";
 /// petal through violet to blue-purple at the bottom. Carried
 /// for the future gradient port; [`element`] paints a single
 /// tint today (module note).
-pub const META_AI_RAMP: [(f32, u32); 3] =
-    [(0.0, 0xe4_7ffa), (0.5, 0xb4_78fa), (1.0, 0x75_58fd)];
+pub const META_AI_RAMP: [(f32, u32); 3] = [(0.0, 0xe4_7ffa), (0.5, 0xb4_78fa), (1.0, 0x75_58fd)];
 
 impl Icon {
     /// The asset family and names behind this icon.
@@ -326,10 +325,9 @@ impl Icon {
         match self {
             // The ten WDS glyphs: stems from the SLOTS table in
             // packaging/wds-icons.py (generated.rs copy).
-            Icon::Status => IconSource::WdsSvg {
-                stem: "wds-ic-status",
-                filled_stem: "wds-ic-status-filled",
-            },
+            Icon::Status => {
+                IconSource::WdsSvg { stem: "wds-ic-status", filled_stem: "wds-ic-status-filled" }
+            }
             Icon::Channel => IconSource::WdsSvg {
                 stem: "wds-ic-channels",
                 filled_stem: "wds-ic-channels-filled",
@@ -342,18 +340,16 @@ impl Icon {
                 stem: "wds-ic-new-chat",
                 filled_stem: "wds-ic-new-chat-filled",
             },
-            Icon::ChatLines => IconSource::WdsSvg {
-                stem: "wds-ic-chat",
-                filled_stem: "wds-ic-chat-filled",
-            },
+            Icon::ChatLines => {
+                IconSource::WdsSvg { stem: "wds-ic-chat", filled_stem: "wds-ic-chat-filled" }
+            }
             Icon::MetaAi => IconSource::WdsSvg {
                 stem: "wds-ic-logo-meta-ai",
                 filled_stem: "wds-ic-logo-meta-ai",
             },
-            Icon::Verified => IconSource::WdsSvg {
-                stem: "wds-ic-verified",
-                filled_stem: "wds-ic-verified",
-            },
+            Icon::Verified => {
+                IconSource::WdsSvg { stem: "wds-ic-verified", filled_stem: "wds-ic-verified" }
+            }
             Icon::CalendarSearch => IconSource::WdsSvg {
                 stem: "wds-ic-calendar-search",
                 filled_stem: "wds-ic-calendar-search",
@@ -362,10 +358,9 @@ impl Icon {
                 stem: "wds-ic-switch-account",
                 filled_stem: "wds-ic-switch-account",
             },
-            Icon::LockPerson => IconSource::WdsSvg {
-                stem: "wds-ic-lock-person",
-                filled_stem: "wds-ic-lock-person",
-            },
+            Icon::LockPerson => {
+                IconSource::WdsSvg { stem: "wds-ic-lock-person", filled_stem: "wds-ic-lock-person" }
+            }
             // Material glyphs: upstream names from the egui
             // glyph() table comments.
             Icon::Chat => material("chat_bubble"),
@@ -586,114 +581,114 @@ impl Icon {
     #[must_use]
     pub const fn glyph(self) -> char {
         match self {
-            Icon::Chat => '\u{e0cb}',                       // chat_bubble
-            Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}', // chat
-            Icon::Megaphone | Icon::Channel => '\u{ef49}',  // campaign
-            Icon::Communities | Icon::Group => '\u{f233}',  // groups
-            Icon::Blocks => '\u{e87b}',                     // extension
-            Icon::Settings => '\u{e8b8}',                   // settings
-            Icon::Attach => '\u{e226}',                     // attach_file
-            Icon::Search => '\u{ef7a}',                     // search
-            Icon::Plus => '\u{e145}',                       // add
-            Icon::Minus => '\u{e15b}',                      // remove
-            Icon::Videocam | Icon::Video => '\u{e04b}',     // videocam
-            Icon::Link => '\u{e250}',                       // link
-            Icon::Smile => '\u{e813}',                      // sentiment_satisfied
-            Icon::Mic => '\u{e31d}',                        // mic
-            Icon::MicOff => '\u{e02b}',                     // mic_off
-            Icon::Phone => '\u{f0d4}',                      // call
-            Icon::X => '\u{e5cd}',                          // close
-            Icon::Bell => '\u{e7f5}',                       // notifications
-            Icon::Shield => '\u{e9e0}',                     // shield
-            Icon::Key => '\u{e73c}',                        // key
-            Icon::AccountCircle => '\u{f20b}',              // account_circle
-            Icon::Help => '\u{e8fd}',                       // help
-            Icon::Info => '\u{e88e}',                       // info
-            Icon::Check => '\u{e668}',                      // check
-            Icon::Block => '\u{f08c}',                      // block
-            Icon::CheckCircle => '\u{f0be}',                // check_circle
-            Icon::ChevronLeft => '\u{e5cb}',                // chevron_left
-            Icon::ChevronRight => '\u{e5cc}',               // chevron_right
-            Icon::Sparkles | Icon::MetaAi => '\u{e65f}',    // auto_awesome
-            Icon::Play => '\u{e037}',                       // play_arrow
-            Icon::Pause => '\u{e034}',                      // pause
-            Icon::ChevronDown => '\u{e5cf}',                // expand_more
-            Icon::ChevronUp => '\u{e5ce}',                  // expand_less
+            Icon::Chat => '\u{e0cb}',                                 // chat_bubble
+            Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}',           // chat
+            Icon::Megaphone | Icon::Channel => '\u{ef49}',            // campaign
+            Icon::Communities | Icon::Group => '\u{f233}',            // groups
+            Icon::Blocks => '\u{e87b}',                               // extension
+            Icon::Settings => '\u{e8b8}',                             // settings
+            Icon::Attach => '\u{e226}',                               // attach_file
+            Icon::Search => '\u{ef7a}',                               // search
+            Icon::Plus => '\u{e145}',                                 // add
+            Icon::Minus => '\u{e15b}',                                // remove
+            Icon::Videocam | Icon::Video => '\u{e04b}',               // videocam
+            Icon::Link => '\u{e250}',                                 // link
+            Icon::Smile => '\u{e813}',                                // sentiment_satisfied
+            Icon::Mic => '\u{e31d}',                                  // mic
+            Icon::MicOff => '\u{e02b}',                               // mic_off
+            Icon::Phone => '\u{f0d4}',                                // call
+            Icon::X => '\u{e5cd}',                                    // close
+            Icon::Bell => '\u{e7f5}',                                 // notifications
+            Icon::Shield => '\u{e9e0}',                               // shield
+            Icon::Key => '\u{e73c}',                                  // key
+            Icon::AccountCircle => '\u{f20b}',                        // account_circle
+            Icon::Help => '\u{e8fd}',                                 // help
+            Icon::Info => '\u{e88e}',                                 // info
+            Icon::Check => '\u{e668}',                                // check
+            Icon::Block => '\u{f08c}',                                // block
+            Icon::CheckCircle => '\u{f0be}',                          // check_circle
+            Icon::ChevronLeft => '\u{e5cb}',                          // chevron_left
+            Icon::ChevronRight => '\u{e5cc}',                         // chevron_right
+            Icon::Sparkles | Icon::MetaAi => '\u{e65f}',              // auto_awesome
+            Icon::Play => '\u{e037}',                                 // play_arrow
+            Icon::Pause => '\u{e034}',                                // pause
+            Icon::ChevronDown => '\u{e5cf}',                          // expand_more
+            Icon::ChevronUp => '\u{e5ce}',                            // expand_less
             Icon::CalendarMonth | Icon::CalendarSearch => '\u{ebcc}', // calendar_month
-            Icon::Reply => '\u{e15e}',                      // reply
-            Icon::OpenInNew => '\u{e89e}',                  // open_in_new
-            Icon::ListBulleted => '\u{e241}',               // format_list_bulleted
-            Icon::Copy => '\u{e14d}',                       // content_copy
-            Icon::Edit => '\u{f097}',                       // edit
-            Icon::Delete => '\u{e92e}',                     // delete
-            Icon::Forward => '\u{f57a}',                    // forward
-            Icon::Star => '\u{f09a}',                       // star
-            Icon::Pin => '\u{f10d}',                        // push_pin
-            Icon::Bookmark => '\u{e8e7}',                   // bookmark
-            Icon::Download => '\u{f090}',                   // download
-            Icon::Poll => '\u{f0cc}',                       // poll
-            Icon::React => '\u{e1d3}',                      // add_reaction
-            Icon::Person => '\u{f0d3}',                     // person
-            Icon::Archive => '\u{e149}',                    // archive
-            Icon::MoreVert => '\u{e5d4}',                   // more_vert
-            Icon::Image => '\u{e3f4}',                      // image
-            Icon::PhotoCamera => '\u{e412}',                // photo_camera
-            Icon::Document => '\u{e873}',                   // description
-            Icon::LocationOn => '\u{f1db}',                 // location_on
-            Icon::Stop => '\u{e047}',                       // stop
-            Icon::LooksOne => '\u{e400}',                   // looks_one
-            Icon::BellOff => '\u{e7f6}',                    // notifications_off
-            Icon::Status => '\u{e917}',                     // donut_large
-            Icon::AddCall => '\u{f0b7}',                    // add_call
-            Icon::CallMade => '\u{e0b2}',                   // call_made
-            Icon::CallReceived => '\u{e0b5}',               // call_received
-            Icon::CallMissed => '\u{e0b4}',                 // call_missed
-            Icon::CallEnd => '\u{f0bc}',                    // call_end
-            Icon::VolumeUp => '\u{e050}',                   // volume_up
-            Icon::VolumeOff => '\u{e04f}',                  // volume_off
-            Icon::Fullscreen => '\u{e5d0}',                 // fullscreen
-            Icon::FullscreenExit => '\u{e5d1}',             // fullscreen_exit
-            Icon::LogOut => '\u{e9ba}',                     // logout
-            Icon::Schedule => '\u{efd6}',                   // schedule
-            Icon::Send => '\u{e163}',                       // send
-            Icon::ArrowUp => '\u{e5d8}',                    // arrow_upward
-            Icon::Lock => '\u{e899}',                       // lock
-            Icon::Keyboard => '\u{e312}',                   // keyboard
-            Icon::Done => '\u{e876}',                       // done
-            Icon::DoneAll => '\u{e877}',                    // done_all
-            Icon::Label => '\u{e893}',                      // label
-            Icon::Storefront => '\u{ea12}',                 // storefront
-            Icon::Bolt => '\u{ea0b}',                       // bolt
-            Icon::Receipt => '\u{ef6e}',                    // receipt_long
-            Icon::VideocamOff => '\u{e04c}',                // videocam_off
-            Icon::BackHand => '\u{e764}',                   // back_hand
-            Icon::ScreenShare => '\u{e0e2}',                // screen_share
-            Icon::GroupAdd => '\u{e7f0}',                   // group_add
-            Icon::Eye => '\u{e8f4}',                        // visibility
-            Icon::EyeOff => '\u{e8f5}',                     // visibility_off
-            Icon::GridView => '\u{e9b0}',                   // grid_view
-            Icon::FilterList => '\u{e152}',                 // filter_list
-            Icon::Dialpad => '\u{e0bc}',                    // dialpad
-            Icon::VideoCall => '\u{e070}',                  // video_call
-            Icon::Mail => '\u{e159}',                       // mail
-            Icon::PersonAdd => '\u{ea4d}',                  // person_add
-            Icon::PersonRemove => '\u{ef66}',               // person_remove
-            Icon::Heart => '\u{e87e}',                      // favorite_border
-            Icon::Share => '\u{e80d}',                      // share
-            Icon::Cancel => '\u{e888}',                     // cancel
-            Icon::RemoveCircleOutline => '\u{f08f}',        // remove_circle_outline
-            Icon::Timer => '\u{e425}',                      // timer
-            Icon::ArrowBack => '\u{e5c4}',                  // arrow_back
-            Icon::ArrowForward => '\u{e5c8}',               // arrow_forward
-            Icon::Backspace => '\u{e14a}',                  // backspace
-            Icon::AtSign => '\u{e0e6}',                     // alternate_email
-            Icon::AddPhoto => '\u{e439}',                   // add_a_photo
+            Icon::Reply => '\u{e15e}',                                // reply
+            Icon::OpenInNew => '\u{e89e}',                            // open_in_new
+            Icon::ListBulleted => '\u{e241}',                         // format_list_bulleted
+            Icon::Copy => '\u{e14d}',                                 // content_copy
+            Icon::Edit => '\u{f097}',                                 // edit
+            Icon::Delete => '\u{e92e}',                               // delete
+            Icon::Forward => '\u{f57a}',                              // forward
+            Icon::Star => '\u{f09a}',                                 // star
+            Icon::Pin => '\u{f10d}',                                  // push_pin
+            Icon::Bookmark => '\u{e8e7}',                             // bookmark
+            Icon::Download => '\u{f090}',                             // download
+            Icon::Poll => '\u{f0cc}',                                 // poll
+            Icon::React => '\u{e1d3}',                                // add_reaction
+            Icon::Person => '\u{f0d3}',                               // person
+            Icon::Archive => '\u{e149}',                              // archive
+            Icon::MoreVert => '\u{e5d4}',                             // more_vert
+            Icon::Image => '\u{e3f4}',                                // image
+            Icon::PhotoCamera => '\u{e412}',                          // photo_camera
+            Icon::Document => '\u{e873}',                             // description
+            Icon::LocationOn => '\u{f1db}',                           // location_on
+            Icon::Stop => '\u{e047}',                                 // stop
+            Icon::LooksOne => '\u{e400}',                             // looks_one
+            Icon::BellOff => '\u{e7f6}',                              // notifications_off
+            Icon::Status => '\u{e917}',                               // donut_large
+            Icon::AddCall => '\u{f0b7}',                              // add_call
+            Icon::CallMade => '\u{e0b2}',                             // call_made
+            Icon::CallReceived => '\u{e0b5}',                         // call_received
+            Icon::CallMissed => '\u{e0b4}',                           // call_missed
+            Icon::CallEnd => '\u{f0bc}',                              // call_end
+            Icon::VolumeUp => '\u{e050}',                             // volume_up
+            Icon::VolumeOff => '\u{e04f}',                            // volume_off
+            Icon::Fullscreen => '\u{e5d0}',                           // fullscreen
+            Icon::FullscreenExit => '\u{e5d1}',                       // fullscreen_exit
+            Icon::LogOut => '\u{e9ba}',                               // logout
+            Icon::Schedule => '\u{efd6}',                             // schedule
+            Icon::Send => '\u{e163}',                                 // send
+            Icon::ArrowUp => '\u{e5d8}',                              // arrow_upward
+            Icon::Lock => '\u{e899}',                                 // lock
+            Icon::Keyboard => '\u{e312}',                             // keyboard
+            Icon::Done => '\u{e876}',                                 // done
+            Icon::DoneAll => '\u{e877}',                              // done_all
+            Icon::Label => '\u{e893}',                                // label
+            Icon::Storefront => '\u{ea12}',                           // storefront
+            Icon::Bolt => '\u{ea0b}',                                 // bolt
+            Icon::Receipt => '\u{ef6e}',                              // receipt_long
+            Icon::VideocamOff => '\u{e04c}',                          // videocam_off
+            Icon::BackHand => '\u{e764}',                             // back_hand
+            Icon::ScreenShare => '\u{e0e2}',                          // screen_share
+            Icon::GroupAdd => '\u{e7f0}',                             // group_add
+            Icon::Eye => '\u{e8f4}',                                  // visibility
+            Icon::EyeOff => '\u{e8f5}',                               // visibility_off
+            Icon::GridView => '\u{e9b0}',                             // grid_view
+            Icon::FilterList => '\u{e152}',                           // filter_list
+            Icon::Dialpad => '\u{e0bc}',                              // dialpad
+            Icon::VideoCall => '\u{e070}',                            // video_call
+            Icon::Mail => '\u{e159}',                                 // mail
+            Icon::PersonAdd => '\u{ea4d}',                            // person_add
+            Icon::PersonRemove => '\u{ef66}',                         // person_remove
+            Icon::Heart => '\u{e87e}',                                // favorite_border
+            Icon::Share => '\u{e80d}',                                // share
+            Icon::Cancel => '\u{e888}',                               // cancel
+            Icon::RemoveCircleOutline => '\u{f08f}',                  // remove_circle_outline
+            Icon::Timer => '\u{e425}',                                // timer
+            Icon::ArrowBack => '\u{e5c4}',                            // arrow_back
+            Icon::ArrowForward => '\u{e5c8}',                         // arrow_forward
+            Icon::Backspace => '\u{e14a}',                            // backspace
+            Icon::AtSign => '\u{e0e6}',                               // alternate_email
+            Icon::AddPhoto => '\u{e439}',                             // add_a_photo
             Icon::Verified | Icon::SwitchAccount | Icon::LockPerson => '\u{ef76}', // verified
-            Icon::Update => '\u{e923}',                     // update
-            Icon::Sticker => '\u{e707}',                    // sticker
-            Icon::Headphones => '\u{f01f}',                 // headphones
-            Icon::SwapHoriz => '\u{e8d4}',                  // swap_horiz
-            Icon::BugReport => '\u{e868}',                  // bug_report
+            Icon::Update => '\u{e923}',                               // update
+            Icon::Sticker => '\u{e707}',                              // sticker
+            Icon::Headphones => '\u{f01f}',                           // headphones
+            Icon::SwapHoriz => '\u{e8d4}',                            // swap_horiz
+            Icon::BugReport => '\u{e868}',                            // bug_report
         }
     }
 
@@ -934,13 +929,10 @@ pub fn register_fonts(cx: &App) -> gpui::Result<()> {
             &include_bytes!("../../../crates/ui-kit/assets/fonts/material-symbols.ttf")[..],
         ),
         Cow::Borrowed(
-            &include_bytes!("../../../crates/ui-kit/assets/fonts/material-symbols-filled.ttf")
-                [..],
+            &include_bytes!("../../../crates/ui-kit/assets/fonts/material-symbols-filled.ttf")[..],
         ),
         Cow::Borrowed(&include_bytes!("../../../crates/ui-kit/assets/fonts/wds.ttf")[..]),
-        Cow::Borrowed(
-            &include_bytes!("../../../crates/ui-kit/assets/fonts/wds-filled.ttf")[..],
-        ),
+        Cow::Borrowed(&include_bytes!("../../../crates/ui-kit/assets/fonts/wds-filled.ttf")[..]),
     ])
 }
 
@@ -981,10 +973,7 @@ pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElemen
         // A shipped binary outside the repo tree needs the
         // asset-source `Svg::path` route instead (module note).
         return svg()
-            .external_path(format!(
-                "{}/../../packaging/wds/{stem}.svg",
-                env!("CARGO_MANIFEST_DIR")
-            ))
+            .external_path(format!("{}/../../packaging/wds/{stem}.svg", env!("CARGO_MANIFEST_DIR")))
             .size(px(size))
             .text_color(color.gpui())
             .into_any_element();
@@ -1085,13 +1074,9 @@ mod tests {
         // Five WDS icons ship a distinct filled file; five ship
         // one file for both states. Pin both sets so a future
         // asset drop updates this table deliberately.
-        for icon in [
-            Icon::Status,
-            Icon::Channel,
-            Icon::Communities,
-            Icon::ChatPlus,
-            Icon::ChatLines,
-        ] {
+        for icon in
+            [Icon::Status, Icon::Channel, Icon::Communities, Icon::ChatPlus, Icon::ChatLines]
+        {
             assert_ne!(icon.svg_stem(false), icon.svg_stem(true), "{icon:?}");
             assert_ne!(icon.svg_bytes(false), icon.svg_bytes(true), "{icon:?}");
         }
@@ -1140,10 +1125,7 @@ mod tests {
         ] {
             assert!(!list.is_empty());
             for (i, icon) in list.iter().enumerate() {
-                assert!(
-                    !list[..i].contains(icon),
-                    "{icon:?} duplicated in a surface inventory"
-                );
+                assert!(!list[..i].contains(icon), "{icon:?} duplicated in a surface inventory");
             }
         }
         // The rail is the native order, Meta AI included, and

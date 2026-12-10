@@ -43,8 +43,8 @@
 use std::fmt;
 
 use crate::model::{
-    Call, Channel, ChannelId, Chat, ChatFilter, ChatId, Community, CommunityId, DemoModel,
-    Message, MessageId, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    Call, Channel, ChannelId, Chat, ChatFilter, ChatId, Community, CommunityId, DemoModel, Message,
+    MessageId, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 // ---------------------------------------------------------------------------
@@ -279,10 +279,8 @@ impl DemoBackend {
         if body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
-        let id = self
-            .model
-            .receive_message(chat_id, sender, body)
-            .ok_or(BackendError::EmptyMessage)?;
+        let id =
+            self.model.receive_message(chat_id, sender, body).ok_or(BackendError::EmptyMessage)?;
         if let Some(message) = self.model.last_message(chat_id) {
             self.events.push(BackendEvent::MessageReceived(message.clone()));
         }
@@ -411,10 +409,7 @@ impl BackendPort for DemoBackend {
         if body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
-        let id = self
-            .model
-            .send_message_to(chat_id, body)
-            .ok_or(BackendError::EmptyMessage)?;
+        let id = self.model.send_message_to(chat_id, body).ok_or(BackendError::EmptyMessage)?;
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -603,10 +598,7 @@ mod tests {
         let messages = backend.messages(ChatId(1)).unwrap();
         assert_eq!(messages.len(), 5);
         assert!(messages.windows(2).all(|pair| pair[0].sent_at <= pair[1].sent_at));
-        assert_eq!(
-            backend.messages(ChatId(99)),
-            Err(BackendError::UnknownChat(ChatId(99)))
-        );
+        assert_eq!(backend.messages(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }
 
     #[test]
@@ -615,10 +607,7 @@ mod tests {
         backend.drain_events();
         let id = backend.send_message(ChatId(6), "  Back again.  ").unwrap();
         let events = backend.drain_events();
-        assert_eq!(
-            events[0],
-            BackendEvent::MessageSent { chat_id: ChatId(6), message_id: id }
-        );
+        assert_eq!(events[0], BackendEvent::MessageSent { chat_id: ChatId(6), message_id: id });
         match &events[1] {
             BackendEvent::ChatUpserted(chat) => {
                 assert_eq!(chat.id, ChatId(6));
@@ -668,14 +657,8 @@ mod tests {
         backend.set_favorite(ChatId(4), true).unwrap();
         assert!(chat_ids(&backend.chats(ChatFilter::Favorites, "")).contains(&4));
 
-        assert_eq!(
-            backend.set_muted(ChatId(99), true),
-            Err(BackendError::UnknownChat(ChatId(99)))
-        );
-        assert_eq!(
-            backend.mark_read(ChatId(99)),
-            Err(BackendError::UnknownChat(ChatId(99)))
-        );
+        assert_eq!(backend.set_muted(ChatId(99), true), Err(BackendError::UnknownChat(ChatId(99))));
+        assert_eq!(backend.mark_read(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }
 
     #[test]
@@ -818,10 +801,7 @@ mod tests {
     #[test]
     fn error_display_is_human_readable() {
         assert_eq!(BackendError::EmptyMessage.to_string(), "message body is empty");
-        assert_eq!(
-            BackendError::UnknownChat(ChatId(7)).to_string(),
-            "unknown chat 7"
-        );
+        assert_eq!(BackendError::UnknownChat(ChatId(7)).to_string(), "unknown chat 7");
         assert!(BackendError::PinLimitReached.to_string().contains('3'));
     }
 }

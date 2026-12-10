@@ -85,7 +85,11 @@ impl TriState {
     /// From a plain boolean.
     #[must_use]
     pub const fn from_bool(on: bool) -> Self {
-        if on { Self::On } else { Self::Off }
+        if on {
+            Self::On
+        } else {
+            Self::Off
+        }
     }
 
     /// Whether the control reads as on. `Mixed` is not on.
@@ -632,12 +636,7 @@ pub fn list(label: impl Into<String>) -> A11y {
 
 /// One selectable row in a list, with its place in the list.
 #[must_use]
-pub fn list_item(
-    label: impl Into<String>,
-    selected: bool,
-    position: usize,
-    size: usize,
-) -> A11y {
+pub fn list_item(label: impl Into<String>, selected: bool, position: usize, size: usize) -> A11y {
     A11y::new(Role::ListItem, label).with_selected(selected).with_position(position, size)
 }
 
@@ -708,7 +707,11 @@ pub fn alert_dialog(label: impl Into<String>) -> A11y {
 
 /// A single-line text field.
 #[must_use]
-pub fn text_input(label: impl Into<String>, value: impl Into<String>, placeholder: impl Into<String>) -> A11y {
+pub fn text_input(
+    label: impl Into<String>,
+    value: impl Into<String>,
+    placeholder: impl Into<String>,
+) -> A11y {
     let mut node = A11y::new(Role::TextInput, label);
     node.value = Some(value.into());
     node.placeholder = Some(placeholder.into());
@@ -731,7 +734,11 @@ pub fn multiline_input(
 
 /// The chat-list search pill.
 #[must_use]
-pub fn search_input(label: impl Into<String>, value: impl Into<String>, placeholder: impl Into<String>) -> A11y {
+pub fn search_input(
+    label: impl Into<String>,
+    value: impl Into<String>,
+    placeholder: impl Into<String>,
+) -> A11y {
     let mut node = A11y::new(Role::SearchInput, label);
     node.value = Some(value.into());
     node.placeholder = Some(placeholder.into());
@@ -896,7 +903,12 @@ pub struct FocusEntry {
 impl FocusEntry {
     /// An enabled, visible stop.
     #[must_use]
-    pub fn new(id: impl Into<String>, label: impl Into<String>, group: FocusGroup, order: i32) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        group: FocusGroup,
+        order: i32,
+    ) -> Self {
         Self { id: id.into(), label: label.into(), group, order, enabled: true, visible: true }
     }
 
@@ -995,10 +1007,8 @@ impl FocusRegistry {
     /// makes the rest of the window inert.
     #[must_use]
     pub fn ordered(&self) -> Vec<&FocusEntry> {
-        let trapped = self
-            .entries
-            .iter()
-            .any(|e| e.group == FocusGroup::Dialog && e.is_reachable());
+        let trapped =
+            self.entries.iter().any(|e| e.group == FocusGroup::Dialog && e.is_reachable());
         let mut stops: Vec<(usize, &FocusEntry)> = self
             .entries
             .iter()
@@ -1006,9 +1016,7 @@ impl FocusRegistry {
             .filter(|(_, e)| e.is_reachable())
             .filter(|(_, e)| !trapped || e.group == FocusGroup::Dialog)
             .collect();
-        stops.sort_by(|(ai, a), (bi, b)| {
-            (a.group, a.order, ai).cmp(&(b.group, b.order, bi))
-        });
+        stops.sort_by(|(ai, a), (bi, b)| (a.group, a.order, ai).cmp(&(b.group, b.order, bi)));
         stops.into_iter().map(|(_, e)| e).collect()
     }
 
@@ -1065,9 +1073,7 @@ impl FocusRegistry {
     /// Whether a modal trap is currently in force.
     #[must_use]
     pub fn is_trapped(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|e| e.group == FocusGroup::Dialog && e.is_reachable())
+        self.entries.iter().any(|e| e.group == FocusGroup::Dialog && e.is_reachable())
     }
 
     /// Registered stop count, reachable or not.
@@ -1359,7 +1365,11 @@ impl TouchTarget {
 }
 
 fn sane(value: f32) -> f32 {
-    if value.is_finite() && value > 0.0 { value } else { 0.0 }
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
 }
 
 fn grow_to_floor(value: f32) -> f32 {
@@ -1442,7 +1452,11 @@ impl A11yPrefs {
     /// go through here.
     #[must_use]
     pub fn motion_duration(&self, base: Duration) -> Duration {
-        if self.reduced_motion { Duration::ZERO } else { base }
+        if self.reduced_motion {
+            Duration::ZERO
+        } else {
+            base
+        }
     }
 
     /// Delay before item `index` of a staggered entrance.
@@ -1466,7 +1480,11 @@ impl A11yPrefs {
     /// high-contrast strengthening when requested.
     #[must_use]
     pub fn theme(&self, theme: Theme) -> Theme {
-        if self.high_contrast { high_contrast_theme(theme) } else { theme }
+        if self.high_contrast {
+            high_contrast_theme(theme)
+        } else {
+            theme
+        }
     }
 
     /// Focus ring geometry. High contrast thickens the ring;
@@ -1573,10 +1591,7 @@ mod tests {
         assert_eq!(node.validate(), vec![A11yIssue::HeadingLevelOutOfRange(9)]);
 
         node = tab("Calls", false, 5, 4);
-        assert_eq!(
-            node.validate(),
-            vec![A11yIssue::PositionOutOfSet { position: 5, size: 4 }]
-        );
+        assert_eq!(node.validate(), vec![A11yIssue::PositionOutOfSet { position: 5, size: 4 }]);
 
         node = slider(
             "Volume",
@@ -1594,10 +1609,7 @@ mod tests {
     fn chat_row_label_spells_only_what_state_cannot() {
         assert_eq!(chat_row_label("Ana", 0, false, false), "Ana");
         assert_eq!(chat_row_label("Ana", 1, false, false), "Ana, 1 unread message");
-        assert_eq!(
-            chat_row_label("Ana", 3, true, true),
-            "Ana, pinned, muted, 3 unread messages"
-        );
+        assert_eq!(chat_row_label("Ana", 3, true, true), "Ana, pinned, muted, 3 unread messages");
         assert_eq!(unread_badge_label(0), None);
         assert_eq!(unread_badge_label(2).as_deref(), Some("2 unread messages"));
 
@@ -1631,10 +1643,7 @@ mod tests {
         );
         assert_eq!(registry.next(Some("rail-settings")).map(|e| e.id.as_str()), Some("search"));
         assert_eq!(registry.next(Some("composer")).map(|e| e.id.as_str()), Some("rail-chats"));
-        assert_eq!(
-            registry.previous(Some("rail-chats")).map(|e| e.id.as_str()),
-            Some("composer")
-        );
+        assert_eq!(registry.previous(Some("rail-chats")).map(|e| e.id.as_str()), Some("composer"));
         // Focus was on something that closed: land somewhere real.
         assert_eq!(registry.next(Some("gone")).map(|e| e.id.as_str()), Some("rail-chats"));
         assert_eq!(registry.previous(None).map(|e| e.id.as_str()), Some("composer"));
@@ -1696,9 +1705,7 @@ mod tests {
         assert!((relative_luminance(white) - 1.0).abs() < 0.001);
         assert!(relative_luminance(black).abs() < 0.001);
         // Order does not matter.
-        assert!(
-            (contrast_ratio(black, white) - contrast_ratio(white, black)).abs() < 0.001
-        );
+        assert!((contrast_ratio(black, white) - contrast_ratio(white, black)).abs() < 0.001);
         // A translucent wash is judged composited, not raw.
         let wash = Color::with_alpha(0x000000, 128);
         let ratio = contrast_ratio(wash, white);
@@ -1761,8 +1768,7 @@ mod tests {
         assert!(!prefs.high_contrast);
 
         // An explicit in-app choice beats the system, both ways.
-        let overrides =
-            A11yOverrides { reduced_motion: Some(false), high_contrast: Some(true) };
+        let overrides = A11yOverrides { reduced_motion: Some(false), high_contrast: Some(true) };
         let prefs = A11yPrefs::resolve(overrides, os);
         assert!(!prefs.reduced_motion);
         assert!(prefs.high_contrast);
@@ -1779,14 +1785,8 @@ mod tests {
         assert!(!calm.allows_decorative_motion());
 
         let full = A11yPrefs::default();
-        assert_eq!(
-            full.motion_duration(Duration::from_millis(300)),
-            Duration::from_millis(300)
-        );
-        assert_eq!(
-            full.stagger_delay(3, Duration::from_millis(40)),
-            Duration::from_millis(120)
-        );
+        assert_eq!(full.motion_duration(Duration::from_millis(300)), Duration::from_millis(300));
+        assert_eq!(full.stagger_delay(3, Duration::from_millis(40)), Duration::from_millis(120));
         assert!(full.allows_decorative_motion());
     }
 

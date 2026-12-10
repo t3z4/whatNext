@@ -180,12 +180,8 @@ pub enum SearchFilter {
 
 impl SearchFilter {
     /// Every chip, in native order.
-    pub const ALL: [SearchFilter; 4] = [
-        SearchFilter::All,
-        SearchFilter::Unread,
-        SearchFilter::Favorites,
-        SearchFilter::Groups,
-    ];
+    pub const ALL: [SearchFilter; 4] =
+        [SearchFilter::All, SearchFilter::Unread, SearchFilter::Favorites, SearchFilter::Groups];
 
     /// The chat-list filter this chip narrows by. `All` maps
     /// to the list's `All` for counting, but search keeps
@@ -727,7 +723,8 @@ impl Strings {
         starred_empty: "Nothing starred yet",
         starred_empty_caption: "Star a message and it shows up here.",
         labels_empty: "No labels yet",
-        labels_empty_caption: "Labels keep chats and messages organized, synced across your devices.",
+        labels_empty_caption:
+            "Labels keep chats and messages organized, synced across your devices.",
         labels_edit: "Edit label",
         labels_delete_title: "Delete label?",
         blocked_empty_caption: "When you block someone, they will appear here.",
@@ -763,7 +760,8 @@ impl Strings {
         starred_empty: "Belum ada yang dibintangi",
         starred_empty_caption: "Bintangi pesan dan pesan itu akan muncul di sini.",
         labels_empty: "Belum ada label",
-        labels_empty_caption: "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda.",
+        labels_empty_caption:
+            "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda.",
         labels_edit: "Edit label",
         labels_delete_title: "Hapus label?",
         blocked_empty_caption: "Saat Anda memblokir seseorang, mereka akan muncul di sini.",
@@ -891,9 +889,9 @@ pub fn snippet_segments(text: &str, query: &str, max_chars: usize) -> Vec<(Strin
         return highlight_segments(text, query);
     }
     let ranges = match_ranges(text, query);
-    let match_char = ranges.first().map_or(0, |range| {
-        chars.iter().take_while(|(byte, _)| *byte < range.start).count()
-    });
+    let match_char = ranges
+        .first()
+        .map_or(0, |range| chars.iter().take_while(|(byte, _)| *byte < range.start).count());
     let lead = max_chars / 3;
     let mut start_char = match_char.saturating_sub(lead);
     if start_char + max_chars > chars.len() {
@@ -1175,9 +1173,7 @@ impl SearchState {
             .iter()
             .filter(|hit| self.filter.matches_message(hit))
             .filter(|hit| self.kind_filter.matches(hit))
-            .filter(|hit| {
-                self.date_filter.as_deref().is_none_or(|date| hit.date_label == date)
-            })
+            .filter(|hit| self.date_filter.as_deref().is_none_or(|date| hit.date_label == date))
             .collect()
     }
 
@@ -1411,8 +1407,7 @@ impl SearchState {
             SearchAction::Unstar { .. } => false,
             SearchAction::NewLabel | SearchAction::EditLabel(_) => false,
             SearchAction::AskDeleteLabel { id, name } => {
-                self.confirm =
-                    Some(Confirm::DeleteLabel { id: id.clone(), name: name.clone() });
+                self.confirm = Some(Confirm::DeleteLabel { id: id.clone(), name: name.clone() });
                 true
             }
             SearchAction::RemoveFromLabel { .. } => false,
@@ -1438,9 +1433,8 @@ impl SearchState {
                 if self.archived_selected.is_empty() {
                     return true;
                 }
-                self.confirm = Some(Confirm::UnarchiveSelected {
-                    count: self.archived_selected.len(),
-                });
+                self.confirm =
+                    Some(Confirm::UnarchiveSelected { count: self.archived_selected.len() });
                 true
             }
             SearchAction::Retry => false,
@@ -1505,15 +1499,11 @@ fn pressable<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let hover = row_hover(theme);
-    node.apply(
-        div()
-            .id(id)
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover.gpui())),
+    node.apply(div().id(id).cursor_pointer().hover(move |style| style.bg(hover.gpui()))).on_click(
+        cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }),
     )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action.clone(), cx);
-    }))
 }
 
 /// A round icon control: hit target, hover wash, one action,
@@ -1578,9 +1568,11 @@ fn avatar(theme: Theme, name: &str, group: bool) -> Div {
     if group {
         seat.child(icons::element_resting(Icon::Group, icons::SIZE_LARGE, colors.text_secondary))
     } else {
-        let initial = name.trim().chars().next().map_or_else(|| "?".to_owned(), |c| {
-            c.to_uppercase().collect::<String>()
-        });
+        let initial = name
+            .trim()
+            .chars()
+            .next()
+            .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect::<String>());
         seat.text_size(px(theme.type_scale.heading)).child(initial)
     }
 }
@@ -1649,11 +1641,7 @@ pub fn render_highlighted_text(
 
 /// [`render_highlighted_text`] over pre-windowed segments,
 /// for snippets that cut around the first match.
-fn highlighted_segments(
-    theme: Theme,
-    segments: &[(String, bool)],
-    current: Option<usize>,
-) -> Div {
+fn highlighted_segments(theme: Theme, segments: &[(String, bool)], current: Option<usize>) -> Div {
     let colors = theme.colors;
     let mut match_index = 0usize;
     let spans: Vec<Div> = segments
@@ -1665,11 +1653,8 @@ fn highlighted_segments(
             }
             let standing = current == Some(match_index);
             match_index += 1;
-            let wash = if standing {
-                colors.accent.mix(colors.bg_panel, 0.45)
-            } else {
-                colors.selection
-            };
+            let wash =
+                if standing { colors.accent.mix(colors.bg_panel, 0.45) } else { colors.selection };
             span.bg(wash.gpui())
                 .rounded(px(theme.radius.tiny))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -1849,13 +1834,13 @@ fn empty_state<T: 'static>(
                 cx,
                 on_action,
             )
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2))
-                .rounded(px(theme.radius.button_medium))
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
-                .child(label),
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .rounded(px(theme.radius.button_medium))
+            .text_size(px(theme.type_scale.body2))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.accent.gpui())
+            .child(label),
         );
     }
     col
@@ -1951,20 +1936,15 @@ fn header<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let mut title_col = div()
-        .flex_1()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text_primary.gpui())
-                .child(title),
-        );
+    let mut title_col = div().flex_1().overflow_hidden().flex().flex_col().child(
+        div()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.heading))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(title),
+    );
     if let Some(subtitle) = subtitle {
         title_col = title_col.child(
             div()
@@ -2015,56 +1995,34 @@ fn chat_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned);
-    let mut name_row = div()
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.text_primary.gpui())
-                .child(render_highlighted_text(theme, &hit.name, query, None)),
-        );
+    let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(render_highlighted_text(theme, &hit.name, query, None)),
+    );
     if hit.archived {
         name_row = name_row.child(archived_tag(theme, locale));
     }
-    let mut meta = div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .items_end()
-        .gap(px(theme.spacing.s1))
-        .child(
-            div()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(
-                    if hit.unread_count > 0 && !hit.muted {
-                        colors.accent
-                    } else {
-                        colors.text_faint
-                    }
+    let mut meta = div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1)).child(
+        div()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(
+                if hit.unread_count > 0 && !hit.muted { colors.accent } else { colors.text_faint }
                     .gpui(),
-                )
-                .child(hit.time_label.clone()),
-        );
+            )
+            .child(hit.time_label.clone()),
+    );
     let mut glyphs = div().flex().items_center().gap(px(theme.spacing.s1_5));
     if hit.muted {
-        glyphs = glyphs.child(icons::element_resting(
-            Icon::BellOff,
-            icons::SIZE_ROW,
-            colors.text_faint,
-        ));
+        glyphs =
+            glyphs.child(icons::element_resting(Icon::BellOff, icons::SIZE_ROW, colors.text_faint));
     }
     if hit.pinned {
-        glyphs = glyphs.child(icons::element(
-            Icon::Pin,
-            icons::SIZE_ROW,
-            colors.text_faint,
-            true,
-        ));
+        glyphs = glyphs.child(icons::element(Icon::Pin, icons::SIZE_ROW, colors.text_faint, true));
     }
     if hit.unread_count > 0 {
         glyphs = glyphs.child(unread_badge(theme, hit.unread_count, hit.muted));
@@ -2123,20 +2081,16 @@ fn message_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = format!("{}, {}", hit.chat_name, hit.snippet);
-    let mut title_row = div()
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.text_primary.gpui())
-                .child(hit.chat_name.clone()),
-        );
+    let mut title_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(hit.chat_name.clone()),
+    );
     if hit.starred {
         title_row = title_row.child(icons::element(
             Icon::Star,
@@ -2162,32 +2116,24 @@ fn message_row<T: 'static>(
         .text_size(px(theme.type_scale.body2))
         .text_color(colors.text_secondary.gpui());
     if let Some(icon) = hit.kind.icon() {
-        snippet_row = snippet_row
-            .child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_secondary));
+        snippet_row =
+            snippet_row.child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_secondary));
     }
     if let Some(sender) = &hit.sender_label {
-        snippet_row = snippet_row.child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::MEDIUM)
-                .child(format!("{sender}:")),
-        );
+        snippet_row = snippet_row
+            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(format!("{sender}:")));
     }
     if hit.snippet.is_empty() {
         if let Some(kind_label) = hit.kind.label(locale, strings) {
             snippet_row = snippet_row.child(div().child(kind_label.to_owned()));
         }
     } else {
-        snippet_row = snippet_row.child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .child(highlighted_segments(
-                    theme,
-                    &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
-                    None,
-                )),
-        );
+        snippet_row =
+            snippet_row.child(div().flex_1().overflow_hidden().child(highlighted_segments(
+                theme,
+                &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
+                None,
+            )));
     }
     pressable(
         theme,
@@ -2568,21 +2514,17 @@ fn page_pill<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    div()
-        .flex_none()
-        .px(px(theme.spacing.s4))
-        .pb(px(theme.spacing.s2))
-        .child(search_pill(
-            theme,
-            locale,
-            "search-page-pill",
-            state.page_query(),
-            placeholder,
-            SearchAction::FocusSearch,
-            SearchAction::ClearSearch,
-            cx,
-            on_action,
-        ))
+    div().flex_none().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(search_pill(
+        theme,
+        locale,
+        "search-page-pill",
+        state.page_query(),
+        placeholder,
+        SearchAction::FocusSearch,
+        SearchAction::ClearSearch,
+        cx,
+        on_action,
+    ))
 }
 
 /// Starred messages: search pill, then the starred cards.
@@ -2663,25 +2605,21 @@ fn starred_body<T: 'static>(
                 .text_size(px(theme.type_scale.body))
                 .text_color(colors.text_primary.gpui());
             if let Some(icon) = item.kind.icon() {
-                body_row = body_row
-                    .child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_secondary));
+                body_row = body_row.child(icons::element_resting(
+                    icon,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                ));
             }
             if item.body.is_empty() {
                 if let Some(kind_label) = item.kind.label(locale, strings) {
                     body_row = body_row.child(div().child(kind_label.to_owned()));
                 }
             } else {
-                body_row = body_row.child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .child(render_highlighted_text(
-                            theme,
-                            &item.body,
-                            &state.starred_query,
-                            None,
-                        )),
-                );
+                body_row =
+                    body_row.child(div().flex_1().overflow_hidden().child(
+                        render_highlighted_text(theme, &item.body, &state.starred_query, None),
+                    ));
             }
             let card = pressable(
                 theme,
@@ -2813,12 +2751,7 @@ fn labels_body<T: 'static>(
         pressable(
             theme,
             ("search-label", index),
-            a11y::list_item(
-                format!("{}, {count_label}", label.name),
-                false,
-                index + 1,
-                size,
-            ),
+            a11y::list_item(format!("{}, {count_label}", label.name), false, index + 1, size),
             SearchAction::OpenPage(SearchPage::LabelChats(label.id.clone())),
             cx,
             on_action,
@@ -2958,19 +2891,17 @@ fn label_chats_body<T: 'static>(
             div()
                 .flex()
                 .items_center()
-                .child(
-                    div().flex_1().overflow_hidden().child(chat_row(
-                        theme,
-                        locale,
-                        &hit,
-                        &state.label_chats_query,
-                        index + 1,
-                        size,
-                        SearchAction::OpenChat(chat.chat_id),
-                        cx,
-                        on_action,
-                    )),
-                )
+                .child(div().flex_1().overflow_hidden().child(chat_row(
+                    theme,
+                    locale,
+                    &hit,
+                    &state.label_chats_query,
+                    index + 1,
+                    size,
+                    SearchAction::OpenChat(chat.chat_id),
+                    cx,
+                    on_action,
+                )))
                 .child(icon_button(
                     theme,
                     ("search-label-remove", index),
@@ -3024,10 +2955,7 @@ fn blocked_body<T: 'static>(
             Icon::Block,
             i18n::t("privacy.blocked_none", locale),
             Some(strings.blocked_empty_caption),
-            Some((
-                i18n::t("privacy.block_contact", locale).to_owned(),
-                SearchAction::BlockContact,
-            )),
+            Some((i18n::t("privacy.block_contact", locale).to_owned(), SearchAction::BlockContact)),
             cx,
             on_action,
         );
@@ -3059,11 +2987,7 @@ fn blocked_body<T: 'static>(
             .flex()
             .items_center()
             .justify_center()
-            .child(icons::element_resting(
-                Icon::PersonAdd,
-                icons::SIZE_CONTROL,
-                colors.on_accent,
-            )),
+            .child(icons::element_resting(Icon::PersonAdd, icons::SIZE_CONTROL, colors.on_accent)),
     )
     .child(
         div()
@@ -3075,13 +2999,8 @@ fn blocked_body<T: 'static>(
     )
     .into_any_element()];
     rows.extend(visible.iter().enumerate().map(|(index, item)| {
-        let mut text_col = div()
-            .flex_1()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .gap(px(theme.spacing.half))
-            .child(
+        let mut text_col =
+            div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
                 div()
                     .overflow_hidden()
                     .truncate()
@@ -3163,7 +3082,15 @@ fn archived_body<T: 'static>(
         LoadState::Ready => {}
     }
     if props.archived.is_empty() {
-        return empty_state(theme, Icon::Archive, strings.archived_empty, None, None, cx, on_action);
+        return empty_state(
+            theme,
+            Icon::Archive,
+            strings.archived_empty,
+            None,
+            None,
+            cx,
+            on_action,
+        );
     }
     let visible = state.visible_archived(props);
     if visible.is_empty() {
@@ -3195,45 +3122,39 @@ fn archived_body<T: 'static>(
             let mut row = div().flex().items_center();
             if state.archived_selecting {
                 row = row.child(
-                    div()
-                        .pl(px(theme.spacing.s4))
-                        .flex_none()
-                        .child(
-                            div()
-                                .size(px(24.0))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(
-                                    if selected { colors.accent } else { colors.text_faint }
-                                        .gpui(),
-                                )
-                                .bg(if selected { colors.accent } else { colors.bg_panel }.gpui())
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(selected, |disc| {
-                                    disc.child(icons::element_resting(
-                                        Icon::Check,
-                                        icons::SIZE_ROW,
-                                        colors.on_accent,
-                                    ))
-                                }),
-                        ),
+                    div().pl(px(theme.spacing.s4)).flex_none().child(
+                        div()
+                            .size(px(24.0))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(
+                                if selected { colors.accent } else { colors.text_faint }.gpui(),
+                            )
+                            .bg(if selected { colors.accent } else { colors.bg_panel }.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(selected, |disc| {
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_ROW,
+                                    colors.on_accent,
+                                ))
+                            }),
+                    ),
                 );
             }
-            row = row.child(
-                div().flex_1().overflow_hidden().child(chat_row(
-                    theme,
-                    locale,
-                    &hit,
-                    &state.archived_query,
-                    index + 1,
-                    size,
-                    action,
-                    cx,
-                    on_action,
-                )),
-            );
+            row = row.child(div().flex_1().overflow_hidden().child(chat_row(
+                theme,
+                locale,
+                &hit,
+                &state.archived_query,
+                index + 1,
+                size,
+                action,
+                cx,
+                on_action,
+            )));
             if !state.archived_selecting {
                 row = row.child(icon_button(
                     theme,
@@ -3287,13 +3208,11 @@ fn archived_body<T: 'static>(
                         .flex_1()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_secondary.gpui())
-                        .child(
-                            i18n::tf(
-                                "conversation.selected_count",
-                                locale,
-                                &[("count", &count.to_string())],
-                            ),
-                        ),
+                        .child(i18n::tf(
+                            "conversation.selected_count",
+                            locale,
+                            &[("count", &count.to_string())],
+                        )),
                 )
                 .child(
                     pressable(
@@ -3310,9 +3229,7 @@ fn archived_body<T: 'static>(
                     .bg(if count > 0 { colors.accent } else { colors.bg_search }.gpui())
                     .text_size(px(theme.type_scale.body2))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(
-                        if count > 0 { colors.on_accent } else { colors.text_faint }.gpui(),
-                    )
+                    .text_color(if count > 0 { colors.on_accent } else { colors.text_faint }.gpui())
                     .child(strings.unarchive_selected.to_owned()),
                 ),
         );
@@ -3476,19 +3393,17 @@ pub fn render_in_chat_bar<T: 'static>(
         .bg(colors.bg_panel.gpui())
         .border_b_1()
         .border_color(colors.border.gpui())
-        .child(
-            div().flex_1().overflow_hidden().child(search_pill(
-                theme,
-                locale,
-                "search-in-chat-pill",
-                &state.query,
-                i18n::t("search.in_chat_hint", locale),
-                SearchAction::FocusInChatSearch,
-                SearchAction::ClearInChatSearch,
-                cx,
-                on_action,
-            )),
-        );
+        .child(div().flex_1().overflow_hidden().child(search_pill(
+            theme,
+            locale,
+            "search-in-chat-pill",
+            &state.query,
+            i18n::t("search.in_chat_hint", locale),
+            SearchAction::FocusInChatSearch,
+            SearchAction::ClearInChatSearch,
+            cx,
+            on_action,
+        )));
     if !counter.is_empty() {
         bar = bar.child(
             a11y::status(counter.clone())
@@ -4013,19 +3928,16 @@ mod tests {
     #[test]
     fn confirmations_name_their_step_and_hand_it_back() {
         let mut state = SearchState::new();
-        assert!(state.apply(&SearchAction::AskUnblock {
-            id: "c1".to_owned(),
-            name: "Bimo".to_owned(),
-        }));
+        assert!(
+            state.apply(&SearchAction::AskUnblock { id: "c1".to_owned(), name: "Bimo".to_owned() })
+        );
         assert_eq!(
             state.confirm,
             Some(Confirm::Unblock { id: "c1".to_owned(), name: "Bimo".to_owned() })
         );
         assert!(!state.apply(&SearchAction::Confirm), "unblock is the caller's");
-        assert!(state.apply(&SearchAction::AskDeleteLabel {
-            id: "l1".to_owned(),
-            name: "Work".to_owned(),
-        }));
+        assert!(state
+            .apply(&SearchAction::AskDeleteLabel { id: "l1".to_owned(), name: "Work".to_owned() }));
         assert!(state.apply(&SearchAction::CancelConfirm));
         assert!(state.confirm.is_none());
     }

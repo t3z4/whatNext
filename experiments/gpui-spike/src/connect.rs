@@ -798,11 +798,8 @@ impl QrMatrix {
         if width == 0 || rows.iter().any(|row| row.chars().count() != width) {
             return None;
         }
-        let modules = rows
-            .iter()
-            .flat_map(|row| row.chars())
-            .map(|c| c == '#' || c == '1')
-            .collect();
+        let modules =
+            rows.iter().flat_map(|row| row.chars()).map(|c| c == '#' || c == '1').collect();
         Some(Self { width, modules })
     }
 
@@ -1208,12 +1205,9 @@ fn pressable<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .cursor_pointer()
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+    div().id(id).cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, action.clone(), cx);
+    }))
 }
 
 /// The native page's primary button: a green pill, white
@@ -1228,11 +1222,7 @@ fn primary_pill<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    let fill = if enabled {
-        pal.button_green
-    } else {
-        pal.button_green.mix(pal.card, 0.55)
-    };
+    let fill = if enabled { pal.button_green } else { pal.button_green.mix(pal.card, 0.55) };
     let button = pressable(id, action, cx, on_action)
         .h(px(40.0))
         .px(px(28.0))
@@ -1291,30 +1281,21 @@ fn underlined_link<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    let mut row = pressable(id, action, cx, on_action)
-        .flex()
-        .items_center()
-        .gap(px(4.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_color(pal.ink.gpui())
-                        .text_size(px(15.0))
-                        .line_height(px(20.0))
-                        .child(label),
-                )
-                .child(div().h(px(2.0)).w_full().bg(pal.link_green.gpui())),
-        );
+    let mut row = pressable(id, action, cx, on_action).flex().items_center().gap(px(4.0)).child(
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_color(pal.ink.gpui())
+                    .text_size(px(15.0))
+                    .line_height(px(20.0))
+                    .child(label),
+            )
+            .child(div().h(px(2.0)).w_full().bg(pal.link_green.gpui())),
+    );
     if let Some(glyph) = glyph {
-        row = row.child(
-            div()
-                .text_color(pal.ink.gpui())
-                .text_size(px(15.0))
-                .child(glyph),
-        );
+        row = row.child(div().text_color(pal.ink.gpui()).text_size(px(15.0)).child(glyph));
     }
     row
 }
@@ -1323,11 +1304,7 @@ fn underlined_link<T: 'static>(
 /// the track; a non-finite fraction rests empty rather than
 /// painting past the ends.
 fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
-    let fraction = if fraction.is_finite() {
-        fraction.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
     div()
         .w(px(width))
         .h(px(height))
@@ -1346,11 +1323,7 @@ fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
 /// riding the track at the caller-supplied phase, so the
 /// animation clock stays with the shell.
 fn loading_bar(theme: Theme, width: f32, phase: f32) -> Div {
-    let phase = if phase.is_finite() {
-        phase.rem_euclid(1.0)
-    } else {
-        0.0
-    };
+    let phase = if phase.is_finite() { phase.rem_euclid(1.0) } else { 0.0 };
     let segment = width * 0.4;
     div()
         .w(px(width))
@@ -1434,12 +1407,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
             if start > cursor {
                 line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
             }
-            line = line.child(
-                div()
-                    .w(px(cell * length as f32))
-                    .h(px(cell))
-                    .bg(pal.qr_ink.gpui()),
-            );
+            line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(pal.qr_ink.gpui()));
             cursor = start + length;
         }
         if cursor < matrix.width {
@@ -1487,11 +1455,7 @@ pub fn connect_screen<T: 'static>(
 ) -> Div {
     let pal = ConnectPalette::for_theme(theme);
     let card_w = card_width(view.window_width);
-    let pad_x = if card_w < 560.0 {
-        CARD_PAD_X_NARROW
-    } else {
-        CARD_PAD_X
-    };
+    let pad_x = if card_w < 560.0 { CARD_PAD_X_NARROW } else { CARD_PAD_X };
     let card = div()
         .w(px(card_w))
         .px(px(pad_x))
@@ -1684,22 +1648,17 @@ fn qr_card<T: 'static>(
             .child(div().h(px(14.0)))
             .child(help)
     };
-    div()
-        .flex()
-        .flex_col()
-        .child(main)
-        .child(div().h(px(theme.spacing.s6)))
-        .child(
-            div().flex().justify_end().child(underlined_link(
-                pal,
-                "connect-to-phone",
-                strings.link_with_number.to_owned(),
-                Some(GLYPH_CHEVRON),
-                ConnectAction::SetPairMode(PairMode::Code),
-                cx,
-                on_action,
-            )),
-        )
+    div().flex().flex_col().child(main).child(div().h(px(theme.spacing.s6))).child(
+        div().flex().justify_end().child(underlined_link(
+            pal,
+            "connect-to-phone",
+            strings.link_with_number.to_owned(),
+            Some(GLYPH_CHEVRON),
+            ConnectAction::SetPairMode(PairMode::Code),
+            cx,
+            on_action,
+        )),
+    )
 }
 
 /// The native step list: a disc with a hairline ring and its
@@ -1708,11 +1667,7 @@ fn qr_card<T: 'static>(
 /// while pairing every step stays numbered, because this
 /// screen cannot observe the phone actions one by one.
 fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
-    let items = [
-        strings.step_open_phone,
-        strings.step_linked_devices,
-        strings.step_point_phone,
-    ];
+    let items = [strings.step_open_phone, strings.step_linked_devices, strings.step_point_phone];
     let mut column = div().flex().flex_col().w_full();
     for (index, text) in items.iter().enumerate() {
         let disc = if complete {
@@ -1753,21 +1708,16 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                 rail.child(div().w(px(1.0)).flex_1().bg(pal.hairline.gpui()))
             });
         column = column.child(
-            div()
-                .min_h(px(54.0))
-                .flex()
-                .gap(px(16.0))
-                .child(rail)
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .text_color(pal.ink.gpui())
-                        .text_size(px(16.5))
-                        .line_height(px(22.0))
-                        .child(*text),
-                ),
+            div().min_h(px(54.0)).flex().gap(px(16.0)).child(rail).child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .text_color(pal.ink.gpui())
+                    .text_size(px(16.5))
+                    .line_height(px(22.0))
+                    .child(*text),
+            ),
         );
     }
     column
@@ -1833,12 +1783,10 @@ fn qr_main<T: 'static>(
             ),
         phase => slot.child(
             div()
-                .text_color(if phase_is_failure(phase) {
-                    theme.colors.danger
-                } else {
-                    pal.ink_secondary
-                }
-                .gpui())
+                .text_color(
+                    if phase_is_failure(phase) { theme.colors.danger } else { pal.ink_secondary }
+                        .gpui(),
+                )
                 .text_size(px(12.0))
                 .line_height(px(16.0))
                 .child(phase_label(phase, strings)),
@@ -1914,10 +1862,7 @@ fn connect_footer<T: 'static>(
                 .items_center()
                 .gap(px(6.0))
                 .child(
-                    div()
-                        .text_color(pal.ink.gpui())
-                        .text_size(px(15.0))
-                        .child(strings.no_account),
+                    div().text_color(pal.ink.gpui()).text_size(px(15.0)).child(strings.no_account),
                 )
                 .child(underlined_link(
                     pal,
@@ -1953,12 +1898,7 @@ fn connect_footer<T: 'static>(
                 .text_size(px(12.5))
                 .child(strings.terms_privacy),
         )
-        .child(
-            div()
-                .text_color(pal.ink_faint.gpui())
-                .text_size(px(11.5))
-                .child(strings.disclaimer),
-        )
+        .child(div().text_color(pal.ink_faint.gpui()).text_size(px(11.5)).child(strings.disclaimer))
 }
 
 /// The demo entry under the footer: a quiet pill in the
@@ -1982,12 +1922,7 @@ fn demo_entry<T: 'static>(
         .text_color(pal.ink_secondary.gpui())
         .text_size(px(13.0))
         .hover(move |style| style.bg(pal.button_green.mix(pal.card, 0.88).gpui()))
-        .child(
-            div()
-                .size(px(6.0))
-                .rounded_full()
-                .bg(pal.button_green.gpui()),
-        )
+        .child(div().size(px(6.0)).rounded_full().bg(pal.button_green.gpui()))
         .child(strings.try_demo)
 }
 
@@ -2007,11 +1942,7 @@ fn code_panel<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
-    let mut column = div()
-        .w(px(FORM_W))
-        .flex()
-        .flex_col()
-        .items_center();
+    let mut column = div().w(px(FORM_W)).flex().flex_col().items_center();
     if view.start_error.is_none() && phase_is_failure(&view.state.phase) {
         column = column
             .child(
@@ -2030,17 +1961,15 @@ fn code_panel<T: 'static>(
     } else {
         column = column.child(phone_form(theme, pal, view, strings, cx, on_action));
     }
-    column
-        .child(div().h(px(18.0)))
-        .child(underlined_link(
-            pal,
-            "connect-to-qr",
-            strings.link_with_qr.to_owned(),
-            Some(GLYPH_CHEVRON),
-            ConnectAction::SetPairMode(PairMode::Qr),
-            cx,
-            on_action,
-        ))
+    column.child(div().h(px(18.0))).child(underlined_link(
+        pal,
+        "connect-to-qr",
+        strings.link_with_qr.to_owned(),
+        Some(GLYPH_CHEVRON),
+        ConnectAction::SetPairMode(PairMode::Qr),
+        cx,
+        on_action,
+    ))
 }
 
 /// The tiles stage: instruction heading, the eight tiles, and
@@ -2067,14 +1996,9 @@ fn code_tiles_panel(
         )
         .child(code_tiles(theme, tiles));
     if view.state.pair_code.is_none() && !view.demo {
-        column = column
-            .child(loading_bar(theme, 240.0, 0.0))
-            .child(
-                div()
-                    .text_color(pal.ink_faint.gpui())
-                    .text_size(px(14.0))
-                    .child(strings.waiting_code),
-            );
+        column = column.child(loading_bar(theme, 240.0, 0.0)).child(
+            div().text_color(pal.ink_faint.gpui()).text_size(px(14.0)).child(strings.waiting_code),
+        );
     }
     column
 }
@@ -2141,39 +2065,34 @@ fn country_selector<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable(
-        "connect-country",
-        ConnectAction::ToggleCountryPicker,
-        cx,
-        on_action,
-    )
-    .w(px(FORM_W))
-    .h(px(FIELD_H))
-    .px(px(20.0))
-    .flex()
-    .items_center()
-    .gap(px(12.0))
-    .rounded(px(FIELD_RADIUS))
-    .bg(pal.card.gpui())
-    .border_1()
-    .border_color(pal.hairline.gpui())
-    .hover(move |style| style.border_color(pal.ink_faint.gpui()))
-    .child(div().text_size(px(20.0)).child(form.flag.clone()))
-    .child(
-        div()
-            .flex_1()
-            .overflow_hidden()
-            .truncate()
-            .text_color(pal.ink.gpui())
-            .text_size(px(15.0))
-            .child(form.country_name.clone()),
-    )
-    .child(
-        div()
-            .text_color(pal.ink_secondary.gpui())
-            .text_size(px(15.0))
-            .child(GLYPH_CHEVRON_DOWN),
-    )
+    pressable("connect-country", ConnectAction::ToggleCountryPicker, cx, on_action)
+        .w(px(FORM_W))
+        .h(px(FIELD_H))
+        .px(px(20.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .rounded(px(FIELD_RADIUS))
+        .bg(pal.card.gpui())
+        .border_1()
+        .border_color(pal.hairline.gpui())
+        .hover(move |style| style.border_color(pal.ink_faint.gpui()))
+        .child(div().text_size(px(20.0)).child(form.flag.clone()))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_color(pal.ink.gpui())
+                .text_size(px(15.0))
+                .child(form.country_name.clone()),
+        )
+        .child(
+            div()
+                .text_color(pal.ink_secondary.gpui())
+                .text_size(px(15.0))
+                .child(GLYPH_CHEVRON_DOWN),
+        )
 }
 
 /// The country picker under the selector: search pill, then
@@ -2187,49 +2106,33 @@ fn country_picker<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
-    let search = pressable(
-        "connect-country-search",
-        ConnectAction::FocusCountrySearch,
-        cx,
-        on_action,
-    )
-    .h(px(theme.layout.search_pill))
-    .px(px(theme.spacing.s4))
-    .flex()
-    .items_center()
-    .gap(px(theme.spacing.s2))
-    .rounded_full()
-    .bg(theme.colors.bg_search.gpui())
-    .child(
-        div()
-            .text_color(pal.ink_faint.gpui())
-            .text_size(px(14.0))
-            .child(GLYPH_SEARCH),
-    )
-    .child(
-        div()
-            .flex_1()
-            .overflow_hidden()
-            .truncate()
-            .text_color(if form.picker_query.is_empty() {
-                pal.ink_faint
-            } else {
-                pal.ink
-            }
-            .gpui())
-            .text_size(px(14.0))
-            .child(if form.picker_query.is_empty() {
-                strings.search_country.to_owned()
-            } else {
-                form.picker_query.clone()
-            }),
-    );
-    let mut rows = div()
-        .id("connect-country-list")
-        .max_h(px(262.0))
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let search =
+        pressable("connect-country-search", ConnectAction::FocusCountrySearch, cx, on_action)
+            .h(px(theme.layout.search_pill))
+            .px(px(theme.spacing.s4))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .rounded_full()
+            .bg(theme.colors.bg_search.gpui())
+            .child(div().text_color(pal.ink_faint.gpui()).text_size(px(14.0)).child(GLYPH_SEARCH))
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_color(
+                        if form.picker_query.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
+                    )
+                    .text_size(px(14.0))
+                    .child(if form.picker_query.is_empty() {
+                        strings.search_country.to_owned()
+                    } else {
+                        form.picker_query.clone()
+                    }),
+            );
+    let mut rows =
+        div().id("connect-country-list").max_h(px(262.0)).overflow_y_scroll().flex().flex_col();
     for (index, country) in form.countries.iter().enumerate() {
         let selected = country.iso == form.selected_iso;
         rows = rows.child(
@@ -2295,46 +2198,38 @@ fn phone_field<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable(
-        "connect-phone",
-        ConnectAction::FocusPhoneNumber,
-        cx,
-        on_action,
-    )
-    .w(px(FORM_W))
-    .h(px(FIELD_H))
-    .px(px(20.0))
-    .flex()
-    .items_center()
-    .gap(px(10.0))
-    .rounded(px(FIELD_RADIUS))
-    .bg(pal.card.gpui())
-    .border_1()
-    .border_color(pal.hairline.gpui())
-    .child(
-        div()
-            .text_color(pal.ink.gpui())
-            .text_size(px(15.5))
-            .child(format!("+{}", form.dial_code)),
-    )
-    .child(
-        div()
-            .flex_1()
-            .overflow_hidden()
-            .truncate()
-            .text_color(if form.national_number.is_empty() {
-                pal.ink_faint
-            } else {
-                pal.ink
-            }
-            .gpui())
-            .text_size(px(15.5))
-            .child(if form.national_number.is_empty() {
-                strings.phone_placeholder.to_owned()
-            } else {
-                form.national_number.clone()
-            }),
-    )
+    pressable("connect-phone", ConnectAction::FocusPhoneNumber, cx, on_action)
+        .w(px(FORM_W))
+        .h(px(FIELD_H))
+        .px(px(20.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .rounded(px(FIELD_RADIUS))
+        .bg(pal.card.gpui())
+        .border_1()
+        .border_color(pal.hairline.gpui())
+        .child(
+            div()
+                .text_color(pal.ink.gpui())
+                .text_size(px(15.5))
+                .child(format!("+{}", form.dial_code)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_color(
+                    if form.national_number.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
+                )
+                .text_size(px(15.5))
+                .child(if form.national_number.is_empty() {
+                    strings.phone_placeholder.to_owned()
+                } else {
+                    form.national_number.clone()
+                }),
+        )
 }
 
 // ----------------------------------------------------------------
@@ -2355,13 +2250,8 @@ fn passkey_panel<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
-    let mut column = div()
-        .w(px(FORM_W))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(
+    let mut column =
+        div().w(px(FORM_W)).flex().flex_col().items_center().gap(px(theme.spacing.s3)).child(
             div()
                 .text_color(pal.ink.gpui())
                 .text_size(px(15.0))
@@ -2478,11 +2368,7 @@ fn passkey_pin<T: 'static>(
         )
         .child(passkey_body(
             pal,
-            if prompt.set_new {
-                strings.passkey_pin_set_body
-            } else {
-                strings.passkey_pin_body
-            },
+            if prompt.set_new { strings.passkey_pin_set_body } else { strings.passkey_pin_body },
         ));
     if let Some(left) = prompt.attempts_left {
         column = column.child(
@@ -2494,33 +2380,23 @@ fn passkey_pin<T: 'static>(
     }
     column
         .child(
-            pressable(
-                "connect-passkey-pin",
-                ConnectAction::FocusPasskeyPin,
-                cx,
-                on_action,
-            )
-            .w(px(FORM_W))
-            .h(px(FIELD_H))
-            .px(px(20.0))
-            .flex()
-            .items_center()
-            .rounded(px(FIELD_RADIUS))
-            .bg(pal.card.gpui())
-            .border_1()
-            .border_color(pal.hairline.gpui())
-            .text_color(if prompt.draft_len == 0 {
-                pal.ink_faint
-            } else {
-                pal.ink
-            }
-            .gpui())
-            .text_size(px(15.5))
-            .child(if prompt.draft_len == 0 {
-                strings.passkey_pin_placeholder.to_owned()
-            } else {
-                "\u{2022}".repeat(prompt.draft_len)
-            }),
+            pressable("connect-passkey-pin", ConnectAction::FocusPasskeyPin, cx, on_action)
+                .w(px(FORM_W))
+                .h(px(FIELD_H))
+                .px(px(20.0))
+                .flex()
+                .items_center()
+                .rounded(px(FIELD_RADIUS))
+                .bg(pal.card.gpui())
+                .border_1()
+                .border_color(pal.hairline.gpui())
+                .text_color(if prompt.draft_len == 0 { pal.ink_faint } else { pal.ink }.gpui())
+                .text_size(px(15.5))
+                .child(if prompt.draft_len == 0 {
+                    strings.passkey_pin_placeholder.to_owned()
+                } else {
+                    "\u{2022}".repeat(prompt.draft_len)
+                }),
         )
         .child(
             div()
@@ -2555,11 +2431,7 @@ fn passkey_phase_line(
     phase: CeremonyPhase,
     strings: &ConnectStrings,
 ) -> Div {
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3));
+    let mut column = div().flex().flex_col().items_center().gap(px(theme.spacing.s3));
     let line = match phase {
         CeremonyPhase::Starting | CeremonyPhase::SearchingKey => strings.passkey_searching,
         CeremonyPhase::TouchKey => strings.passkey_touch_key,
@@ -2575,10 +2447,7 @@ fn passkey_phase_line(
         }
     }
     column = column.child(passkey_body(pal, line));
-    if let CeremonyPhase::UvRetry {
-        attempts_left: Some(left),
-    } = phase
-    {
+    if let CeremonyPhase::UvRetry { attempts_left: Some(left) } = phase {
         column = column.child(
             div()
                 .text_color(pal.ink_faint.gpui())
@@ -2661,12 +2530,7 @@ pub fn account_switcher<T: 'static>(
                 .text_size(px(11.0))
                 .child(GLYPH_CHECK),
         );
-    let mut rows = div()
-        .id("account-switcher-rows")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut rows = div().id("account-switcher-rows").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, slot) in view.others.iter().enumerate() {
         rows = rows.child(account_switch_row(theme, slot, index, strings, cx, on_action));
     }
@@ -2753,12 +2617,7 @@ pub fn account_switcher<T: 'static>(
         .flex()
         .flex_col()
         .child(header)
-        .child(
-            div()
-                .h(px(1.0))
-                .my(px(theme.spacing.s2))
-                .bg(colors.hairline.gpui()),
-        )
+        .child(div().h(px(1.0)).my(px(theme.spacing.s2)).bg(colors.hairline.gpui()))
         .child(rows)
 }
 
@@ -2773,11 +2632,8 @@ fn account_switch_row<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let label = if slot.label.is_empty() {
-        strings.stored_account.to_owned()
-    } else {
-        slot.label.clone()
-    };
+    let label =
+        if slot.label.is_empty() { strings.stored_account.to_owned() } else { slot.label.clone() };
     let mut row = div()
         .id(("account-switch-row", index))
         .h(px(ACCOUNT_ROW_H))
@@ -2792,14 +2648,11 @@ fn account_switch_row<T: 'static>(
                 on_action(this, ConnectAction::SwitchAccount(id.clone()), cx);
             }
         }))
-        .child(
-            div()
-                .w(px(52.0))
-                .flex_none()
-                .flex()
-                .justify_center()
-                .child(avatar_disc(theme, 28.0, &slot.initial)),
-        )
+        .child(div().w(px(52.0)).flex_none().flex().justify_center().child(avatar_disc(
+            theme,
+            28.0,
+            &slot.initial,
+        )))
         .child(
             div()
                 .flex_1()
@@ -2844,11 +2697,7 @@ fn account_row<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let ink = if danger {
-        colors.danger
-    } else {
-        colors.text_primary
-    };
+    let ink = if danger { colors.danger } else { colors.text_primary };
     pressable(id, action, cx, on_action)
         .h(px(ACCOUNT_ROW_H))
         .flex()
@@ -2892,9 +2741,9 @@ pub fn loading_screen(
 ) -> Div {
     let colors = theme.colors;
     let bar = match state {
-        ConnectionState::Syncing {
-            progress: Some(fraction),
-        } => progress_bar(theme, 320.0, 4.0, *fraction),
+        ConnectionState::Syncing { progress: Some(fraction) } => {
+            progress_bar(theme, 320.0, 4.0, *fraction)
+        }
         _ => loading_bar(theme, 320.0, phase),
     };
     let caption = match state {
@@ -2975,11 +2824,7 @@ pub fn connection_banner<T: 'static>(
         ConnectionState::Banned => (strings.account_banned, None, false),
         ConnectionState::Online | ConnectionState::Syncing { .. } => return None,
     };
-    let voice = if state.is_terminal() {
-        colors.danger
-    } else {
-        colors.warning
-    };
+    let voice = if state.is_terminal() { colors.danger } else { colors.warning };
     let mut text = div().flex_1().flex().flex_col().child(
         div()
             .text_color(colors.text_primary.gpui())
@@ -3018,11 +2863,7 @@ pub fn connection_banner<T: 'static>(
                 .bg(voice.mix(colors.bg_panel_alt, 0.82).gpui())
                 .text_color(voice.gpui())
                 .text_size(px(16.0))
-                .child(if state.is_terminal() {
-                    GLYPH_INFO
-                } else {
-                    GLYPH_WARNING
-                }),
+                .child(if state.is_terminal() { GLYPH_INFO } else { GLYPH_WARNING }),
         )
         .child(text);
     if retry {
@@ -3113,19 +2954,17 @@ pub fn update_dialog<T: 'static>(
         UpdatePresentation::Failed => Some(strings.update_retry),
         _ => None,
     };
-    let mut actions = div()
-        .flex()
-        .justify_end()
-        .gap(px(theme.spacing.s2))
-        .pt(px(theme.spacing.s3))
-        .child(secondary_pill(
-            pal,
-            "update-later",
-            strings.update_later,
-            ConnectAction::UpdateLater,
-            cx,
-            on_action,
-        ));
+    let mut actions =
+        div().flex().justify_end().gap(px(theme.spacing.s2)).pt(px(theme.spacing.s3)).child(
+            secondary_pill(
+                pal,
+                "update-later",
+                strings.update_later,
+                ConnectAction::UpdateLater,
+                cx,
+                on_action,
+            ),
+        );
     if let Some(label) = primary {
         actions = actions.child(primary_pill(
             pal,
@@ -3147,16 +2986,11 @@ pub fn update_dialog<T: 'static>(
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
             .child(
-                pressable(
-                    "update-backdrop",
-                    ConnectAction::UpdateLater,
-                    cx,
-                    on_action,
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                pressable("update-backdrop", ConnectAction::UpdateLater, cx, on_action)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
             )
             .child(card),
     )
@@ -3191,9 +3025,8 @@ fn update_dialog_body<T: 'static>(
                 .child(version_row(theme, strings.update_current_version, view.current_version))
                 .child(version_row(theme, strings.update_new_version, offered));
             if view.system_package {
-                column = column
-                    .child(body_text(strings.update_system_package_body.to_owned()))
-                    .child(
+                column =
+                    column.child(body_text(strings.update_system_package_body.to_owned())).child(
                         pressable(
                             "update-release-page",
                             ConnectAction::UpdateReleasePage,
@@ -3332,22 +3165,11 @@ pub fn update_toast<T: 'static>(
         .gap(px(theme.spacing.s3))
         .text_size(px(theme.type_scale.body2));
     if busy {
-        card = card.child(
-            div()
-                .size(px(8.0))
-                .flex_none()
-                .rounded_full()
-                .bg(colors.accent.gpui()),
-        );
+        card = card.child(div().size(px(8.0)).flex_none().rounded_full().bg(colors.accent.gpui()));
     }
     card = card.child(
         div()
-            .text_color(if error {
-                colors.danger
-            } else {
-                colors.text_primary
-            }
-            .gpui())
+            .text_color(if error { colors.danger } else { colors.text_primary }.gpui())
             .child(text),
     );
     if let Some(label) = action_label {
@@ -3358,14 +3180,7 @@ pub fn update_toast<T: 'static>(
                 .child(label),
         );
     }
-    Some(
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .pb(px(theme.spacing.s5))
-            .child(card),
-    )
+    Some(div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card))
 }
 
 // ----------------------------------------------------------------
@@ -3515,12 +3330,7 @@ fn text_action<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     pressable(id, action, cx, on_action)
-        .text_color(if accent {
-            theme.colors.accent
-        } else {
-            theme.colors.text_secondary
-        }
-        .gpui())
+        .text_color(if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
         .text_size(px(theme.type_scale.caption))
         .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
         .child(label.to_owned())
@@ -3729,23 +3539,16 @@ fn bug_search<T: 'static>(
         .gap(px(theme.spacing.s2))
         .rounded_full()
         .bg(colors.bg_search.gpui())
-        .child(
-            div()
-                .text_color(colors.text_faint.gpui())
-                .text_size(px(14.0))
-                .child(GLYPH_SEARCH),
-        )
+        .child(div().text_color(colors.text_faint.gpui()).text_size(px(14.0)).child(GLYPH_SEARCH))
         .child(
             div()
                 .flex_1()
                 .overflow_hidden()
                 .truncate()
-                .text_color(if view.query.is_empty() {
-                    colors.text_faint
-                } else {
-                    colors.text_primary
-                }
-                .gpui())
+                .text_color(
+                    if view.query.is_empty() { colors.text_faint } else { colors.text_primary }
+                        .gpui(),
+                )
                 .text_size(px(theme.type_scale.body2))
                 .child(if view.query.is_empty() {
                     strings.bug_search_hint.to_owned()
@@ -3782,12 +3585,7 @@ fn bug_filter_chips<T: 'static>(
     let colors = theme.colors;
     let mut row = div().flex().gap(px(theme.spacing.s2));
     for (chip_index, filter) in IssueFilter::ALL.into_iter().enumerate() {
-        let count = view
-            .log
-            .entries()
-            .iter()
-            .filter(|entry| filter.matches(entry.state))
-            .count();
+        let count = view.log.entries().iter().filter(|entry| filter.matches(entry.state)).count();
         let label = match filter {
             IssueFilter::All => strings.bug_filter_all,
             IssueFilter::New => strings.bug_filter_new,
@@ -3805,19 +3603,10 @@ fn bug_filter_chips<T: 'static>(
                 .items_center()
                 .rounded_full()
                 .cursor_pointer()
-                .bg(if selected {
-                    colors.chip_active
-                } else {
-                    colors.bg_search
-                }
-                .gpui())
+                .bg(if selected { colors.chip_active } else { colors.bg_search }.gpui())
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.caption))
-                .font_weight(if selected {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
+                .font_weight(if selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ConnectAction::SetBugFilter(filter), cx);
                 }))
@@ -3963,11 +3752,7 @@ fn bug_entry_row<T: 'static>(
                     theme,
                     index,
                     2,
-                    if expanded {
-                        strings.bug_hide_details
-                    } else {
-                        strings.bug_details
-                    },
+                    if expanded { strings.bug_hide_details } else { strings.bug_details },
                     false,
                     ConnectAction::ToggleBugDetails(index),
                     cx,
@@ -4025,12 +3810,7 @@ fn bug_row_action<T: 'static>(
     div()
         .id(("bug-row-action", index * 8 + slot))
         .cursor_pointer()
-        .text_color(if accent {
-            theme.colors.accent
-        } else {
-            theme.colors.text_secondary
-        }
-        .gpui())
+        .text_color(if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
         .text_size(px(theme.type_scale.caption))
         .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -4095,19 +3875,13 @@ mod tests {
         let phone = PhoneForm::default();
         let ceremony = PasskeyCeremony::default();
         let mut state = ConnectState::default();
-        assert_eq!(
-            connect_presentation(&view(&state, &phone, &ceremony)),
-            ConnectPresentation::Qr
-        );
+        assert_eq!(connect_presentation(&view(&state, &phone, &ceremony)), ConnectPresentation::Qr);
         state.pair_mode = PairMode::Code;
         assert_eq!(
             connect_presentation(&view(&state, &phone, &ceremony)),
             ConnectPresentation::CodeForm
         );
-        let shown = PhoneForm {
-            code_shown: true,
-            ..PhoneForm::default()
-        };
+        let shown = PhoneForm { code_shown: true, ..PhoneForm::default() };
         assert_eq!(
             connect_presentation(&view(&state, &shown, &ceremony)),
             ConnectPresentation::CodeTiles
