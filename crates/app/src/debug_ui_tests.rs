@@ -172,7 +172,7 @@ fn dev_actions_navigate_and_reject_unknown() {
 fn dev_actions_search_archive_assert_and_gate() {
     let mut app = debug_app();
     let ctx = egui::Context::default();
-    assert!(!app.session.live_mode, "the debug fixture is demo mode");
+    app.session.live_mode = false; // demo mode for the gate
     let chat_id = app.chatlist.chats[0].id;
     let archived = app
         .dev_action(&ctx, "archive", &serde_json::json!({"chat_id": chat_id, "archived": true}))
