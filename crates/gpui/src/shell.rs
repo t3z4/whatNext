@@ -176,9 +176,11 @@ use crate::primitives::{
     ToastState,
 };
 use crate::search::{self, SearchAction, SearchState};
-use crate::settings_deep::{self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice};
+use crate::settings_deep::{
+    self, LanguageChoice, SettingsAction, SettingsDeepState, SettingsPage, ThemeChoice,
+};
 use crate::status::{self, StatusAction, StatusState};
-use crate::surfaces::Surface;
+use crate::surfaces::{DeepRoute, Surface};
 use crate::theme::{Color, Scheme, Theme};
 
 /// Register every key binding the shell answers: the platform
@@ -671,6 +673,11 @@ pub struct Shell {
     locale: Locale,
     platform: Platform,
     destination: Destination,
+    /// Where a deep door opened from outside its panel
+    /// (theme, about, location) returns on Back, instead
+    /// of drilling to a parent page the user never stood
+    /// on or dropping to the chat list.
+    return_destination: Option<Destination>,
     mobile_page: MobilePage,
     /// The chat the conversation pane shows. Shell-owned, not
     /// the model's selection: Escape can close the pane while
@@ -837,6 +844,7 @@ impl Shell {
                 ShellMode::Demo => Destination::Chats,
                 ShellMode::Live => Destination::Connect,
             },
+            return_destination: None,
             mobile_page: MobilePage::Panel,
             open_chat,
             chat_list_state: ChatListState::new(),
@@ -1236,6 +1244,24 @@ impl Shell {
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // A deep door from outside the settings panel
+        // remembers where it was opened from and stands
+        // the settings state on the door page, so Back
+        // returns there (see `on_settings_action`) and a
+        // drill from the door page walks real parents.
+        let door_page = match destination {
+            Destination::Surface(Surface::Theme) => Some(SettingsPage::ThemePicker),
+            Destination::Surface(Surface::About) => Some(SettingsPage::Help),
+            _ => None,
+        };
+        if (door_page.is_some() || destination == Destination::Surface(Surface::Location))
+            && destination != self.destination
+        {
+            self.return_destination = Some(self.destination);
+        }
+        if let Some(page) = door_page {
+            self.settings_state.page = page;
+        }
         if destination == Destination::NewChat {
             // The picker rows paint About and photos; ask the
             // backend for each direct identity once (the live
@@ -1296,8 +1322,11 @@ impl Shell {
         // Settings has no rail stop, so its panel stop takes
         // the landing instead.
         self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
-            (destination == Destination::Surface(Surface::Settings))
-                .then(|| "settings-panel".to_owned())
+            matches!(
+                destination,
+                Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+            )
+            .then(|| "settings-panel".to_owned())
         });
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -1897,7 +1926,45 @@ impl Shell {
         self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
     }
 
+    /// Leave a deep door (theme, about, location) for the
+    /// destination it was opened from. `false` when the
+    /// standing destination is not a door, so callers fall
+    /// through to their ordinary Back or Escape.
+    fn leave_deep_door(&mut self, cx: &mut Context<Self>) -> bool {
+        if !matches!(
+            self.destination,
+            Destination::Surface(Surface::Theme | Surface::About | Surface::Location)
+        ) {
+            return false;
+        }
+        // The settings panel must not reopen standing on
+        // the door page the user just left.
+        self.settings_state.page = SettingsPage::Root;
+        let back = self.return_destination.take().unwrap_or(Destination::Chats);
+        self.go(back, cx);
+        true
+    }
+
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        // Back on a door page opened from outside the
+        // panel returns to the destination behind the
+        // door, not to the page's settings parent. A page
+        // drilled past the door walks its parents first
+        // and only the door page itself (or the root a
+        // drill reached) exits.
+        if action == SettingsAction::Back
+            && matches!(
+                self.destination,
+                Destination::Surface(Surface::Theme | Surface::About)
+            )
+            && matches!(
+                self.settings_state.page,
+                SettingsPage::ThemePicker | SettingsPage::Help | SettingsPage::Root
+            )
+            && self.leave_deep_door(cx)
+        {
+            return;
+        }
         // Caller-owned effects first, where the shell has a
         // real surface or transition for them.
         match action {
@@ -3714,6 +3781,7 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::SendLocation => self.unavailable("Send location", cx),
+            MediaAction::CloseLocation if self.leave_deep_door(cx) => {}
             MediaAction::CloseLocation
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
@@ -4331,6 +4399,8 @@ impl Shell {
             && self.settings_state.page.parent().is_some()
         {
             self.settings_state.apply(SettingsAction::Back);
+        } else if self.leave_deep_door(cx) {
+            return;
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
         {
@@ -5104,6 +5174,45 @@ impl Shell {
     /// `width` in two-pane mode or flexing full-width in
     /// single-pane. The modules paint their fixed 440 pt; the
     /// wrapper clips or pads, never reflows them.
+    /// The deep settings panel, or one named page of it
+    /// for a door outside the panel (theme, about). Both
+    /// paint from the same props and action handler; the
+    /// door page is the one `go` stood the state on.
+    fn settings_element(
+        &mut self,
+        theme: Theme,
+        page: Option<SettingsPage>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let blocked: Vec<settings_deep::PersonRow<'_>> = self
+            .blocked_ids()
+            .iter()
+            .filter_map(|id| self.model().chat(*id))
+            .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
+            .collect();
+        let locked: Vec<settings_deep::PersonRow<'_>> = self
+            .locked_ids()
+            .iter()
+            .filter_map(|id| self.model().chat(*id))
+            .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
+            .collect();
+        let settings = &self.model().settings;
+        let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.profile_name = &settings.profile_name;
+        props.about = &settings.about;
+        props.blocked = &blocked;
+        props.locked_chats = &locked;
+        props.version = Some(env!("CARGO_PKG_VERSION"));
+        props.search_query = &self.settings_search;
+        match page {
+            Some(page) => {
+                settings_deep::render_page(page, &props, cx, Self::on_settings_action)
+                    .into_any_element()
+            }
+            None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
+        }
+    }
+
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         // The chat list paints at the theme's fixed 440
         // measure; on a surface narrower than that (the
@@ -5144,33 +5253,7 @@ impl Shell {
                 business::render(&props, cx, Self::on_business_action).into_any_element()
             }
             Destination::Surface(Surface::Settings) => {
-                let blocked: Vec<settings_deep::PersonRow<'_>> = self
-                    .blocked_ids()
-                    .iter()
-                    .filter_map(|id| self.model().chat(*id))
-                    .map(|chat| settings_deep::PersonRow {
-                        name: &chat.name,
-                        subtitle: &chat.subtitle,
-                    })
-                    .collect();
-                let locked: Vec<settings_deep::PersonRow<'_>> = self
-                    .locked_ids()
-                    .iter()
-                    .filter_map(|id| self.model().chat(*id))
-                    .map(|chat| settings_deep::PersonRow {
-                        name: &chat.name,
-                        subtitle: &chat.subtitle,
-                    })
-                    .collect();
-                let settings = &self.model().settings;
-                let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
-                props.profile_name = &settings.profile_name;
-                props.about = &settings.about;
-                props.blocked = &blocked;
-                props.locked_chats = &locked;
-                props.version = Some(env!("CARGO_PKG_VERSION"));
-                props.search_query = &self.settings_search;
-                settings_deep::render(&props, cx, Self::on_settings_action).into_any_element()
+                self.settings_element(theme, None, cx)
             }
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
@@ -5184,11 +5267,32 @@ impl Shell {
             Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
             Destination::Surface(Surface::Search) => self.search_element(theme, cx),
             Destination::NewChat => self.new_chat_element(theme, cx),
-            // Theme, lock, location and about have no deep
-            // module yet; the generic slicing stands for them.
-            Destination::Surface(surface) => {
-                crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
-            }
+            // The remaining surfaces paint where their deep
+            // route stands: theme and about are deep
+            // settings pages, location is the media picker
+            // over the shell's location state, and lock
+            // alone stays the generic unlock slicing (the
+            // app lock setup page is a different page and
+            // never stands in for it).
+            Destination::Surface(surface) => match surface.deep_route() {
+                DeepRoute::Settings(page) => self.settings_element(theme, Some(page), cx),
+                DeepRoute::LocationPicker => {
+                    let props = media::LocationProps {
+                        theme,
+                        state: &self.location_state,
+                        places: &[],
+                        map: None,
+                        width: width.unwrap_or(440.0),
+                    };
+                    media::render_location(&props, cx, Self::on_media_action)
+                }
+                DeepRoute::GenericOnly => {
+                    crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
+                }
+                DeepRoute::ShellDeep => {
+                    unreachable!("shell-deep surfaces route through their own panel arms")
+                }
+            },
             // The connect screen replaces the whole window in
             // `render`; the panel never paints it.
             Destination::Connect => div().into_any_element(),
@@ -6301,6 +6405,15 @@ fn focus_entries(
         Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
         Destination::Surface(Surface::Settings) => {
             ("settings-panel", "Settings", FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Theme) => {
+            ("settings-panel", "Theme", FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::About) => {
+            ("settings-panel", "About", FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Location) => {
+            ("surface-panel", "Location", FocusGroup::ChatList)
         }
         Destination::Surface(Surface::Media) => ("media-gallery", "Media", FocusGroup::ChatList),
         Destination::Surface(Surface::Status) => ("status-panel", "Status", FocusGroup::ChatList),
