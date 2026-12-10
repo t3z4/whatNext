@@ -39,16 +39,12 @@ fn summarize(event: &BackendEvent) -> String {
         BackendEvent::MessageSent { .. } => "MessageSent".to_owned(),
         BackendEvent::Receipt { kind, .. } => format!("Receipt {kind:?}"),
         BackendEvent::ReactionUpdate { .. } => "ReactionUpdate".to_owned(),
-        BackendEvent::ReactionFailed { message, .. } => {
-            "Failed".to_owned()
-        }
+        BackendEvent::ReactionFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::StarFailed { .. } => "Failed".to_owned(),
         BackendEvent::PinFailed { .. } => "Failed".to_owned(),
         BackendEvent::StatusPosted { .. } => "StatusPosted".to_owned(),
         BackendEvent::CommunityCreated { .. } => "CommunityCreated".to_owned(),
-        BackendEvent::StatusPostFailed { message, .. } => {
-            "Failed".to_owned()
-        }
+        BackendEvent::StatusPostFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::PollVote { selected, .. } => {
             format!("PollVote {} option(s)", selected.len())
         }
@@ -82,18 +78,12 @@ fn summarize(event: &BackendEvent) -> String {
         }
         BackendEvent::MediaSaved { .. } => "MediaSaved".to_owned(),
         BackendEvent::PhotoBytes { bytes, .. } => format!("PhotoBytes {} bytes", bytes.len()),
-        BackendEvent::PhotoFetchFailed { message, .. } => {
-            "Failed".to_owned()
-        }
+        BackendEvent::PhotoFetchFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::VoiceBytes { bytes, .. } => format!("VoiceBytes {} bytes", bytes.len()),
-        BackendEvent::VoiceFetchFailed { message, .. } => {
-            "Failed".to_owned()
-        }
+        BackendEvent::VoiceFetchFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::VideoBytes { bytes, .. } => format!("VideoBytes {} bytes", bytes.len()),
         BackendEvent::VideoReady { .. } => "VideoReady".to_owned(),
-        BackendEvent::VideoFetchFailed { message, .. } => {
-            "Failed".to_owned()
-        }
+        BackendEvent::VideoFetchFailed { message, .. } => "Failed".to_owned(),
         BackendEvent::TypingReceived { .. } => "TypingReceived".to_owned(),
         BackendEvent::PresenceReceived { .. } => "PresenceReceived".to_owned(),
         BackendEvent::GroupMembers { .. } => "GroupMembers".to_owned(),
@@ -168,11 +158,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
 }
 
 fn allowlist(raw: Option<&str>) -> Vec<String> {
-    raw.unwrap_or_default()
-        .split(',')
-        .map(digits)
-        .filter(|n| (9..=15).contains(&n.len()))
-        .collect()
+    raw.unwrap_or_default().split(',').map(digits).filter(|n| (9..=15).contains(&n.len())).collect()
 }
 
 /// The live gate: explicit --live plus every number this run can
@@ -272,8 +258,8 @@ fn main() {
             std::process::exit(3);
         }
         if let Some(t) = connected_at {
-            let send_done = options.send_to.is_none()
-                || cases.iter().any(|(name, _)| *name == "send_text");
+            let send_done =
+                options.send_to.is_none() || cases.iter().any(|(name, _)| *name == "send_text");
             if (send_done && t.elapsed() > Duration::from_secs(5))
                 || t.elapsed() > Duration::from_secs(90)
             {
@@ -433,11 +419,7 @@ mod tests {
         let options = super::parse_options(&args).unwrap();
         assert!(!options.live);
         assert!(super::check_live_gate(&options, &[]).is_ok());
-        let live = super::parse_options(&[
-            "12025550123".to_owned(),
-            "--live".to_owned(),
-        ])
-        .unwrap();
+        let live = super::parse_options(&["12025550123".to_owned(), "--live".to_owned()]).unwrap();
         assert!(super::check_live_gate(&live, &[]).is_err());
         let allowed = super::allowlist(Some("12025550123, 12025550124"));
         assert!(super::check_live_gate(&live, &allowed).is_ok());
@@ -472,9 +454,7 @@ mod tests {
 
     #[test]
     fn summaries_and_plan_carry_no_numbers_or_names() {
-        let connected = backend::BackendEvent::Connected {
-            account: "12025550123".to_owned(),
-        };
+        let connected = backend::BackendEvent::Connected { account: "12025550123".to_owned() };
         assert_eq!(super::summarize(&connected), "Connected");
         let options = super::parse_options(&["12025550123".to_owned()]).unwrap();
         let plan = super::plan_json(&options);
