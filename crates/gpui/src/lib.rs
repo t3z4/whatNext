@@ -44,5 +44,6 @@ pub mod shots;
 pub mod status;
 pub mod surfaces;
 pub mod theme;
+pub mod update;
 pub mod r#virtual;
 pub mod voice;
