@@ -1,6 +1,6 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 118 icons paints as
+//! no glyph fallback. Every one of the 128 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
@@ -19,7 +19,7 @@
 //!   `crates/ui-kit/src/icons/generated.rs`). Five of the ten
 //!   have a distinct filled file; the other five ship one
 //!   file for both states, exactly as in the egui fonts.
-//! * The other 108 glyphs are Material Symbols Rounded
+//! * The other 118 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
 //!   (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL
@@ -30,8 +30,14 @@
 //!   each variant is the egui `glyph()` table below, the same
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
-//!   74 of the 108 outlines differ between FILL 0 and FILL 1;
-//!   the rest are identical by upstream design.
+//!   78 of the 118 outlines differ between FILL 0 and FILL 1;
+//!   the rest are identical by upstream design. Ten of the
+//!   Material glyphs (the emoji category and ten-second seek
+//!   set) are not in the bundled subset fonts yet; their
+//!   outlines were extracted by the same mechanical route
+//!   from the official variable font the subset is built
+//!   from, pinned to the same axes, so the paths carry the
+//!   same provenance and only the subset lags.
 //!
 //! Selected means filled, resting means outline, and hover
 //! alone never fills: the reference client's two-style
@@ -138,10 +144,13 @@ fn sane_size(v: f32) -> f32 {
 // The registry
 // ----------------------------------------------------------------
 
-/// Every icon the app draws. Variant set and order mirror
-/// `crates/ui-kit/src/icons.rs` so a surface porting from egui
-/// keeps its vocabulary; do not add a variant without adding
-/// its asset (WDS file or Material subset glyph) first.
+/// Every icon the app draws. The variant set started as a
+/// mirror of `crates/ui-kit/src/icons.rs` so a surface
+/// porting from egui keeps its vocabulary; the emoji
+/// category and seek variants at the end are GPUI-first
+/// until the egui subset carries them. Do not add a variant
+/// without adding its asset (WDS file or Material outline
+/// extracted from the official font) first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Chat,
@@ -262,6 +271,16 @@ pub enum Icon {
     LockPerson,
     Contrast,
     Database,
+    History,
+    Pets,
+    Fastfood,
+    SportsSoccer,
+    DirectionsCar,
+    Lightbulb,
+    EmojiSymbols,
+    Flag,
+    Replay10,
+    Forward10,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -386,6 +405,16 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::LockPerson,
     Icon::Contrast,
     Icon::Database,
+    Icon::History,
+    Icon::Pets,
+    Icon::Fastfood,
+    Icon::SportsSoccer,
+    Icon::DirectionsCar,
+    Icon::Lightbulb,
+    Icon::EmojiSymbols,
+    Icon::Flag,
+    Icon::Replay10,
+    Icon::Forward10,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -581,6 +610,16 @@ impl Icon {
             Icon::BugReport => material("bug_report"),
             Icon::Contrast => material("contrast"),
             Icon::Database => material("database"),
+            Icon::History => material("history"),
+            Icon::Pets => material("pets"),
+            Icon::Fastfood => material("fastfood"),
+            Icon::SportsSoccer => material("sports_soccer"),
+            Icon::DirectionsCar => material("directions_car"),
+            Icon::Lightbulb => material("lightbulb"),
+            Icon::EmojiSymbols => material("emoji_symbols"),
+            Icon::Flag => material("flag"),
+            Icon::Replay10 => material("replay_10"),
+            Icon::Forward10 => material("forward_10"),
         }
     }
 
@@ -714,9 +753,11 @@ impl Icon {
         Vec::new()
     }
 
-    /// The Material Symbols codepoint in the bundled subset
-    /// fonts: the key the generated path table was extracted
-    /// by, and the egui renderer's glyph. For the WDS ten
+    /// The Material Symbols codepoint: the key the generated
+    /// path table was extracted by, and, for the glyphs the
+    /// bundled subset fonts carry, the egui renderer's glyph.
+    /// The emoji category and seek set is upstream-only until
+    /// the subset grows those codepoints. For the WDS ten
     /// this is the egui table's fallback arm (the nearest
     /// Material glyph). [`element`] paints paths, never this
     /// glyph. Private use area values: only the bundled
@@ -834,6 +875,16 @@ impl Icon {
             Icon::BugReport => '\u{e868}',                            // bug_report
             Icon::Contrast => '\u{eb37}',                             // contrast
             Icon::Database => '\u{f20e}',                             // database
+            Icon::History => '\u{e8b3}',                              // history
+            Icon::Pets => '\u{e91d}',                                 // pets
+            Icon::Fastfood => '\u{e57a}',                             // fastfood
+            Icon::SportsSoccer => '\u{ea2f}',                         // sports_soccer
+            Icon::DirectionsCar => '\u{eff7}',                        // directions_car
+            Icon::Lightbulb => '\u{e90f}',                            // lightbulb
+            Icon::EmojiSymbols => '\u{ea1e}',                         // emoji_symbols
+            Icon::Flag => '\u{f0c6}',                                 // flag
+            Icon::Replay10 => '\u{e059}',                             // replay_10
+            Icon::Forward10 => '\u{e056}',                            // forward_10
         }
     }
 
@@ -1548,10 +1599,10 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 118 variants: the ten WDS glyphs plus 108 Material
+        // 128 variants: the ten WDS glyphs plus 118 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 118);
-        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 108);
+        assert_eq!(ALL_ICONS.len(), 128);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 118);
         let mut material_filled_differs = 0;
         for icon in ALL_ICONS {
             for selected in [false, true] {
@@ -1609,7 +1660,7 @@ mod tests {
         // by upstream design (a check mark has no outline
         // form). Pin the count so a stale generated table
         // fails here instead of silently flattening states.
-        assert_eq!(material_filled_differs, 74);
+        assert_eq!(material_filled_differs, 78);
     }
 
     #[test]
