@@ -150,7 +150,7 @@ use gpui::{
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
-use crate::backend::{BackendEvent, BackendPort, DemoBackend};
+use crate::backend::{BackendEvent, BackendPort, CommunityActionKind, DemoBackend};
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
@@ -1131,6 +1131,20 @@ impl Shell {
                 BackendEvent::ActionFailed(message) => {
                     self.pending_notices.push(message);
                 }
+                BackendEvent::CommunityActionSettled { community_id, action, success, message } => {
+                    self.settle_community_action(community_id, action, success, message);
+                }
+                BackendEvent::InvitePreviewReady(preview) => {
+                    self.communities_state.note_join_preview(communities::InvitePreview {
+                        link: preview.link,
+                        title: preview.title,
+                        member_count: u64::from(preview.member_count),
+                        description: preview.description,
+                        creator_label: preview.creator_label,
+                        photo: None,
+                        community: preview.community,
+                    });
+                }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
@@ -1163,6 +1177,90 @@ impl Shell {
         // way the painted code never outlives the backend's.
         let _ = self.sync_qr_payload();
         true
+    }
+
+    /// Routes one community settlement into the surface
+    /// state: in-flight guards release, create and join
+    /// drafts settle or fail in place, a vanished open
+    /// community closes to the overview, and a spoken
+    /// message (refusal or approval notice) toasts.
+    fn settle_community_action(
+        &mut self,
+        community_id: Option<CommunityId>,
+        action: CommunityActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        match action {
+            CommunityActionKind::Create => {
+                if success {
+                    self.communities_state.note_create_settled();
+                } else {
+                    self.communities_state.note_create_failed(
+                        message.unwrap_or_else(|| "Creating the community failed".to_owned()),
+                    );
+                }
+            }
+            CommunityActionKind::PreviewInvite => {
+                if !success {
+                    if let Some(link) = self.communities_state.join_preview_pending.clone() {
+                        self.communities_state.note_join_preview_failed(
+                            &link,
+                            message.unwrap_or_else(|| {
+                                "That invite link could not be checked".to_owned()
+                            }),
+                        );
+                    }
+                }
+            }
+            CommunityActionKind::JoinByLink => {
+                if success {
+                    self.communities_state.note_join_settled();
+                    if let Some(message) = message {
+                        self.pending_notices.push(message);
+                    }
+                } else {
+                    self.communities_state.note_join_failed(
+                        message.unwrap_or_else(|| "Joining by link failed".to_owned()),
+                    );
+                }
+            }
+            CommunityActionKind::CreateSubgroup => {
+                self.communities_state.note_subgroup_settled(success);
+                if !success {
+                    if let Some(message) = message {
+                        self.pending_notices.push(message);
+                    }
+                }
+            }
+            CommunityActionKind::JoinGroup(group_id) => {
+                self.communities_state.note_group_join_settled(&group_id.0.to_string());
+                if let Some(message) = message {
+                    self.pending_notices.push(message);
+                }
+            }
+            CommunityActionKind::Deactivate | CommunityActionKind::Exit => {
+                if success {
+                    if let Some(id) = community_id {
+                        self.communities_state.note_community_vanished(&id.0.to_string());
+                    }
+                } else if let Some(message) = message {
+                    self.pending_notices.push(message);
+                }
+            }
+            CommunityActionKind::LinkGroup
+            | CommunityActionKind::UnlinkGroup
+            | CommunityActionKind::RemoveMember
+            | CommunityActionKind::MemberAdmin
+            | CommunityActionKind::FetchInvite
+            | CommunityActionKind::ResetInvite => {
+                if !success {
+                    if let Some(message) = message {
+                        self.pending_notices.push(message);
+                    }
+                }
+            }
+        }
     }
 
     /// Feed the connect state machine from the backend's
@@ -3153,41 +3251,44 @@ impl Shell {
 
     // -- communities --------------------------------------------------------
 
+    /// One roster group chat as a community group row.
+    fn community_group_row(&self, chat_id: ChatId) -> Option<communities::GroupRow> {
+        let chat = self.model().chat(chat_id)?;
+        Some(communities::GroupRow {
+            id: chat.id.0.to_string(),
+            title: chat.name.clone(),
+            preview: self.model().chat_preview(chat.id),
+            time: self.time_label(chat.last_activity),
+            unread: chat.unread_count,
+            mentions: 0,
+            muted: chat.muted,
+            pinned: chat.pinned,
+            archived: chat.archived,
+            member_count: None,
+            photo: chat_photo_source(chat),
+        })
+    }
+
     fn community_rows(&self) -> Vec<communities::Community> {
-        // Link candidates are the real group chats; which
-        // community each already belongs to is not data the
-        // backend carries, so no group is filed under one.
-        let candidates: Vec<communities::GroupRow> = self
-            .model()
-            .chats()
-            .iter()
-            .filter(|chat| chat.is_group())
-            .map(|chat| communities::GroupRow {
-                id: chat.id.0.to_string(),
-                title: chat.name.clone(),
-                preview: self.model().chat_preview(chat.id),
-                time: self.time_label(chat.last_activity),
-                unread: chat.unread_count,
-                mentions: 0,
-                muted: chat.muted,
-                pinned: chat.pinned,
-                archived: chat.archived,
-                member_count: None,
-                photo: chat_photo_source(chat),
-            })
-            .collect();
         self.backend
             .communities()
             .iter()
-            .map(|community| communities::Community {
-                id: community.id.0.to_string(),
-                name: community.name.clone(),
-                description: None,
-                photo: None,
-                announcement: (!community.announcement.is_empty()).then(|| communities::GroupRow {
-                    id: format!("community-{}-announcement", community.id.0),
+            .map(|community| {
+                // The announcement row opens the parent chat
+                // when the roster carries it; the seeded demo
+                // announcement has no chat behind it and keeps
+                // its synthetic id, which the open action
+                // refuses honestly.
+                let announcement = (!community.announcement.is_empty()
+                    || community.announcement_chat.is_some())
+                .then(|| communities::GroupRow {
+                    id: community.announcement_chat.map_or_else(
+                        || format!("community-{}-announcement", community.id.0),
+                        |chat_id| chat_id.0.to_string(),
+                    ),
                     title: community.name.clone(),
-                    preview: Some(community.announcement.clone()),
+                    preview: (!community.announcement.is_empty())
+                        .then(|| community.announcement.clone()),
                     time: self.time_label(community.last_activity),
                     unread: community.unread_count,
                     mentions: 0,
@@ -3195,14 +3296,68 @@ impl Shell {
                     pinned: false,
                     archived: false,
                     member_count: Some(u64::from(community.member_count)),
+                    photo: community
+                        .announcement_chat
+                        .and_then(|chat_id| self.model().chat(chat_id))
+                        .and_then(chat_photo_source),
+                });
+                communities::Community {
+                    id: community.id.0.to_string(),
+                    name: community.name.clone(),
+                    description: community.description.clone(),
                     photo: None,
-                }),
-                groups: Vec::new(),
-                other_groups: Vec::new(),
-                members: Vec::new(),
-                own_admin: false,
-                invite_link: None,
-                link_candidates: candidates.clone(),
+                    announcement,
+                    groups: community
+                        .groups
+                        .iter()
+                        .filter_map(|group| self.community_group_row(*group))
+                        .collect(),
+                    other_groups: community
+                        .other_groups
+                        .iter()
+                        .map(|group| communities::GroupRow {
+                            id: group.id.0.to_string(),
+                            title: group.name.clone(),
+                            preview: None,
+                            time: String::new(),
+                            unread: 0,
+                            mentions: 0,
+                            muted: false,
+                            pinned: false,
+                            archived: false,
+                            member_count: group.member_count.map(u64::from),
+                            photo: None,
+                        })
+                        .collect(),
+                    members: community
+                        .members
+                        .iter()
+                        .map(|member| communities::MemberRow {
+                            address: member.address.clone(),
+                            // An empty wire label resolves from
+                            // the roster when a direct chat
+                            // stands under the address, else
+                            // the address's local part masked
+                            // to its last digits, never raw.
+                            label: if member.label.is_empty() {
+                                member_fallback_label(&member.address)
+                            } else {
+                                member.label.clone()
+                            },
+                            detail: None,
+                            admin: member.admin,
+                            member_label: member.member_label.clone(),
+                            photo: None,
+                        })
+                        .collect(),
+                    own_admin: community.own_admin,
+                    invite_link: community.invite_link.clone(),
+                    link_candidates: community
+                        .link_candidates
+                        .iter()
+                        .filter_map(|group| self.community_group_row(*group))
+                        .collect(),
+                }
             })
             .collect()
     }
@@ -3210,17 +3365,50 @@ impl Shell {
     fn communities_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
         let rows = self.community_rows();
         let load = communities::LoadState::Ready;
+        let own_addresses = self.backend.own_addresses();
         let props = communities::CommunitiesProps {
             theme,
             locale: self.locale,
             state: &self.communities_state,
             communities: &rows,
             load: &load,
-            own_addresses: &[],
-            live_mode: false,
+            own_addresses: &own_addresses,
+            live_mode: self.mode == ShellMode::Live,
             create_photo: None,
         };
         communities::render(&props, cx, Self::on_communities_action).into_any_element()
+    }
+
+    /// The open community's port id, when the home page
+    /// stands on one the backend knows.
+    fn open_community_id(&self) -> Option<CommunityId> {
+        self.communities_state
+            .open_community_id()
+            .and_then(|id| id.parse::<u32>().ok())
+            .map(CommunityId)
+    }
+
+    /// Dispatches one community mutation through the port
+    /// and drains its settlement: the demo backend settles
+    /// synchronously, the live adapter on its answer
+    /// event. A dispatch refusal speaks at once and
+    /// releases the surface guard the caller names.
+    fn dispatch_community(
+        &mut self,
+        result: Result<(), crate::backend::BackendError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match result {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+                true
+            }
+            Err(error) => {
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+                false
+            }
+        }
     }
 
     fn on_communities_action(&mut self, action: CommunitiesAction, cx: &mut Context<Self>) {
@@ -3239,7 +3427,11 @@ impl Shell {
         }
         if let CommunitiesAction::OpenHome(id) = &action {
             if let Ok(raw) = id.parse::<u32>() {
-                let _ = self.backend.mark_community_read(CommunityId(raw));
+                let community_id = CommunityId(raw);
+                let _ = self.backend.mark_community_read(community_id);
+                // The home's structure fetch, once per
+                // community per session behind the port.
+                let _ = self.backend.request_community_details(community_id);
                 self.drain_backend_events();
             }
         }
@@ -3253,53 +3445,162 @@ impl Shell {
                 Some(chat_id) if self.model().chat(chat_id).is_some() => {
                     self.activate_chat(chat_id, cx)
                 }
-                // The announcement row has no chat behind it
-                // in this backend; say so instead of opening
+                // The seeded demo announcement row has no
+                // chat behind it; say so instead of opening
                 // a conversation that does not exist.
                 _ => self.unavailable("Announcement chat", cx),
             },
             CommunitiesAction::SubmitCreate => {
-                self.communities_state.note_create_failed(
-                    "Creating a community is not available in this build yet".to_owned(),
-                );
-                cx.notify();
+                let Some((name, description)) = self.communities_state.create_draft() else {
+                    cx.notify();
+                    return;
+                };
+                let result = self.backend.create_community(&name, description.as_deref());
+                if !self.dispatch_community(result, cx) {
+                    self.communities_state
+                        .note_create_failed("Creating the community failed".to_owned());
+                    cx.notify();
+                }
             }
             CommunitiesAction::SubmitJoinLink => {
-                if let Some(link) = self.communities_state.join_preview_pending.clone() {
-                    self.communities_state.note_join_preview_failed(
-                        &link,
-                        "Joining by link is not available in this build yet".to_owned(),
-                    );
+                // Two steps, the native order: preview the
+                // link first, join once its preview stands.
+                if self.communities_state.join_preview_showing() {
+                    let link = self.communities_state.join_link.trim().to_owned();
+                    let result = self.backend.join_by_invite_link(&link);
+                    if !self.dispatch_community(result, cx) {
+                        self.communities_state
+                            .note_join_failed("Joining by link failed".to_owned());
+                        cx.notify();
+                    }
+                } else if let Some(link) = self.communities_state.join_preview_pending.clone() {
+                    let result = self.backend.preview_invite_link(&link);
+                    if !self.dispatch_community(result, cx) {
+                        self.communities_state.note_join_preview_failed(
+                            &link,
+                            "That invite link could not be checked".to_owned(),
+                        );
+                        cx.notify();
+                    }
                 } else {
-                    self.communities_state.note_join_failed(
-                        "Joining by link is not available in this build yet".to_owned(),
-                    );
+                    cx.notify();
                 }
-                cx.notify();
             }
             CommunitiesAction::SubmitSubgroup => {
-                self.communities_state.note_subgroup_settled(false);
-                self.unavailable("Create subgroup", cx);
+                let name = self.communities_state.subgroup_name.trim().to_owned();
+                match self.open_community_id() {
+                    Some(id) => {
+                        let result = self.backend.create_community_subgroup(id, &name);
+                        if !self.dispatch_community(result, cx) {
+                            self.communities_state.note_subgroup_settled(false);
+                            cx.notify();
+                        }
+                    }
+                    None => {
+                        self.communities_state.note_subgroup_settled(false);
+                        cx.notify();
+                    }
+                }
             }
             CommunitiesAction::JoinGroup(group_id) => {
-                self.communities_state.note_group_join_settled(&group_id);
-                self.unavailable("Join group", cx);
+                let parsed = parse_chat_id(&group_id);
+                match (self.open_community_id(), parsed) {
+                    (Some(id), Some(group)) => {
+                        let result = self.backend.join_community_group(id, group);
+                        if !self.dispatch_community(result, cx) {
+                            self.communities_state.note_group_join_settled(&group_id);
+                            cx.notify();
+                        }
+                    }
+                    _ => {
+                        self.communities_state.note_group_join_settled(&group_id);
+                        cx.notify();
+                    }
+                }
+            }
+            CommunitiesAction::LinkGroup(group_id) => {
+                if let (Some(id), Some(group)) =
+                    (self.open_community_id(), parse_chat_id(&group_id))
+                {
+                    let result = self.backend.link_community_group(id, group);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::UnlinkGroup(group_id) => {
+                if let (Some(id), Some(group)) =
+                    (self.open_community_id(), parse_chat_id(&group_id))
+                {
+                    let result = self.backend.unlink_community_group(id, group);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::RemoveMember(address) => {
+                if let Some(id) = self.open_community_id() {
+                    let result = self.backend.remove_community_member(id, &address);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::MemberOp { address, op } => {
+                if let Some(id) = self.open_community_id() {
+                    let admin = matches!(op, communities::MemberOp::Promote);
+                    let result = self.backend.set_community_member_admin(id, &address, admin);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::FetchInvite => {
+                if let Some(id) = self.open_community_id() {
+                    let result = self.backend.fetch_community_invite(id, false);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::ResetInvite => {
+                if let Some(id) = self.open_community_id() {
+                    let result = self.backend.fetch_community_invite(id, true);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::Deactivate => {
+                if let Some(id) = self.open_community_id() {
+                    let result = self.backend.deactivate_community(id);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CommunitiesAction::ExitCommunity => {
+                if let Some(id) = self.open_community_id() {
+                    let result = self.backend.exit_community(id);
+                    self.dispatch_community(result, cx);
+                } else {
+                    cx.notify();
+                }
             }
             CommunitiesAction::CopyInvite(link) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
                 self.toast(ToastKind::Info, "Invite link copied", None, cx);
             }
             CommunitiesAction::RetryLoad => self.refresh_lists(cx),
-            CommunitiesAction::OpenExamples => self.unavailable("Community examples", cx),
+            CommunitiesAction::OpenExamples => {
+                // The native help page the egui panel opens.
+                cx.open_url(communities::EXAMPLES_URL);
+                cx.notify();
+            }
+            // No photo picker stands behind the GPUI shell
+            // yet, on any surface; the create page's photo
+            // step stays honestly unavailable until it does.
             CommunitiesAction::PickCreatePhoto => self.unavailable("Photo picker", cx),
-            CommunitiesAction::LinkGroup(_) => self.unavailable("Link group", cx),
-            CommunitiesAction::UnlinkGroup(_) => self.unavailable("Unlink group", cx),
-            CommunitiesAction::RemoveMember(_) => self.unavailable("Remove member", cx),
-            CommunitiesAction::MemberOp { .. } => self.unavailable("Member admin change", cx),
-            CommunitiesAction::FetchInvite => self.unavailable("Invite link", cx),
-            CommunitiesAction::ResetInvite => self.unavailable("Reset invite link", cx),
-            CommunitiesAction::Deactivate => self.unavailable("Deactivate community", cx),
-            CommunitiesAction::ExitCommunity => self.unavailable("Leave community", cx),
             _ => self.unavailable("Community action", cx),
         }
     }
@@ -6707,6 +7008,19 @@ fn snapshot_unix(minutes: i64) -> i64 {
 /// it is one this shell stamped.
 fn parse_chat_id(id: &str) -> Option<ChatId> {
     id.parse::<u32>().ok().map(ChatId)
+}
+
+/// A member label when the wire carried no display name:
+/// the address local part masked to its last four
+/// characters, never the raw phone number or LID.
+fn member_fallback_label(address: &str) -> String {
+    let local = address.split(['@', ':']).next().unwrap_or(address);
+    let tail: String = local.chars().rev().take(4).collect::<String>().chars().rev().collect();
+    if local.chars().count() > 4 {
+        format!("\u{2026}{tail}")
+    } else {
+        tail
+    }
 }
 
 /// The search family's kind for one backend message.
