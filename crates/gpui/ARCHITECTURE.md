@@ -31,9 +31,15 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   pattern, and the mixed chrome bodies (status feed,
   communities, business pages, gallery document and link
   rows, the drawer group root) flattened into owned row
-  thunks through the variable height `list`, chrome riding
-  the same scroller. At or below forty rows the standing
-  paint, chrome scrolling with the rows, stays exact.
+  thunks through the variable height `list`, section chrome
+  flattened into the window where it belongs to the body
+  while My Status and the communities overview New
+  community row stand pinned above it. Scroll states key
+  on list identity, so another chat, community, gallery
+  scope, tab or query opens at the top and same-length
+  content changes remeasure. At or below forty rows the
+  standing paint, chrome scrolling with the rows, stays
+  exact.
 - `primitives` facade components: menu, dialog, combobox, slider,
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
 - `surfaces` one function per WhatsApp surface, slicing 1:1 native,

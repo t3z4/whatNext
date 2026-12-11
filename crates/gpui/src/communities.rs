@@ -2189,7 +2189,29 @@ fn overview_body<T: 'static>(
         // never copies member rosters it never shows.
         let snapshot: std::rc::Rc<[Community]> =
             props.communities.iter().map(overview_snapshot).collect::<Vec<_>>().into();
-        props.state.overview_scroll.sync(total);
+        // One overview identity; the revision remeasures
+        // when a block changes at the same community
+        // count (preview run, announcement, unread).
+        let revision: Vec<_> = props
+            .communities
+            .iter()
+            .map(|community| {
+                (
+                    community.id.as_str(),
+                    community.name.as_str(),
+                    community.announcement.as_ref().map(|group| {
+                        (group.title.as_str(), group.preview.as_deref(), group.unread)
+                    }),
+                    community
+                        .preview_groups()
+                        .iter()
+                        .map(|group| (group.id.as_str(), group.preview.as_deref(), group.unread))
+                        .collect::<Vec<_>>(),
+                    community.active_groups().len(),
+                )
+            })
+            .collect();
+        props.state.overview_scroll.sync_keyed(total, "communities-overview", revision);
         let body = div()
             .flex_1()
             .min_h(px(0.0))
@@ -2775,7 +2797,26 @@ fn home_body<T: 'static>(
     let items = home_items(props, community);
     if crate::r#virtual::virtualizes(items.len()) {
         let items: std::rc::Rc<[HomeItem]> = items.into();
-        props.state.home_scroll.sync(items.len());
+        // Keyed by community: another home opens at the
+        // top; the revision remeasures the same-length
+        // changes (description expanded above all).
+        let revision = (
+            props.state.desc_expanded(&community.id),
+            props.state.archive_open(&community.id),
+            props.state.add_group_open(&community.id),
+            props.state.link_picker_open,
+            community.description.as_deref(),
+            community.invite_link.is_some(),
+            community
+                .groups
+                .iter()
+                .chain(community.other_groups.iter())
+                .map(|group| group.id.as_str())
+                .collect::<Vec<_>>(),
+            community.members.iter().map(|member| member.address.as_str()).collect::<Vec<_>>(),
+            props.state.joining_groups.clone(),
+        );
+        props.state.home_scroll.sync_keyed(items.len(), community.id.as_str(), revision);
         let body = div().flex_1().min_h(px(0.0)).child(
             gpui::list(props.state.home_scroll.state(), move |index, _window, _app| {
                 home_item(theme, locale, &items[index], &weak, on_action)

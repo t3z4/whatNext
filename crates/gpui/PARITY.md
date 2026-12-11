@@ -9267,10 +9267,19 @@ report at `missing_tiles=0` in both. A fourth fix
   gallery document and link rows, the drawer group root
   member list) flatten their section chrome and rows into
   owned item thunks and build only the visible window
-  through the variable height `list` past forty rows, chrome
-  riding the same scroller; at or below forty rows the
-  standing paint, chrome scrolling with the rows, stays
-  exact on every list. The bench at 10,000 rows on the lane
+  through the variable height `list` past forty rows, the
+  section chrome flattened into the window where it
+  belongs to the body (communities home, business pages,
+  gallery rows, drawer root) while My Status and the
+  communities overview New community row stand pinned
+  above the window; at or below forty rows the standing
+  paint, chrome scrolling with the rows, stays exact on
+  every list. The scroll states key on list identity: a
+  different drawer chat, community home, gallery scope,
+  tab or query, browsed business, or catalog and orders
+  search resets to the top, changed content at the same
+  length remeasures, and the status feed and the own
+  business pages keep their scroll when reopened. The bench at 10,000 rows on the lane
   box (credible-aphid-31058, aarch64, release, headless):
   GPUI chat window query 3.6 ns, secondary 72 pt rows 3.6 ns,
   secondary 64 pt rows 3.1 ns, variable height bubbles
@@ -9300,11 +9309,14 @@ report at `missing_tiles=0` in both. A fourth fix
   the local clone with the transferred files sha256-verified
   identical before applying: fmt `--all` clean, clippy
   `-p gpui-app --all-targets -D warnings` clean with and
-  without `headless-shots`, 853 gpui-app tests passed in
-  the default configuration and 885 with `headless-shots`
+  without `headless-shots`, 854 gpui-app tests passed in
+  the default configuration and 886 with `headless-shots`
   (0 failed in both; 1 ignored capture with the feature, 2
-  ignored doc tests in both), and the capture run writing
-  296 PNG, every report at `missing_tiles=0`. The i18n pins
+  ignored doc tests in both), the added test locking the
+  keyed scroll reset and remeasure. The capture run
+  stands at the proof commit's 296 PNG, every report at
+  `missing_tiles=0`: scroll keying changes no paint, so
+  no shot was recaptured for it. The i18n pins
   move with the lane: 2350 statically named lookup keys
   checked and 5797 key-shaped literals. Still UNVERIFIED:
   native-reference pixel pairs, GPU window paint and frame

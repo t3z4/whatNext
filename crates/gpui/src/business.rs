@@ -2936,16 +2936,25 @@ fn item<T: 'static>(
 /// Paint one list page's flattened items: windowed through
 /// the variable height list past the virtualization line
 /// (counted on rows, chrome riding the same scroller),
-/// every item in order below it. The bool tells the shell
+/// every item in order below it. `identity` keys the
+/// scroll (the browsed business and search query where
+/// they can change under the state, the page alone where
+/// reopening keeps its scroll) and `revision` the
+/// same-length content changes. The bool tells the shell
 /// whether the list owns the scroll.
 fn finish<T: 'static>(
     scroll: &crate::r#virtual::VariableScroll,
     items: Items<T>,
     weak: &gpui::WeakEntity<T>,
     rows: usize,
+    identity: impl std::hash::Hash,
+    revision: impl std::hash::Hash,
 ) -> (AnyElement, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
-    (crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized), virtualized)
+    (
+        crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision),
+        virtualized,
+    )
 }
 
 /// One Business tools entry before rendering.
@@ -3124,6 +3133,27 @@ fn catalog_body<T: 'static>(
     let own = props.own;
     let catalog = props.catalog;
     let query = props.state.catalog_query.trim().to_lowercase();
+    // Another browsed business or a new search opens at
+    // the top; load flags and product swaps remeasure.
+    let identity = (own, props.business_name, props.state.catalog_query.as_str());
+    let revision = (
+        catalog.loading,
+        catalog.landed,
+        catalog.collections_failed.is_some(),
+        catalog.failed.is_some(),
+        catalog.offers_next_page(),
+        catalog
+            .products
+            .iter()
+            .map(|product| {
+                (
+                    product.id.as_str(),
+                    product.name.as_deref().map(str::len),
+                    product.description.as_deref().map(str::len),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
     let matches = |product: &Product| {
         query.is_empty()
             || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(&query))
@@ -3173,7 +3203,7 @@ fn catalog_body<T: 'static>(
     match catalog.view_kind(own) {
         CatalogView::Loading => {
             items.push(item(move |_weak| loading_rows(theme, 4).into_any_element()));
-            return finish(&props.state.catalog_scroll, items, weak, 0);
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
         }
         CatalogView::Failed => {
             items.push(item(move |weak| {
@@ -3187,7 +3217,7 @@ fn catalog_body<T: 'static>(
                 )
                 .into_any_element()
             }));
-            return finish(&props.state.catalog_scroll, items, weak, 0);
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
         }
         CatalogView::Empty => {
             items.push(item(move |_weak| {
@@ -3204,7 +3234,14 @@ fn catalog_body<T: 'static>(
                 .into_any_element()
             }));
             if !catalog.offers_next_page() {
-                return finish(&props.state.catalog_scroll, items, weak, 0);
+                return finish(
+                    &props.state.catalog_scroll,
+                    items,
+                    weak,
+                    0,
+                    identity,
+                    revision.clone(),
+                );
             }
         }
         CatalogView::Content => {
@@ -3323,7 +3360,7 @@ fn catalog_body<T: 'static>(
                 .into_any_element()
         }));
     }
-    finish(&props.state.catalog_scroll, items, weak, index)
+    finish(&props.state.catalog_scroll, items, weak, index, identity, revision)
 }
 
 /// The product detail page: the large image first, then the
@@ -3684,6 +3721,12 @@ fn cart_row<T: 'static>(
         ))
 }
 
+/// The cart content revision: line identities and
+/// quantities, so a same-length swap remeasures.
+fn cart_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32)> {
+    props.state.cart.items.iter().map(|line| (line.product.id.as_str(), line.quantity)).collect()
+}
+
 fn cart_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -3702,7 +3745,14 @@ fn cart_body<T: 'static>(
             )
             .into_any_element()
         }));
-        return finish(&props.state.cart_scroll, items, weak, 0);
+        return finish(
+            &props.state.cart_scroll,
+            items,
+            weak,
+            0,
+            (props.own, props.business_name),
+            cart_revision(props),
+        );
     }
     if !props.business_name.trim().is_empty() {
         let name = props.business_name.trim().to_owned();
@@ -3758,7 +3808,14 @@ fn cart_body<T: 'static>(
             )))
             .into_any_element()
     }));
-    finish(&props.state.cart_scroll, items, weak, rows)
+    finish(
+        &props.state.cart_scroll,
+        items,
+        weak,
+        rows,
+        (props.own, props.business_name),
+        cart_revision(props),
+    )
 }
 
 /// One money row: label left, amount right, the total in
@@ -3896,6 +3953,16 @@ fn order_row<T: 'static>(
         .on_click(crate::r#virtual::dispatch(weak, on_action, BusinessAction::OpenOrder(id), false))
 }
 
+/// The orders content revision: order identities and
+/// totals, so a same-length swap remeasures.
+fn orders_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32, i64)> {
+    props
+        .orders
+        .iter()
+        .map(|order| (order.id.as_str(), order.item_count, order.total_amount_1000))
+        .collect()
+}
+
 fn orders_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -3931,7 +3998,14 @@ fn orders_body<T: 'static>(
             )
             .into_any_element()
         }));
-        return finish(&props.state.orders_scroll, items, weak, 0);
+        return finish(
+            &props.state.orders_scroll,
+            items,
+            weak,
+            0,
+            props.state.orders_query.as_str(),
+            orders_revision(props),
+        );
     }
     let mut rows = 0usize;
     for (index, order) in props.orders.iter().enumerate() {
@@ -3950,7 +4024,14 @@ fn orders_body<T: 'static>(
                 .into_any_element()
         }));
     }
-    finish(&props.state.orders_scroll, items, weak, rows)
+    finish(
+        &props.state.orders_scroll,
+        items,
+        weak,
+        rows,
+        props.state.orders_query.as_str(),
+        orders_revision(props),
+    )
 }
 
 /// The order details: the message's own summary first
@@ -5016,6 +5097,12 @@ fn quick_reply_row<T: 'static>(
         ))
 }
 
+/// The quick replies content revision: reply
+/// identities and message lengths.
+fn quick_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, usize)> {
+    props.quick_replies.iter().map(|reply| (reply.id.as_str(), reply.message.len())).collect()
+}
+
 fn quick_replies_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5047,7 +5134,14 @@ fn quick_replies_body<T: 'static>(
             )
             .into_any_element()
         }));
-        return finish(&props.state.quick_scroll, items, weak, 0);
+        return finish(
+            &props.state.quick_scroll,
+            items,
+            weak,
+            0,
+            "business-quick-replies",
+            quick_revision(props),
+        );
     }
     for (index, reply) in props.quick_replies.iter().enumerate() {
         let reply = reply.clone();
@@ -5055,7 +5149,14 @@ fn quick_replies_body<T: 'static>(
             quick_reply_row(theme, index, &reply, weak, on_action).into_any_element()
         }));
     }
-    finish(&props.state.quick_scroll, items, weak, props.quick_replies.len())
+    finish(
+        &props.state.quick_scroll,
+        items,
+        weak,
+        props.quick_replies.len(),
+        "business-quick-replies",
+        quick_revision(props),
+    )
 }
 
 /// The quick reply editor: message, shortcut, keywords, the
@@ -5223,6 +5324,16 @@ fn label_row<T: 'static>(
         ))
 }
 
+/// The labels content revision: label identities,
+/// names and chat counts.
+fn labels_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, &'a str, usize)> {
+    props
+        .labels
+        .iter()
+        .map(|label| (label.id.as_str(), label.name.as_str(), label.chat_count))
+        .collect()
+}
+
 fn labels_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5254,7 +5365,14 @@ fn labels_body<T: 'static>(
             )
             .into_any_element()
         }));
-        return finish(&props.state.labels_scroll, items, weak, 0);
+        return finish(
+            &props.state.labels_scroll,
+            items,
+            weak,
+            0,
+            "business-labels",
+            labels_revision(props),
+        );
     }
     let mut labels: Vec<Label> = props.labels.to_vec();
     sort_labels_by_name(&mut labels);
@@ -5264,7 +5382,7 @@ fn labels_body<T: 'static>(
             label_row(theme, index, &label, weak, on_action).into_any_element()
         }));
     }
-    finish(&props.state.labels_scroll, items, weak, rows)
+    finish(&props.state.labels_scroll, items, weak, rows, "business-labels", labels_revision(props))
 }
 
 /// The label editor: name, the palette as a swatch grid
@@ -5459,6 +5577,15 @@ fn payment_record_row<T: 'static>(
         ))
 }
 
+/// The payments content revision: method and history
+/// identities.
+fn payments_revision<'a>(props: &BusinessProps<'a>) -> (Vec<&'a str>, Vec<&'a str>) {
+    (
+        props.payment_methods.iter().map(|method| method.id.as_str()).collect(),
+        props.payment_history.iter().map(|record| record.id.as_str()).collect(),
+    )
+}
+
 fn payments_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5527,7 +5654,14 @@ fn payments_body<T: 'static>(
             )
             .into_any_element()
         }));
-        return finish(&props.state.payments_scroll, items, weak, rows);
+        return finish(
+            &props.state.payments_scroll,
+            items,
+            weak,
+            rows,
+            "business-payments",
+            payments_revision(props),
+        );
     }
     for (index, record) in props.payment_history.iter().enumerate() {
         let record = record.clone();
@@ -5535,7 +5669,14 @@ fn payments_body<T: 'static>(
             payment_record_row(theme, index, &record, weak, on_action).into_any_element()
         }));
     }
-    finish(&props.state.payments_scroll, items, weak, rows)
+    finish(
+        &props.state.payments_scroll,
+        items,
+        weak,
+        rows,
+        "business-payments",
+        payments_revision(props),
+    )
 }
 
 // ----------------------------------------------------------------

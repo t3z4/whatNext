@@ -26,6 +26,7 @@
 //! frame therefore costs one suffix rebuild, not one per bubble.
 
 use std::cell::Cell;
+use std::hash::{Hash, Hasher};
 use std::hint::black_box;
 use std::ops::Range;
 use std::rc::Rc;
@@ -46,6 +47,10 @@ pub struct ListScroll {
     /// render reveals the highlight only when it moved and
     /// never snaps a mouse-scrolled list back to it.
     revealed: Rc<Cell<Option<usize>>>,
+    /// Identity of the list last painted (scope, tab,
+    /// query), so a different list opens at the top
+    /// instead of inheriting this one's scroll position.
+    key: Rc<Cell<Option<u64>>>,
 }
 
 impl ListScroll {
@@ -77,8 +82,65 @@ impl ListScroll {
     /// highlight and the list with it).
     pub fn reset(&self) {
         self.revealed.set(None);
+        self.key.set(None);
         self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
     }
+
+    /// Record the identity of the list about to paint,
+    /// resetting to the top when it differs from the list
+    /// last painted: another scope, tab or query opens at
+    /// the top, the standing list keeps its position.
+    /// Returns whether the reset fired. The first paint
+    /// records without resetting, a fresh handle already
+    /// standing at the top.
+    pub fn reset_for(&self, identity: impl Hash) -> bool {
+        let key = key_hash(&identity);
+        match self.key.replace(Some(key)) {
+            Some(old) if old != key => {
+                self.revealed.set(None);
+                self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Deterministic key hash for scroll identities and
+/// revisions: FNV-1a over the `Hash` stream, stable
+/// across renders where `DefaultHasher` seeds per
+/// instance and would reset every frame.
+fn key_hash(value: &impl Hash) -> u64 {
+    struct Fnv(u64);
+    impl Hasher for Fnv {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for byte in bytes {
+                self.0 ^= u64::from(*byte);
+                self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What one keyed sync did, so tests lock the reset and
+/// remeasure behaviour without a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollSync {
+    /// A different list identity: scroll back at the
+    /// top, every measured height forgotten.
+    Reset,
+    /// The same list with changed content: scroll
+    /// stands, every height remeasures.
+    Remeasured,
+    /// The same list and content: only a length change
+    /// spliced and remeasured, as before.
+    Synced,
 }
 
 impl std::fmt::Debug for ListScroll {
@@ -113,6 +175,13 @@ pub struct VariableScroll {
     /// render whose flattened sequence kept its length
     /// pays no splice or remeasure.
     count: Rc<Cell<usize>>,
+    /// Identity and content revision of the list last
+    /// synced (chat, community, gallery scope and tab;
+    /// the flags and row ids whose change moves heights
+    /// at the same length), so another list opens at
+    /// the top and changed content remeasures instead
+    /// of painting stale off-screen heights.
+    key: Rc<Cell<Option<(u64, u64)>>>,
 }
 
 impl Default for VariableScroll {
@@ -130,6 +199,7 @@ impl VariableScroll {
         Self {
             state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(400.0)),
             count: Rc::new(Cell::new(0)),
+            key: Rc::new(Cell::new(None)),
         }
     }
 
@@ -145,24 +215,51 @@ impl VariableScroll {
         self.count.get()
     }
 
-    /// Bring the state to `count` flattened items. A
-    /// length change splices the tail and remeasures, so
-    /// section toggles and filter changes never paint a
-    /// stale height table; the scroll position itself
-    /// stands where the user left it. Call once per
+    /// Bring the state to `count` flattened items of the
+    /// list `identity` names, whose content stands at
+    /// `revision`. Another identity (another chat in the
+    /// drawer, another community home, another gallery
+    /// scope, tab or query) resets to the top with no
+    /// measured heights, the native open; the same
+    /// identity at a new revision (a description
+    /// expanded, rows swapped at the same length)
+    /// remeasures every height while the scroll stands;
+    /// a length change alone splices the tail and
+    /// remeasures, so section toggles and filter changes
+    /// never paint a stale height table. Call once per
     /// render before building the `list` element.
-    pub fn sync(&self, count: usize) {
+    pub fn sync_keyed(&self, count: usize, identity: impl Hash, revision: impl Hash) -> ScrollSync {
+        let key = (key_hash(&identity), key_hash(&revision));
+        let outcome = match self.key.get() {
+            Some((old, _)) if old != key.0 => {
+                self.state.reset(count);
+                ScrollSync::Reset
+            }
+            Some((_, old)) if old != key.1 => {
+                self.splice_to(count);
+                self.state.remeasure_items(0..count);
+                ScrollSync::Remeasured
+            }
+            _ => {
+                if self.count.get() != count {
+                    self.splice_to(count);
+                    self.state.remeasure_items(0..count);
+                }
+                ScrollSync::Synced
+            }
+        };
+        self.count.set(count);
+        self.key.set(Some(key));
+        outcome
+    }
+
+    fn splice_to(&self, count: usize) {
         let old = self.count.get();
-        if old == count {
-            return;
-        }
         if count > old {
             self.state.splice(old..old, count - old);
-        } else {
+        } else if count < old {
             self.state.splice(count..old, 0);
         }
-        self.state.remeasure_items(0..count);
-        self.count.set(count);
     }
 
     /// Forget every measured height without moving the
@@ -187,6 +284,7 @@ impl VariableScroll {
     pub fn reset(&self) {
         self.state.reset(0);
         self.count.set(0);
+        self.key.set(None);
     }
 }
 
@@ -255,18 +353,21 @@ pub type RowThunk<T> = Rc<dyn Fn(&gpui::WeakEntity<T>) -> gpui::AnyElement>;
 /// `list` on `scroll` when `virtualize` (the caller counts
 /// its rows against [`virtualizes`]), else every item in
 /// order inside a plain column for the caller's scroller.
-/// The list fills its parent; the caller gives it a
-/// bounded height and keeps chrome that must stay pinned
-/// outside this call.
+/// `identity` and `revision` key the scroll state, the
+/// [`VariableScroll::sync_keyed`] contract. The list fills
+/// its parent; the caller gives it a bounded height and
+/// keeps chrome that must stay pinned outside this call.
 pub fn paint_items<T: 'static>(
     scroll: &VariableScroll,
     items: Vec<RowThunk<T>>,
     weak: gpui::WeakEntity<T>,
     virtualize: bool,
+    identity: impl Hash,
+    revision: impl Hash,
 ) -> gpui::AnyElement {
     use gpui::prelude::*;
     if virtualize {
-        scroll.sync(items.len());
+        scroll.sync_keyed(items.len(), identity, revision);
         let items: Rc<[RowThunk<T>]> = items.into();
         gpui::list(scroll.state(), move |index, _window, _app| items[index](&weak))
             .size_full()
@@ -1027,12 +1128,12 @@ mod tests {
     fn variable_scroll_syncs_counts_and_ignores_equality() {
         let scroll = VariableScroll::new();
         assert_eq!(scroll.count(), 0);
-        scroll.sync(10_000);
+        scroll.sync_keyed(10_000, "list", 1);
         assert_eq!(scroll.count(), 10_000);
         // Same length: no splice, count stands.
-        scroll.sync(10_000);
+        scroll.sync_keyed(10_000, "list", 1);
         assert_eq!(scroll.count(), 10_000);
-        scroll.sync(41);
+        scroll.sync_keyed(41, "list", 1);
         assert_eq!(scroll.count(), 41);
         scroll.reveal(40);
         scroll.reveal(41);
@@ -1043,6 +1144,41 @@ mod tests {
         assert_eq!(grid_rows(10_000, 3), 3_334);
         assert_eq!(grid_rows(0, 3), 0);
         assert_eq!(grid_rows(9, 0), 0);
+    }
+
+    #[test]
+    fn keyed_scroll_resets_on_identity_and_remeasures_on_revision() {
+        // The batch 30 critic gap: a scroll state living
+        // as long as the shell must not carry one list's
+        // position or heights into the next list.
+        let scroll = VariableScroll::new();
+        assert_eq!(scroll.sync_keyed(100, "group-a", 1), ScrollSync::Synced);
+        // The standing list repaints untouched, frame
+        // after frame: the key hash is stable.
+        assert_eq!(scroll.sync_keyed(100, "group-a", 1), ScrollSync::Synced);
+        // Content changed at the same length (a
+        // description expanded): remeasure, scroll stands.
+        assert_eq!(scroll.sync_keyed(100, "group-a", 2), ScrollSync::Remeasured);
+        assert_eq!(scroll.sync_keyed(100, "group-a", 2), ScrollSync::Synced);
+        // Another identity at the same length and
+        // revision resets to the top instead of landing
+        // mid-list.
+        assert_eq!(scroll.sync_keyed(100, "group-b", 2), ScrollSync::Reset);
+        assert_eq!(scroll.count(), 100);
+        assert_eq!(scroll.sync_keyed(100, "group-b", 2), ScrollSync::Synced);
+        // Clones share the key: a reset through one is
+        // the standing identity for the other.
+        let clone = scroll.clone();
+        assert_eq!(clone.sync_keyed(41, "group-c", 1), ScrollSync::Reset);
+        assert_eq!(scroll.sync_keyed(41, "group-c", 1), ScrollSync::Synced);
+        // The uniform grid handle keys the same way.
+        let grid = ListScroll::new();
+        assert!(!grid.reset_for(("global", "photos", "")));
+        assert!(!grid.reset_for(("global", "photos", "")));
+        assert!(grid.reset_for(("global", "videos", "")));
+        assert!(!grid.reset_for(("global", "videos", "")));
+        assert!(grid.reset_for(("chat-7", "videos", "")));
+        assert!(grid.reset_for(("chat-7", "videos", "query")));
     }
 
     #[test]

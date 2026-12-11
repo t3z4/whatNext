@@ -1233,7 +1233,32 @@ fn root_body<T: 'static>(
             })
             .collect();
         let weak = cx.entity().downgrade();
-        return (crate::r#virtual::paint_items(scroll, items, weak, true), true);
+        // Keyed by chat: another group opens at the top,
+        // never mid-member-list; the revision covers the
+        // same-length swaps (description, member search,
+        // roster) whose heights move off-screen.
+        let revision = (
+            props.description,
+            props.group.map(|group| {
+                (
+                    group.member_search,
+                    group.member_search_open,
+                    group.member_label_open,
+                    group.see_all_more,
+                    group.own_admin,
+                )
+            }),
+            props.counts.total(),
+            props
+                .members
+                .iter()
+                .map(|member| (member.index, !member.subtitle.is_empty()))
+                .collect::<Vec<_>>(),
+        );
+        return (
+            crate::r#virtual::paint_items(scroll, items, weak, true, props.chat.id.0, revision),
+            true,
+        );
     }
     let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
     match props.chat.kind {

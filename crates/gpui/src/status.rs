@@ -2990,7 +2990,16 @@ fn feed_list<T: 'static>(
 ) -> Div {
     let total = rows.len();
     let items: std::rc::Rc<[FeedItem]> = feed_items(props, &rows).into();
-    props.state.feed_scroll.sync(items.len());
+    // One feed identity, so reopening the panel keeps
+    // its scroll; the revision remeasures a same-length
+    // section swap (Recent to Viewed, Hidden toggled).
+    let revision = (
+        props.state.muted_expanded,
+        rows.iter()
+            .map(|row| (row.author_id.as_str(), row.muted, row.unviewed > 0))
+            .collect::<Vec<_>>(),
+    );
+    props.state.feed_scroll.sync_keyed(items.len(), "status-feed", revision);
     // The list closure owns its inputs: theme, locale and
     // clock copy, the muted flag the Hidden row reads, and
     // the weak entity taps dispatch through.

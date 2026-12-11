@@ -3427,6 +3427,17 @@ fn gallery_empty(props: &GalleryProps<'_>) -> Div {
     empty_state(theme, icon, title.to_string(), body.to_string())
 }
 
+/// The gallery list identity the scroll states key on:
+/// scope chat (none for the global gallery), tab and
+/// search query.
+fn gallery_key(state: &GalleryState) -> (Option<u32>, GalleryTab, &str) {
+    let chat = match &state.scope {
+        GalleryScope::Global => None,
+        GalleryScope::Chat { chat, .. } => Some(chat.0),
+    };
+    (chat, state.tab, state.query.as_str())
+}
+
 fn gallery_grid<T: 'static>(
     props: &GalleryProps<'_>,
     visible: &[&MediaItem],
@@ -3437,6 +3448,9 @@ fn gallery_grid<T: 'static>(
     let columns = grid_columns(props.width);
     let cell = grid_cell(props.width, columns);
     if crate::r#virtual::virtualizes(visible.len()) {
+        // Another scope, tab or query opens the grid at
+        // the top, the rows' keyed contract.
+        props.state.grid_scroll.reset_for(gallery_key(props.state));
         // Chunked uniform rows: only the visible window of
         // rows builds its cells, however many thousands of
         // items stand behind it. The snapshot is owned so
@@ -4001,7 +4015,18 @@ fn gallery_rows<T: 'static>(
                 thunk
             })
             .collect();
-        let body = crate::r#virtual::paint_items(&props.state.rows_scroll, items, weak, true);
+        // Keyed by scope, tab and query: another chat,
+        // tab or search opens at the top; the visible
+        // ids remeasure a same-length swap.
+        let revision: Vec<u64> = visible.iter().map(|item| item.id.0).collect();
+        let body = crate::r#virtual::paint_items(
+            &props.state.rows_scroll,
+            items,
+            weak,
+            true,
+            gallery_key(props.state),
+            revision,
+        );
         return (
             div().flex_1().min_h(px(0.0)).py(px(theme.spacing.s2)).child(body).into_any_element(),
             true,
