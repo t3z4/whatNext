@@ -278,7 +278,7 @@ pub enum BackendEvent {
     /// stamped before this connection came up), which must
     /// never raise an OS notification; `mentions_me` is the
     /// wire's mentioned JIDs against the account's own.
-    MessageReceived { message: Message, live: bool, mentions_me: bool },
+    MessageReceived { message: Box<Message>, live: bool, mentions_me: bool },
     /// An outgoing message was accepted. The matching
     /// [`BackendEvent::ChatUpserted`] carries the new preview state.
     MessageSent { chat_id: ChatId, message_id: MessageId },
@@ -4384,7 +4384,7 @@ impl DemoBackend {
             self.model.receive_message(chat_id, sender, body).ok_or(BackendError::EmptyMessage)?;
         if let Some(message) = self.model.last_message(chat_id) {
             self.events.push(BackendEvent::MessageReceived {
-                message: message.clone(),
+                message: Box::new(message.clone()),
                 // The demo clock is scripted, so a simulated
                 // arrival is live by construction, the egui
                 // fake-backend exemption.

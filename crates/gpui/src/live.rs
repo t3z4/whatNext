@@ -6382,7 +6382,11 @@ impl LiveBackend {
                 (!self.own_jid.is_empty() && jid == &self.own_jid)
                     || (!self.own_lid.is_empty() && jid == &self.own_lid)
             });
-            self.pending.push(PortEvent::MessageReceived { message, live: live_now, mentions_me });
+            self.pending.push(PortEvent::MessageReceived {
+                message: Box::new(message),
+                live: live_now,
+                mentions_me,
+            });
         }
         if let Some(entry) = self.chats.get_mut(&live.chat_jid) {
             let activity = minutes(live.timestamp);

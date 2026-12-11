@@ -3904,7 +3904,7 @@ impl Shell {
                         mark_open_read = true;
                     }
                     if live {
-                        incoming.push((message, mentions_me));
+                        incoming.push((*message, mentions_me));
                     }
                 }
                 BackendEvent::MessageSent { chat_id, .. } => {
