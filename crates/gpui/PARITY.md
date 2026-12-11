@@ -7279,3 +7279,102 @@ Main and staging are never touched. PR #624 stays draft.
   compiling against this manifest, which the
   synthetic manifest probes and the planted spelling
   stand in for.
+  A tenth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key bound through a let by a method, iterator,
+  container or synchronisation form the guard did not
+  recognise (an `as_mut_str`, a `Cow` `into_owned`, a
+  `Result` `ok`, a map `into_keys`, a set `pop_first`,
+  an iterator `max` or `nth_back`, a `OnceLock`
+  `get_or_init`, a channel `try_iter`, a `parse`, a
+  byte `to_vec` and `from_utf8`, a `stringify!`, a
+  xor byte sequence, a closure or function parameter
+  destructure, a macro ident with `stringify!`, an
+  `iter::successors`, a thread `Builder` spawn, a
+  UFCS `Index` or `from_iter`, a map `keys` loop, a
+  `split_at_mut` and an `escape_default` collect)
+  named a calls-only key through a central lookup and
+  passed both guards in a real file, a key built by
+  `concat!` in the core error text passed the
+  workspace guard once its pins were bumped, and
+  further manifest spellings stood unproven either
+  way, while no paint was wrong. Closed here with no
+  paint change. The guard now fails closed
+  generically: a static value passed through an
+  unknown method, call, macro or operator, however it
+  is bound, carries a sentinel key no table carries
+  instead of widening to runtime, a `stringify!`
+  folds to the key it names, a destructuring closure
+  or function parameter binds its parts from the
+  argument actually passed, and an unknown UFCS or
+  external form over a static argument fails the
+  same way. The enumeration covers shipped code only:
+  a `cfg(test)` item cannot paint in the shipped
+  binary, so the test probes and the guard's own
+  verification lookups over the keys it enumerated
+  stand outside it. The workspace guard folds the
+  forms that build a key in a path dependency
+  without naming it as one literal (a `concat!`,
+  `stringify!` or fully literal `format!`, a byte or
+  char array, and string literals inside macro
+  tokens) into the same enumeration against the
+  central catalog, and fails closed on a `concat!`
+  part it cannot fold, an include outside the pinned
+  spell dictionaries and media fixtures, an
+  environment read beyond the package version, an
+  exported macro, a module path escaping the scanned
+  tree, a library target moved out of that tree and
+  the one core build script changed from its pinned
+  content. The manifest pin now also names every
+  top-level, package and binary target key, pins the
+  feature set exact, rejects a public dependency,
+  and reads the root manifest's member and default
+  member sets, workspace package and lints keys,
+  profile keys and workspace dependency feature sets
+  exact, with a cargo config in the crates directory
+  rejected beside the crate and root ones. The
+  enumeration now counts 2189 statically named
+  lookup keys in shipped code (2752 at the ninth
+  round, which also counted the `cfg(test)` probes),
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals and the workspace guard's 136 key-shaped
+  literals in the path dependencies, the sixteen
+  central keys among them. The two explicit scopes
+  stand: a `format!` key with a runtime hole joins
+  the pinned template inventory with its runtime
+  value unverified, and a genuinely runtime key is
+  asserted only where its literal is named, in some
+  table, by the dotted inventory, not against the
+  table its lookup searches. Registry proc-macro
+  expansion, a derive among it, likewise stands in
+  that runtime scope: the manifest pins name the
+  dependencies and their feature sets, and no guard
+  enumerates the code a registry macro generates.
+  Gate once on the lane box (delicate-goat-60139,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical
+  back, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 767
+  gpui-app tests passed in both configurations
+  (1 ignored capture with the feature, 2 ignored doc
+  tests in both). The forty-three round ten forms in
+  the guard regression probes name the calls-only
+  key through the central lookup and are captured or
+  fail closed in the new guard, and the same forms
+  planted in `info_dock.rs` on the box fail the new
+  literal guard, with a `concat!`, `stringify!`,
+  fully literal `format!` and byte array key planted
+  in the core error text failing the workspace guard
+  naming that key, where the same forms passed both
+  guards in the critic's execution; every planted
+  file restored sha256-identical. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader
+  and IME, live QR pairing, Windows and macOS, the
+  runtime values of the two pinned format
+  templates, and a real member, patched or
+  path-elsewhere crate compiling against this
+  manifest, which the synthetic manifest probes
+  stand in for.
