@@ -23644,8 +23644,12 @@ impl Shell {
         let settings_painted = matches!(
             self.destination,
             Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
-        ) && (self.platform.mode == LayoutMode::TwoPane
-            || self.mobile_page == MobilePage::Panel);
+        ) && chat_list_panel_painted(
+            self.platform.mode,
+            self.mobile_page,
+            self.platform.drawer_open,
+            self.open_chat.is_some(),
+        );
         let setup_active = self.settings_state.app_lock_stage != AppLockStage::Idle
             && self.destination == Destination::Surface(Surface::Settings);
         let about_stops: &[settings_deep::SettingsFocusStop] =
@@ -23692,7 +23696,8 @@ impl Shell {
             && self.open_chat.is_some()
             && self.destination == Destination::Chats
             && (self.platform.mode == LayoutMode::TwoPane
-                || self.mobile_page == MobilePage::Conversation);
+                || self.mobile_page == MobilePage::Conversation)
+            && !(self.platform.drawer_open && self.platform.mode.is_single_pane());
         if tray_painted && !self.staged.is_empty() {
             let items: Vec<media::StagedItem> =
                 self.staged.iter().map(|entry| entry.item.clone()).collect();
@@ -23701,6 +23706,27 @@ impl Shell {
             entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
                 FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
             }));
+        }
+        // The gallery viewer is a body layer over the
+        // gallery panel, absent from the deferred stack:
+        // while it stands painted its own stop registers
+        // in dialog group, trapping Tab on the viewer the
+        // way the other modal overlays trap, so the
+        // invariant below reads its live ring as live
+        // instead of re-parking it on the gallery under
+        // it. Off the Media panel the viewer paints
+        // nowhere and registers nothing.
+        if self.photo_editor.is_none()
+            && self.gallery_state.viewer.is_some()
+            && self.destination == Destination::Surface(Surface::Media)
+            && chat_list_panel_painted(
+                self.platform.mode,
+                self.mobile_page,
+                self.platform.drawer_open,
+                self.open_chat.is_some(),
+            )
+        {
+            entries.push(FocusEntry::new("media-viewer", "Media viewer", FocusGroup::Dialog, -1));
         }
         let ring_moved = resolved.is_some();
         if let Some(resolved) = resolved {
@@ -24771,9 +24797,11 @@ impl ChatListOverlay {
     }
 }
 
-/// Whether the chat-list panel itself paints, the focus
-/// registry's own rule: two-pane always paints it beside
-/// the conversation, single-pane only on the panel page,
+/// Whether the panel itself paints, the focus
+/// registry's own rule and the paint's: two-pane always
+/// paints it beside the conversation, single-pane on
+/// the panel page and on a conversation page with no
+/// chat open, where the page falls back to the panel,
 /// and a full-screen drawer over an open chat replaces
 /// both pages. A standing kebab or selection-bar stop
 /// answers Enter and Space only while this holds.
@@ -24783,7 +24811,7 @@ fn chat_list_panel_painted(
     drawer_open: bool,
     chat_open: bool,
 ) -> bool {
-    (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel)
+    (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel || !chat_open)
         && !(drawer_open && mode.is_single_pane() && chat_open)
 }
 
@@ -25347,7 +25375,12 @@ fn dead_ring_home(
 ) -> Option<Option<String>> {
     let dead = ring?;
     let ordered = registry.ordered();
-    if ordered.iter().any(|entry| entry.id == dead) {
+    // Liveness reads every registered stop, not the
+    // trap-filtered walk: a return captured behind the
+    // gallery viewer's dialog trap stands live while
+    // the viewer does, even though Tab cannot walk to
+    // it until the viewer closes.
+    if registry.contains_reachable(dead) {
         return None;
     }
     let live = |id: &str| ordered.iter().any(|entry| entry.id == id);
@@ -25416,9 +25449,14 @@ fn focus_entries(
                 order as i32,
             ));
         }
-    } else if !connect {
-        // The rail in painted order: the top set, the lower
-        // set, then the profile avatar at the foot.
+    } else if !connect && mode.shows_rail() {
+        // The rail in painted order, only in the modes
+        // that paint it: portrait conversation and drawer
+        // pages paint neither rail nor bottom bar, so
+        // they register no navigation stop at all rather
+        // than a phantom rail Tab would walk invisibly.
+        // The top set, the lower set, then the profile
+        // avatar at the foot.
         let rail = NAV_ITEMS.iter().chain(RAIL_LOWER.iter());
         for (index, item) in rail.enumerate() {
             entries.push(FocusEntry::new(
@@ -25460,8 +25498,8 @@ fn focus_entries(
     // placeholder with no conversation or composer.
     let drawer_full_screen = drawer_open && mode.is_single_pane() && chat_open;
     let panel_painted =
-        connect || (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel);
-    if panel_painted && !drawer_full_screen {
+        connect || chat_list_panel_painted(mode, mobile_page, drawer_open, chat_open);
+    if panel_painted {
         // The chat-list header kebab and the selection
         // bar tab before the row list, in painted order,
         // so Select chats is reachable and operable by
@@ -25531,7 +25569,16 @@ fn focus_entries(
         entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
         entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
     }
-    if drawer_open && chat_open && !connect {
+    // The drawer paints beside the two-pane conversation
+    // and as the single-pane page; behind Status in
+    // two-pane the share placeholder stands instead and
+    // the drawer waits unpainted, so it registers no
+    // stop there.
+    if drawer_open
+        && chat_open
+        && !connect
+        && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
+    {
         entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
     }
     if menu_open {
@@ -27128,6 +27175,143 @@ mod tests {
                 "every dead ring re-parks and every live one stands: {faces:?}"
             );
         });
+    }
+
+    /// The registry names only what the frame paints:
+    /// portrait conversation and drawer pages register
+    /// no rail the paint never shows, so a bottom-bar
+    /// ring re-parks on the standing page instead of
+    /// walking nine invisible stops, and the gallery
+    /// viewer registers its own dialog stop while it
+    /// stands, so the invariant leaves its live ring
+    /// and captured return alone and parks the ring on
+    /// the gallery once the viewer closes.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn portrait_registry_and_gallery_viewer_ring_match_the_paint() {
+        let ids = |entries: Vec<FocusEntry>| {
+            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+        };
+        let mut faces: Vec<(&str, bool)> = Vec::new();
+        let entries = |destination, mode, page, chat_open, drawer_open| {
+            ids(focus_entries(
+                destination,
+                mode,
+                page,
+                chat_open,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                drawer_open,
+                None,
+            ))
+        };
+        faces.push((
+            "portrait conversation ids",
+            entries(
+                Destination::Chats,
+                LayoutMode::Portrait,
+                MobilePage::Conversation,
+                true,
+                false,
+            ) == ["conversation", "composer"],
+        ));
+        faces.push((
+            "portrait drawer ids",
+            entries(Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true, true)
+                == ["info-drawer"],
+        ));
+        faces.push((
+            "portrait panel ids",
+            entries(Destination::Chats, LayoutMode::Portrait, MobilePage::Panel, true, false)
+                == ["nav-chats", "nav-status", "nav-communities", "nav-calls", "chat-list"],
+        ));
+        faces.push((
+            "portrait conversation without a chat paints the panel",
+            entries(
+                Destination::Chats,
+                LayoutMode::Portrait,
+                MobilePage::Conversation,
+                false,
+                false,
+            ) == ["chat-list"],
+        ));
+        faces.push((
+            "single-pane conversation keeps its painted rail",
+            entries(
+                Destination::Chats,
+                LayoutMode::SinglePane,
+                MobilePage::Conversation,
+                true,
+                false,
+            )
+            .iter()
+            .any(|id| id == "nav-chats"),
+        ));
+        faces.push((
+            "status two-pane registers no drawer behind its placeholder",
+            !entries(
+                Destination::Surface(Surface::Status),
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                true,
+            )
+            .iter()
+            .any(|id| id == "info-drawer"),
+        ));
+        with_headless_shell(|shell, _cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.destination = Destination::Chats;
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.open_chat = Some(chat);
+            shell.platform.drawer_open = false;
+            shell.staged.clear();
+            shell.focus_stop = Some("nav-chats".to_owned());
+            shell.focus_return = Some("nav-status".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "portrait conversation ring homes on the conversation",
+                shell.focus_stop.as_deref() == Some("conversation")
+                    && shell.focus_return.as_deref() == Some("conversation"),
+            ));
+            shell.platform.drawer_open = true;
+            shell.focus_stop = Some("composer".to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "portrait drawer ring homes on the drawer",
+                shell.focus_stop.as_deref() == Some("info-drawer")
+                    && shell.focus_return.as_deref() == Some("info-drawer"),
+            ));
+            shell.platform.drawer_open = false;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.destination = Destination::Surface(Surface::Media);
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.focus_stop = Some("media-viewer".to_owned());
+            shell.focus_return = Some("media-gallery".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "viewer open ring and return stand",
+                shell.focus_stop.as_deref() == Some("media-viewer")
+                    && shell.focus_return.as_deref() == Some("media-gallery")
+                    && shell.focus_registry.ordered_ids() == ["media-viewer"],
+            ));
+            shell.gallery_state.close_viewer();
+            shell.rebuild_focus_registry();
+            faces.push((
+                "viewer closed ring parks on the gallery",
+                shell.focus_stop.as_deref() == Some("media-gallery"),
+            ));
+        });
+        assert!(
+            faces.iter().all(|(_, passed)| *passed),
+            "the registry matches the paint in portrait and under the viewer: {faces:?}"
+        );
     }
 
     #[test]
@@ -28967,15 +29151,17 @@ mod tests {
         // conversation and beside the drawer alike.
         assert!(chat_list_panel_painted(TwoPane, Conversation, false, true));
         assert!(chat_list_panel_painted(TwoPane, Panel, true, true));
-        // Single-pane paints it only on the panel page,
-        // and a full-screen drawer over an open chat
-        // replaces it; a drawer with no chat open stands
-        // over nothing, the registry's own rule.
+        // Single-pane paints it on the panel page, and
+        // on a conversation page with no chat open the
+        // page falls back to the panel, so it paints
+        // there too; a full-screen drawer over an open
+        // chat replaces it, and a drawer with no chat
+        // open stands over nothing, the paint's own rule.
         assert!(chat_list_panel_painted(SinglePane, Panel, false, true));
         assert!(!chat_list_panel_painted(SinglePane, Conversation, false, true));
         assert!(!chat_list_panel_painted(Portrait, Panel, true, true));
         assert!(chat_list_panel_painted(SinglePane, Panel, true, false));
-        assert!(!chat_list_panel_painted(Portrait, Conversation, false, false));
+        assert!(chat_list_panel_painted(Portrait, Conversation, false, false));
         // The kebab stop answers nothing in Archived,
         // whose header paints the back chevron; the
         // selection bar answers there as painted.

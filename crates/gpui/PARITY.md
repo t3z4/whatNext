@@ -6934,9 +6934,9 @@ report at `missing_tiles=0` in both. A fourth fix
   the registry rebuild now re-parks any ring or
   focus return naming a stop the frame does not
   register onto the active surface's live home,
-  so every conditionally registered stop is
-  covered by the one rule rather than by
-  enumeration: the tray, composer and
+  so the conditionally registered stops the
+  registry then named are covered by the one rule
+  rather than by enumeration: the tray, composer and
   conversation, the info drawer, the selection
   bar, a left surface's panel, the rail over the
   connect screen (whose home is its first painted
@@ -6966,7 +6966,51 @@ report at `missing_tiles=0` in both. A fourth fix
   tests) and 811 with `headless-shots` (809 at
   the critic's HEAD, 2 net new; 1 ignored
   capture); no paint code changed, so no capture
-  run this round.
+  run this round. A tenth fix round closed
+  the round eight critic's last gap, the registry
+  itself lying about the paint the invariant trusts:
+  portrait conversation and drawer pages painted
+  neither rail nor bottom bar yet registered the
+  full rail, so a bottom-bar ring stood invisible
+  in the conversation, Tab walked nine unpainted
+  stops, and a dead ring could home on the phantom
+  rail instead of the standing drawer; and the
+  gallery viewer, a body layer absent from the
+  deferred stack and the registry, had its live
+  ring read as dead and re-parked on the gallery
+  under it. The rail now registers only in the
+  modes that paint it, portrait keeping the bottom
+  bar on the panel page and no navigation stop on
+  the conversation or drawer page, so the
+  invariant homes a dead portrait ring on the
+  conversation or the drawer; the viewer registers
+  its own dialog-group stop while it stands painted
+  on the Media panel, trapping Tab on it like the
+  other modal overlays, and ring liveness reads
+  every registered stop rather than the
+  trap-filtered walk, so the return captured behind
+  the viewer stands until the close restores it.
+  The same paint audit closed the neighbouring
+  phantoms: no drawer stop behind the two-pane
+  Status placeholder, no stale settings rows or
+  staged tray stops behind a full-screen drawer,
+  and the panel stop stands on a single-pane
+  conversation page with no chat open, where the
+  page paints the panel. The ninth round's audit
+  claim is corrected above: it covered the stops
+  the registry named, not the rail and viewer the
+  registry misnamed. The seam is locked by one
+  headless shell test collecting the portrait
+  registry ids, the ring homes and the viewer
+  open and closed faces, failing on the pre-fix
+  code and passing after. Gate once on the lane
+  box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 812 with
+  `headless-shots` (811 before this round, 1 net
+  new; 1 ignored capture); no paint
+  code changed, so no capture run this round.
   Still
   UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted
