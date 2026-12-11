@@ -4,7 +4,8 @@
 //! (`crates/app/src/rich_ui/menus.rs` `draw_context_menu`)
 //! row for row, which itself copies the native menu: the
 //! quick-reaction strip paints above these rows, then
-//! Reply, React, Copy text, Edit, Forward, Star, Pin
+//! Reply, React, Copy text, Edit, Edit event, Cancel event,
+//! Forward, Star, Pin
 //! message, Report, Report to admins, Download, and the
 //! Delete form last. Report to admins is the one row the
 //! egui menu does not carry; it stands in the Report
@@ -26,6 +27,12 @@ pub enum MessageMenuRow {
     React,
     CopyText,
     Edit,
+    /// Edit one of my own events, the egui row after
+    /// the text Edit position.
+    EditEvent,
+    /// Cancel one of my own events, danger ink,
+    /// behind its confirm.
+    CancelEvent,
     Forward,
     Star,
     Unstar,
@@ -53,6 +60,8 @@ impl MessageMenuRow {
             Self::React => "menu.react",
             Self::CopyText => "menu.copy_text",
             Self::Edit => "common.edit",
+            Self::EditEvent => "event.edit",
+            Self::CancelEvent => "event.cancel",
             Self::Forward => "menu.forward",
             Self::Star => "menu.star",
             Self::Unstar => "menu.unstar",
@@ -71,7 +80,14 @@ impl MessageMenuRow {
     /// egui danger rows.
     #[must_use]
     pub fn danger(self) -> bool {
-        matches!(self, Self::Report | Self::Delete | Self::DeleteForMe | Self::DeleteForEveryone)
+        matches!(
+            self,
+            Self::Report
+                | Self::CancelEvent
+                | Self::Delete
+                | Self::DeleteForMe
+                | Self::DeleteForEveryone
+        )
     }
 }
 
@@ -135,6 +151,13 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     }
     if mine && is_text && context.editable {
         rows.push(MessageMenuRow::Edit);
+    }
+    // My own uncanceled event carries its edit and
+    // cancel rows in the same position, the egui
+    // menu; a canceled event offers neither.
+    if mine && !context.in_channel && message.event.as_ref().is_some_and(|event| !event.canceled) {
+        rows.push(MessageMenuRow::EditEvent);
+        rows.push(MessageMenuRow::CancelEvent);
     }
     // View-once media is viewed once, in place: no
     // Forward row ever stands on it.
@@ -256,6 +279,8 @@ mod tests {
             gif_playback: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
+            poll: None,
+            event: None,
         }
     }
 
@@ -420,5 +445,57 @@ mod tests {
         assert_eq!(stepped_highlight(Some(0), -1, 7), Some(6));
         assert_eq!(stepped_highlight(Some(2), 8, 24), Some(10));
         assert_eq!(stepped_highlight(None, 1, 0), None);
+    }
+
+    #[test]
+    fn own_event_rows_carry_edit_and_cancel() {
+        let mut event_message = message(true, MessageKind::Event);
+        event_message.event = Some(crate::model::EventMessage {
+            name: "Review".to_owned(),
+            description: String::new(),
+            start_time: 60,
+            end_time: 0,
+            start_wall_minutes: 1,
+            end_wall_minutes: 0,
+            location: String::new(),
+            join_link: String::new(),
+            scheduled_call: false,
+            extra_guests: false,
+            canceled: false,
+            my_rsvp: None,
+            my_guests: 0,
+            going: 0,
+            maybe: 0,
+            not_going: 0,
+        });
+        let rows = message_menu_rows(&event_message, Default::default());
+        assert_eq!(
+            rows,
+            [
+                MessageMenuRow::Reply,
+                MessageMenuRow::React,
+                MessageMenuRow::EditEvent,
+                MessageMenuRow::CancelEvent,
+                MessageMenuRow::Forward,
+                MessageMenuRow::Star,
+                MessageMenuRow::Pin,
+                MessageMenuRow::Delete,
+            ]
+        );
+        assert!(MessageMenuRow::CancelEvent.danger());
+        // Canceled, received and channel events offer
+        // neither row.
+        let mut canceled = event_message.clone();
+        canceled.event.as_mut().unwrap().canceled = true;
+        let rows = message_menu_rows(&canceled, Default::default());
+        assert!(!rows.contains(&MessageMenuRow::EditEvent));
+        assert!(!rows.contains(&MessageMenuRow::CancelEvent));
+        let mut received = event_message.clone();
+        received.sender = Sender::Other("Alya".to_owned());
+        let rows = message_menu_rows(&received, Default::default());
+        assert!(!rows.contains(&MessageMenuRow::EditEvent));
+        let context = MessageMenuContext { in_channel: true, ..Default::default() };
+        let rows = message_menu_rows(&event_message, context);
+        assert!(!rows.contains(&MessageMenuRow::CancelEvent));
     }
 }

@@ -56,9 +56,9 @@ use gpui::{
     ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
-use crate::i18n::Locale;
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{ChatId, Message, StatusId};
+use crate::model::{civil_from_wall_minutes, ChatId, Message, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
@@ -1995,7 +1995,15 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let year: i64 = date_parts.next()?.parse().ok()?;
     let month: i64 = date_parts.next()?.parse().ok()?;
     let day: i64 = date_parts.next()?.parse().ok()?;
-    if date_parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if date_parts.next().is_some() || !(1..=12).contains(&month) || day < 1 {
+        return None;
+    }
+    // A real calendar day only: 31 February is no date
+    // the form may send, the egui parser's rule.
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_len = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        [(month - 1) as usize];
+    if day > month_len {
         return None;
     }
     let mut time_parts = time.trim().split(':');
@@ -2012,29 +2020,39 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let mp = (month + 9) % 12;
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe;
+    // On the model's wall-minute grid: days since the
+    // unix epoch, so a form instant and a wire instant
+    // name the same wall reading.
+    let days = era * 146_097 + doe - 719_468;
     Some(days * 1440 + hour * 60 + minute)
 }
 
 impl EventDraft {
-    /// Why creating is blocked, in the egui wording, or `None`.
+    /// Why creating is blocked, as the egui catalog key
+    /// naming the refusal, or `None`. An empty end time
+    /// is no end at all and the end date beside it is
+    /// ignored, the egui `validate_event_draft` rule:
+    /// the edit seed of an event without an end carries
+    /// the start date in the end date field, and that
+    /// shape must save as it stands.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
-            return Some("An event needs a name.");
+            return Some("event.error_name");
         }
         let Some(start) = event_minutes(&self.start_date, &self.start_time) else {
-            return Some("Enter the start as a date (YYYY-MM-DD) and a time (HH:MM).");
+            return Some("event.error_start");
         };
-        if self.end_time.trim().is_empty() && !self.end_date.trim().is_empty() {
-            return Some("The end time must be after the start time.");
-        }
         if !self.end_time.trim().is_empty() {
             let end_date =
                 if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
+            // A malformed end reads as the format
+            // refusal, only an end at or before the
+            // start as the order one, the egui split.
             match event_minutes(end_date, &self.end_time) {
                 Some(end) if end > start => {}
-                _ => return Some("The end time must be after the start time."),
+                Some(_) => return Some("event.error_end"),
+                None => return Some("event.error_start"),
             }
         }
         None
@@ -2044,6 +2062,34 @@ impl EventDraft {
     #[must_use]
     pub fn can_create(&self) -> bool {
         self.validation_error().is_none()
+    }
+
+    /// The draft an edit submits: moving the start date
+    /// alone moves an untouched end date by the same
+    /// delta, so the end never lands before the new
+    /// start on a date-only edit, the egui
+    /// `submit_event_edit` rule. An end date the user
+    /// touched, or no end at all, stands as typed.
+    #[must_use]
+    pub fn for_edit_submit(&self, original_start_date: &str, original_end_date: &str) -> Self {
+        let mut draft = self.clone();
+        if draft.end_time.trim().is_empty() || draft.end_date.trim() != original_end_date {
+            return draft;
+        }
+        let (Some(original), Some(moved)) = (
+            event_minutes(original_start_date, "00:00"),
+            event_minutes(&draft.start_date, "00:00"),
+        ) else {
+            return draft;
+        };
+        let delta_days = (moved - original) / 1440;
+        if delta_days != 0 {
+            if let Some(end) = event_minutes(&draft.end_date, "00:00") {
+                let (year, month, day) = civil_from_wall_minutes(end + delta_days * 1440);
+                draft.end_date = format!("{year:04}-{month:02}-{day:02}");
+            }
+        }
+        draft
     }
 }
 
@@ -2437,7 +2483,9 @@ pub struct PollProps<'a> {
     pub width: f32,
 }
 
-/// Event creation frame.
+/// Event creation frame; the same form edits one of
+/// my own events, title and submit word aside, the
+/// egui one-form-two-hosts rule.
 #[derive(Debug, Clone, Copy)]
 pub struct EventProps<'a> {
     /// Tokens for the active scheme.
@@ -2448,6 +2496,15 @@ pub struct EventProps<'a> {
     pub focused: Option<FieldId>,
     /// Panel width.
     pub width: f32,
+    /// Editing a standing event: "Edit event" over
+    /// "Save changes" instead of the create pair.
+    pub editing: bool,
+    /// Locale for the title and submit words.
+    pub locale: Locale,
+    /// Whether submit may fire: the draft's own
+    /// validity, or an edit whose untouched end date
+    /// shifts with a moved start date.
+    pub can_submit: bool,
 }
 
 // ----------------------------------------------------------------
@@ -5942,7 +5999,16 @@ pub fn render_event<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Create event", MediaAction::CloseEvent, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t(
+                if props.editing { "event.edit_title" } else { "event.create_title" },
+                props.locale,
+            ),
+            MediaAction::CloseEvent,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .id("media-event-scroll")
@@ -5959,9 +6025,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-name",
-                            "Name",
+                            i18n::t("event.name", props.locale),
                             &draft.name,
-                            "Event name",
+                            i18n::t("event.name", props.locale),
                             FieldId::EventName,
                             props.focused,
                             cx,
@@ -5970,9 +6036,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-description",
-                            "Description",
+                            i18n::t("event.description", props.locale),
                             &draft.description,
-                            "Add a description",
+                            i18n::t("event.description", props.locale),
                             FieldId::EventDescription,
                             props.focused,
                             cx,
@@ -5985,7 +6051,7 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-start-date",
-                                    "Start date",
+                                    i18n::t("event.pick_date", props.locale),
                                     &draft.start_date,
                                     "YYYY-MM-DD",
                                     FieldId::EventStartDate,
@@ -5996,9 +6062,9 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-start-time",
-                                    "Start time",
+                                    i18n::t("event.start_hint", props.locale),
                                     &draft.start_time,
-                                    "Start HH:MM",
+                                    i18n::t("event.start_hint", props.locale),
                                     FieldId::EventStartTime,
                                     props.focused,
                                     cx,
@@ -6012,7 +6078,7 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-end-date",
-                                    "End date",
+                                    i18n::t("event.pick_end_date", props.locale),
                                     &draft.end_date,
                                     "YYYY-MM-DD",
                                     FieldId::EventEndDate,
@@ -6023,9 +6089,9 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-end-time",
-                                    "End time",
+                                    i18n::t("event.end_hint", props.locale),
                                     &draft.end_time,
-                                    "End HH:MM (optional)",
+                                    i18n::t("event.end_hint", props.locale),
                                     FieldId::EventEndTime,
                                     props.focused,
                                     cx,
@@ -6035,9 +6101,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-location",
-                            "Location",
+                            i18n::t("event.location", props.locale),
                             &draft.location,
-                            "Add a location",
+                            i18n::t("event.location", props.locale),
                             FieldId::EventLocation,
                             props.focused,
                             cx,
@@ -6046,9 +6112,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-link",
-                            "Link",
+                            i18n::t("event.link", props.locale),
                             &draft.link,
-                            "Add a link",
+                            i18n::t("event.link", props.locale),
                             FieldId::EventLink,
                             props.focused,
                             cx,
@@ -6057,7 +6123,7 @@ pub fn render_event<T: 'static>(
                         .child(toggle_row(
                             theme,
                             "media-event-extra-guests",
-                            "Allow extra guests",
+                            i18n::t("event.extra_guests", props.locale),
                             draft.allow_extra_guests,
                             MediaAction::EventToggleExtraGuests,
                             cx,
@@ -6074,17 +6140,27 @@ pub fn render_event<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(error_line(
                     theme,
-                    if draft.can_create() { None } else { draft.validation_error() },
+                    if props.can_submit {
+                        None
+                    } else {
+                        draft.validation_error().map(|key| i18n::t(key, props.locale))
+                    },
                 ))
-                .child(div().flex().justify_end().child(pill_button(
-                    theme,
-                    "media-event-create",
-                    "Create event".to_string(),
-                    draft.can_create(),
-                    MediaAction::CreateEvent,
-                    cx,
-                    on_action,
-                ))),
+                .child(
+                    div().flex().justify_end().child(pill_button(
+                        theme,
+                        "media-event-create",
+                        i18n::t(
+                            if props.editing { "event.save" } else { "event.create" },
+                            props.locale,
+                        )
+                        .to_string(),
+                        props.can_submit,
+                        MediaAction::CreateEvent,
+                        cx,
+                        on_action,
+                    )),
+                ),
         )
 }
 
@@ -6508,7 +6584,7 @@ mod tests {
     #[test]
     fn event_draft_validation_and_date_math() {
         let mut event = EventDraft::default();
-        assert_eq!(event.validation_error(), Some("An event needs a name."));
+        assert_eq!(event.validation_error(), Some("event.error_name"));
         event.name = "Demo".to_string();
         assert!(event.validation_error().is_some(), "start required");
         event.start_date = "2026-12-31".to_string();
@@ -6524,6 +6600,78 @@ mod tests {
         );
         assert_eq!(event_minutes("2026-13-01", "09:00"), None);
         assert_eq!(event_minutes("2026-12-10", "24:00"), None);
+        assert_eq!(event_minutes("2026-02-31", "09:00"), None);
+    }
+
+    #[test]
+    fn date_only_edit_shifts_the_untouched_end_date() {
+        let mut draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-12".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-12-10".to_string(),
+            end_time: "21:00".to_string(),
+            ..EventDraft::default()
+        };
+        // The raw draft reads end before start; the edit
+        // submit shifts the untouched end by the same
+        // two days the start moved.
+        assert!(!draft.can_create());
+        let shifted = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(shifted.end_date, "2026-12-12");
+        assert!(shifted.can_create());
+        // A touched end date stands as typed.
+        draft.end_date = "2026-12-11".to_string();
+        let touched = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(touched.end_date, "2026-12-11");
+        // No end time, no shift.
+        draft.end_date = "2026-12-10".to_string();
+        draft.end_time.clear();
+        let open = draft.for_edit_submit("2026-12-10", "2026-12-10");
+        assert_eq!(open.end_date, "2026-12-10");
+    }
+
+    #[test]
+    fn edit_seed_without_an_end_saves_as_it_stands() {
+        // The edit seed of an event without an end:
+        // end date carries the start date, end time
+        // empty. The egui rule reads that as no end,
+        // so Save stands enabled before any touch.
+        let draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-10".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-12-10".to_string(),
+            end_time: String::new(),
+            ..EventDraft::default()
+        };
+        assert_eq!(draft.validation_error(), None);
+        assert!(draft.can_create());
+    }
+
+    #[test]
+    fn malformed_end_reads_as_format_not_order() {
+        // The egui split: an end that does not parse
+        // is the format refusal, only an end at or
+        // before the start is the order one.
+        let mut draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-10".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-13-40".to_string(),
+            end_time: "21:00".to_string(),
+            ..EventDraft::default()
+        };
+        assert_eq!(draft.validation_error(), Some("event.error_start"));
+        draft.end_date = "2026-12-10".to_string();
+        draft.end_time = "not-a-time".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_start"));
+        draft.end_time = "19:00".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_end"));
+        draft.end_time = "18:00".to_string();
+        assert_eq!(draft.validation_error(), Some("event.error_end"));
+        draft.end_time = "21:00".to_string();
+        assert_eq!(draft.validation_error(), None);
     }
 
     #[test]

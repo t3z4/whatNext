@@ -107,11 +107,18 @@
 //!   the last confirmed state before the seed lands.
 //!   Typing, own presence and the presence subscription
 //!   send only on an actual change, the egui discipline.
-//! * Fields the port model cannot carry are dropped at this
+//! * Poll and event messages carry their whole standing
+//!   on the port message: options, tallies, my ballot and
+//!   the named voters; the event fields, tallies, my
+//!   answer and my guests. Votes, answers and edits
+//!   dispatch first, apply optimistically, and roll back
+//!   whole on their typed failure events, the egui
+//!   settlement; creation secrets register once so later
+//!   encrypted votes and answers decrypt. Fields the
+//!   port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references
-//!   other than a photo's, poll and event payloads beyond a text label,
-//!   and every settings field that is local app preference
-//!   rather than account state.
+//!   other than a photo's, and every settings field that
+//!   is local app preference rather than account state.
 //!
 //! Reads are `&self` snapshots, so they cannot drain the event
 //! channel. The shell calls [`LiveBackend::poll`] (or
@@ -245,10 +252,10 @@ use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
-    DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
-    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
-    ParticipantOp, PhotoRef, PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind,
-    VideoRef, VoiceRef,
+    DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
+    LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus,
+    MediaKind, ParticipantOp, PhotoRef, PinDuration as WirePinDuration, PosterRef, QuotedRef,
+    ReceiptKind, VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -266,10 +273,10 @@ use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
     CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
     ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
-    CommunityMember, CommunityOtherGroup, DemoModel, Label, MediaAutoDownload, Message, MessageId,
-    MessageKind, MessageStatus, PhotoBytes, PinDuration, Privacy, Sender, Settings, StatusAudience,
-    StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource,
-    StatusViewer, MAX_PINNED_CHATS,
+    CommunityMember, CommunityOtherGroup, DemoModel, EventMessage, EventRsvp, Label,
+    MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, PinDuration,
+    PollMessage, Privacy, Sender, Settings, StatusAudience, StatusAudienceMode, StatusId,
+    StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -726,6 +733,14 @@ struct MessageMeta {
     /// is the snapshot, this map only knows actors this
     /// session watched react.
     reaction_actors: BTreeMap<String, String>,
+    /// Other voters' latest poll ballots, voter JID to
+    /// picks, the aggregation table `PollVote` diffs
+    /// against; seeded from the upsert's archived
+    /// ballots, my own ballot never stands here.
+    poll_ballots: Vec<(String, Vec<usize>)>,
+    /// Other responders' latest event answers, the
+    /// poll ballots' counterpart.
+    event_ballots: Vec<(String, WireRsvp)>,
 }
 
 struct StatusEntry {
@@ -1316,6 +1331,25 @@ pub struct LiveBackend {
     /// a `MessageEdited` confirms and clears the entry,
     /// an `EditMessageFailed` restores it verbatim.
     pending_edits: PendingMap<PendingWrite<(String, bool)>>,
+    /// Pre-vote my-selection snapshots awaiting
+    /// settlement: a `PollVote` echo from me confirms,
+    /// a `PollVoteFailed` re-applies the confirmed
+    /// selection as my ballot whole.
+    pending_poll_votes: PendingMap<PendingWrite<Vec<usize>>>,
+    /// Pre-answer (my response, guest count) snapshots:
+    /// an `EventResponse` echo confirms, an
+    /// `EventRespondFailed` restores both whole.
+    pending_event_rsvps: PendingMap<PendingWrite<(Option<EventRsvp>, i32)>>,
+    /// Pre-edit event field snapshots in submit order:
+    /// an `EventEdited` echo settles the oldest, an
+    /// `EventEditFailed` restores it (spliced into the
+    /// next queued edit while one stands, the egui
+    /// queue rule).
+    pending_event_edits: PendingMap<PendingWrite<EventMessage>>,
+    /// Poll and event creation secrets already handed
+    /// back to the backend this session, so a re-upsert
+    /// never re-registers what the session holds.
+    registered_secrets: HashSet<(String, String)>,
     /// Pre-leave archived flags awaiting settlement: a
     /// `LeaveGroupFailed` restores the row, the egui
     /// `pending_leave` rule.
@@ -1601,6 +1635,10 @@ impl LiveBackend {
             pending_revokes: BTreeMap::new(),
             pending_delete_for_me: BTreeMap::new(),
             pending_edits: BTreeMap::new(),
+            pending_poll_votes: BTreeMap::new(),
+            pending_event_rsvps: BTreeMap::new(),
+            pending_event_edits: BTreeMap::new(),
+            registered_secrets: HashSet::new(),
             pending_leave: BTreeMap::new(),
             pending_status_reactions: BTreeMap::new(),
             pending_channel_follows: BTreeMap::new(),
@@ -2145,6 +2183,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
+                self.release_rich_session_state();
                 self.call_au_resync.clear();
                 self.connected = false;
                 self.own_presence_sent = None;
@@ -2158,6 +2197,13 @@ impl LiveBackend {
                 self.pending.push(PortEvent::LoggedOut);
             }
             WireEvent::ConnectionLost { reason } => {
+                // Not the end of the session: the backend
+                // reconnects on the same link and a write
+                // dispatched before the drop still answers
+                // with its failure event, so the pending
+                // rich snapshots and the secret ledger stand
+                // for that settlement, the egui rule.
+                // Only logout and crash release them.
                 self.connected = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
@@ -2170,6 +2216,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::Crashed { summary, restarted } => {
+                self.release_rich_session_state();
                 self.connected = false;
                 // The link died with the crash: forget
                 // the presence, watch and typing markers
@@ -3363,10 +3410,16 @@ impl LiveBackend {
             WireEvent::ChannelPollVoteFailed { jid, server_id, message } => {
                 if let Some(previous) = self.pending_channel_votes.remove(&(jid.clone(), server_id))
                 {
-                    for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
+                    let mut restored = Vec::new();
+                    for ((chat_jid, message_id), meta) in self.message_meta.iter_mut() {
                         if chat_jid == &jid && meta.server_id == Some(server_id) {
                             meta.poll = Some(previous.clone());
+                            restored.push((chat_jid.clone(), message_id.clone()));
                         }
+                    }
+                    for key in restored {
+                        self.sync_message_poll(&key);
+                        self.push_message_changed(&key.0, &key.1);
                     }
                     if let Some(snapshot) = self.channel_snapshot(&jid) {
                         self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -4759,6 +4812,188 @@ impl LiveBackend {
                 self.verified_names.insert(jid, name);
                 self.pending.push(PortEvent::BusinessChanged);
             }
+            WireEvent::PollVote { chat_jid, message_id, voter_jid, from_me, selected } => {
+                if from_me {
+                    // My own vote reported back settles
+                    // the oldest queued write it confirms.
+                    let key = (chat_jid.clone(), message_id.clone());
+                    let settles = self
+                        .pending_poll_votes
+                        .get(&key)
+                        .and_then(|queue| queue.front())
+                        .is_some_and(|(_, optimistic)| *optimistic == selected);
+                    if settles {
+                        pop_pending(&mut self.pending_poll_votes, &key);
+                    }
+                }
+                self.apply_poll_vote(&chat_jid, &message_id, &voter_jid, from_me, &selected);
+            }
+            WireEvent::PollVoteFailed { chat_jid, message_id, message } => {
+                // The vote never reached the server:
+                // re-apply the selection it replaced as
+                // my ballot, which recomputes the tally
+                // back, while other voters' ballots that
+                // landed meanwhile stand. A superseded
+                // standing hands its confirmed selection
+                // to the next queued write instead.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((confirmed, optimistic)) =
+                    pop_pending(&mut self.pending_poll_votes, &key)
+                {
+                    let standing = self
+                        .messages
+                        .get(&key)
+                        .and_then(|cached| cached.poll.as_ref().map(|poll| poll.my_votes.clone()));
+                    if standing.as_ref() == Some(&optimistic) {
+                        self.apply_poll_vote(&chat_jid, &message_id, "", true, &confirmed);
+                    } else if let Some(next) =
+                        self.pending_poll_votes.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::EventResponse {
+                chat_jid,
+                message_id,
+                responder_jid,
+                from_me,
+                response,
+                extra_guest_count,
+            } => {
+                if from_me {
+                    let key = (chat_jid.clone(), message_id.clone());
+                    let settles = self
+                        .pending_event_rsvps
+                        .get(&key)
+                        .and_then(|queue| queue.front())
+                        .is_some_and(|(_, optimistic)| {
+                            optimistic.0 == Some(rsvp_from_wire(response))
+                        });
+                    if settles {
+                        pop_pending(&mut self.pending_event_rsvps, &key);
+                    }
+                }
+                self.apply_event_response(
+                    &chat_jid,
+                    &message_id,
+                    &responder_jid,
+                    from_me,
+                    response,
+                    extra_guest_count,
+                );
+            }
+            WireEvent::EventRespondFailed { chat_jid, message_id, message } => {
+                // The answer never reached the server:
+                // my previous answer and guest count stand
+                // again whole (or clear, when there was
+                // none), tallies recomputed from the
+                // ballots other responders landed meanwhile.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((confirmed, optimistic)) =
+                    pop_pending(&mut self.pending_event_rsvps, &key)
+                {
+                    let standing = self.messages.get(&key).and_then(|cached| {
+                        cached.event.as_ref().map(|event| (event.my_rsvp, event.my_guests))
+                    });
+                    if standing == Some(optimistic) {
+                        match confirmed.0 {
+                            Some(previous) => {
+                                self.apply_event_response(
+                                    &chat_jid,
+                                    &message_id,
+                                    "",
+                                    true,
+                                    rsvp_to_wire(previous),
+                                    Some(confirmed.1),
+                                );
+                            }
+                            None => self.apply_event_retraction(&chat_jid, &message_id),
+                        }
+                    } else if let Some(next) =
+                        self.pending_event_rsvps.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::EventEdited {
+                chat_jid,
+                message_id,
+                name,
+                description,
+                start_time,
+                end_time,
+                location,
+                join_link,
+                scheduled_call,
+                extra_guests,
+                canceled,
+            } => {
+                // An edit echo settles the oldest queued
+                // edit it confirms; a peer's edit simply
+                // applies. Either way the payload is the
+                // event's new state, tallies kept.
+                let key = (chat_jid.clone(), message_id.clone());
+                pop_pending(&mut self.pending_event_edits, &key);
+                self.apply_event_fields(
+                    &chat_jid,
+                    &message_id,
+                    event_standing(
+                        name,
+                        description,
+                        start_time,
+                        end_time,
+                        location,
+                        join_link,
+                        scheduled_call,
+                        extra_guests,
+                        canceled,
+                        None,
+                        0,
+                        0,
+                        0,
+                    ),
+                );
+            }
+            WireEvent::EventEditFailed { chat_jid, message_id, message } => {
+                // The failure answers the oldest edit in
+                // flight. While a newer edit is still
+                // queued, its snapshot re-bases onto this
+                // edit's confirmed fields and nothing
+                // re-applies yet; only the last entry's
+                // failure restores its snapshot whole.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((confirmed, optimistic)) =
+                    pop_pending(&mut self.pending_event_edits, &key)
+                {
+                    let standing = self.messages.get(&key).and_then(|cached| cached.event.clone());
+                    let superseded =
+                        self.pending_event_edits.get(&key).is_some_and(|queue| !queue.is_empty());
+                    if superseded {
+                        if let Some(next) = self
+                            .pending_event_edits
+                            .get_mut(&key)
+                            .and_then(|queue| queue.front_mut())
+                        {
+                            next.0 = confirmed;
+                        }
+                    } else if standing.as_ref().is_some_and(|event| {
+                        event.name == optimistic.name
+                            && event.start_time == optimistic.start_time
+                            && event.end_time == optimistic.end_time
+                            && event.canceled == optimistic.canceled
+                    }) {
+                        self.apply_event_fields(&chat_jid, &message_id, confirmed);
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
             // Everything else (pairing, other media fetches, group and
             // administration, history
             // paging) belongs to surfaces the port does not model
@@ -5266,6 +5501,133 @@ impl LiveBackend {
         };
         let photo_fetch = settled_fetch(previous_fetch);
         let poster_fetch = settled_fetch(previous_poster_fetch);
+        // The poll and event standings this upsert
+        // carries, with the ballot tables they aggregate
+        // from. An archive-loaded upsert states the
+        // aggregated tally and its ballots whole; a
+        // creation payload states neither, so a
+        // re-upsert of a poll or event this session
+        // already watched collect votes or answers keeps
+        // the standing tally instead of resetting it,
+        // the voice-played preservation rule.
+        let previous_poll = self.messages.get(&key).and_then(|m| m.poll.clone());
+        let previous_event = self.messages.get(&key).and_then(|m| m.event.clone());
+        let (poll_standing, poll_ballots) = match &live.kind {
+            LiveMessageKind::Poll { question, options, multiple, my_votes, correct } => {
+                // My own ballot lives in my_votes alone:
+                // an archive table that also carries my
+                // address must not list me twice or count
+                // me beside myself, the egui voter split.
+                let ballots: Vec<(String, Vec<usize>)> = if live.poll_ballots.is_empty() {
+                    self.message_meta
+                        .get(&key)
+                        .map_or_else(Vec::new, |meta| meta.poll_ballots.clone())
+                } else {
+                    live.poll_ballots.clone()
+                }
+                .into_iter()
+                .filter(|(voter, _)| !self.is_own_address(voter))
+                .collect();
+                let mut standing = PollMessage {
+                    question: question.clone(),
+                    options: options.clone(),
+                    multiple: *multiple,
+                    my_votes: my_votes.clone(),
+                    correct: *correct,
+                    voters: Vec::new(),
+                };
+                if let Some(previous) = &previous_poll {
+                    // Preservation is whole or not at
+                    // all: only a bare re-upsert (no
+                    // tally, no ballots) keeps the
+                    // standing tally and my ballot. An
+                    // upsert that states a tally without
+                    // me states my retraction too, and
+                    // reviving my ballot beside it would
+                    // double count me at the next
+                    // recompute.
+                    let bare = standing.total_votes() == 0 && live.poll_ballots.is_empty();
+                    if bare && previous.total_votes() > 0 {
+                        standing.options = previous.options.clone();
+                    }
+                    if bare && standing.my_votes.is_empty() {
+                        standing.my_votes = previous.my_votes.clone();
+                    }
+                }
+                standing.voters = ballots
+                    .iter()
+                    .map(|(voter, picks)| (self.voter_label(voter), picks.clone()))
+                    .collect();
+                (Some(standing), ballots)
+            }
+            _ => (None, Vec::new()),
+        };
+        let (event_standing_value, event_ballots) = match &live.kind {
+            LiveMessageKind::Event {
+                name,
+                description,
+                start_time,
+                end_time,
+                location,
+                join_link,
+                scheduled_call,
+                extra_guests,
+                canceled,
+                my_rsvp,
+                going,
+                maybe,
+                not_going,
+            } => {
+                let ballots: Vec<(String, WireRsvp)> = if live.event_ballots.is_empty() {
+                    self.message_meta
+                        .get(&key)
+                        .map_or_else(Vec::new, |meta| meta.event_ballots.clone())
+                } else {
+                    live.event_ballots.clone()
+                }
+                .into_iter()
+                .filter(|(responder, _)| !self.is_own_address(responder))
+                .collect();
+                let mut standing = event_standing(
+                    name.clone(),
+                    description.clone(),
+                    *start_time,
+                    *end_time,
+                    location.clone(),
+                    join_link.clone(),
+                    *scheduled_call,
+                    *extra_guests,
+                    *canceled,
+                    my_rsvp.map(rsvp_from_wire),
+                    *going,
+                    *maybe,
+                    *not_going,
+                );
+                if let Some(previous) = &previous_event {
+                    // The poll rule whole: only a bare
+                    // re-upsert (no tally, no ballots)
+                    // keeps the standing tally and my
+                    // answer; a stated tally without me
+                    // is my retraction stated, and the
+                    // two never mix into a hybrid.
+                    let bare = standing.going + standing.maybe + standing.not_going == 0
+                        && live.event_ballots.is_empty();
+                    if bare && previous.going + previous.maybe + previous.not_going > 0 {
+                        standing.going = previous.going;
+                        standing.maybe = previous.maybe;
+                        standing.not_going = previous.not_going;
+                    }
+                    if bare && standing.my_rsvp.is_none() {
+                        standing.my_rsvp = previous.my_rsvp;
+                    }
+                    // The guest count is this client's own
+                    // stepper state; no upsert states it.
+                    standing.my_guests = previous.my_guests;
+                }
+                (Some(standing), ballots)
+            }
+            _ => (None, Vec::new()),
+        };
         let message = Message {
             id,
             chat_id,
@@ -5316,6 +5678,8 @@ impl LiveBackend {
             gif_playback: live.gif_playback,
             video_source,
             video_fetch,
+            poll: poll_standing,
+            event: event_standing_value,
         };
         let reaction_actors = self
             .message_meta
@@ -5350,31 +5714,35 @@ impl LiveBackend {
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
                 poster_fetch,
                 server_id: live.server_id,
-                poll: match &live.kind {
-                    LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
-                        Some(ChannelPoll {
-                            question: question.clone(),
-                            options: options
-                                .iter()
-                                .enumerate()
-                                .map(|(index, (label, votes))| ChannelPollOption {
-                                    label: label.clone(),
-                                    votes: *votes,
-                                    selected: my_votes.contains(&index),
-                                })
-                                .collect(),
-                            multiple: *multiple,
+                // The channel poll meta derives from the
+                // message standing itself, preservation
+                // included, so the channel surface and
+                // the conversation card can never state
+                // different tallies for one poll.
+                poll: message.poll.as_ref().map(|standing| ChannelPoll {
+                    question: standing.question.clone(),
+                    options: standing
+                        .options
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (label, votes))| ChannelPollOption {
+                            label: label.clone(),
+                            votes: *votes,
+                            selected: standing.my_votes.contains(&index),
                         })
-                    }
-                    _ => None,
-                },
+                        .collect(),
+                    multiple: standing.multiple,
+                }),
                 reactions: live.reactions.clone(),
                 my_reaction: live.my_reaction.clone(),
                 views: live.views_count,
                 reaction_actors,
+                poll_ballots,
+                event_ballots,
             },
         );
-        self.messages.insert(key, message.clone());
+        self.messages.insert(key.clone(), message.clone());
+        self.register_rich_secret(&live);
         if is_new && !live.from_me {
             // The notification history gate, decided here
             // where the wire stamp and the connect stamp
@@ -5392,6 +5760,309 @@ impl LiveBackend {
                 entry.chat.last_activity = activity;
             }
         }
+    }
+
+    /// The display label for one voter or responder
+    /// address: a saved contact or roster name wins,
+    /// else the formatted number or masked identifier,
+    /// never a raw JID, the egui voter resolution.
+    fn voter_label(&self, jid: &str) -> String {
+        let roster = self.saved_contacts.get(jid).map(String::as_str).or_else(|| {
+            self.chats.get(jid).map(|entry| entry.chat.name.as_str()).filter(|name| *name != jid)
+        });
+        person_label(roster, "", jid)
+    }
+
+    /// Releases the poll and event state the ended
+    /// session owned, the egui `release_in_flight_state`
+    /// rule: the pending vote, answer, edit and channel
+    /// vote snapshots are settled only by that session's
+    /// outcome events, so a survivor would be spent by
+    /// the next session's first failure and roll back to
+    /// a standing it never made; the registered-secret
+    /// ledger goes too, so a restarted backend is handed
+    /// the archive secrets again on the next upsert, the
+    /// egui per-session registration.
+    fn release_rich_session_state(&mut self) {
+        self.pending_poll_votes.clear();
+        self.pending_event_rsvps.clear();
+        self.pending_event_edits.clear();
+        self.pending_channel_votes.clear();
+        self.registered_secrets.clear();
+    }
+
+    /// Hands one poll or event creation secret the
+    /// upsert carried back to the backend, once per
+    /// message this session, so a poll or event from
+    /// an earlier session stays votable and its
+    /// incoming votes stay decryptable, the egui
+    /// archive registration. Registering is silent;
+    /// a dead worker simply never hears it and the
+    /// vote itself answers with its failure event.
+    fn register_rich_secret(&mut self, live: &LiveMessage) {
+        let key = (live.chat_jid.clone(), live.id.clone());
+        if self.registered_secrets.contains(&key) {
+            return;
+        }
+        let command = match &live.kind {
+            LiveMessageKind::Poll { options, .. } => {
+                let (Some(secret), Some(creator)) = (&live.poll_secret, &live.poll_creator) else {
+                    return;
+                };
+                WireCommand::RegisterPollSecret {
+                    chat_jid: live.chat_jid.clone(),
+                    message_id: live.id.clone(),
+                    creator_jid: creator.clone(),
+                    secret: secret.clone(),
+                    options: options.iter().map(|(label, _)| label.clone()).collect(),
+                }
+            }
+            LiveMessageKind::Event { .. } => {
+                let (Some(secret), Some(creator)) = (&live.event_secret, &live.event_creator)
+                else {
+                    return;
+                };
+                WireCommand::RegisterEventSecret {
+                    chat_jid: live.chat_jid.clone(),
+                    message_id: live.id.clone(),
+                    creator_jid: creator.clone(),
+                    secret: secret.clone(),
+                }
+            }
+            _ => return,
+        };
+        if self.send(command).is_ok() {
+            self.registered_secrets.insert(key);
+        }
+    }
+
+    /// Announces one poll or event standing change to
+    /// the shell, which repaints from the snapshot.
+    fn push_message_changed(&mut self, chat_jid: &str, message_id: &str) {
+        let chat_id = self.ids().chat(chat_jid);
+        let port_id = self.ids().message(chat_jid, message_id);
+        self.pending.push(PortEvent::MessageChanged { chat_id, message_id: port_id });
+    }
+
+    /// Rebuilds one message's poll standing from its
+    /// channel poll meta, so a channel vote cast from
+    /// either surface paints the same card. Quiz and
+    /// voter rows the channel contract does not carry
+    /// keep their standing values.
+    fn sync_message_poll(&mut self, key: &(String, String)) {
+        let Some(channel_poll) = self.message_meta.get(key).and_then(|meta| meta.poll.clone())
+        else {
+            return;
+        };
+        if let Some(message) = self.messages.get_mut(key) {
+            let correct = message.poll.as_ref().and_then(|poll| poll.correct);
+            let voters = message.poll.as_ref().map_or_else(Vec::new, |poll| poll.voters.clone());
+            message.poll = Some(PollMessage {
+                question: channel_poll.question.clone(),
+                options: channel_poll
+                    .options
+                    .iter()
+                    .map(|option| (option.label.clone(), option.votes))
+                    .collect(),
+                multiple: channel_poll.multiple,
+                my_votes: channel_poll
+                    .options
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, option)| option.selected)
+                    .map(|(index, _)| index)
+                    .collect(),
+                correct,
+                voters,
+            });
+        }
+    }
+
+    /// Applies one decrypted poll vote: the voter's
+    /// whole current selection replaces their previous
+    /// ballot through the shared core aggregation, so
+    /// counts move by the difference only and
+    /// re-applying the same ballot is a no-op. A poll
+    /// this session does not hold is left alone; its
+    /// archive copy is the history lane's to settle.
+    fn apply_poll_vote(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        voter: &str,
+        from_me: bool,
+        selected: &[usize],
+    ) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        // My ballot stands in my_votes alone, so an own
+        // address seeded before my identity was known
+        // never counts beside myself here either.
+        let raw_ballots: Vec<(String, Vec<usize>)> =
+            self.message_meta.get(&key).map_or_else(Vec::new, |meta| meta.poll_ballots.clone());
+        let ballots: Vec<(String, Vec<usize>)> =
+            raw_ballots.iter().filter(|(voter, _)| !self.is_own_address(voter)).cloned().collect();
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        let Some(poll) = &mut message.poll else {
+            return;
+        };
+        let tally = core::rich::apply_poll_ballot(
+            &poll.options,
+            &poll.my_votes,
+            &ballots,
+            voter,
+            from_me,
+            selected,
+        );
+        if tally.options == poll.options
+            && tally.my_votes == poll.my_votes
+            && tally.ballots == raw_ballots
+        {
+            return;
+        }
+        poll.options = tally.options;
+        poll.my_votes = tally.my_votes;
+        let voters: Vec<(String, Vec<usize>)> = tally
+            .ballots
+            .iter()
+            .map(|(voter, picks)| (self.voter_label(voter), picks.clone()))
+            .collect();
+        if let Some(message) = self.messages.get_mut(&key) {
+            if let Some(poll) = &mut message.poll {
+                poll.voters = voters;
+            }
+        }
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.poll_ballots = tally.ballots;
+        }
+        self.push_message_changed(chat_jid, message_id);
+    }
+
+    /// Applies one decrypted event response, the poll
+    /// vote's counterpart: the responder's whole
+    /// current answer replaces their previous one and
+    /// the tallies recompute from the ballots plus my
+    /// own. My guest count moves only on my own answer
+    /// stating one.
+    fn apply_event_response(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        responder: &str,
+        from_me: bool,
+        response: WireRsvp,
+        guests: Option<i32>,
+    ) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let ballots: Vec<(String, core::model::EventRsvp)> =
+            self.message_meta.get(&key).map_or_else(Vec::new, |meta| {
+                meta.event_ballots
+                    .iter()
+                    .filter(|(responder, _)| !self.is_own_address(responder))
+                    .map(|(responder, answer)| {
+                        (responder.clone(), rsvp_to_core(rsvp_from_wire(*answer)))
+                    })
+                    .collect()
+            });
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        let Some(event) = &mut message.event else {
+            return;
+        };
+        let tally = core::rich::apply_event_response(
+            event.my_rsvp.map(rsvp_to_core),
+            &ballots,
+            responder,
+            from_me,
+            rsvp_to_core(rsvp_from_wire(response)),
+        );
+        let changed = tally.going != event.going
+            || tally.maybe != event.maybe
+            || tally.not_going != event.not_going
+            || tally.my_rsvp.map(rsvp_from_core) != event.my_rsvp
+            || (from_me && guests.is_some_and(|guests| guests.max(0) != event.my_guests));
+        event.going = tally.going;
+        event.maybe = tally.maybe;
+        event.not_going = tally.not_going;
+        event.my_rsvp = tally.my_rsvp.map(rsvp_from_core);
+        if from_me {
+            if let Some(guests) = guests {
+                event.my_guests = guests.max(0);
+            }
+        }
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.event_ballots = tally
+                .ballots
+                .iter()
+                .map(|(responder, answer)| {
+                    (responder.clone(), rsvp_to_wire(rsvp_from_core(*answer)))
+                })
+                .collect();
+        }
+        if changed {
+            self.push_message_changed(chat_jid, message_id);
+        }
+    }
+
+    /// Retracts my own event answer whole, the
+    /// rollback when a first response never landed:
+    /// my answer and guest count clear and the tallies
+    /// recompute from the remaining ballots.
+    fn apply_event_retraction(&mut self, chat_jid: &str, message_id: &str) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let ballots: Vec<(String, core::model::EventRsvp)> =
+            self.message_meta.get(&key).map_or_else(Vec::new, |meta| {
+                meta.event_ballots
+                    .iter()
+                    .filter(|(responder, _)| !self.is_own_address(responder))
+                    .map(|(responder, answer)| {
+                        (responder.clone(), rsvp_to_core(rsvp_from_wire(*answer)))
+                    })
+                    .collect()
+            });
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        let Some(event) = &mut message.event else {
+            return;
+        };
+        let tally = core::rich::retract_event_response(&ballots);
+        event.going = tally.going;
+        event.maybe = tally.maybe;
+        event.not_going = tally.not_going;
+        event.my_rsvp = None;
+        event.my_guests = 0;
+        self.push_message_changed(chat_jid, message_id);
+    }
+
+    /// Applies one event edit whole (mine confirmed, a
+    /// peer's, or a rollback snapshot), keeping my
+    /// answer, guest count and the tallies the ballots
+    /// already earned, the egui keep rule.
+    fn apply_event_fields(&mut self, chat_jid: &str, message_id: &str, fields: EventMessage) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        if message.event.is_none() {
+            return;
+        }
+        let previous = message.event.clone().unwrap_or_default();
+        let mut next = fields;
+        next.my_rsvp = previous.my_rsvp;
+        next.my_guests = previous.my_guests;
+        next.going = previous.going;
+        next.maybe = previous.maybe;
+        next.not_going = previous.not_going;
+        if next == previous {
+            return;
+        }
+        message.body = next.name.clone();
+        message.event = Some(next);
+        self.push_message_changed(chat_jid, message_id);
+        self.push_chat_upsert(chat_jid);
     }
 
     /// A receipt addressed to the status broadcast: the
@@ -6468,12 +7139,92 @@ fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageSta
     }
 }
 
+/// The wire RSVP in port terms.
+fn rsvp_from_wire(response: WireRsvp) -> EventRsvp {
+    match response {
+        WireRsvp::Going => EventRsvp::Going,
+        WireRsvp::Maybe => EventRsvp::Maybe,
+        WireRsvp::NotGoing => EventRsvp::NotGoing,
+    }
+}
+
+/// The port RSVP in wire terms.
+fn rsvp_to_wire(response: EventRsvp) -> WireRsvp {
+    match response {
+        EventRsvp::Going => WireRsvp::Going,
+        EventRsvp::Maybe => WireRsvp::Maybe,
+        EventRsvp::NotGoing => WireRsvp::NotGoing,
+    }
+}
+
+/// The core RSVP in port terms, for the shared
+/// `core::rich` aggregation.
+fn rsvp_from_core(response: core::model::EventRsvp) -> EventRsvp {
+    match response {
+        core::model::EventRsvp::Going => EventRsvp::Going,
+        core::model::EventRsvp::Maybe => EventRsvp::Maybe,
+        core::model::EventRsvp::NotGoing => EventRsvp::NotGoing,
+    }
+}
+
+/// The port RSVP in core terms.
+fn rsvp_to_core(response: EventRsvp) -> core::model::EventRsvp {
+    match response {
+        EventRsvp::Going => core::model::EventRsvp::Going,
+        EventRsvp::Maybe => core::model::EventRsvp::Maybe,
+        EventRsvp::NotGoing => core::model::EventRsvp::NotGoing,
+    }
+}
+
+/// An event standing from wire fields whole, the
+/// `LiveMessageKind::Event` and `EventEdited` shapes
+/// in one place. Tallies, my answer and guest count
+/// start at the wire's stated values; the caller
+/// keeps the standing ones over an edit.
+#[allow(clippy::too_many_arguments)]
+fn event_standing(
+    name: String,
+    description: String,
+    start_time: i64,
+    end_time: i64,
+    location: String,
+    join_link: String,
+    scheduled_call: bool,
+    extra_guests: bool,
+    canceled: bool,
+    my_rsvp: Option<EventRsvp>,
+    going: u32,
+    maybe: u32,
+    not_going: u32,
+) -> EventMessage {
+    EventMessage {
+        name,
+        description,
+        start_time,
+        end_time,
+        start_wall_minutes: minutes(start_time),
+        end_wall_minutes: if end_time > 0 { minutes(end_time) } else { 0 },
+        location,
+        join_link,
+        scheduled_call,
+        extra_guests,
+        canceled,
+        my_rsvp,
+        my_guests: 0,
+        going,
+        maybe,
+        not_going,
+    }
+}
+
 /// The port kind and display body for a wire message. Rich kinds
-/// the model cannot carry (poll, event, buttons, list, contact,
+/// the model cannot carry yet (buttons, list, contact,
 /// carousel, order) read as text with the label the wire itself
-/// states: the poll question, the event name, the payload label.
-/// Media captions become the body, the way the archive search
-/// treats them as the visible text.
+/// states. A poll and an event carry their standing on the
+/// message, the body keeping the question and the name for
+/// previews, quotes and search. Media captions become the
+/// body, the way the archive search treats them as the
+/// visible text.
 fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
     match &live.kind {
         LiveMessageKind::Text => (MessageKind::Text, live.body.clone()),
@@ -6492,8 +7243,8 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
             (kind, body)
         }
         LiveMessageKind::Location { name, .. } => (MessageKind::Location, name.clone()),
-        LiveMessageKind::Poll { question, .. } => (MessageKind::Text, question.clone()),
-        LiveMessageKind::Event { name, .. } => (MessageKind::Text, name.clone()),
+        LiveMessageKind::Poll { question, .. } => (MessageKind::Poll, question.clone()),
+        LiveMessageKind::Event { name, .. } => (MessageKind::Event, name.clone()),
         LiveMessageKind::Contact { name, .. } => (MessageKind::Text, name.clone()),
         LiveMessageKind::Other(label) | LiveMessageKind::Unsupported(label) => {
             (MessageKind::Text, label.clone())
@@ -6842,6 +7593,8 @@ impl LiveBackend {
             gif_playback: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
+            poll: None,
+            event: None,
         };
         let key = (jid.to_owned(), wire_id);
         self.message_meta.insert(
@@ -6866,6 +7619,8 @@ impl LiveBackend {
                 my_reaction: None,
                 views: None,
                 reaction_actors: BTreeMap::new(),
+                poll_ballots: Vec::new(),
+                event_ballots: Vec::new(),
             },
         );
         self.messages.insert(key, message);
@@ -7421,6 +8176,8 @@ impl BackendPort for LiveBackend {
             gif_playback: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
+            poll: None,
+            event: None,
         };
         let key = (jid.clone(), wire_id);
         self.message_meta.insert(
@@ -7445,6 +8202,8 @@ impl BackendPort for LiveBackend {
                 my_reaction: None,
                 views: None,
                 reaction_actors: BTreeMap::new(),
+                poll_ballots: Vec::new(),
+                event_ballots: Vec::new(),
             },
         );
         self.messages.insert(key, message);
@@ -7666,6 +8425,226 @@ impl BackendPort for LiveBackend {
             scheduled_call: false,
             extra_guests: fields.extra_guests,
         })
+    }
+
+    fn vote_poll(&mut self, id: MessageId, option: usize) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        if chat_jid.ends_with("@newsletter") {
+            // Channel polls vote through the channel
+            // contract, keyed by server id, the egui
+            // rule, settled by the one pending queue
+            // the channels surface votes through.
+            let key = (chat_jid.clone(), message_id.clone());
+            let (server_id, poll) = {
+                let meta = self.message_meta.get(&key);
+                match meta.and_then(|meta| meta.server_id.zip(meta.poll.clone())) {
+                    Some(pair) => pair,
+                    None => {
+                        // Without the update's server id
+                        // the vote cannot be keyed: fetch
+                        // the newest page and ask for a
+                        // second tap once it lands, the
+                        // egui channel loading rule.
+                        self.fetch_channel_page(&chat_jid);
+                        return Err(BackendError::Invalid(
+                            "Loading this channel's updates. Try the vote again in a moment.",
+                        ));
+                    }
+                }
+            };
+            if option >= poll.options.len() {
+                return Err(BackendError::Invalid("That poll option is no longer available."));
+            }
+            let options: Vec<(String, u32)> =
+                poll.options.iter().map(|option| (option.label.clone(), option.votes)).collect();
+            let mine: Vec<usize> = poll
+                .options
+                .iter()
+                .enumerate()
+                .filter(|(_, option)| option.selected)
+                .map(|(index, _)| index)
+                .collect();
+            let (new_options, new_mine) =
+                core::rich::apply_vote(&options, &mine, poll.multiple, option);
+            let names: Vec<String> = new_mine
+                .iter()
+                .filter_map(|index| new_options.get(*index))
+                .map(|(name, _)| name.clone())
+                .collect();
+            self.send(WireCommand::VoteChannelPoll {
+                jid: chat_jid.clone(),
+                server_id,
+                options: names,
+            })?;
+            self.pending_channel_votes
+                .entry((chat_jid.clone(), server_id))
+                .or_insert_with(|| poll.clone());
+            if let Some(meta) = self.message_meta.get_mut(&key) {
+                meta.poll = Some(ChannelPoll {
+                    question: poll.question.clone(),
+                    options: new_options
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (label, votes))| ChannelPollOption {
+                            label,
+                            votes,
+                            selected: new_mine.contains(&index),
+                        })
+                        .collect(),
+                    multiple: poll.multiple,
+                });
+            }
+            self.sync_message_poll(&key);
+            if let Some(snapshot) = self.channel_snapshot(&chat_jid) {
+                self.pending.push(PortEvent::ChannelUpdated(snapshot));
+            }
+            self.push_message_changed(&chat_jid, &message_id);
+            return Ok(());
+        }
+        let key = (chat_jid.clone(), message_id.clone());
+        let Some(message) = self.messages.get(&key) else {
+            return Err(BackendError::UnknownMessage(id));
+        };
+        if message.deleted {
+            return Err(BackendError::Invalid("That poll cannot be voted on."));
+        }
+        let Some(poll) = &message.poll else {
+            return Err(BackendError::Invalid("That poll cannot be voted on."));
+        };
+        if option >= poll.options.len() {
+            return Err(BackendError::Invalid("That poll cannot be voted on."));
+        }
+        // The post-vote selection, computed before
+        // anything applies: dispatch goes first, and a
+        // command that never left applies nothing.
+        let previous = poll.my_votes.clone();
+        let (_, next) =
+            core::rich::apply_vote(&poll.options, &poll.my_votes, poll.multiple, option);
+        self.send(WireCommand::VotePoll {
+            chat_jid: chat_jid.clone(),
+            message_id: message_id.clone(),
+            options: next.clone(),
+        })?;
+        push_pending(&mut self.pending_poll_votes, key, (previous, next.clone()));
+        self.apply_poll_vote(&chat_jid, &message_id, "", true, &next);
+        Ok(())
+    }
+
+    fn respond_event(
+        &mut self,
+        id: MessageId,
+        response: EventRsvp,
+        guests: i32,
+    ) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        let key = (chat_jid.clone(), message_id.clone());
+        let Some(message) = self.messages.get(&key) else {
+            return Err(BackendError::UnknownMessage(id));
+        };
+        let Some(event) = &message.event else {
+            return Err(BackendError::Invalid("That event cannot be answered."));
+        };
+        if message.deleted || event.canceled {
+            return Err(BackendError::Invalid("That event cannot be answered."));
+        }
+        let guests = guests.max(0);
+        let previous = (event.my_rsvp, event.my_guests);
+        self.send(WireCommand::RespondEvent {
+            chat_jid: chat_jid.clone(),
+            message_id: message_id.clone(),
+            response: rsvp_to_wire(response),
+            extra_guest_count: Some(guests),
+        })?;
+        push_pending(&mut self.pending_event_rsvps, key, (previous, (Some(response), guests)));
+        self.apply_event_response(
+            &chat_jid,
+            &message_id,
+            "",
+            true,
+            rsvp_to_wire(response),
+            Some(guests),
+        );
+        Ok(())
+    }
+
+    fn edit_event(
+        &mut self,
+        id: MessageId,
+        fields: &EventDraftFields,
+        canceled: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        if fields.name.trim().is_empty() {
+            return Err(BackendError::Invalid("An event needs a name."));
+        }
+        if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        let ((chat_jid, message_id), _, from_me) = self.message_target(id)?;
+        let key = (chat_jid.clone(), message_id.clone());
+        let Some(message) = self.messages.get(&key) else {
+            return Err(BackendError::UnknownMessage(id));
+        };
+        let Some(previous) = message.event.clone() else {
+            return Err(BackendError::Invalid("That event cannot be edited."));
+        };
+        if message.deleted || !from_me {
+            return Err(BackendError::Invalid("That event cannot be edited."));
+        }
+        // An untouched wall reading keeps the event's
+        // exact instant, so a fold-hour start never
+        // moves to its twin on an edit that did not
+        // touch the time, the egui retention.
+        let start_time = if fields.start_wall_minutes == previous.start_wall_minutes
+            && previous.start_time > 0
+        {
+            previous.start_time
+        } else {
+            unix_from_wall_minutes(fields.start_wall_minutes)
+        };
+        let end_time = match fields.end_wall_minutes {
+            None => 0,
+            Some(end) if end == previous.end_wall_minutes && previous.end_time > 0 => {
+                previous.end_time
+            }
+            Some(end) => unix_from_wall_minutes(end),
+        };
+        if end_time > 0 && end_time <= start_time {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        let next = event_standing(
+            fields.name.trim().to_owned(),
+            fields.description.trim().to_owned(),
+            start_time,
+            end_time,
+            fields.location.trim().to_owned(),
+            fields.link.trim().to_owned(),
+            previous.scheduled_call,
+            fields.extra_guests,
+            canceled,
+            previous.my_rsvp,
+            previous.going,
+            previous.maybe,
+            previous.not_going,
+        );
+        self.send(WireCommand::EditEvent {
+            chat_jid: chat_jid.clone(),
+            message_id: message_id.clone(),
+            name: next.name.clone(),
+            description: next.description.clone(),
+            start_time: next.start_time,
+            end_time: next.end_time,
+            location: next.location.clone(),
+            join_link: next.join_link.clone(),
+            scheduled_call: next.scheduled_call,
+            extra_guests: next.extra_guests,
+            canceled: next.canceled,
+        })?;
+        push_pending(&mut self.pending_event_edits, key, (previous, next.clone()));
+        self.apply_event_fields(&chat_jid, &message_id, next);
+        Ok(())
     }
 
     fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
@@ -8237,6 +9216,8 @@ impl BackendPort for LiveBackend {
                             gif_playback: false,
                             video_source: None,
                             video_fetch: crate::model::StatusMediaFetch::Ready,
+                            poll: None,
+                            event: None,
                         },
                     }
                 })
@@ -9045,7 +10026,10 @@ impl BackendPort for LiveBackend {
                             MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
-                            MessageKind::Location => ChannelPostKind::Unsupported,
+                            MessageKind::Location | MessageKind::Event => {
+                                ChannelPostKind::Unsupported
+                            }
+                            MessageKind::Poll => ChannelPostKind::Poll,
                         }
                     },
                     body: message.body.clone(),
@@ -9131,9 +10115,10 @@ impl BackendPort for LiveBackend {
             match meta.and_then(|meta| meta.server_id.zip(meta.poll.clone())) {
                 Some(pair) => pair,
                 None => {
+                    self.fetch_channel_page(&jid);
                     return Err(BackendError::Invalid(
-                        "This poll is still loading. Try again in a moment.",
-                    ))
+                        "Loading this channel's updates. Try the vote again in a moment.",
+                    ));
                 }
             }
         };
@@ -9176,9 +10161,11 @@ impl BackendPort for LiveBackend {
                 multiple: poll.multiple,
             });
         }
+        self.sync_message_poll(&key);
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
+        self.push_message_changed(&key.0, &key.1);
         Ok(())
     }
 
@@ -16987,5 +17974,472 @@ mod tests {
         assert!(live.drain_events().is_empty(), "the byte cap drops the chain whole");
         live.apply_wire_event(au(true, 5));
         assert_eq!(live.drain_events().len(), 1, "resync after the byte cap");
+    }
+    fn poll_message(id: &str, from_me: bool) -> LiveMessage {
+        let mut message = LiveMessage::text(
+            id,
+            GROUP,
+            Some("Bimo".to_owned()),
+            "Ship it?",
+            1_700_000_300,
+            from_me,
+        );
+        message.kind = LiveMessageKind::Poll {
+            question: "Ship it?".to_owned(),
+            options: vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)],
+            multiple: false,
+            my_votes: Vec::new(),
+            correct: None,
+        };
+        message.poll_secret = Some(vec![7; 32]);
+        message.poll_creator = Some(DM.to_owned());
+        message.poll_ballots = vec![(DM.to_owned(), vec![0])];
+        message
+    }
+
+    fn event_message(id: &str, from_me: bool) -> LiveMessage {
+        let mut message =
+            LiveMessage::text(id, GROUP, Some("Bimo".to_owned()), "Review", 1_700_000_300, from_me);
+        message.kind = LiveMessageKind::Event {
+            name: "Review".to_owned(),
+            description: "Bring slices".to_owned(),
+            start_time: 1_700_100_000,
+            end_time: 1_700_107_200,
+            location: "Studio".to_owned(),
+            join_link: String::new(),
+            scheduled_call: false,
+            extra_guests: true,
+            canceled: false,
+            my_rsvp: None,
+            going: 1,
+            maybe: 0,
+            not_going: 0,
+        };
+        message.event_secret = Some(vec![9; 32]);
+        message.event_creator = Some(DM.to_owned());
+        message.event_ballots = vec![(DM.to_owned(), WireRsvp::Going)];
+        message
+    }
+
+    fn rich_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, ChatId) {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
+        live.apply_wire_event(WireEvent::MessageUpsert(event_message("e1", true)));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        (live, cmd_rx, chat_id)
+    }
+
+    #[test]
+    fn received_poll_and_event_keep_their_kind_and_register_secrets() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages.len(), 2);
+        let poll = messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap();
+        assert_eq!(poll.body, "Ship it?");
+        let standing = poll.poll.clone().unwrap();
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
+        assert_eq!(standing.voters.len(), 1);
+        let event = messages.iter().find(|m| m.kind == MessageKind::Event).unwrap();
+        assert_eq!(event.body, "Review");
+        assert_eq!(event.event.as_ref().unwrap().going, 1);
+        // Both creation secrets registered exactly once.
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(
+            sent.iter().filter(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })).count(),
+            1
+        );
+        assert_eq!(
+            sent.iter()
+                .filter(|cmd| matches!(cmd, WireCommand::RegisterEventSecret { .. }))
+                .count(),
+            1
+        );
+        live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
+        assert!(cmd_rx.try_recv().is_err(), "no second registration");
+        live.drain_events();
+    }
+
+    #[test]
+    fn own_ballot_never_doubles_and_a_bare_reupsert_keeps_the_tally() {
+        let (mut live, _cmd_rx) = manual();
+        live.own_jid = "10000000009@s.whatsapp.net".to_owned();
+        live.own_lid = "10000000009@lid".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        // Archive tables carrying my own phone address and
+        // LID beside a peer: my ballot stands in my_votes
+        // and my_rsvp alone, never in the voter lists.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, my_votes, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 2), ("No".to_owned(), 1)];
+            *my_votes = vec![0];
+        }
+        poll.poll_ballots = vec![
+            (live.own_jid.clone(), vec![0]),
+            (live.own_lid.clone(), vec![0]),
+            (DM.to_owned(), vec![1]),
+        ];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", false);
+        if let LiveMessageKind::Event { my_rsvp, going, maybe, .. } = &mut event.kind {
+            *my_rsvp = Some(WireRsvp::Going);
+            *going = 2;
+            *maybe = 1;
+        }
+        event.event_ballots = vec![
+            (live.own_jid.clone(), WireRsvp::Going),
+            (live.own_lid.clone(), WireRsvp::Going),
+            (DM.to_owned(), WireRsvp::Maybe),
+        ];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![0]);
+        assert_eq!(standing.voters.len(), 1, "only the peer lists as a voter");
+        let key = (GROUP.to_owned(), "e1".to_owned());
+        assert_eq!(
+            live.message_meta[&key].event_ballots,
+            vec![(DM.to_owned(), WireRsvp::Maybe)],
+            "only the peer lists as a responder"
+        );
+        // A bare creation re-upsert states no tally and no
+        // own answer: the standing counts and answers keep.
+        let mut bare_poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, .. } = &mut bare_poll.kind {
+            *options = vec![("Yes".to_owned(), 0), ("No".to_owned(), 0)];
+        }
+        bare_poll.poll_ballots = Vec::new();
+        live.apply_wire_event(WireEvent::MessageUpsert(bare_poll));
+        let mut bare_event = event_message("e1", false);
+        if let LiveMessageKind::Event { going, .. } = &mut bare_event.kind {
+            *going = 0;
+        }
+        bare_event.event_ballots = Vec::new();
+        live.apply_wire_event(WireEvent::MessageUpsert(bare_event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 2), ("No".to_owned(), 1)]);
+        assert_eq!(standing.my_votes, vec![0]);
+        assert_eq!(standing.voters.len(), 1);
+        let event =
+            messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().event.clone().unwrap();
+        assert_eq!((event.going, event.maybe, event.not_going), (2, 1, 0));
+        assert_eq!(event.my_rsvp, Some(EventRsvp::Going));
+        assert_eq!(live.message_meta[&key].event_ballots, vec![(DM.to_owned(), WireRsvp::Maybe)]);
+        live.drain_events();
+    }
+
+    #[test]
+    fn poll_vote_dispatches_settles_and_rolls_back_whole() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let poll_id = live
+            .messages(chat_id)
+            .unwrap()
+            .iter()
+            .find(|m| m.kind == MessageKind::Poll)
+            .map(|m| m.id)
+            .unwrap();
+        live.vote_poll(poll_id, 1).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::VotePoll { ref message_id, ref options, .. })
+                if message_id == "p1" && options == &vec![1]
+        ));
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![1]);
+        assert_eq!(standing.options[1].1, 1);
+        // A peer vote lands beside mine; my failure then
+        // rolls only my ballot back, the peer stands.
+        live.apply_wire_event(WireEvent::PollVote {
+            chat_jid: GROUP.to_owned(),
+            message_id: "p1".to_owned(),
+            voter_jid: "10000000002@s.whatsapp.net".to_owned(),
+            from_me: false,
+            selected: vec![1],
+        });
+        live.apply_wire_event(WireEvent::PollVoteFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "p1".to_owned(),
+            message: "vote failed".to_owned(),
+        });
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert!(standing.my_votes.is_empty());
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 1)]);
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("vote failed".to_owned())));
+        // A settled vote keeps its standing.
+        live.vote_poll(poll_id, 0).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::PollVote {
+            chat_jid: GROUP.to_owned(),
+            message_id: "p1".to_owned(),
+            voter_jid: "10000000009@s.whatsapp.net".to_owned(),
+            from_me: true,
+            selected: vec![0],
+        });
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![0]);
+        assert_eq!(standing.options[0].1, 2);
+    }
+
+    #[test]
+    fn event_answer_dispatches_and_failure_restores_previous() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let event_id = live
+            .messages(chat_id)
+            .unwrap()
+            .iter()
+            .find(|m| m.kind == MessageKind::Event)
+            .map(|m| m.id)
+            .unwrap();
+        live.respond_event(event_id, EventRsvp::Going, 2).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::RespondEvent {
+                response: WireRsvp::Going,
+                extra_guest_count: Some(2),
+                ..
+            })
+        ));
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        assert_eq!((standing.going, standing.my_guests), (2, 2));
+        // Failure with no previous answer retracts whole.
+        live.apply_wire_event(WireEvent::EventRespondFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "e1".to_owned(),
+            message: "answer failed".to_owned(),
+        });
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        assert_eq!(standing.my_rsvp, None);
+        assert_eq!((standing.going, standing.my_guests), (1, 0));
+        // A peer answer moves the tally; mine settles.
+        live.apply_wire_event(WireEvent::EventResponse {
+            chat_jid: GROUP.to_owned(),
+            message_id: "e1".to_owned(),
+            responder_jid: "10000000002@s.whatsapp.net".to_owned(),
+            from_me: false,
+            response: WireRsvp::Maybe,
+            extra_guest_count: None,
+        });
+        live.respond_event(event_id, EventRsvp::NotGoing, 0).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::EventResponse {
+            chat_jid: GROUP.to_owned(),
+            message_id: "e1".to_owned(),
+            responder_jid: "10000000009@s.whatsapp.net".to_owned(),
+            from_me: true,
+            response: WireRsvp::NotGoing,
+            extra_guest_count: Some(0),
+        });
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        assert_eq!((standing.going, standing.maybe, standing.not_going), (1, 1, 1));
+        assert_eq!(standing.my_rsvp, Some(EventRsvp::NotGoing));
+    }
+
+    #[test]
+    fn event_edit_dispatches_and_failure_rolls_back() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let event_id = live
+            .messages(chat_id)
+            .unwrap()
+            .iter()
+            .find(|m| m.kind == MessageKind::Event)
+            .map(|m| m.id)
+            .unwrap();
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        let fields = EventDraftFields {
+            name: "Review moved".to_owned(),
+            description: standing.description.clone(),
+            start_wall_minutes: standing.start_wall_minutes,
+            end_wall_minutes: Some(standing.end_wall_minutes),
+            location: standing.location.clone(),
+            link: String::new(),
+            extra_guests: true,
+        };
+        live.edit_event(event_id, &fields, false).unwrap();
+        // The untouched times keep their exact wire
+        // instants.
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::EditEvent { ref name, start_time: 1_700_100_000, end_time: 1_700_107_200, canceled: false, .. })
+                if name == "Review moved"
+        ));
+        assert_eq!(live.messages(chat_id).unwrap()[1].body, "Review moved");
+        live.apply_wire_event(WireEvent::EventEditFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "e1".to_owned(),
+            message: "edit failed".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap()[1].body, "Review");
+        // A peer edit lands whole, tallies standing.
+        live.apply_wire_event(WireEvent::EventEdited {
+            chat_jid: GROUP.to_owned(),
+            message_id: "e1".to_owned(),
+            name: "Review canceled".to_owned(),
+            description: String::new(),
+            start_time: 1_700_100_000,
+            end_time: 0,
+            location: String::new(),
+            join_link: String::new(),
+            scheduled_call: false,
+            extra_guests: false,
+            canceled: true,
+        });
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        assert!(standing.canceled);
+        assert_eq!(standing.going, 1);
+    }
+
+    #[test]
+    fn session_end_releases_pending_rich_state_and_secrets() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let messages = live.messages(chat_id).unwrap();
+        let poll_id = messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().id;
+        let event_id = messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().id;
+        // One write of each kind stands unsettled, plus
+        // a channel vote snapshot.
+        live.vote_poll(poll_id, 1).unwrap();
+        live.respond_event(event_id, EventRsvp::Going, 0).unwrap();
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        let fields = EventDraftFields {
+            name: "Review moved".to_owned(),
+            description: standing.description.clone(),
+            start_wall_minutes: standing.start_wall_minutes,
+            end_wall_minutes: Some(standing.end_wall_minutes),
+            location: standing.location.clone(),
+            link: String::new(),
+            extra_guests: true,
+        };
+        live.edit_event(event_id, &fields, false).unwrap();
+        live.pending_channel_votes.insert(
+            (GROUP.to_owned(), 7),
+            ChannelPoll { question: "Ship it?".to_owned(), options: Vec::new(), multiple: false },
+        );
+        assert!(!live.pending_poll_votes.is_empty());
+        assert!(!live.pending_event_rsvps.is_empty());
+        assert!(!live.pending_event_edits.is_empty());
+        assert!(!live.registered_secrets.is_empty());
+        // Logout mid-vote: every snapshot and the
+        // secret ledger go with the session, so no
+        // later failure spends a dead snapshot and a
+        // restarted backend hears the secrets again.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(live.pending_poll_votes.is_empty());
+        assert!(live.pending_event_rsvps.is_empty());
+        assert!(live.pending_event_edits.is_empty());
+        assert!(live.pending_channel_votes.is_empty());
+        assert!(live.registered_secrets.is_empty());
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
+        assert!(
+            cmd_rx.try_iter().any(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })),
+            "the next session registers the archive secret again"
+        );
+        live.drain_events();
+    }
+
+    #[test]
+    fn connection_lost_keeps_the_pending_vote_for_its_failure() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let poll_id = live
+            .messages(chat_id)
+            .unwrap()
+            .iter()
+            .find(|m| m.kind == MessageKind::Poll)
+            .map(|m| m.id)
+            .unwrap();
+        live.vote_poll(poll_id, 1).unwrap();
+        let _ = cmd_rx.try_recv();
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert_eq!(standing.my_votes, vec![1]);
+        // The drop is not the end of the session: the
+        // backend reconnects and the vote dispatched
+        // before it still answers, so the snapshot and
+        // the secret ledger stand.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "dropped".to_owned() });
+        assert!(!live.pending_poll_votes.is_empty());
+        assert!(!live.registered_secrets.is_empty());
+        // The failure after the drop spends the kept
+        // snapshot and rolls the ballot back whole.
+        live.apply_wire_event(WireEvent::PollVoteFailed {
+            chat_jid: GROUP.to_owned(),
+            message_id: "p1".to_owned(),
+            message: "vote failed".to_owned(),
+        });
+        let standing = live.messages(chat_id).unwrap()[0].poll.clone().unwrap();
+        assert!(standing.my_votes.is_empty());
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
+        live.drain_events();
+    }
+
+    #[test]
+    fn stated_tally_without_me_is_my_retraction_not_a_hybrid() {
+        let (mut live, _cmd_rx, chat_id) = rich_seeded();
+        live.drain_events();
+        // I stand voted and going, counted in both
+        // tallies.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, my_votes, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 2), ("No".to_owned(), 0)];
+            *my_votes = vec![0];
+        }
+        poll.poll_ballots = vec![(DM.to_owned(), vec![0])];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", true);
+        if let LiveMessageKind::Event { my_rsvp, going, .. } = &mut event.kind {
+            *my_rsvp = Some(WireRsvp::Going);
+            *going = 2;
+        }
+        event.event_ballots = vec![(DM.to_owned(), WireRsvp::Going)];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        // The archive states both tallies again without
+        // me: I retracted from another device. My
+        // ballot and answer clear with the tally
+        // instead of standing beside a count that no
+        // longer includes me.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)];
+        }
+        poll.poll_ballots = vec![(DM.to_owned(), vec![0])];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", true);
+        if let LiveMessageKind::Event { going, .. } = &mut event.kind {
+            *going = 1;
+        }
+        event.event_ballots = vec![(DM.to_owned(), WireRsvp::Going)];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
+        assert!(standing.my_votes.is_empty(), "retracted ballot does not revive");
+        let event =
+            messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().event.clone().unwrap();
+        assert_eq!(event.going, 1);
+        assert_eq!(event.my_rsvp, None, "retracted answer does not revive");
+        live.drain_events();
     }
 }

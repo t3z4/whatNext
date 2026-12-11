@@ -222,6 +222,118 @@ pub enum MessageKind {
     Voice,
     Document,
     Location,
+    /// A poll; the standing rides [`Message::poll`].
+    Poll,
+    /// An event invitation; the standing rides
+    /// [`Message::event`].
+    Event,
+}
+
+/// One person's answer to an event invitation, core
+/// `EventRsvp` whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventRsvp {
+    Going,
+    Maybe,
+    NotGoing,
+}
+
+/// A poll message's standing, the wire
+/// `LiveMessageKind::Poll` whole plus the voter rows the
+/// View votes expansion paints. `voters` is every other
+/// voter's latest ballot as a display label with their
+/// picks, in first-seen order; my own ballot lives in
+/// `my_votes` alone, the egui split, and the surface
+/// builds my row from it. Labels are resolved where the
+/// ballot lands (the adapter's person label, the demo
+/// fixture's name), never a raw address.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PollMessage {
+    pub question: String,
+    /// (label, votes) pairs, in poll order.
+    pub options: Vec<(String, u32)>,
+    /// Whether several options may be selected.
+    pub multiple: bool,
+    /// Indices I voted for.
+    pub my_votes: Vec<usize>,
+    /// Quiz: the correct option index, when known.
+    pub correct: Option<usize>,
+    /// Other voters' latest ballots, display label and
+    /// picks; empty when no ballot was exposed, in which
+    /// case the expanded View votes area invents no rows.
+    pub voters: Vec<(String, Vec<usize>)>,
+}
+
+impl PollMessage {
+    /// Total votes across options, widened: the backend
+    /// clamps each option count to `u32::MAX` on its
+    /// own, so a plain u32 sum could overflow.
+    #[must_use]
+    pub fn total_votes(&self) -> u64 {
+        self.options.iter().map(|(_, votes)| u64::from(*votes)).sum()
+    }
+
+    /// Whether a quiz's correct answer is revealed to
+    /// this viewer: the creator always sees it, everyone
+    /// else only after voting, the egui `quiz_reveal`.
+    #[must_use]
+    pub fn quiz_revealed(&self, mine: bool) -> bool {
+        self.correct.is_some() && (mine || !self.my_votes.is_empty())
+    }
+}
+
+/// An event message's standing, the wire
+/// `LiveMessageKind::Event` whole. Start and end ride
+/// twice: the unix instants the wire stated (0 end when
+/// the event has none, 0 start when the payload stated
+/// none) and the same instants on the model's wall-clock
+/// minute grid, which the card's when line, calendar
+/// tile and edit form read. Keeping the unix pair lets
+/// an untouched edit dispatch the exact instant back,
+/// the egui fold-hour rule.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EventMessage {
+    pub name: String,
+    pub description: String,
+    /// Start, unix seconds (0 when none was stated).
+    pub start_time: i64,
+    /// End, unix seconds (0 when the event has no end).
+    pub end_time: i64,
+    /// Start on the wall-minute grid.
+    pub start_wall_minutes: i64,
+    /// End on the wall-minute grid; meaningful only
+    /// while `end_time` stands.
+    pub end_wall_minutes: i64,
+    /// Place label the payload states (may be empty).
+    pub location: String,
+    /// Join/call link (may be empty).
+    pub join_link: String,
+    /// The event is a scheduled call.
+    pub scheduled_call: bool,
+    /// Extra guests are allowed.
+    pub extra_guests: bool,
+    /// The organizer cancelled the event.
+    pub canceled: bool,
+    /// My current response, when I have answered.
+    pub my_rsvp: Option<EventRsvp>,
+    /// Extra guests I am bringing, the stepper's count.
+    pub my_guests: i32,
+    /// Responses counted Going.
+    pub going: u32,
+    /// Responses counted Maybe.
+    pub maybe: u32,
+    /// Responses counted Not going.
+    pub not_going: u32,
+}
+
+impl EventMessage {
+    /// Whether the card shows the guest stepper: the
+    /// event allows extra guests, I am going, and it is
+    /// not canceled, the egui `event_show_guests`.
+    #[must_use]
+    pub fn shows_guests(&self) -> bool {
+        self.extra_guests && self.my_rsvp == Some(EventRsvp::Going) && !self.canceled
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,6 +433,14 @@ pub struct Message {
     /// Where the video fetch stands, for the viewer's
     /// loading and retry states.
     pub video_fetch: StatusMediaFetch,
+    /// The poll standing; `Some` exactly for
+    /// [`MessageKind::Poll`], whose body carries the
+    /// question for previews, quotes and search.
+    pub poll: Option<PollMessage>,
+    /// The event standing; `Some` exactly for
+    /// [`MessageKind::Event`], whose body carries the
+    /// name for previews, quotes and search.
+    pub event: Option<EventMessage>,
 }
 
 impl Message {
@@ -352,6 +472,8 @@ impl Message {
             gif_playback: false,
             video_source: None,
             video_fetch: StatusMediaFetch::Ready,
+            poll: None,
+            event: None,
         }
     }
 
@@ -398,7 +520,10 @@ impl Message {
                 MessageKind::Video => "Video".to_owned(),
                 MessageKind::Voice => "Voice message".to_owned(),
                 MessageKind::Document => "Document".to_owned(),
-                MessageKind::Text | MessageKind::Location => "View once".to_owned(),
+                MessageKind::Text
+                | MessageKind::Location
+                | MessageKind::Poll
+                | MessageKind::Event => "View once".to_owned(),
             };
         }
         match self.kind {
@@ -414,6 +539,9 @@ impl Message {
             }
             MessageKind::Document => labelled("Document", &self.body),
             MessageKind::Location => labelled("Location", &self.body),
+            // The body carries the question and the name,
+            // the egui preview for both kinds.
+            MessageKind::Poll | MessageKind::Event => self.body.clone(),
         }
     }
 }
@@ -1321,6 +1449,44 @@ impl DemoModel {
         reply.reply_to = Some(MessageId(2));
         reply.quoted_sender = Some("You".to_owned());
         reply.quoted_body = Some("Rail 64, list 440, bubble radius 8.".to_owned());
+        // Labelled demo poll and event in the same fields
+        // the live adapter fills from the wire kinds and
+        // their ballots, so the cards, View votes and the
+        // RSVP row paint demo and live through one path.
+        let mut poll =
+            Message::incoming(14, 2, "Bimo Aditama", "Ship the poll card this week?", at(3, 17, 3));
+        poll.kind = MessageKind::Poll;
+        poll.poll = Some(PollMessage {
+            question: "Ship the poll card this week?".to_owned(),
+            options: vec![("Yes".to_owned(), 2), ("Not yet".to_owned(), 1)],
+            multiple: false,
+            my_votes: vec![0],
+            correct: None,
+            voters: vec![
+                ("Bimo Aditama".to_owned(), vec![0]),
+                ("Citra Lestari".to_owned(), vec![1]),
+            ],
+        });
+        let mut event = Message::outgoing(15, 2, "Slice review", at(3, 17, 4));
+        event.kind = MessageKind::Event;
+        event.event = Some(EventMessage {
+            name: "Slice review".to_owned(),
+            description: "Bring the latest slices.".to_owned(),
+            start_time: at(5, 19, 0) * 60,
+            end_time: at(5, 21, 0) * 60,
+            start_wall_minutes: at(5, 19, 0),
+            end_wall_minutes: at(5, 21, 0),
+            location: "Lab".to_owned(),
+            join_link: String::new(),
+            scheduled_call: false,
+            extra_guests: true,
+            canceled: false,
+            my_rsvp: Some(EventRsvp::Going),
+            my_guests: 0,
+            going: 2,
+            maybe: 1,
+            not_going: 0,
+        });
 
         let messages = vec![
             Message::incoming(
@@ -1342,6 +1508,8 @@ impl DemoModel {
                 "Menu primitive is next on the list.",
                 at(3, 16, 58),
             ),
+            poll,
+            event,
             Message::incoming(
                 7,
                 2,
@@ -2141,6 +2309,26 @@ impl DemoModel {
             original.voice_waveform.clone(),
             (original.video_secs, original.gif_playback, original.video_source.clone()),
         );
+        // A forwarded poll or event is a fresh one in
+        // the target chat: its shape carries, its votes
+        // and answers stay behind with the original.
+        let poll = original.poll.as_ref().map(|poll| PollMessage {
+            question: poll.question.clone(),
+            options: poll.options.iter().map(|(label, _)| (label.clone(), 0)).collect(),
+            multiple: poll.multiple,
+            my_votes: Vec::new(),
+            correct: poll.correct,
+            voters: Vec::new(),
+        });
+        let event = original.event.as_ref().map(|event| EventMessage {
+            canceled: false,
+            my_rsvp: None,
+            my_guests: 0,
+            going: 0,
+            maybe: 0,
+            not_going: 0,
+            ..event.clone()
+        });
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
         if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
@@ -2148,6 +2336,8 @@ impl DemoModel {
             copy.video_secs = video.0;
             copy.gif_playback = video.1;
             copy.video_source = video.2;
+            copy.poll = poll;
+            copy.event = event;
         }
         Some(id)
     }
@@ -2334,6 +2524,112 @@ impl DemoModel {
             }
             None => false,
         }
+    }
+
+    /// Files an outgoing poll with its standing, the
+    /// demo send; the body carries the question.
+    pub fn send_poll_to(
+        &mut self,
+        chat_id: ChatId,
+        question: &str,
+        options: &[String],
+        multiple: bool,
+    ) -> Option<MessageId> {
+        let id = self.send_typed_to(chat_id, MessageKind::Poll, question.trim(), None, false)?;
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+            message.poll = Some(PollMessage {
+                question: question.trim().to_owned(),
+                options: options.iter().map(|label| (label.clone(), 0)).collect(),
+                multiple,
+                my_votes: Vec::new(),
+                correct: None,
+                voters: Vec::new(),
+            });
+        }
+        Some(id)
+    }
+
+    /// Files an outgoing event with its standing, the
+    /// demo send; the body carries the name.
+    pub fn send_event_to(&mut self, chat_id: ChatId, event: EventMessage) -> Option<MessageId> {
+        let id = self.send_typed_to(chat_id, MessageKind::Event, &event.name, None, false)?;
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+            message.event = Some(event);
+        }
+        Some(id)
+    }
+
+    /// Casts or changes my vote on a poll, the core
+    /// `apply_vote` rule whole (single-choice moves or
+    /// retracts, multiple toggles). `false` for an
+    /// unknown id, a non-poll, or an option the poll
+    /// does not carry.
+    pub fn vote_poll(&mut self, id: MessageId, option: usize) -> bool {
+        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+            return false;
+        };
+        let Some(poll) = &mut message.poll else {
+            return false;
+        };
+        if option >= poll.options.len() {
+            return false;
+        }
+        let (options, my_votes) =
+            core::rich::apply_vote(&poll.options, &poll.my_votes, poll.multiple, option);
+        poll.options = options;
+        poll.my_votes = my_votes;
+        true
+    }
+
+    /// Answers an event, or updates my guest count with
+    /// a Going answer: my old answer leaves its bucket,
+    /// the new one joins, the egui local apply. `false`
+    /// for an unknown id or a non-event.
+    pub fn respond_event(&mut self, id: MessageId, response: EventRsvp, guests: i32) -> bool {
+        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+            return false;
+        };
+        let Some(event) = &mut message.event else {
+            return false;
+        };
+        if event.canceled {
+            return false;
+        }
+        match event.my_rsvp {
+            Some(EventRsvp::Going) => event.going = event.going.saturating_sub(1),
+            Some(EventRsvp::Maybe) => event.maybe = event.maybe.saturating_sub(1),
+            Some(EventRsvp::NotGoing) => {
+                event.not_going = event.not_going.saturating_sub(1);
+            }
+            None => {}
+        }
+        match response {
+            EventRsvp::Going => event.going += 1,
+            EventRsvp::Maybe => event.maybe += 1,
+            EventRsvp::NotGoing => event.not_going += 1,
+        }
+        event.my_rsvp = Some(response);
+        event.my_guests = guests.max(0);
+        true
+    }
+
+    /// Replaces an event's fields whole (an edit or a
+    /// cancellation), keeping my answer, guest count and
+    /// the tallies the ballots already earned, the egui
+    /// `apply_event_edit` keep rule. `false` for an
+    /// unknown id or a non-event.
+    pub fn edit_event(&mut self, id: MessageId, fields: EventMessage) -> bool {
+        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+            return false;
+        };
+        let Some(event) = &mut message.event else {
+            return false;
+        };
+        let kept = (event.my_rsvp, event.my_guests, event.going, event.maybe, event.not_going);
+        *event = fields;
+        (event.my_rsvp, event.my_guests, event.going, event.maybe, event.not_going) = kept;
+        message.body = event.name.clone();
+        true
     }
 
     /// Records an incoming voice note as played here.
@@ -3127,6 +3423,33 @@ pub fn format_clock(minutes: i64) -> String {
     format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)
 }
 
+/// Civil date (year, month, day) for a wall-minute
+/// value, Hinnant's civil-from-days on the model's
+/// local grid: the event card's calendar tile and when
+/// line and the edit form's date fields read it.
+#[must_use]
+pub fn civil_from_wall_minutes(minutes: i64) -> (i64, u32, u32) {
+    let z = minutes.div_euclid(MINUTES_PER_DAY) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// The event form's strict text fields for one
+/// wall-minute instant, `YYYY-MM-DD` and `HH:MM`, the
+/// egui `fmt_event_form_fields` on the model grid.
+#[must_use]
+pub fn event_form_fields(wall_minutes: i64) -> (String, String) {
+    let (y, m, d) = civil_from_wall_minutes(wall_minutes);
+    (format!("{y:04}-{m:02}-{d:02}"), format_clock(wall_minutes))
+}
+
 /// Relative day label against `now`, for chat rows and date dividers.
 #[must_use]
 pub fn format_day_label(minutes: i64, now: i64) -> String {
@@ -3616,5 +3939,102 @@ mod tests {
             format_day_label(model.now_minutes() - MINUTES_PER_DAY, model.now_minutes()),
             "Yesterday"
         );
+    }
+
+    #[test]
+    fn poll_vote_moves_toggles_and_retracts() {
+        let mut model = DemoModel::demo();
+        // The labelled demo poll: my pick stands on Yes.
+        let poll = model.message(MessageId(14)).unwrap().poll.clone().unwrap();
+        assert_eq!(poll.my_votes, vec![0]);
+        assert_eq!(poll.total_votes(), 3);
+        // Single choice: picking the other option moves
+        // the vote, counts follow.
+        assert!(model.vote_poll(MessageId(14), 1));
+        let poll = model.message(MessageId(14)).unwrap().poll.clone().unwrap();
+        assert_eq!(poll.my_votes, vec![1]);
+        assert_eq!(poll.options, vec![("Yes".to_owned(), 1), ("Not yet".to_owned(), 2)]);
+        // Picking the standing option retracts it.
+        assert!(model.vote_poll(MessageId(14), 1));
+        let poll = model.message(MessageId(14)).unwrap().poll.clone().unwrap();
+        assert!(poll.my_votes.is_empty());
+        assert_eq!(poll.options[1].1, 1);
+        // Out of range and non-poll refuse.
+        assert!(!model.vote_poll(MessageId(14), 9));
+        assert!(!model.vote_poll(MessageId(1), 0));
+    }
+
+    #[test]
+    fn event_rsvp_moves_buckets_and_edit_keeps_tallies() {
+        let mut model = DemoModel::demo();
+        let event = model.message(MessageId(15)).unwrap().event.clone().unwrap();
+        assert_eq!(event.my_rsvp, Some(EventRsvp::Going));
+        assert!(event.shows_guests());
+        assert!(model.respond_event(MessageId(15), EventRsvp::Maybe, 0));
+        let event = model.message(MessageId(15)).unwrap().event.clone().unwrap();
+        assert_eq!((event.going, event.maybe, event.not_going), (1, 2, 0));
+        assert!(!event.shows_guests());
+        // Edit keeps the answers standing.
+        let mut fields = event.clone();
+        fields.name = "Slice review moved".to_owned();
+        fields.canceled = true;
+        assert!(model.edit_event(MessageId(15), fields));
+        let message = model.message(MessageId(15)).unwrap();
+        assert_eq!(message.body, "Slice review moved");
+        let event = message.event.clone().unwrap();
+        assert!(event.canceled);
+        assert_eq!((event.going, event.maybe), (1, 2));
+        // A canceled event takes no answer.
+        assert!(!model.respond_event(MessageId(15), EventRsvp::Going, 0));
+    }
+
+    #[test]
+    fn civil_grid_round_trips_form_fields() {
+        // 29 November 2026, 19:05 on the wall grid.
+        let minutes = crate::media::event_minutes("2026-11-29", "19:05").unwrap();
+        assert_eq!(civil_from_wall_minutes(minutes), (2026, 11, 29));
+        assert_eq!(event_form_fields(minutes), ("2026-11-29".to_owned(), "19:05".to_owned()));
+        assert_eq!(civil_from_wall_minutes(0), (1970, 1, 1));
+        assert_eq!(crate::media::event_minutes("2026-02-31", "10:00"), None);
+    }
+
+    #[test]
+    fn forwarded_poll_and_event_start_fresh() {
+        let mut model = DemoModel::demo();
+        let poll_id = model.forward_message_to(MessageId(14), ChatId(1)).unwrap();
+        let poll = model.message(poll_id).unwrap().poll.clone().unwrap();
+        assert_eq!(poll.options, vec![("Yes".to_owned(), 0), ("Not yet".to_owned(), 0)]);
+        assert!(poll.my_votes.is_empty() && poll.voters.is_empty());
+        // A canceled original forwards as a fresh,
+        // uncanceled event: the copy is a new event,
+        // not the canceled one reposted.
+        if let Some(original) =
+            model.messages.iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
+        {
+            original.canceled = true;
+        }
+        let event_id = model.forward_message_to(MessageId(15), ChatId(1)).unwrap();
+        let event = model.message(event_id).unwrap().event.clone().unwrap();
+        assert_eq!((event.going, event.maybe, event.not_going), (0, 0, 0));
+        assert_eq!(event.my_rsvp, None);
+        assert!(!event.canceled, "the forwarded copy starts uncanceled");
+    }
+
+    #[test]
+    fn quiz_reveal_follows_the_egui_rule() {
+        let mut poll = PollMessage {
+            question: "Quiz".to_owned(),
+            options: vec![("A".to_owned(), 0), ("B".to_owned(), 0)],
+            multiple: false,
+            my_votes: Vec::new(),
+            correct: Some(1),
+            voters: Vec::new(),
+        };
+        assert!(!poll.quiz_revealed(false));
+        assert!(poll.quiz_revealed(true));
+        poll.my_votes = vec![0];
+        assert!(poll.quiz_revealed(false));
+        poll.correct = None;
+        assert!(!poll.quiz_revealed(true));
     }
 }

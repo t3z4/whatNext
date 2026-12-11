@@ -4955,3 +4955,190 @@ Main and staging are never touched. PR #624 stays draft.
   everything the four lane entries above name, none
   of it re-proven by this gate, which proves the
   seams and the paint layout only.
+
+- Batch 28 poll and event lane (over batch 27
+  `422bbba`). Received polls and events no longer
+  flatten to text: the port message carries the whole
+  standing (poll question, options with tallies, my
+  ballot, quiz answer and the named voters; event
+  fields with wire and wall instants, tallies, my
+  answer and my guests), and the bubble paints the
+  egui card anatomy and wording (select hint, option
+  rows with checkbox, count and vote bar, View votes
+  expansion with voter rows; date tile, when line,
+  location, description, join link, tally or canceled
+  line, the Going, Maybe and Not going cells and the
+  guest stepper). Voting, answering, guest stepping,
+  editing and canceling dispatch first
+  (`VotePoll`, `RespondEvent`, `EditEvent`, channel
+  polls through `VoteChannelPoll` by server id) and
+  roll back whole on their typed failure events, a
+  newer queued write re-basing instead of painting
+  stale fields; peer votes, answers and edits land
+  through the same core reducers egui uses, creation
+  secrets register once per message so later
+  encrypted votes and answers decrypt, and a
+  re-upsert with zero tallies never erases a standing
+  ballot. My own uncanceled event carries the Edit
+  event and Cancel event menu rows; edit reuses the
+  create form seeded from the standing fields, an
+  untouched time keeps its exact wire instant, and
+  cancel rides the egui confirm. The join link opens
+  through the egui external-target allowlist. Poll
+  and event wording joins the EN and ID catalogs
+  verbatim from the egui catalogs. Named
+  approximations: the cards stand at fixed measures
+  (320 and 340 pt, past the egui 250 and 280 floors)
+  where egui grows to the longest label, so long
+  labels wrap instead; a failed answer restores my
+  guests too, where egui leaves the stepper standing;
+  voter names resolve from saved contacts and the
+  roster, else the number, with no archive ballot
+  table behind them, so tallies from before this
+  session stand only as the wire upsert reports them;
+  an edit carries the standing scheduled-call flag
+  because the form has no switch for it, the create
+  path included. The demo group carries labelled
+  poll and event fixtures, and the capture run adds
+  the poll and event cards in both schemes with the
+  voters expanded. Gate once on the worker box
+  (kind-vervet-54406, resumed warm, tree transferred
+  as a binary patch from the batch 27 base with the
+  gzip sha256 verified identical local and box
+  before applying, three fix iterations inside the
+  gate phase): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 650 gpui-app tests passed in
+  both configurations (637 at batch 27, 13 net new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 104
+  PNG, every report at `missing_tiles=0`, the poll
+  and event pair included. Still UNVERIFIED:
+  the live wire against a real account (no QR was
+  scanned in this lane), a real GPU window, quiz
+  answers from a real payload, secret re-registration
+  for a poll archived in an earlier session, and an
+  edit across the autumn fold hour.
+
+- Batch 28 poll and event critique fix (over
+  `43c901e`). Four gaps from the independent critique
+  close against the egui rules: my own ballot and
+  answer stand in `my_votes` and `my_rsvp` alone, so
+  an archive ballot table carrying my phone address
+  or LID never lists or counts me beside myself, at
+  upsert or at any later tally recompute; a bare
+  re-upsert preserves the standing tally and my own
+  answer independently, so a zero tally beside a
+  stated answer (or the reverse) erases neither; the
+  channel poll meta derives from the message standing
+  itself, preservation included, so the channel
+  surface and the conversation card state one tally,
+  and a channel vote before the update's server id
+  lands fetches the newest page and asks for a second
+  tap in the egui wording; and a date-only event edit
+  shifts an untouched end date by the start date's
+  delta before validation, the egui
+  `submit_event_edit` rule, with the create form's
+  title and submit words joining the EN and ID
+  catalogs verbatim (`event.create`,
+  `event.create_title`) beside the edit pair. Gate
+  once on the worker box (kind-vervet-54406, resumed
+  warm, patch gzip sha256 verified identical local
+  and box before applying, one compile fix inside
+  the gate phase dropping a duplicate own-address
+  helper for the standing device-suffix-aware one):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 652 gpui-app tests passed in
+  both configurations (650 at the lane head, 2 net
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests in both), and the capture run writing
+  104 PNG, every report at `missing_tiles=0`. Still
+  UNVERIFIED: the live wire against a real account
+  (no QR was scanned in this lane), a real GPU
+  window, and a voter row seeded before my identity
+  was known painting until the next tally recompute
+  scrubs it.
+
+- Batch 28 poll and event critique fix, round two
+  (over `9835cb0`). Six gaps from the second
+  independent critique close against the egui rules:
+  an event without an end edits and saves as seeded,
+  an empty end time reading as no end with the end
+  date beside it ignored, the egui
+  `validate_event_draft` rule; the pending poll vote,
+  event answer, event edit and channel vote
+  snapshots and the registered-secret ledger release
+  with the ended session (logout, crash; a lost
+  connection keeps them, corrected in round three
+  below), the egui `release_in_flight_state` rule, so
+  no later failure spends a dead snapshot and a
+  restarted backend hears the archive secrets again;
+  standing preservation is whole or not at all, only
+  a bare re-upsert with no tally and no ballots
+  keeping the tally and my own answer, so a stated
+  tally without me reads as my retraction from
+  another device instead of reviving my ballot beside
+  a count that excludes me; the poll and event cards
+  cap their fixed 320 and 340 pt measures at the
+  stream room a narrow pane leaves, avatar seat and
+  failed disc counted, and the capture run adds the
+  pair in the mobile portrait framing; the event
+  form labels, hints and validation refusals and the
+  guest stepper accessibility names join the EN and
+  ID catalogs, the form words verbatim from the egui
+  catalogs; and a forwarded event starts fresh and
+  uncanceled even when the original stands canceled.
+  Gate once on the worker box (kind-vervet-54406,
+  resumed warm, patch gzip sha256 verified identical
+  local and box before applying, one compile fix
+  inside the gate phase bundling the stream room
+  into one struct for the argument-count lint, tree
+  pulled back per chunk with the sha256 verified so
+  the commit is the gated tree plus this entry): fmt
+  clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 656 gpui-app tests passed in
+  both configurations (652 at the round one head, 4
+  net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 106 PNG, every report at
+  `missing_tiles=0`, the mobile poll and event pair
+  included. Still UNVERIFIED: the live wire against
+  a real account (no QR was scanned in this lane), a
+  real GPU window, quiz answers from a real payload,
+  secret re-registration for a poll archived in an
+  earlier session end to end, and an edit across the
+  autumn fold hour.
+
+- Batch 28 poll and event critique fix, round three
+  (over `0ae0b63`). Two gaps from the third
+  independent critique close: a lost connection no
+  longer releases the pending poll vote, event answer,
+  event edit and channel vote snapshots or the
+  registered-secret ledger, because the backend
+  reconnects on the same link and a write dispatched
+  before the drop still answers with its failure
+  event, so the snapshot stands for that settlement
+  and the rollback runs; only logout and crash
+  release them, the egui rule. And a malformed event
+  end date or time reads as the format refusal
+  (`event.error_start`), only an end at or before the
+  start as the order one (`event.error_end`), the
+  egui `validate_event_draft` split. Gate once on
+  the worker box (kind-vervet-54406, resumed warm,
+  patch gzip sha256 verified identical local and box
+  before applying, tree pulled back with the sha256
+  verified so the commit is the gated tree plus this
+  entry): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 658 gpui-app tests passed
+  in both configurations (656 at the round two head,
+  2 net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 106 PNG, every report at
+  `missing_tiles=0`. Still UNVERIFIED: the live wire
+  against a real account (no QR was scanned in this
+  lane), a real GPU window, and the arrival order of
+  a vote failure against a connection drop on the
+  real wire.
