@@ -6975,3 +6975,70 @@ Main and staging are never touched. PR #624 stays draft.
   paint in a real GPU window with a screen reader and
   IME, and the runtime values of the two pinned format
   templates.
+  A sixth critic round then returned BELUM on the guard's
+  enumeration again, executed on its own box: callee
+  indirection (a `Box<dyn Fn>` holding the lookup, a
+  generic wrapper function and struct, a closure
+  returning the lookup, a Deref callable, a trait method
+  on `&str`, a raw-identifier alias), key indirection (an
+  associated function, a trait associated const, an
+  if-let, an iterator element, `Cell`, `Rc` and
+  `thread_local!` containers, a custom `Index`, a macro
+  returning the key, and a key built by `push_str`), and
+  two manifest spellings (a spaced `[[ bin ]]` extra
+  target and a quoted `"build"` key) all named a
+  calls-only key through a central lookup, or compiled
+  unscanned, and passed both guards, while no paint was
+  wrong. Closed here with no paint change. The guard now
+  taints both sides of a lookup: the callee resolves
+  through containers, Deref, generic wrappers settled
+  against the callable actually passed, and trait
+  methods on the key itself, and every statically named
+  key folds through associated functions and consts,
+  pattern and iterator bindings, containers, custom
+  `Index`, macro expansion and string mutation, with a
+  static form it cannot fold an error rather than a
+  silent pass. The twelve further forms the critic
+  queued (`use` inside a function, an inline module
+  reaching through `super`, `AsRef`, `Mutex`, `Arc`,
+  `replace`, an enum match, a table find, a function
+  type alias, `Box<dyn FnOnce>`, an async key and
+  `strip_prefix`) are swept into the same regression
+  probes. The manifest pin parses TOML (a test-only
+  dev-dependency, already in the lockfile), so every
+  spelling Cargo accepts for an extra target or a build
+  script is the same manifest here. The enumeration now
+  counts 2755 statically named lookup keys (2312 at the
+  fifth round: the taint enumeration also folds the
+  mapping-table loops in connect, search and new_chat,
+  the entry tables in settings_deep, the
+  completed-group pins in `i18n.rs` and the `search_pill`
+  key parameter its handler flow used to shadow, less
+  duplicate match arms and dead precisely-typed
+  `label_key` arms the old widening counted more than
+  once), each resolving in the table its lookup
+  searches, beside the dotted inventory's 5504
+  key-shaped literals. The two explicit scopes stand:
+  a `format!` key with a runtime hole joins the pinned
+  template inventory with its runtime value unverified,
+  and a genuinely runtime key is asserted only where its
+  literal is named, in some table, by the dotted
+  inventory, not against the table its lookup searches.
+  Gate once on the lane box (delicate-goat-60139, patch
+  gzip sha256 verified identical local and box before
+  applying, formatted file sha256-identical back,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 766 gpui-app tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). The combined
+  real-file probe (a boxed lookup and a `push_str` key
+  naming the calls-only key in `info_dock.rs`, and the
+  spaced `[[ bin ]]` and quoted `"build"` manifest
+  spellings) fails the new guards on the box where the
+  same forms passed the old guards in the critic's
+  execution. No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME, live QR pairing,
+  Windows and macOS, and the runtime values of the two
+  pinned format templates.

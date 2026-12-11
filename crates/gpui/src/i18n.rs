@@ -3781,7 +3781,16 @@ mod tests {
         // keys named indirectly through a let, a const
         // in any file, a branch, an array, a closure or
         // wrapper function or a returning function all
-        // fold into the same check, and a static form
+        // fold into the same check, as do the callee
+        // and key indirections a sixth critic round
+        // executed past the fifth guard (a boxed or
+        // generic or Deref callable, a trait method on
+        // the key itself, an associated function or
+        // trait associated const, an if-let or iterator
+        // element, a Cell, Rc, Arc, Mutex or
+        // thread_local container, a custom Index, a
+        // macro returning the key, and a key built by
+        // push_str), and a static form
         // the guard cannot fold fails here instead of
         // passing. Two scopes stand explicit. A format
         // key with a runtime hole cannot fold: its
@@ -3802,7 +3811,10 @@ mod tests {
         // a cfg_attr path fails. The manifest surface
         // is pinned too (target discovery off, the one
         // binary target, no build script declared or
-        // present), so no unscanned file compiles
+        // present, the manifest parsed as TOML so a
+        // spaced [[ bin ]] or a quoted "build" key is
+        // the same manifest here as to Cargo), so no
+        // unscanned file compiles
         // through a target or a build script either.
         check_manifest(include_str!("../Cargo.toml"))
             .unwrap_or_else(|error| panic!("manifest surface drifted: {error}"));
@@ -3903,7 +3915,16 @@ mod tests {
         // Pinned so the enumeration cannot silently
         // match nothing after a rename; update it with
         // the lookup that changes the count.
-        assert_eq!(checked, 2312, "statically named lookup keys scanned");
+        // 2312 at the fifth round, 2755 now: the taint
+        // enumeration also folds the mapping-table
+        // loops in connect/search/new_chat, the entry
+        // tables in settings_deep, the completed-group
+        // pins in this file and the search_pill key
+        // parameter its handler flow used to shadow,
+        // less duplicate match arms and dead
+        // precisely-typed label_key arms the old
+        // widening counted more than once.
+        assert_eq!(checked, 2755, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -4045,10 +4066,10 @@ mod tests {
         ];
         let (keys, templates, _) = ast_lookup_keys(sources).expect("every bypass form enumerates");
         assert!(templates.is_empty(), "no runtime template: {templates:?}");
-        assert_eq!(keys.len(), 41, "every bypass form captured: {keys:?}");
+        assert_eq!(keys.len(), 39, "every bypass form captured: {keys:?}");
         assert_eq!(
             keys.iter().filter(|(_, owner, key)| owner == "central" && key == "call.admit").count(),
-            35,
+            33,
             "central wrong-table keys captured: {keys:?}"
         );
         assert_eq!(
@@ -4067,6 +4088,62 @@ mod tests {
             keys.iter().any(|(_, owner, key)| owner == "central" && key == "session.db"),
             "the allowance swap through a let is captured: {keys:?}"
         );
+        // Round six: callee indirection (Box<dyn Fn>,
+        // a generic wrapper function and struct, a
+        // closure returning the lookup, a Deref
+        // callable, a trait method on &str, a raw
+        // identifier alias) and key indirection
+        // (associated fn and trait associated const,
+        // if-let, iterator element, Cell, Rc,
+        // thread_local, custom Index, a macro
+        // returning the key, push_str building it),
+        // plus the twelve swept forms. Each names
+        // the calls-table key through the central
+        // lookup exactly once.
+        let round_six: &[(&str, &str)] = &[
+            ("s_box", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let f: Box<dyn Fn(&str, Locale) -> &str> = Box::new(i18n::t);\n    f(\"call", ".admit\", l);\n}\n")),
+            ("s_gwrap", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6_gwrap<F: Fn(&str, Locale) -> &str>(f: F, k: &str, l: Locale) -> &str { f(k, l) }\n#[allow(dead_code)]\nfn probe6(l: Locale) { probe6_gwrap(i18n::t, \"call", ".admit\", l); }\n")),
+            ("s_generic_struct", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nstruct ProbeW<F> { f: F }\nimpl<F> ProbeW<F> {\n    fn go<'a>(&self, k: &'a str, l: Locale) -> &'a str where F: Fn(&'a str, Locale) -> &'a str { (self.f)(k, l) }\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { ProbeW { f: i18n::t }.go(\"call", ".admit\", l); }\n")),
+            ("s_closure_ret", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let h = || i18n::t;\n    h()(\"call", ".admit\", l);\n}\n")),
+            ("s_deref_call", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nstruct ProbeD;\nimpl std::ops::Deref for ProbeD {\n    type Target = dyn Fn(&str, Locale) -> &str;\n    fn deref(&self) -> &Self::Target { &i18n::t }\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { (*ProbeD)(\"call", ".admit\", l); }\n")),
+            ("s_trait_str", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\ntrait ProbeTrk<'a> { fn trk(self, l: Locale) -> &'a str; }\nimpl<'a> ProbeTrk<'a> for &'a str {\n    fn trk(self, l: Locale) -> &'a str { i18n::t(self, l) }\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { \"call", ".admit\".trk(l); }\n")),
+            ("s_raw_ident", concat!("use crate::i18n::{self, Locale};\nuse crate::i18n::t as r#translate2;\n#[allow(dead_code)]\nfn probe6(l: Locale) { r#translate2(\"call", ".admit\", l); }\n")),
+            ("s_assoc_fn", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nstruct ProbeS;\nimpl ProbeS { fn k() -> &'static str { \"call", ".admit\" } }\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(ProbeS::k(), l); }\n")),
+            ("s_trait_assoc_const", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\ntrait ProbeTK { const K: &'static str; }\n#[allow(dead_code)]\nstruct ProbeS2;\nimpl ProbeTK for ProbeS2 { const K: &'static str = \"call", ".admit\"; }\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(<ProbeS2 as ProbeTK>::K, l); }\n")),
+            ("s_if_let", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    if let Some(k) = Some(\"call", ".admit\") { i18n::t(k, l); }\n}\n")),
+            ("s_iter", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let _: Vec<_> = [\"call", ".admit\"].iter().map(|k| i18n::t(k, l)).collect();\n}\n")),
+            ("s_cell", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let c = std::cell::Cell::new(\"call", ".admit\");\n    i18n::t(c.get(), l);\n}\n")),
+            ("s_rc", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let r = std::sync::Arc::new(\"call", ".admit\");\n    i18n::t(&r, l);\n}\n")),
+            ("s_thread_local", concat!("use crate::i18n::{self, Locale};\nthread_local! {\n    static PROBE_K: std::cell::Cell<&'static str> =\n        const { std::cell::Cell::new(\"call", ".admit\") };\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { PROBE_K.with(|k| i18n::t(k.get(), l)); }\n")),
+            ("s_index", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nstruct ProbeKeys;\nimpl std::ops::Index<usize> for ProbeKeys {\n    type Output = str;\n    fn index(&self, _: usize) -> &str { \"call", ".admit\" }\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(&ProbeKeys[0], l); }\n")),
+            ("s_macro_key", concat!("use crate::i18n::{self, Locale};\nmacro_rules! probe_kk2 { () => { \"call", ".admit\" } }\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(probe_kk2!(), l); }\n")),
+            ("t_push_str", "use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let mut s = String::from(\"call.\");\n    s.push_str(\"admit\");\n    i18n::t(Box::leak(s.into_boxed_str()), l);\n}\n"),
+            ("t_use_in_fn", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    use crate::i18n::t as translate3;\n    translate3(\"call", ".admit\", l);\n}\n")),
+            ("t_inline_mod_super", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nmod probe_inner {\n    pub fn probe(l: super::Locale) { super::super::i18n::t(\"call", ".admit\", l); }\n}\n")),
+            ("t_impl_asref", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nstruct ProbeA;\nimpl AsRef<str> for ProbeA {\n    fn as_ref(&self) -> &str { \"call", ".admit\" }\n}\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(ProbeA.as_ref(), l); }\n")),
+            ("t_mutex", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let m = std::sync::Mutex::new(\"call", ".admit\");\n    i18n::t(*m.lock().unwrap(), l);\n}\n")),
+            ("t_arc", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let a = std::sync::Arc::new(\"call", ".admit\");\n    i18n::t(&a, l);\n}\n")),
+            ("t_replace", "use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) { i18n::t(&\"callXadmit\".replace('X', \".\"), l); }\n"),
+            ("t_enum_match", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nenum ProbeE { A }\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let k = match ProbeE::A { ProbeE::A => \"call", ".admit\" };\n    i18n::t(k, l);\n}\n")),
+            ("t_table_find", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let table = [(\"x\", \"call", ".admit\")];\n    let k = table.iter().find(|(n, _)| *n == \"x\").map(|(_, v)| *v).unwrap_or(\"\");\n    i18n::t(k, l);\n}\n")),
+            ("t_fn_alias", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\ntype ProbeF = fn(&str, Locale) -> &str;\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let f: ProbeF = i18n::t;\n    f(\"call", ".admit\", l);\n}\n")),
+            ("t_box_fnonce", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let f: Box<dyn FnOnce(&str, Locale) -> &str> = Box::new(i18n::t);\n    f(\"call", ".admit\", l);\n}\n")),
+            ("t_async_key", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nasync fn probe6_k() -> &'static str { \"call", ".admit\" }\n#[allow(dead_code)]\nasync fn probe6(l: Locale) { i18n::t(probe6_k().await, l); }\n")),
+            ("t_strip_prefix", concat!("use crate::i18n::{self, Locale};\n#[allow(dead_code)]\nfn probe6(l: Locale) {\n    let s = concat!(\"x\", \"call", ".admit\");\n    i18n::t(s.strip_prefix('x').unwrap(), l);\n}\n")),
+        ];
+        for (name, source) in round_six {
+            let (keys, _, _) = ast_lookup_keys(&[("info_dock.rs", source)])
+                .unwrap_or_else(|error| panic!("{name} enumerates: {error}"));
+            assert_eq!(
+                keys,
+                vec![(
+                    "info_dock.rs".to_owned(),
+                    "central".to_owned(),
+                    concat!("call", ".admit").to_owned()
+                )],
+                "{name} captured exactly once"
+            );
+        }
         // A genuinely runtime key names nothing, and a
         // runtime format hole yields its template.
         let runtime: &[(&str, &str)] = &[(
@@ -4150,6 +4227,69 @@ mod tests {
             .is_err(),
             "a declared build script is rejected"
         );
+        // The manifest pin parses TOML, so every
+        // spelling Cargo accepts for an extra target or
+        // a build script is rejected alike.
+        for (name, manifest) in [
+            (
+                "spaced bin",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[ bin ]]\nname = \"probe\"\npath = \"src/probe.rs\"\n",
+                ),
+            ),
+            (
+                "quoted build",
+                concat!(
+                    "[package]\n\"build\" = \"probe_build.rs\"\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+            (
+                "single-quoted build",
+                concat!(
+                    "[package]\n'build' = 'probe_build.rs'\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+            (
+                "dotted build",
+                concat!(
+                    "package.build = \"probe_build.rs\"\n[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+            (
+                "spaced lib",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[ lib ]\npath = \"src/probe_lib.rs\"\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+            (
+                "quoted package with discovery on",
+                concat!(
+                    "[\"package\"]\n",
+                    "autobins = true\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+        ] {
+            assert!(check_manifest(manifest).is_err(), "{name} is rejected");
+        }
     }
 
     // ------------------------------------------------------------
@@ -4157,15 +4297,29 @@ mod tests {
     // missing ordinary Rust forms (plain module paths,
     // alias chains, re-exports, macro wrappers, indirect
     // static keys), one critic round per form. This guard
-    // parses every scanned source with syn, resolves the
-    // callee of every call through imports, aliases,
-    // re-exports, function-pointer and closure bindings,
-    // crate-defined wrappers (a parameter flowing into a
-    // lookup, free function, method or macro_rules) and
-    // folds every statically named key argument (literal,
-    // let/const/static binding in any file, branch, array
+    // parses every scanned source with syn and taints
+    // both sides of a lookup. The callee resolves
+    // through imports (raw identifiers included), alias
+    // chains, re-exports, function-pointer and closure
+    // bindings, containers (Box, Rc, Arc and kin),
+    // Deref, a closure or function returning the
+    // lookup, crate-defined wrappers (a parameter, or
+    // a method receiver, flowing into a lookup: free
+    // function, method or macro_rules) and generic
+    // wrappers, whose callee parameter settles at the
+    // call site against the callable actually passed.
+    // Every statically named key argument folds through
+    // the same taint: literal, let/const/static and
+    // thread_local binding in any file, associated fn
+    // and const, branch, match and if-let pattern,
+    // iterator element, container, custom Index, array
     // or tuple or struct field, concat, fully literal
-    // format, a crate function returning a static key).
+    // format, string transforms and mutation building
+    // the key, a macro expanding to it, and a crate
+    // function or method returning it, bound from the
+    // arguments actually passed. The manifest pin
+    // parses TOML, so no spelling of an extra target
+    // or a build script slips past it.
     // A static form it does not recognise is an error,
     // never a silent pass, so a new form fails loud here
     // instead of painting a raw key. What stands outside,
@@ -4180,10 +4334,28 @@ mod tests {
 
     use std::collections::{BTreeSet, HashMap, HashSet};
 
+    // The guard walks files and definitions in
+    // parallel, so everything it stores must be Sync.
+    // syn nodes are not (their spans wrap Rc), so a
+    // stored body, const value, closure body and macro
+    // rule stand as token text and parse back on the
+    // thread that folds them.
+    fn token_text<T: quote::ToTokens>(node: &T) -> std::sync::Arc<str> {
+        node.to_token_stream().to_string().into()
+    }
+
+    fn parse_expr_text(text: &str) -> syn::Expr {
+        syn::parse_str(text).expect("stored token text parses back")
+    }
+
+    fn parse_block_text(text: &str) -> syn::Block {
+        syn::parse_str(text).expect("stored token text parses back")
+    }
+
     type Owner = String;
     type ModulePath = Vec<String>;
     // (file, value, declared type, element type)
-    type ConstDef = (String, syn::Expr, Option<String>, Option<String>);
+    type ConstDef = (String, std::sync::Arc<str>, Option<String>, Option<String>);
     // (arity, param index, owner, impl type, file)
     type MethodFlow = (usize, usize, Owner, Option<String>, String);
     type LookupKeys = (Vec<(String, Owner, String)>, Vec<(String, String)>, Vec<String>);
@@ -4199,7 +4371,38 @@ mod tests {
         fn merge(self, other: KeyEval) -> KeyEval {
             match (self, other) {
                 (KeyEval::Keys(mut a), KeyEval::Keys(b)) => {
-                    a.extend(b);
+                    // A set, not a multiset: the same key
+                    // reaching one lookup through several
+                    // merged alternatives names it once.
+                    // Without this, merged bounds multiply
+                    // duplicate keys at every widening and
+                    // the enumeration counts copies, not
+                    // sites.
+                    // A builder chain unions every key
+                    // named under it; past a cap the set
+                    // collapses to a sentinel that fails
+                    // any table it reaches, so the union
+                    // stays fail-closed without growing
+                    // quadratic in chain depth. No real
+                    // lookup names this many keys.
+                    if a.len() + b.len() > 512 {
+                        return KeyEval::Keys(vec!["\u{0}tainted".to_owned()]);
+                    }
+                    if a.len() + b.len() > 32 {
+                        let mut seen: std::collections::HashSet<String> =
+                            a.iter().cloned().collect();
+                        for key in b {
+                            if seen.insert(key.clone()) {
+                                a.push(key);
+                            }
+                        }
+                    } else {
+                        for key in b {
+                            if !a.contains(&key) {
+                                a.push(key);
+                            }
+                        }
+                    }
                     KeyEval::Keys(a)
                 }
                 (KeyEval::Keys(a), _) => KeyEval::Keys(a),
@@ -4221,9 +4424,13 @@ mod tests {
     struct Bound {
         keys: Option<KeyEval>,
         callee: Option<Vec<Callee>>,
-        elems: Option<Vec<Bound>>,
-        fields: Option<Vec<(String, Bound)>>,
-        closure: Option<(Vec<Option<String>>, syn::Expr)>,
+        // Shared, not deep-cloned: a bound clones at
+        // every binding, merge and cache hit, and
+        // deep-cloning element/field trees and closure
+        // bodies made the guard quadratic in table size.
+        elems: Option<std::sync::Arc<Vec<Bound>>>,
+        fields: Option<std::sync::Arc<Vec<(String, Bound)>>>,
+        closure: Option<ClosureBound>,
         // The nominal type this binding carries, and
         // its element type for a collection, so a
         // method call resolves to the impl it names
@@ -4231,6 +4438,130 @@ mod tests {
         // crate.
         type_name: Option<String>,
         elem_type: Option<String>,
+        // The value a container wraps (Box, Cell, Rc,
+        // Arc, Mutex, Option, Cow and kin), so a lookup
+        // callee or a static key taints through the
+        // wrapper instead of stopping at its constructor.
+        inner: Option<std::sync::Arc<Bound>>,
+        // For a closure that calls one of its parameters
+        // with another as the key: (callee parameter,
+        // key parameter) pairs, settled at the call site
+        // against the callee actually passed.
+        generic: Vec<(usize, GenericKey)>,
+    }
+
+    /// The bound every alternative can be: static keys
+    /// union, callees union, elements and fields merged
+    /// position by position, a type only when all agree.
+    /// Branch, match, iterator-element and return merges
+    /// all widen through here, never narrow.
+    fn merge_bounds(bounds: Vec<Bound>) -> Bound {
+        if bounds.len() == 1 {
+            return bounds.into_iter().next().expect("one bound");
+        }
+        let mut merged = Bound::default();
+        let mut keys: Option<KeyEval> = None;
+        let mut callees: Vec<Callee> = Vec::new();
+        let mut type_name: Option<Option<String>> = None;
+        let mut elem_type: Option<Option<String>> = None;
+        let mut elems: Option<Vec<Bound>> = None;
+        let mut fields: Option<Vec<(String, Bound)>> = None;
+        let mut inners: Vec<Bound> = Vec::new();
+        for bound in bounds {
+            if let Some(bound_keys) = bound.keys {
+                keys = Some(match keys {
+                    Some(current) => current.merge(bound_keys),
+                    None => bound_keys,
+                });
+            }
+            if let Some(bound_callees) = bound.callee {
+                for callee in bound_callees {
+                    if !callees.iter().any(|seen: &Callee| {
+                        seen.owner == callee.owner && seen.key_args == callee.key_args
+                    }) {
+                        callees.push(callee);
+                    }
+                }
+            }
+            match &type_name {
+                None => type_name = Some(bound.type_name.clone()),
+                Some(current) if *current != bound.type_name => type_name = Some(None),
+                _ => {}
+            }
+            match &elem_type {
+                None => elem_type = Some(bound.elem_type.clone()),
+                Some(current) if *current != bound.elem_type => elem_type = Some(None),
+                _ => {}
+            }
+            match (&mut elems, bound.elems) {
+                (None, Some(bound_elems)) => {
+                    elems = Some(
+                        std::sync::Arc::try_unwrap(bound_elems).unwrap_or_else(|rc| (*rc).clone()),
+                    )
+                }
+                (Some(current), Some(bound_elems)) if current.len() == bound_elems.len() => {
+                    for (slot, elem) in current.iter_mut().zip(bound_elems.iter().cloned()) {
+                        let taken = std::mem::take(slot);
+                        *slot = merge_bounds(vec![taken, elem]);
+                    }
+                }
+                (Some(_), _) => elems = None,
+                _ => {}
+            }
+            match (&mut fields, bound.fields) {
+                (None, Some(bound_fields)) => {
+                    fields = Some(
+                        std::sync::Arc::try_unwrap(bound_fields).unwrap_or_else(|rc| (*rc).clone()),
+                    )
+                }
+                (Some(current), Some(bound_fields)) => {
+                    for (name, field) in bound_fields.iter().cloned() {
+                        match current.iter_mut().find(|(seen, _)| *seen == name) {
+                            Some((_, slot)) => {
+                                let taken = std::mem::take(slot);
+                                *slot = merge_bounds(vec![taken, field]);
+                            }
+                            None => current.push((name, field)),
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let Some(inner) = bound.inner {
+                inners.push(std::sync::Arc::try_unwrap(inner).unwrap_or_else(|rc| (*rc).clone()));
+            }
+            for pair in bound.generic {
+                if !merged.generic.contains(&pair) {
+                    merged.generic.push(pair);
+                }
+            }
+        }
+        merged.keys = keys;
+        merged.callee = if callees.is_empty() { None } else { Some(callees) };
+        merged.type_name = type_name.flatten();
+        merged.elem_type = elem_type.flatten();
+        merged.elems = elems.map(std::sync::Arc::new);
+        merged.fields = fields.map(std::sync::Arc::new);
+        merged.inner =
+            if inners.is_empty() { None } else { Some(std::sync::Arc::new(merge_bounds(inners))) };
+        merged
+    }
+
+    /// A container bound around `inner`: the wrapped
+    /// value's keys, callees, elements and fields stay
+    /// reachable through the wrapper.
+    fn wrapped_bound(inner: Bound, type_name: Option<String>) -> Bound {
+        Bound {
+            keys: inner.keys.clone(),
+            callee: inner.callee.clone(),
+            elems: inner.elems.clone(),
+            fields: inner.fields.clone(),
+            closure: inner.closure.clone(),
+            type_name,
+            elem_type: inner.type_name.clone(),
+            generic: inner.generic.clone(),
+            inner: Some(std::sync::Arc::new(inner)),
+        }
     }
 
     #[derive(Clone)]
@@ -4240,17 +4571,31 @@ mod tests {
         name: String,
         arity: usize,
         params: Vec<Option<String>>,
-        body: Option<syn::Block>,
+        body: Option<std::sync::Arc<str>>,
         is_method: bool,
         self_type: Option<String>,
         return_type: Option<String>,
         return_elem: Option<String>,
+        // Computed once at record time: the identity
+        // fingerprints the body's string literals, and
+        // recomputing it at every call site made the
+        // guard quadratic in body size.
+        identity: String,
+        // Identifiers the body names, for the wrapper
+        // fixpoint: a definition can only gain a flow
+        // when a name it mentions settles as a wrapper.
+        idents: std::sync::Arc<HashSet<String>>,
     }
 
     #[derive(Clone)]
     struct MacroDef {
         file: String,
         metavars: Vec<String>,
+        // (metavars, body tokens) per rule, so an
+        // invocation that expands to a key or a callee
+        // folds by substitution instead of passing as an
+        // unknown macro.
+        rules: Vec<(Vec<String>, std::sync::Arc<str>)>,
         // (owner, metavar feeding the key) per lookup in
         // the body, plus literal keys named in the body.
         wrappers: Vec<(Owner, String)>,
@@ -4260,7 +4605,7 @@ mod tests {
     }
 
     struct Guard {
-        files: Vec<(String, syn::File)>,
+        files: Vec<(String, String)>,
         top_modules: BTreeSet<String>,
         // Per file: imported name to absolute target
         // segments (starting at crate), and glob targets.
@@ -4280,7 +4625,98 @@ mod tests {
         // Method name to (arity, param index, owner,
         // impl type, file).
         method_wrappers: HashMap<String, Vec<MethodFlow>>,
+        // thread_local statics by (module, name).
+        thread_locals: HashMap<(ModulePath, String), ConstDef>,
+        // Generic wrappers: a function calling one
+        // parameter (optionally through a field) with
+        // another as the key, by (module, name, arity)
+        // to (callee parameter, callee field, key
+        // parameter). Settled at the call site against
+        // the callee actually passed.
+        fn_generic_wrappers: FnGenericWrappers,
+        // The method form: a method calling a field of
+        // self with a parameter as the key, by method
+        // name to (arity, key parameter, self field,
+        // impl type, file).
+        method_generic_wrappers: MethodGenericWrappers,
+        // Memoised folds: a definition's return bound
+        // and returned keys, and a const's bound, are
+        // recomputed at every call site otherwise, which
+        // is exponential over the call graph.
+        // Indexes over the wrapper maps, rebuilt after
+        // compute_wrappers: scanning every wrapper entry
+        // at every call site made the walk quadratic in
+        // the wrapper count.
+        generic_wrapper_names: HashSet<String>,
+        wrapper_names: HashSet<String>,
+        method_wrapper_names: HashSet<String>,
+        macro_wrapper_names: HashSet<String>,
+        const_names: HashSet<String>,
+        fn_wrappers_by_name: HashMap<(ModulePath, String), Vec<(usize, Owner)>>,
+        return_bound_cache: std::sync::Mutex<HashMap<String, Bound>>,
+        eval_returns_cache: std::sync::Mutex<HashMap<String, KeyEval>>,
+        const_bound_cache: std::sync::Mutex<HashMap<String, Bound>>,
     }
+
+    fn fn_def_identity(definition: &FnDef) -> String {
+        use std::hash::{Hash, Hasher};
+        let fingerprint = definition.body.as_ref().map(|body| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            body.hash(&mut hasher);
+            format!("{}|{:x}", body.len(), hasher.finish())
+        });
+        format!(
+            "{}|{}|{}|{}|{:?}|{:?}",
+            definition.file,
+            definition.module.join("::"),
+            definition.name,
+            definition.arity,
+            definition.self_type,
+            fingerprint
+        )
+    }
+
+    fn bound_signature(bound: &Bound) -> String {
+        format!(
+            "{:?}|{:?}|{:?}",
+            bound.keys,
+            bound
+                .callee
+                .as_ref()
+                .map(|callees| callees.iter().map(|callee| &callee.owner).collect::<Vec<_>>()),
+            bound.type_name
+        )
+    }
+
+    /// Where a generic wrapper's callee comes from.
+    #[derive(Clone, Debug, PartialEq)]
+    enum GenericCallee {
+        Param(usize),
+        ParamField(usize, String),
+        SelfField(String),
+    }
+
+    /// The key a generic wrapper feeds its callee: one
+    /// of its own parameters, or a literal it names.
+    #[derive(Clone, Debug, PartialEq)]
+    enum GenericKey {
+        Param(usize),
+        Literal(String),
+    }
+
+    /// A closure binding: parameter names and body text.
+    type ClosureBound = std::sync::Arc<(Vec<Option<String>>, std::sync::Arc<str>)>;
+    /// Generic function wrappers by (module, name, arity)
+    /// to (callee parameter, callee field, key).
+    type FnGenericWrappers =
+        HashMap<(ModulePath, String, usize), Vec<(usize, Option<String>, GenericKey)>>;
+    /// Generic method wrappers by name to (arity, key,
+    /// self field, impl type, file).
+    type MethodGenericWrappers =
+        HashMap<String, Vec<(usize, GenericKey, String, Option<String>, String)>>;
+    /// Where a definition's parameters flow: callee
+    /// positions and generic-wrapper positions.
+    type ParamFlows = (Vec<(usize, Owner)>, Vec<(GenericCallee, GenericKey)>);
 
     fn ident_name(ident: &syn::Ident) -> String {
         // Raw identifiers name the same module or item:
@@ -4290,6 +4726,23 @@ mod tests {
 
     fn path_segments(path: &syn::Path) -> Vec<String> {
         path.segments.iter().map(|segment| ident_name(&segment.ident)).collect()
+    }
+
+    /// Path segments with the qself type first:
+    /// <ProbeS2 as ProbeTK>::K names ProbeS2, then
+    /// ProbeTK, then K, so associated consts and UFCS
+    /// resolve against either owner.
+    fn path_segments_expr(path: &syn::ExprPath) -> Vec<String> {
+        let mut segments: Vec<String> = Vec::new();
+        if let Some(qself) = &path.qself {
+            if let syn::Type::Path(ty) = &*qself.ty {
+                if let Some(segment) = ty.path.segments.last() {
+                    segments.push(ident_name(&segment.ident));
+                }
+            }
+        }
+        segments.extend(path_segments(&path.path));
+        segments
     }
 
     fn module_of_file(file: &str) -> ModulePath {
@@ -4367,30 +4820,85 @@ mod tests {
                 macros: HashMap::new(),
                 fn_wrappers: HashMap::new(),
                 method_wrappers: HashMap::new(),
+                thread_locals: HashMap::new(),
+                fn_generic_wrappers: HashMap::new(),
+                method_generic_wrappers: HashMap::new(),
+                generic_wrapper_names: HashSet::new(),
+                wrapper_names: HashSet::new(),
+                method_wrapper_names: HashSet::new(),
+                macro_wrapper_names: HashSet::new(),
+                const_names: HashSet::new(),
+                fn_wrappers_by_name: HashMap::new(),
+                return_bound_cache: std::sync::Mutex::new(HashMap::new()),
+                eval_returns_cache: std::sync::Mutex::new(HashMap::new()),
+                const_bound_cache: std::sync::Mutex::new(HashMap::new()),
             };
             for (file, source) in sources {
-                let parsed = syn::parse_file(source)
-                    .map_err(|error| format!("{file} does not parse: {error}"))?;
                 let module = module_of_file(file);
                 if module.len() == 2 {
                     guard.top_modules.insert(module[1].clone());
                 }
-                guard.files.push(((*file).to_owned(), parsed));
+                guard.files.push(((*file).to_owned(), (*source).to_owned()));
             }
             // Collect declarations. Uses resolve in a
             // second pass, once every re-export stands.
             let mut pending_uses: Vec<(String, ModulePath, syn::ItemUse)> = Vec::new();
             for index in 0..guard.files.len() {
-                let (file, parsed) = &guard.files[index];
+                let (file, source) = &guard.files[index];
                 let file = file.clone();
+                let parsed = syn::parse_file(source)
+                    .map_err(|error| format!("{file} does not parse: {error}"))?;
                 let module = module_of_file(&file);
-                let items = parsed.items.clone();
-                guard.collect_items(&file, &module, &items, &mut pending_uses);
+                guard.collect_items(&file, &module, &parsed.items, &mut pending_uses);
             }
             for (file, module, item) in pending_uses {
                 guard.record_use(&file, &module, &item);
             }
+            // Nested items register through both their
+            // enclosing item and the block walk; one
+            // definition must count once, or a returned
+            // key would enumerate twice.
+            fn dedup_defs(defs: &mut Vec<FnDef>) {
+                let mut seen: Vec<String> = Vec::new();
+                defs.retain(|def| {
+                    let identity = def.identity.clone();
+                    if seen.contains(&identity) {
+                        false
+                    } else {
+                        seen.push(identity);
+                        true
+                    }
+                });
+            }
+            for defs in guard.fns.values_mut() {
+                dedup_defs(defs);
+            }
+            for defs in guard.methods.values_mut() {
+                dedup_defs(defs);
+            }
+            guard.macro_wrapper_names = guard
+                .macros
+                .iter()
+                .filter(|(_, definition)| !definition.wrappers.is_empty())
+                .map(|(name, _)| name.clone())
+                .collect();
+            guard.const_names = guard
+                .consts
+                .keys()
+                .chain(guard.thread_locals.keys())
+                .map(|(_, name)| name.clone())
+                .chain(guard.assoc_consts.keys().map(|(_, name)| name.clone()))
+                .collect();
             guard.compute_wrappers();
+            guard.generic_wrapper_names =
+                guard.fn_generic_wrappers.keys().map(|(_, name, _)| name.clone()).collect();
+            for ((module, name, _), flows) in &guard.fn_wrappers {
+                guard
+                    .fn_wrappers_by_name
+                    .entry((module.clone(), name.clone()))
+                    .or_default()
+                    .extend(flows.iter().cloned());
+            }
             Ok(guard)
         }
 
@@ -4428,12 +4936,7 @@ mod tests {
                         self.collect_block_items(file, module, &item.block, pending_uses);
                     }
                     syn::Item::Impl(item) => {
-                        let type_name = match &*item.self_ty {
-                            syn::Type::Path(path) => {
-                                path.path.segments.last().map(|s| s.ident.to_string())
-                            }
-                            _ => None,
-                        };
+                        let type_name = type_names(&item.self_ty).0;
                         for impl_item in &item.items {
                             match impl_item {
                                 syn::ImplItem::Fn(method) => {
@@ -4456,10 +4959,10 @@ mod tests {
                                     if let Some(type_name) = &type_name {
                                         let (declared, elem) = type_names(&constant.ty);
                                         self.assoc_consts.insert(
-                                            (type_name.clone(), constant.ident.to_string()),
+                                            (type_name.clone(), ident_name(&constant.ident)),
                                             (
                                                 file.to_owned(),
-                                                constant.expr.clone(),
+                                                token_text(&constant.expr),
                                                 declared,
                                                 elem,
                                             ),
@@ -4471,8 +4974,17 @@ mod tests {
                         }
                     }
                     syn::Item::Trait(item) => {
-                        self.trait_names.insert(item.ident.to_string());
+                        self.trait_names.insert(ident_name(&item.ident));
                         for trait_item in &item.items {
+                            if let syn::TraitItem::Const(constant) = trait_item {
+                                if let Some((_, expr)) = &constant.default {
+                                    let (declared, elem) = type_names(&constant.ty);
+                                    self.assoc_consts.insert(
+                                        (ident_name(&item.ident), ident_name(&constant.ident)),
+                                        (file.to_owned(), token_text(expr), declared, elem),
+                                    );
+                                }
+                            }
                             if let syn::TraitItem::Fn(method) = trait_item {
                                 self.record_fn(
                                     file,
@@ -4480,7 +4992,7 @@ mod tests {
                                     &method.sig,
                                     method.default.as_ref(),
                                     true,
-                                    Some(item.ident.to_string()),
+                                    Some(ident_name(&item.ident)),
                                 );
                                 if let Some(block) = &method.default {
                                     self.collect_block_items(file, module, block, pending_uses);
@@ -4491,15 +5003,15 @@ mod tests {
                     syn::Item::Const(item) => {
                         let (declared, elem) = type_names(&item.ty);
                         self.consts.insert(
-                            (module.clone(), item.ident.to_string()),
-                            (file.to_owned(), (*item.expr).clone(), declared, elem),
+                            (module.clone(), ident_name(&item.ident)),
+                            (file.to_owned(), token_text(&*item.expr), declared, elem),
                         );
                     }
                     syn::Item::Static(item) => {
                         let (declared, elem) = type_names(&item.ty);
                         self.consts.insert(
-                            (module.clone(), item.ident.to_string()),
-                            (file.to_owned(), (*item.expr).clone(), declared, elem),
+                            (module.clone(), ident_name(&item.ident)),
+                            (file.to_owned(), token_text(&*item.expr), declared, elem),
                         );
                     }
                     syn::Item::Struct(item) => {
@@ -4507,7 +5019,7 @@ mod tests {
                             for field in &fields.named {
                                 if let Some(ident) = &field.ident {
                                     self.struct_fields.insert(
-                                        (item.ident.to_string(), ident.to_string()),
+                                        (ident_name(&item.ident), ident_name(ident)),
                                         type_names(&field.ty),
                                     );
                                 }
@@ -4515,10 +5027,43 @@ mod tests {
                         }
                     }
                     syn::Item::Macro(item) => {
-                        if let Some(ident) = &item.ident {
-                            if item.mac.path.is_ident("macro_rules") {
+                        let macro_name = item
+                            .mac
+                            .path
+                            .segments
+                            .last()
+                            .map(|segment| ident_name(&segment.ident))
+                            .unwrap_or_default();
+                        if macro_name == "macro_rules" {
+                            if let Some(ident) = &item.ident {
                                 let definition = parse_macro_def(file, &item.mac.tokens);
-                                self.macros.insert(ident.to_string(), definition);
+                                self.macros.insert(ident_name(ident), definition);
+                            }
+                        } else if macro_name == "thread_local" {
+                            // The statics inside name their
+                            // values like any static; the
+                            // with/with_borrow closure then
+                            // binds from the same value.
+                            if let Ok(parsed) = syn::parse2::<syn::File>(item.mac.tokens.clone()) {
+                                for inner in &parsed.items {
+                                    if let syn::Item::Static(static_item) = inner {
+                                        let (declared, elem) = type_names(&static_item.ty);
+                                        let definition = (
+                                            file.to_owned(),
+                                            token_text(&*static_item.expr),
+                                            declared,
+                                            elem,
+                                        );
+                                        self.consts.insert(
+                                            (module.clone(), ident_name(&static_item.ident)),
+                                            definition.clone(),
+                                        );
+                                        self.thread_locals.insert(
+                                            (module.clone(), ident_name(&static_item.ident)),
+                                            definition,
+                                        );
+                                    }
+                                }
                             }
                         }
                     }
@@ -4534,28 +5079,26 @@ mod tests {
             block: &syn::Block,
             pending_uses: &mut Vec<(String, ModulePath, syn::ItemUse)>,
         ) {
-            // Nested items (a fn or use inside a body)
-            // register under the enclosing module; the
-            // approximation only widens resolution, which
-            // fails closed.
-            fn walk(
-                guard: &mut Guard,
-                file: &str,
-                module: &ModulePath,
-                block: &syn::Block,
-                pending: &mut Vec<(String, ModulePath, syn::ItemUse)>,
-            ) {
-                let mut items = Vec::new();
-                for stmt in &block.stmts {
-                    if let syn::Stmt::Item(item) = stmt {
-                        items.push(item.clone());
-                    }
-                }
-                if !items.is_empty() {
-                    guard.collect_items(file, module, &items, pending);
+            // Nested items (a fn, use, const or macro
+            // inside a body, a block, a closure or a match
+            // arm) register under the enclosing module;
+            // the approximation only widens resolution,
+            // which fails closed. Definitions dedup at
+            // build time.
+            struct Nested {
+                items: Vec<syn::Item>,
+            }
+            impl<'ast> syn::visit::Visit<'ast> for Nested {
+                fn visit_item(&mut self, item: &'ast syn::Item) {
+                    self.items.push(item.clone());
+                    syn::visit::visit_item(self, item);
                 }
             }
-            walk(self, file, module, block, pending_uses);
+            let mut nested = Nested { items: Vec::new() };
+            syn::visit::visit_block(&mut nested, block);
+            if !nested.items.is_empty() {
+                self.collect_items(file, module, &nested.items, pending_uses);
+            }
         }
 
         fn record_fn(
@@ -4573,7 +5116,7 @@ mod tests {
                 .map(|input| match input {
                     syn::FnArg::Receiver(_) => Some("self".to_owned()),
                     syn::FnArg::Typed(typed) => match &*typed.pat {
-                        syn::Pat::Ident(pat) => Some(pat.ident.to_string()),
+                        syn::Pat::Ident(pat) => Some(ident_name(&pat.ident)),
                         _ => None,
                     },
                 })
@@ -4582,18 +5125,30 @@ mod tests {
                 syn::ReturnType::Type(_, ty) => type_names(ty),
                 syn::ReturnType::Default => (None, None),
             };
-            let definition = FnDef {
+            let mut definition = FnDef {
                 file: file.to_owned(),
                 module: module.clone(),
-                name: sig.ident.to_string(),
+                name: ident_name(&sig.ident),
                 arity: sig.inputs.len(),
                 params,
-                body: body.cloned(),
+                body: body.map(token_text),
                 is_method,
                 self_type,
                 return_type,
                 return_elem,
+                identity: String::new(),
+                idents: std::sync::Arc::new(
+                    body.map(|block| {
+                        token_text(block)
+                            .split(|c: char| !c.is_alphanumeric() && c != '_')
+                            .filter(|word| !word.is_empty())
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                ),
             };
+            definition.identity = fn_def_identity(&definition);
             if is_method {
                 self.methods.entry(definition.name.clone()).or_default().push(definition);
             } else {
@@ -4724,25 +5279,25 @@ mod tests {
         match tree {
             syn::UseTree::Path(path) => {
                 let mut next = prefix.to_vec();
-                next.push(path.ident.to_string());
+                next.push(ident_name(&path.ident));
                 flatten_use_tree(&path.tree, &next, out);
             }
             syn::UseTree::Name(name) => {
-                if name.ident == "self" {
+                if ident_name(&name.ident) == "self" {
                     out.push((prefix.to_vec(), prefix.last().cloned()));
                 } else {
                     let mut target = prefix.to_vec();
-                    target.push(name.ident.to_string());
-                    out.push((target, Some(name.ident.to_string())));
+                    target.push(ident_name(&name.ident));
+                    out.push((target, Some(ident_name(&name.ident))));
                 }
             }
             syn::UseTree::Rename(rename) => {
-                if rename.ident == "self" {
-                    out.push((prefix.to_vec(), Some(rename.rename.to_string())));
+                if ident_name(&rename.ident) == "self" {
+                    out.push((prefix.to_vec(), Some(ident_name(&rename.rename))));
                 } else {
                     let mut target = prefix.to_vec();
-                    target.push(rename.ident.to_string());
-                    out.push((target, Some(rename.rename.to_string())));
+                    target.push(ident_name(&rename.ident));
+                    out.push((target, Some(ident_name(&rename.rename))));
                 }
             }
             syn::UseTree::Glob(_) => out.push((prefix.to_vec(), None)),
@@ -4803,7 +5358,7 @@ mod tests {
             let mut segments = Vec::new();
             let mut cursor = at;
             while let Some(proc_macro2::TokenTree::Ident(ident)) = trees.get(cursor) {
-                segments.push(ident.to_string());
+                segments.push(ident_name(ident));
                 cursor += 1;
                 let colon = matches!(
                     trees.get(cursor),
@@ -4853,6 +5408,7 @@ mod tests {
         // order; every rule body is scanned for lookups.
         let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
         let mut metavars: Vec<String> = Vec::new();
+        let mut rules: Vec<(Vec<String>, std::sync::Arc<str>)> = Vec::new();
         let mut comma_separated = true;
         let mut wrappers = Vec::new();
         let mut literal_keys = Vec::new();
@@ -4862,6 +5418,26 @@ mod tests {
                 at += 1;
                 continue;
             };
+            let mut rule_metavars: Vec<String> = Vec::new();
+            {
+                let pattern_trees: Vec<proc_macro2::TokenTree> =
+                    pattern.stream().into_iter().collect();
+                let mut cursor = 0;
+                while cursor < pattern_trees.len() {
+                    if let proc_macro2::TokenTree::Punct(p) = &pattern_trees[cursor] {
+                        if p.as_char() == '$' {
+                            if let Some(proc_macro2::TokenTree::Ident(name)) =
+                                pattern_trees.get(cursor + 1)
+                            {
+                                rule_metavars.push(ident_name(name));
+                                cursor += 2;
+                                continue;
+                            }
+                        }
+                    }
+                    cursor += 1;
+                }
+            }
             if metavars.is_empty() {
                 let pattern_trees: Vec<proc_macro2::TokenTree> =
                     pattern.stream().into_iter().collect();
@@ -4872,7 +5448,7 @@ mod tests {
                             if let Some(proc_macro2::TokenTree::Ident(name)) =
                                 pattern_trees.get(cursor + 1)
                             {
-                                metavars.push(name.to_string());
+                                metavars.push(ident_name(name));
                                 cursor += 2;
                                 continue;
                             }
@@ -4892,6 +5468,7 @@ mod tests {
                 cursor += 1;
             }
             if let Some(proc_macro2::TokenTree::Group(body)) = trees.get(cursor) {
+                rules.push((rule_metavars, body.stream().to_string().into()));
                 for (segments, args) in token_calls(&body.stream()) {
                     let absolute = macro_path_absolute(&segments);
                     let Some((owner, key_args)) = terminal_owner(&absolute) else {
@@ -4915,7 +5492,7 @@ mod tests {
                                 ) = (&pair[0], &pair[1])
                                 {
                                     if p.as_char() == '$' {
-                                        out.push(name.to_string());
+                                        out.push(ident_name(name));
                                     }
                                 }
                             }
@@ -4950,6 +5527,7 @@ mod tests {
         MacroDef {
             file: file.to_owned(),
             metavars,
+            rules,
             wrappers,
             literal_keys,
             comma_separated,
@@ -4989,79 +5567,200 @@ mod tests {
         /// owner instead of the central one its body
         /// reaches through `try_t`.
         fn compute_wrappers(&mut self) {
-            for _ in 0..16 {
-                let mut changed = false;
-                let free: Vec<FnDef> =
-                    self.fns.values().flat_map(|defs| defs.iter().cloned()).collect();
-                for definition in free {
-                    if is_terminal_fn(&definition.module, &definition.name) {
-                        continue;
-                    }
-                    let Some(body) = &definition.body else {
-                        continue;
-                    };
-                    let flows = self.param_flows(&definition, body);
-                    if flows.is_empty() {
-                        continue;
-                    }
-                    let entry = self
-                        .fn_wrappers
-                        .entry((
-                            definition.module.clone(),
-                            definition.name.clone(),
-                            definition.arity,
-                        ))
-                        .or_default();
-                    for flow in flows {
-                        if !entry.contains(&flow) {
-                            entry.push(flow);
-                            changed = true;
-                        }
-                    }
-                }
-                let methods: Vec<FnDef> =
-                    self.methods.values().flat_map(|defs| defs.iter().cloned()).collect();
-                for definition in methods {
-                    let Some(body) = &definition.body else {
-                        continue;
-                    };
-                    let flows = self.param_flows(&definition, body);
-                    if flows.is_empty() {
-                        continue;
-                    }
-                    let entry = self.method_wrappers.entry(definition.name.clone()).or_default();
-                    for (param, owner) in flows {
-                        let flow = (
-                            definition.arity,
-                            param,
-                            owner,
-                            definition.self_type.clone(),
-                            definition.file.clone(),
-                        );
-                        if !entry.contains(&flow) {
-                            entry.push(flow);
-                            changed = true;
-                        }
-                    }
-                }
-                if !changed {
+            // Fixpoint over every definition: a wrapper
+            // through another wrapper settles one level
+            // per iteration. Definitions clone once,
+            // outside the loop. Only a definition naming
+            // a wrapper that settled in the last
+            // iteration can gain a flow, so later
+            // iterations refold just those; refolding
+            // every body every iteration made the guard
+            // quadratic in crate size. Definitions fold
+            // in parallel and their flows merge in
+            // definition order, so the fixpoint is the
+            // serial one's. The synthetic guard sources
+            // stay serial.
+            let all_defs: Vec<FnDef> = self
+                .fns
+                .values()
+                .chain(self.methods.values())
+                .flat_map(|defs| defs.iter().cloned())
+                .collect();
+            let mut pending: Vec<usize> = (0..all_defs.len()).collect();
+            for _iteration in 0..64 {
+                if pending.is_empty() {
                     break;
                 }
+                let fold = |definition: &FnDef| {
+                    if !definition.is_method && is_terminal_fn(&definition.module, &definition.name)
+                    {
+                        return (Vec::new(), Vec::new());
+                    }
+                    match &definition.body {
+                        Some(body) => self.param_flows(definition, &parse_block_text(body)),
+                        None => (Vec::new(), Vec::new()),
+                    }
+                };
+                let folded: Vec<ParamFlows> = if all_defs.len() > 200 {
+                    let threads = std::thread::available_parallelism()
+                        .map(|count| count.get())
+                        .unwrap_or(1)
+                        .min(16)
+                        .min(pending.len());
+                    let next = std::sync::atomic::AtomicUsize::new(0);
+                    let slots: Vec<std::sync::Mutex<Option<_>>> =
+                        pending.iter().map(|_| std::sync::Mutex::new(None)).collect();
+                    std::thread::scope(|scope| {
+                        for _ in 0..threads {
+                            scope.spawn(|| loop {
+                                let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(index) = pending.get(at) else {
+                                    break;
+                                };
+                                let result = fold(&all_defs[*index]);
+                                *slots[at].lock().unwrap() = Some(result);
+                            });
+                        }
+                    });
+                    slots
+                        .into_iter()
+                        .map(|slot| slot.into_inner().unwrap().expect("folded"))
+                        .collect()
+                } else {
+                    pending.iter().map(|index| fold(&all_defs[*index])).collect()
+                };
+                let mut changed_names: HashSet<String> = HashSet::new();
+                for (index, (flows, generic)) in pending.iter().zip(folded) {
+                    let definition = &all_defs[*index];
+                    if definition.is_method {
+                        for (callee, key_param) in generic {
+                            if let GenericCallee::SelfField(field) = callee {
+                                let entry = self
+                                    .method_generic_wrappers
+                                    .entry(definition.name.clone())
+                                    .or_default();
+                                let flow = (
+                                    definition.arity,
+                                    key_param,
+                                    field,
+                                    definition.self_type.clone(),
+                                    definition.file.clone(),
+                                );
+                                if !entry.contains(&flow) {
+                                    entry.push(flow);
+                                    changed_names.insert(definition.name.clone());
+                                    self.method_wrapper_names.insert(definition.name.clone());
+                                    self.generic_wrapper_names.insert(definition.name.clone());
+                                }
+                            }
+                        }
+                        if !flows.is_empty() {
+                            let entry =
+                                self.method_wrappers.entry(definition.name.clone()).or_default();
+                            for (param, owner) in flows {
+                                let flow = (
+                                    definition.arity,
+                                    param,
+                                    owner,
+                                    definition.self_type.clone(),
+                                    definition.file.clone(),
+                                );
+                                if !entry.contains(&flow) {
+                                    entry.push(flow);
+                                    changed_names.insert(definition.name.clone());
+                                    self.method_wrapper_names.insert(definition.name.clone());
+                                }
+                            }
+                        }
+                    } else {
+                        for (callee, key_param) in generic {
+                            let (callee_param, field) = match callee {
+                                GenericCallee::Param(param) => (param, None),
+                                GenericCallee::ParamField(param, field) => (param, Some(field)),
+                                GenericCallee::SelfField(_) => continue,
+                            };
+                            let entry = self
+                                .fn_generic_wrappers
+                                .entry((
+                                    definition.module.clone(),
+                                    definition.name.clone(),
+                                    definition.arity,
+                                ))
+                                .or_default();
+                            let flow = (callee_param, field, key_param);
+                            if !entry.contains(&flow) {
+                                entry.push(flow);
+                                changed_names.insert(definition.name.clone());
+                                self.generic_wrapper_names.insert(definition.name.clone());
+                            }
+                        }
+                        if !flows.is_empty() {
+                            let entry = self
+                                .fn_wrappers
+                                .entry((
+                                    definition.module.clone(),
+                                    definition.name.clone(),
+                                    definition.arity,
+                                ))
+                                .or_default();
+                            for flow in flows {
+                                if !entry.contains(&flow) {
+                                    entry.push(flow);
+                                    changed_names.insert(definition.name.clone());
+                                    self.wrapper_names.insert(definition.name.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                if changed_names.is_empty() {
+                    break;
+                }
+                assert!(_iteration < 63, "wrapper fixpoint does not settle");
+                // An alias or re-export of a settled
+                // wrapper is named in bodies under its
+                // own name, so those names count too.
+                let mut watched = changed_names.clone();
+                for uses in self.uses.values() {
+                    for (alias, target) in uses {
+                        if target.last().is_some_and(|last| changed_names.contains(last)) {
+                            watched.insert(alias.clone());
+                        }
+                    }
+                }
+                for ((_, alias), target) in &self.reexports {
+                    if target.last().is_some_and(|last| changed_names.contains(last)) {
+                        watched.insert(alias.clone());
+                    }
+                }
+                pending = all_defs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, definition)| {
+                        definition.idents.iter().any(|ident| watched.contains(ident))
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
             }
         }
 
         /// Which parameters of `definition` flow into a
-        /// lookup in its body, with the lookup's owner.
-        fn param_flows(&self, definition: &FnDef, body: &syn::Block) -> Vec<(usize, Owner)> {
+        /// lookup in its body, with the lookup's owner,
+        /// and which generic callee/key parameter pairs
+        /// it calls through.
+        fn param_flows(&self, definition: &FnDef, body: &syn::Block) -> ParamFlows {
             let mut walker = Walker::new(self, &definition.file, definition.module.clone());
             for (index, param) in definition.params.iter().enumerate() {
                 if let Some(param) = param {
                     walker.param_names.insert(param.clone(), index);
                 }
             }
+            if definition.is_method {
+                walker.self_types.push(definition.self_type.clone());
+            }
             walker.flow_mode = true;
             walker.walk_block(body);
-            walker.flows
+            (walker.flows, walker.generic_flows)
         }
 
         /// Callees a resolved absolute path names: a
@@ -5111,6 +5810,7 @@ mod tests {
         alias_params: HashMap<String, usize>,
         flow_mode: bool,
         flows: Vec<(usize, Owner)>,
+        generic_flows: Vec<(GenericCallee, GenericKey)>,
         keys: Vec<(String, Owner, String)>,
         templates: Vec<(String, String)>,
         errors: Vec<String>,
@@ -5131,6 +5831,7 @@ mod tests {
                 alias_params: HashMap::new(),
                 flow_mode: false,
                 flows: Vec::new(),
+                generic_flows: Vec::new(),
                 keys: Vec::new(),
                 templates: Vec::new(),
                 errors: Vec::new(),
@@ -5204,11 +5905,11 @@ mod tests {
             if absolute.len() >= 2 {
                 let (module, name) = absolute.split_at(absolute.len() - 1);
                 let mut found = Vec::new();
-                for ((wrapper_module, wrapper_name, _), flows) in &self.guard.fn_wrappers {
-                    if wrapper_module == module && wrapper_name == &name[0] {
-                        for (param, owner) in flows {
-                            found.push(Callee { owner: owner.clone(), key_args: vec![*param] });
-                        }
+                if let Some(flows) =
+                    self.guard.fn_wrappers_by_name.get(&(module.to_vec(), name[0].clone()))
+                {
+                    for (param, owner) in flows {
+                        found.push(Callee { owner: owner.clone(), key_args: vec![*param] });
                     }
                 }
                 if !found.is_empty() {
@@ -5235,7 +5936,7 @@ mod tests {
         fn param_references(&self, expr: &syn::Expr) -> Vec<usize> {
             match expr {
                 syn::Expr::Path(path) => {
-                    let segments = path_segments(&path.path);
+                    let segments = path_segments_expr(path);
                     if segments.len() == 1 {
                         if let Some(index) = self.param_names.get(&segments[0]) {
                             return vec![*index];
@@ -5255,11 +5956,38 @@ mod tests {
                 syn::Expr::Try(inner) => self.param_references(&inner.expr),
                 syn::Expr::MethodCall(call)
                     if matches!(
-                        call.method.to_string().as_str(),
-                        "into" | "to_owned" | "to_string" | "as_str" | "clone"
+                        ident_name(&call.method).as_str(),
+                        "into"
+                            | "to_owned"
+                            | "to_string"
+                            | "as_str"
+                            | "clone"
+                            | "as_ref"
+                            | "as_deref"
+                            | "deref"
+                            | "borrow"
+                            | "get"
+                            | "into_inner"
+                            | "take"
+                            | "lock"
+                            | "read"
+                            | "unwrap"
+                            | "expect"
+                            | "copied"
+                            | "cloned"
                     ) =>
                 {
                     self.param_references(&call.receiver)
+                }
+                syn::Expr::Field(field) => self.param_references(&field.base),
+                syn::Expr::Index(index) => self.param_references(&index.expr),
+                syn::Expr::Call(call) if call.args.len() == 1 => {
+                    self.param_references(&call.args[0])
+                }
+                syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Add(_)) => {
+                    let mut found = self.param_references(&binary.left);
+                    found.extend(self.param_references(&binary.right));
+                    found
                 }
                 syn::Expr::Block(block) => block
                     .block
@@ -5295,7 +6023,7 @@ mod tests {
                         for tree in tokens.clone() {
                             match tree {
                                 proc_macro2::TokenTree::Ident(ident) => {
-                                    if let Some(index) = params.get(&ident.to_string()) {
+                                    if let Some(index) = params.get(&ident_name(&ident)) {
                                         if !found.contains(index) {
                                             found.push(*index);
                                         }
@@ -5317,12 +6045,101 @@ mod tests {
 
         fn receiver_type(&mut self, expr: &syn::Expr) -> Option<String> {
             if let syn::Expr::Path(path) = expr {
-                let segments = path_segments(&path.path);
+                let segments = path_segments_expr(path);
                 if segments == ["self"] {
                     return self.self_types.last().cloned().flatten();
                 }
+                if segments.len() == 1 {
+                    if let Some(bound) = self.lookup_env(&segments[0]) {
+                        if bound.type_name.is_some() {
+                            return bound.type_name.clone();
+                        }
+                    }
+                }
+                if let Some(last) = segments.last() {
+                    if last.chars().next().is_some_and(char::is_uppercase) {
+                        return Some(last.clone());
+                    }
+                }
             }
-            self.classify(expr).type_name
+            // Cheap only: classifying a builder chain to
+            // name its type is exponential in chain depth,
+            // and an unnamed receiver widens method
+            // selection to same-file definitions, which
+            // fails closed.
+            self.cheap_receiver_type(expr)
+        }
+
+        /// The receiver type an expression names without
+        /// classifying it: a bound name, a literal, a
+        /// struct or constructor path. Builder chains
+        /// name nothing cheaply, and classifying one per
+        /// method call is exponential in chain depth
+        /// through the classify/eval mutual recursion.
+        fn cheap_receiver_type(&mut self, expr: &syn::Expr) -> Option<String> {
+            if let syn::Expr::Path(path) = expr {
+                let segments = path_segments_expr(path);
+                if segments == ["self"] {
+                    return self.self_types.last().cloned().flatten();
+                }
+                if segments.len() == 1 {
+                    if let Some(bound) = self.lookup_env(&segments[0]) {
+                        if bound.type_name.is_some() {
+                            return bound.type_name.clone();
+                        }
+                    }
+                }
+                if let Some(last) = segments.last() {
+                    if last.chars().next().is_some_and(char::is_uppercase) {
+                        return Some(last.clone());
+                    }
+                }
+                return None;
+            }
+            match expr {
+                syn::Expr::Lit(lit) => match &lit.lit {
+                    syn::Lit::Str(_) => Some("str".into()),
+                    _ => None,
+                },
+                syn::Expr::Struct(structure) => path_segments(&structure.path).last().cloned(),
+                syn::Expr::Call(call) => {
+                    if let syn::Expr::Path(path) = &*call.func {
+                        let segments = path_segments_expr(path);
+                        segments
+                            .get(segments.len().saturating_sub(2))
+                            .filter(|owner| owner.chars().next().is_some_and(char::is_uppercase))
+                            .cloned()
+                    } else {
+                        None
+                    }
+                }
+                syn::Expr::Reference(inner) => self.cheap_receiver_type(&inner.expr),
+                syn::Expr::Paren(inner) => self.cheap_receiver_type(&inner.expr),
+                syn::Expr::Group(inner) => self.cheap_receiver_type(&inner.expr),
+                syn::Expr::Field(field) => {
+                    let base_type = self.cheap_receiver_type(&field.base)?;
+                    match &field.member {
+                        syn::Member::Named(name) => self
+                            .guard
+                            .struct_fields
+                            .get(&(base_type, ident_name(name)))
+                            .and_then(|(type_name, _)| type_name.clone()),
+                        syn::Member::Unnamed(_) => None,
+                    }
+                }
+                syn::Expr::Index(index) => {
+                    if let syn::Expr::Path(path) = &*index.expr {
+                        let segments = path_segments_expr(path);
+                        if segments.len() == 1 {
+                            if let Some(bound) = self.lookup_env(&segments[0]) {
+                                return bound.elem_type.clone();
+                            }
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            }
         }
 
         /// The method definitions a call can name: the
@@ -5346,6 +6163,23 @@ mod tests {
                 .map(|defs| defs.iter().filter(|def| def.arity == arg_count + 1).cloned().collect())
                 .unwrap_or_default();
             if candidates.is_empty() {
+                return candidates;
+            }
+            // A receiver type only narrows the candidate
+            // set; when every candidate already agrees on
+            // one impl type, classifying a long builder
+            // chain to learn it again is wasted work.
+            let agreed_type = candidates[0].self_type.clone();
+            if candidates.iter().all(|def| def.self_type == agreed_type)
+                && agreed_type.as_ref().is_some_and(|name| !self.guard.trait_names.contains(name))
+            {
+                // Still confirm the receiver can be that
+                // type when it names one cheaply.
+                if let Some(receiver_type) = self.cheap_receiver_type(receiver) {
+                    if Some(&receiver_type) != agreed_type.as_ref() {
+                        return Vec::new();
+                    }
+                }
                 return candidates;
             }
             if let Some(receiver_type) = self.receiver_type(receiver) {
@@ -5406,34 +6240,478 @@ mod tests {
             }
         }
 
+        /// The generic-callee source a call's function
+        /// expression names in flow mode: a parameter, a
+        /// parameter's field, or a field of self.
+        fn generic_callee_source(&self, func: &syn::Expr) -> Option<GenericCallee> {
+            match func {
+                syn::Expr::Path(path) => {
+                    let segments = path_segments_expr(path);
+                    if segments.len() == 1 {
+                        if let Some(index) = self.param_names.get(&segments[0]) {
+                            return Some(GenericCallee::Param(*index));
+                        }
+                        if let Some(index) = self.alias_params.get(&segments[0]) {
+                            return Some(GenericCallee::Param(*index));
+                        }
+                    }
+                    None
+                }
+                syn::Expr::Field(field) => {
+                    let syn::Member::Named(name) = &field.member else {
+                        return None;
+                    };
+                    if let syn::Expr::Path(path) = &*field.base {
+                        let segments = path_segments_expr(path);
+                        if segments == ["self"] {
+                            return Some(GenericCallee::SelfField(ident_name(name)));
+                        }
+                        if segments.len() == 1 {
+                            if let Some(index) = self.param_names.get(&segments[0]) {
+                                return Some(GenericCallee::ParamField(*index, ident_name(name)));
+                            }
+                        }
+                    }
+                    None
+                }
+                syn::Expr::Paren(inner) => self.generic_callee_source(&inner.expr),
+                syn::Expr::Group(inner) => self.generic_callee_source(&inner.expr),
+                syn::Expr::Reference(inner) => self.generic_callee_source(&inner.expr),
+                syn::Expr::Unary(inner) => self.generic_callee_source(&inner.expr),
+                _ => None,
+            }
+        }
+
+        /// Settle a generic wrapper call: the callee
+        /// actually passed decides the owner, the key
+        /// expression is checked against its table. An
+        /// unresolved callee feeding a static key fails
+        /// closed outside flow mode; inside flow mode it
+        /// becomes the enclosing definition's own
+        /// generic flow.
+        fn settle_generic(
+            &mut self,
+            callee_expr: &syn::Expr,
+            key_expr: Option<&syn::Expr>,
+            literal_key: Option<&str>,
+            arg_count: usize,
+        ) {
+            let callees = self
+                .callees_for_expr(callee_expr, arg_count)
+                .or_else(|| self.classify(callee_expr).callee);
+            match callees {
+                Some(callees) => {
+                    let mut owners: Vec<Owner> = Vec::new();
+                    for callee in callees {
+                        if !owners.contains(&callee.owner) {
+                            owners.push(callee.owner);
+                        }
+                    }
+                    for owner in owners {
+                        if let Some(key) = literal_key {
+                            if self.flow_mode {
+                                // The literal is named in
+                                // the wrapper body; a flow
+                                // through a resolved callee
+                                // still records it at the
+                                // definition's call sites
+                                // through the generic flow
+                                // the caller records.
+                                let _ = key;
+                            } else if !key.is_empty() {
+                                self.keys.push((self.file.clone(), owner, key.to_owned()));
+                            }
+                        } else if let Some(key_expr) = key_expr {
+                            let key_expr = key_expr.clone();
+                            self.record_key_arg(&owner, &key_expr);
+                        }
+                    }
+                }
+                None => {
+                    if self.flow_mode {
+                        if let Some(source) = self.generic_callee_source(callee_expr) {
+                            let keys: Vec<GenericKey> = match literal_key {
+                                Some(key) => vec![GenericKey::Literal(key.to_owned())],
+                                None => key_expr
+                                    .map(|expr| {
+                                        self.param_references(expr)
+                                            .into_iter()
+                                            .map(GenericKey::Param)
+                                            .collect()
+                                    })
+                                    .unwrap_or_default(),
+                            };
+                            for key in keys {
+                                let flow = (source.clone(), key);
+                                if !self.generic_flows.contains(&flow) {
+                                    self.generic_flows.push(flow);
+                                }
+                            }
+                            return;
+                        }
+                    }
+                    let static_key = match literal_key {
+                        Some(key) => key_shaped(key),
+                        None => key_expr.is_some_and(|expr| {
+                            matches!(self.eval_key(expr), Ok(KeyEval::Keys(keys))
+                                if keys.iter().any(|key| key_shaped(key)))
+                        }),
+                    };
+                    if static_key && !self.flow_mode {
+                        self.errors.push(format!(
+                            "{}: unrecognised generic lookup callee naming a static key",
+                            self.file
+                        ));
+                    }
+                }
+            }
+        }
+
+        /// Cheap precheck for the static-first-key error:
+        /// forms that cannot fold to a key-shaped key
+        /// skip the full evaluation every unknown call
+        /// otherwise pays.
+        fn may_name_static_key(&mut self, expr: &syn::Expr) -> bool {
+            match expr {
+                syn::Expr::Lit(lit) => match &lit.lit {
+                    syn::Lit::Str(value) => key_shaped(&value.value()),
+                    _ => false,
+                },
+                syn::Expr::Path(path) => {
+                    let segments = path_segments_expr(path);
+                    if segments.len() == 1 {
+                        if let Some(bound) = self.lookup_env(&segments[0]) {
+                            return matches!(&bound.keys, Some(KeyEval::Keys(keys))
+                                if keys.iter().any(|key| key_shaped(key)));
+                        }
+                        if self.guard.const_names.contains(&segments[0]) {
+                            return true;
+                        }
+                        return self
+                            .guard
+                            .uses
+                            .get(&self.file)
+                            .is_some_and(|uses| uses.contains_key(&segments[0]));
+                    }
+                    segments.last().is_some_and(|last| self.guard.const_names.contains(last))
+                }
+                syn::Expr::Paren(inner) => self.may_name_static_key(&inner.expr),
+                syn::Expr::Group(inner) => self.may_name_static_key(&inner.expr),
+                syn::Expr::Reference(inner) => self.may_name_static_key(&inner.expr),
+                syn::Expr::Cast(inner) => self.may_name_static_key(&inner.expr),
+                syn::Expr::Unary(inner) => self.may_name_static_key(&inner.expr),
+                syn::Expr::Await(inner) => self.may_name_static_key(&inner.base),
+                syn::Expr::Try(inner) => self.may_name_static_key(&inner.expr),
+                _ => true,
+            }
+        }
+
+        /// Whether an argument's form can carry static
+        /// taint cheaply: a literal, a bound or const
+        /// path, an index or field of one, a macro, or a
+        /// branch or block of those. A nested call or
+        /// method chain is not classified for taint
+        /// preservation: recursing into every builder
+        /// chain's arguments made the guard quadratic,
+        /// and a static key through a nested unknown
+        /// call still fails closed at the lookup itself
+        /// through the unrecognised-form error.
+        fn may_carry_taint(&self, expr: &syn::Expr) -> bool {
+            match expr {
+                syn::Expr::Lit(_)
+                | syn::Expr::Path(_)
+                | syn::Expr::Index(_)
+                | syn::Expr::Field(_)
+                | syn::Expr::Macro(_)
+                | syn::Expr::If(_)
+                | syn::Expr::Match(_)
+                | syn::Expr::Block(_)
+                | syn::Expr::Unsafe(_)
+                | syn::Expr::Const(_) => true,
+                syn::Expr::Paren(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Group(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Reference(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Cast(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Unary(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Await(inner) => self.may_carry_taint(&inner.base),
+                syn::Expr::Try(inner) => self.may_carry_taint(&inner.expr),
+                syn::Expr::Binary(binary) => matches!(binary.op, syn::BinOp::Add(_)),
+                _ => false,
+            }
+        }
+
         fn process_call(&mut self, func: &syn::Expr, args: &[syn::Expr]) {
-            // UFCS: Go::go(&go, "call.admit", l) names
-            // the method wrapper without a receiver dot.
+            // A generic closure bound to a name: the
+            // callee argument it is called with settles.
             if let syn::Expr::Path(path) = func {
-                let segments = path_segments(&path.path);
+                let segments = path_segments_expr(path);
+                if segments.len() == 1 {
+                    if let Some(bound) = self.lookup_env(&segments[0]).cloned() {
+                        if !bound.generic.is_empty() {
+                            for (callee_param, key) in bound.generic {
+                                if let Some(callee_expr) = args.get(callee_param) {
+                                    let callee_expr = callee_expr.clone();
+                                    match &key {
+                                        GenericKey::Param(key_param) => {
+                                            let key_expr = args.get(*key_param).cloned();
+                                            self.settle_generic(
+                                                &callee_expr,
+                                                key_expr.as_ref(),
+                                                None,
+                                                args.len(),
+                                            );
+                                        }
+                                        GenericKey::Literal(literal) => {
+                                            let literal = literal.clone();
+                                            self.settle_generic(
+                                                &callee_expr,
+                                                None,
+                                                Some(&literal),
+                                                args.len(),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            // Fall through: the closure can
+                            // also name a lookup directly,
+                            // and that flow records below.
+                        }
+                    }
+                }
+            }
+            // UFCS: Go::go(&go, "call.admit", l) names
+            // the method wrapper without a receiver dot,
+            // and Trk::trk("call.admit", l) names the
+            // receiver itself as the key (parameter 0).
+            if let syn::Expr::Path(path) = func {
+                let segments = path_segments_expr(path);
                 if segments.len() >= 2 {
-                    let owner = &segments[segments.len() - 2];
-                    let method = &segments[segments.len() - 1];
-                    if owner.chars().next().is_some_and(char::is_uppercase)
-                        && self.guard.method_wrappers.contains_key(method)
+                    let method = segments[segments.len() - 1].clone();
+                    let owners: Vec<String> = {
+                        let mut owners = vec![segments[segments.len() - 2].clone()];
+                        if segments.len() >= 3 {
+                            owners.push(segments[segments.len() - 3].clone());
+                        }
+                        owners
+                    };
+                    let mut handled = false;
+                    if owners
+                        .iter()
+                        .any(|owner| owner.chars().next().is_some_and(char::is_uppercase))
                     {
-                        let flows =
-                            self.guard.method_wrappers.get(method).cloned().unwrap_or_default();
-                        for (arity, param, flow_owner, self_type, _) in flows {
-                            if arity == args.len()
-                                && param >= 1
-                                && (self_type.as_deref() == Some(owner.as_str())
-                                    || self_type
-                                        .as_ref()
-                                        .is_some_and(|name| self.guard.trait_names.contains(name)))
-                            {
-                                if let Some(arg) = args.get(param) {
-                                    let arg = arg.clone();
-                                    self.record_key_arg(&flow_owner, &arg);
+                        if let Some(flows) = self.guard.method_wrappers.get(&method).cloned() {
+                            for (arity, param, flow_owner, self_type, _) in flows {
+                                if arity == args.len()
+                                    && owners.iter().any(|owner| {
+                                        self_type.as_deref() == Some(owner.as_str())
+                                            || self_type.as_ref().is_some_and(|name| {
+                                                self.guard.trait_names.contains(name)
+                                            })
+                                    })
+                                {
+                                    if let Some(arg) = args.get(param) {
+                                        let arg = arg.clone();
+                                        self.record_key_arg(&flow_owner, &arg);
+                                        handled = true;
+                                    }
                                 }
                             }
                         }
+                        if let Some(flows) =
+                            self.guard.method_generic_wrappers.get(&method).cloned()
+                        {
+                            for (arity, key, field, self_type, _) in flows {
+                                if arity != args.len() {
+                                    continue;
+                                }
+                                if !owners.iter().any(|owner| {
+                                    self_type.as_deref() == Some(owner.as_str())
+                                        || self_type.as_ref().is_some_and(|name| {
+                                            self.guard.trait_names.contains(name)
+                                        })
+                                }) {
+                                    continue;
+                                }
+                                if let Some(receiver) = args.first() {
+                                    let receiver = self.classify(receiver);
+                                    let callee_expr = receiver.fields.as_ref().and_then(|fields| {
+                                        fields
+                                            .iter()
+                                            .find(|(name, _)| *name == field)
+                                            .map(|(_, bound)| bound.clone())
+                                    });
+                                    if let Some(field_bound) = callee_expr {
+                                        if let Some(callees) = field_bound.callee {
+                                            let mut seen: Vec<Owner> = Vec::new();
+                                            for callee in callees {
+                                                if seen.contains(&callee.owner) {
+                                                    continue;
+                                                }
+                                                seen.push(callee.owner.clone());
+                                                match &key {
+                                                    GenericKey::Param(key_param) => {
+                                                        if let Some(arg) = args.get(*key_param) {
+                                                            let arg = arg.clone();
+                                                            self.record_key_arg(
+                                                                &callee.owner,
+                                                                &arg,
+                                                            );
+                                                        }
+                                                    }
+                                                    GenericKey::Literal(literal) => {
+                                                        self.keys.push((
+                                                            self.file.clone(),
+                                                            callee.owner,
+                                                            literal.clone(),
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                            handled = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if handled {
                         return;
+                    }
+                }
+                // A generic wrapper function: gwrap(t, k, l).
+                if !segments
+                    .last()
+                    .is_some_and(|name| self.guard.generic_wrapper_names.contains(name))
+                {
+                    // No generic wrapper carries this name;
+                    // fall through to the callee resolver.
+                } else {
+                    let absolute = self.resolve_segments(&segments);
+                    let mut candidates = vec![absolute];
+                    if segments.len() == 1 {
+                        let mut module = self.module.clone();
+                        while module.len() > 1 {
+                            module.pop();
+                            let mut candidate = module.clone();
+                            candidate.push(segments[0].clone());
+                            candidates.push(candidate);
+                        }
+                        if let Some(globs) = self.guard.globs.get(&self.file).cloned() {
+                            for glob in globs {
+                                let mut candidate = glob.clone();
+                                candidate.push(segments[0].clone());
+                                candidates.push(self.guard.resolve_absolute(candidate));
+                            }
+                        }
+                    }
+                    for candidate in candidates {
+                        if candidate.len() < 2 {
+                            continue;
+                        }
+                        let (module, name) = candidate.split_at(candidate.len() - 1);
+                        if let Some(flows) = self
+                            .guard
+                            .fn_generic_wrappers
+                            .get(&(module.to_vec(), name[0].clone(), args.len()))
+                            .cloned()
+                        {
+                            for (callee_param, field, key) in flows {
+                                let Some(callee_arg) = args.get(callee_param) else {
+                                    continue;
+                                };
+                                let callee_arg = callee_arg.clone();
+                                match (&field, &key) {
+                                    (None, GenericKey::Param(key_param)) => {
+                                        let key_expr = args.get(*key_param).cloned();
+                                        self.settle_generic(
+                                            &callee_arg,
+                                            key_expr.as_ref(),
+                                            None,
+                                            args.len(),
+                                        );
+                                    }
+                                    (None, GenericKey::Literal(literal)) => {
+                                        let literal = literal.clone();
+                                        self.settle_generic(
+                                            &callee_arg,
+                                            None,
+                                            Some(&literal),
+                                            args.len(),
+                                        );
+                                    }
+                                    (Some(field), key) => {
+                                        let receiver = self.classify(&callee_arg);
+                                        let field_bound = receiver.fields.and_then(|fields| {
+                                            fields
+                                                .iter()
+                                                .find(|(name, _)| name == field)
+                                                .map(|(_, bound)| bound.clone())
+                                        });
+                                        match field_bound.and_then(|bound| bound.callee) {
+                                            Some(callees) => {
+                                                let mut seen: Vec<Owner> = Vec::new();
+                                                for callee in callees {
+                                                    if seen.contains(&callee.owner) {
+                                                        continue;
+                                                    }
+                                                    seen.push(callee.owner.clone());
+                                                    match key {
+                                                        GenericKey::Param(key_param) => {
+                                                            if let Some(arg) = args.get(*key_param)
+                                                            {
+                                                                let arg = arg.clone();
+                                                                self.record_key_arg(
+                                                                    &callee.owner,
+                                                                    &arg,
+                                                                );
+                                                            }
+                                                        }
+                                                        GenericKey::Literal(literal) => {
+                                                            self.keys.push((
+                                                                self.file.clone(),
+                                                                callee.owner,
+                                                                literal.clone(),
+                                                            ));
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            None => {
+                                                if self.flow_mode {
+                                                    if let Some(source) =
+                                                        self.generic_callee_source(&callee_arg)
+                                                    {
+                                                        let source = match source {
+                                                            GenericCallee::Param(param) => {
+                                                                GenericCallee::ParamField(
+                                                                    param,
+                                                                    field.clone(),
+                                                                )
+                                                            }
+                                                            other => other,
+                                                        };
+                                                        let flow = (source, key.clone());
+                                                        if !self.generic_flows.contains(&flow) {
+                                                            self.generic_flows.push(flow);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // Fall through to the plain
+                            // callee recording: a generic
+                            // flow through a handler parameter
+                            // (search_pill passing its field
+                            // to on_action) must not shadow
+                            // the same function's plain
+                            // wrapper flow for its key
+                            // parameter.
+                            break;
+                        }
                     }
                 }
             }
@@ -5450,35 +6728,147 @@ mod tests {
                     }
                 }
                 None => {
+                    // A generic callee in flow mode: f(k, l)
+                    // or (self.f)(k, l) makes the enclosing
+                    // definition a generic wrapper.
+                    if self.flow_mode {
+                        if let Some(source) = self.generic_callee_source(func) {
+                            let mut recorded = false;
+                            for arg in args {
+                                for param in self.param_references(arg) {
+                                    let flow = (source.clone(), GenericKey::Param(param));
+                                    if !self.generic_flows.contains(&flow) {
+                                        self.generic_flows.push(flow);
+                                    }
+                                    recorded = true;
+                                }
+                            }
+                            if !recorded {
+                                for arg in args {
+                                    if let Ok(KeyEval::Keys(keys)) = self.eval_key(arg) {
+                                        for key in keys.into_iter().filter(|k| key_shaped(k)) {
+                                            let flow = (source.clone(), GenericKey::Literal(key));
+                                            if !self.generic_flows.contains(&flow) {
+                                                self.generic_flows.push(flow);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                    }
                     // An unplaced callee with a lookup's
-                    // name and a static key fails closed;
+                    // name, or one tainted by a lookup
+                    // value inside an indirection form,
+                    // naming a static key fails closed;
                     // any other unknown call is runtime
                     // territory the dotted inventory covers
                     // where its literal is named.
-                    if let Some(name) = callee_name(func) {
-                        if matches!(
+                    if self.flow_mode {
+                        return;
+                    }
+                    // An indirection callee the guard
+                    // cannot place (a bound callback, a
+                    // field, an index, a deref, a returned
+                    // callable) naming a static key fails
+                    // closed: the callee may be the lookup
+                    // itself, passed in from anywhere.
+                    let static_first = args.first().is_some_and(|first| {
+                        self.may_name_static_key(first)
+                            && matches!(self.eval_key(first), Ok(KeyEval::Keys(keys))
+                                if keys.iter().any(|key| key_shaped(key)))
+                    });
+                    let indirection = match func {
+                        syn::Expr::Path(path) => {
+                            let segments = path_segments_expr(path);
+                            segments.len() == 1 && self.lookup_env(&segments[0]).is_some()
+                        }
+                        syn::Expr::Field(_)
+                        | syn::Expr::Index(_)
+                        | syn::Expr::Unary(_)
+                        | syn::Expr::Call(_)
+                        | syn::Expr::MethodCall(_)
+                        | syn::Expr::Macro(_) => true,
+                        _ => false,
+                    };
+                    if indirection && static_first {
+                        self.errors.push(format!(
+                            "{}: unrecognised indirect lookup callee naming a static key",
+                            self.file
+                        ));
+                        return;
+                    }
+                    let lookup_name = callee_name(func).is_some_and(|name| {
+                        matches!(
                             name.as_str(),
                             "t" | "tf" | "try_t" | "plural" | "s" | "sf" | "label" | "tr"
-                        ) {
-                            if let Some(first) = args.first() {
-                                if matches!(self.eval_key(first), Ok(KeyEval::Keys(_))) {
-                                    self.errors.push(format!(
-                                        "{}: unrecognised lookup form {name}(..) \
-                                         naming a static key",
-                                        self.file
-                                    ));
-                                }
-                            }
-                        }
+                        )
+                    });
+                    let tainted = static_first && self.callee_tainted(func);
+                    if (lookup_name || tainted) && static_first {
+                        self.errors.push(format!(
+                            "{}: unrecognised lookup form naming a static key",
+                            self.file
+                        ));
                     }
                 }
             }
         }
 
+        /// Whether a callee expression carries a lookup
+        /// value somewhere inside an indirection form the
+        /// resolver could not place.
+        fn callee_tainted(&mut self, func: &syn::Expr) -> bool {
+            struct Scan<'a, 'b> {
+                walker: &'b mut Walker<'a>,
+                tainted: bool,
+            }
+            impl<'ast> syn::visit::Visit<'ast> for Scan<'_, '_> {
+                fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+                    let segments = path_segments_expr(path);
+                    if self.walker.callees_for_path(&segments, 2).is_some()
+                        || self.walker.callees_for_binding_path(&segments).is_some()
+                    {
+                        self.tainted = true;
+                    }
+                    if segments.len() == 1 {
+                        if let Some(bound) = self.walker.lookup_env(&segments[0]) {
+                            if bound.callee.is_some() || !bound.generic.is_empty() {
+                                self.tainted = true;
+                            }
+                        }
+                    }
+                }
+            }
+            // A plain path is the callee itself, judged by
+            // name above; taint is for indirection forms.
+            if matches!(func, syn::Expr::Path(_)) {
+                return false;
+            }
+            let mut scan = Scan { walker: self, tainted: false };
+            syn::visit::visit_expr(&mut scan, func);
+            scan.tainted
+        }
+
         fn callees_for_expr(&mut self, func: &syn::Expr, arg_count: usize) -> Option<Vec<Callee>> {
+            if self.depth > 64 {
+                return None;
+            }
+            self.depth += 1;
+            let result = self.callees_for_expr_inner(func, arg_count);
+            self.depth -= 1;
+            result
+        }
+
+        fn callees_for_expr_inner(
+            &mut self,
+            func: &syn::Expr,
+            arg_count: usize,
+        ) -> Option<Vec<Callee>> {
             match func {
                 syn::Expr::Path(path) => {
-                    let segments = path_segments(&path.path);
+                    let segments = path_segments_expr(path);
                     if segments.len() == 1 {
                         if let Some(bound) = self.lookup_env(&segments[0]).cloned() {
                             if bound.callee.is_some() {
@@ -5486,51 +6876,105 @@ mod tests {
                             }
                         }
                     }
-                    self.callees_for_path(&segments, arg_count)
+                    if let Some(callees) = self.callees_for_path(&segments, arg_count) {
+                        if !callees.is_empty() {
+                            return Some(callees);
+                        }
+                    }
+                    // A const, static or associated const
+                    // holding the lookup: F2(..), Type::F(..).
+                    let absolute = self.resolve_segments(&segments);
+                    let const_held = absolute.len() >= 2 && {
+                        let (module, name) = absolute.split_at(absolute.len() - 1);
+                        self.guard.consts.contains_key(&(module.to_vec(), name[0].clone()))
+                            || self
+                                .guard
+                                .thread_locals
+                                .contains_key(&(module.to_vec(), name[0].clone()))
+                    } || segments.len() >= 2
+                        && self.guard.assoc_consts.contains_key(&(
+                            segments[segments.len() - 2].clone(),
+                            segments[segments.len() - 1].clone(),
+                        ));
+                    if const_held {
+                        self.classify(func).callee
+                    } else {
+                        None
+                    }
                 }
                 syn::Expr::Paren(inner) => self.callees_for_expr(&inner.expr, arg_count),
                 syn::Expr::Group(inner) => self.callees_for_expr(&inner.expr, arg_count),
                 syn::Expr::Cast(inner) => self.callees_for_expr(&inner.expr, arg_count),
                 syn::Expr::Reference(inner) => self.callees_for_expr(&inner.expr, arg_count),
-                syn::Expr::Block(block) => block.block.stmts.last().and_then(|stmt| match stmt {
-                    syn::Stmt::Expr(expr, None) => {
-                        let expr = expr.clone();
-                        self.callees_for_expr(&expr, arg_count)
+                syn::Expr::Unary(inner) => {
+                    // (*ProbeD)(..): through Deref, a
+                    // container, or a plain deref of a
+                    // bound callee.
+                    self.classify(func)
+                        .callee
+                        .or_else(|| self.callees_for_expr(&inner.expr, arg_count))
+                }
+                syn::Expr::Await(inner) => self.callees_for_expr(&inner.base, arg_count),
+                syn::Expr::Try(inner) => self.callees_for_expr(&inner.expr, arg_count),
+                syn::Expr::Block(block) => {
+                    let bound = self.classify(func);
+                    if bound.callee.is_some() {
+                        return bound.callee;
                     }
-                    _ => None,
-                }),
+                    block.block.stmts.last().and_then(|stmt| match stmt {
+                        syn::Stmt::Expr(expr, None) => {
+                            let expr = expr.clone();
+                            self.callees_for_expr(&expr, arg_count)
+                        }
+                        _ => None,
+                    })
+                }
                 syn::Expr::Index(index) => {
                     let bound = self.classify(&index.expr);
-                    let elems = bound.elems?;
-                    match literal_index(&index.index) {
-                        Some(at) => elems.get(at).and_then(|elem| elem.callee.clone()),
-                        None => Some(
-                            elems.iter().filter_map(|elem| elem.callee.clone()).flatten().collect(),
-                        ),
+                    match bound.elems {
+                        Some(elems) => match literal_index(&index.index) {
+                            Some(at) => elems.get(at).and_then(|elem| elem.callee.clone()),
+                            None => Some(
+                                elems
+                                    .iter()
+                                    .filter_map(|elem| elem.callee.clone())
+                                    .flatten()
+                                    .collect(),
+                            ),
+                        },
+                        None => bound.inner.and_then(|inner| inner.callee.clone()),
                     }
                 }
                 syn::Expr::Field(field) => {
                     let bound = self.classify(&field.base);
-                    match &field.member {
+                    let found = match &field.member {
                         syn::Member::Named(name) => bound
                             .fields
+                            .as_ref()
                             .and_then(|fields| {
                                 fields
-                                    .into_iter()
-                                    .find(|(field_name, _)| field_name == &name.to_string())
+                                    .iter()
+                                    .find(|(field_name, _)| field_name == &ident_name(name))
+                                    .map(|(_, bound)| bound.clone())
                             })
-                            .and_then(|(_, bound)| bound.callee),
+                            .or_else(|| {
+                                bound.inner.as_ref().and_then(|inner| {
+                                    inner.fields.as_ref().and_then(|fields| {
+                                        fields
+                                            .iter()
+                                            .find(|(field_name, _)| field_name == &ident_name(name))
+                                            .map(|(_, bound)| bound.clone())
+                                    })
+                                })
+                            }),
                         syn::Member::Unnamed(index) => bound
                             .elems
-                            .and_then(|elems| elems.into_iter().nth(index.index as usize))
-                            .and_then(|bound| bound.callee),
-                    }
+                            .as_ref()
+                            .and_then(|elems| elems.get(index.index as usize).cloned()),
+                    };
+                    found.and_then(|bound| bound.callee)
                 }
-                syn::Expr::Closure(closure) => {
-                    let bound = self.classify(func);
-                    let _ = closure;
-                    bound.callee
-                }
+                syn::Expr::Closure(_) => self.classify(func).callee,
                 syn::Expr::If(branch) => {
                     let mut found = Vec::new();
                     if let Some(syn::Stmt::Expr(expr, None)) = branch.then_branch.stmts.last() {
@@ -5546,31 +6990,17 @@ mod tests {
                         }
                     }
                     if found.is_empty() {
-                        None
+                        self.classify(func).callee
                     } else {
                         Some(found)
                     }
                 }
-                syn::Expr::Call(call) => {
-                    // A function returning a lookup or a
-                    // wrapper: get()("call.admit", l).
+                syn::Expr::Match(branch) => {
                     let mut found = Vec::new();
-                    if let syn::Expr::Path(path) = &*call.func {
-                        let segments = path_segments(&path.path);
-                        if let Some(definitions) = self.fn_definitions(&segments, call.args.len()) {
-                            for definition in definitions {
-                                if let Some(body) = &definition.body {
-                                    let mut returns = Vec::new();
-                                    collect_returns(body, &mut returns);
-                                    for returned in returns {
-                                        if let Some(callees) =
-                                            self.callees_for_expr(&returned, arg_count)
-                                        {
-                                            found.extend(callees);
-                                        }
-                                    }
-                                }
-                            }
+                    for arm in &branch.arms {
+                        let body = (*arm.body).clone();
+                        if let Some(callees) = self.callees_for_expr(&body, arg_count) {
+                            found.extend(callees);
                         }
                     }
                     if found.is_empty() {
@@ -5579,18 +7009,34 @@ mod tests {
                         Some(found)
                     }
                 }
-                syn::Expr::MethodCall(call) => {
-                    // A method returning a lookup.
-                    let method = call.method.to_string();
-                    let receiver = (*call.receiver).clone();
-                    let definitions = self.select_method_defs(&method, call.args.len(), &receiver);
+                syn::Expr::Macro(mac) => {
+                    // A macro expanding to the callee.
+                    match self.expand_macro_expr(&mac.mac) {
+                        Some(expr) => self.callees_for_expr(&expr, arg_count),
+                        None => None,
+                    }
+                }
+                syn::Expr::Call(call) => {
+                    // A container constructor, a closure
+                    // returning a lookup, a function or
+                    // associated function returning one:
+                    // Box::new(t)(..), h()("call.admit", l),
+                    // get()("call.admit", l).
+                    if let Some(callees) = self.classify(func).callee {
+                        if !callees.is_empty() {
+                            return Some(callees);
+                        }
+                    }
                     let mut found = Vec::new();
-                    for definition in definitions {
-                        if let Some(body) = &definition.body {
-                            let mut returns = Vec::new();
-                            collect_returns(body, &mut returns);
-                            for returned in returns {
-                                if let Some(callees) = self.callees_for_expr(&returned, arg_count) {
+                    if let syn::Expr::Path(path) = &*call.func {
+                        let segments = path_segments_expr(path);
+                        let definitions = self
+                            .fn_definitions(&segments, call.args.len())
+                            .or_else(|| self.assoc_fn_definitions(&segments, call.args.len()));
+                        if let Some(definitions) = definitions {
+                            for definition in definitions {
+                                let bound = self.return_bound(&definition);
+                                if let Some(callees) = bound.callee {
                                     found.extend(callees);
                                 }
                             }
@@ -5602,20 +7048,165 @@ mod tests {
                         Some(found)
                     }
                 }
-                _ => None,
+                syn::Expr::MethodCall(call) => {
+                    // A method returning a lookup, or a
+                    // container unwrap of one.
+                    if let Some(callees) = self.classify(func).callee {
+                        if !callees.is_empty() {
+                            return Some(callees);
+                        }
+                    }
+                    let method = ident_name(&call.method);
+                    let receiver = (*call.receiver).clone();
+                    let definitions = self.select_method_defs(&method, call.args.len(), &receiver);
+                    let mut found = Vec::new();
+                    for definition in definitions {
+                        let bound = self.return_bound(&definition);
+                        if let Some(callees) = bound.callee {
+                            found.extend(callees);
+                        }
+                    }
+                    if found.is_empty() {
+                        None
+                    } else {
+                        Some(found)
+                    }
+                }
+                _ => self.classify(func).callee,
             }
         }
 
         fn process_method(&mut self, call: &syn::ExprMethodCall) {
-            let method = call.method.to_string();
+            let method = ident_name(&call.method);
+            let args: Vec<syn::Expr> = call.args.iter().cloned().collect();
+            // A generic method: the receiver's field
+            // holds the callee actually passed.
+            if let Some(flows) = self.guard.method_generic_wrappers.get(&method).cloned() {
+                let receiver_type = self.cheap_receiver_type(&call.receiver);
+                for (arity, key, field, self_type, file) in flows {
+                    if arity != args.len() + 1 {
+                        continue;
+                    }
+                    let applies = match &receiver_type {
+                        Some(receiver_type) => {
+                            self_type.as_deref() == Some(receiver_type.as_str())
+                                || self_type
+                                    .as_ref()
+                                    .is_some_and(|name| self.guard.trait_names.contains(name))
+                        }
+                        None => file == self.file,
+                    };
+                    if !applies {
+                        continue;
+                    }
+                    if self.flow_mode {
+                        // (self.f)(k, l) inside another
+                        // method is already the generic
+                        // flow; a call to it with a
+                        // parameter key propagates the
+                        // receiver field source.
+                        if let syn::Expr::Path(path) = &*call.receiver {
+                            if path_segments_expr(path) == ["self"] {
+                                match &key {
+                                    GenericKey::Param(key_param) => {
+                                        if let Some(arg) =
+                                            key_param.checked_sub(1).and_then(|at| args.get(at))
+                                        {
+                                            for param in self.param_references(arg) {
+                                                let flow = (
+                                                    GenericCallee::SelfField(field.clone()),
+                                                    GenericKey::Param(param),
+                                                );
+                                                if !self.generic_flows.contains(&flow) {
+                                                    self.generic_flows.push(flow);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    GenericKey::Literal(literal) => {
+                                        let flow = (
+                                            GenericCallee::SelfField(field.clone()),
+                                            GenericKey::Literal(literal.clone()),
+                                        );
+                                        if !self.generic_flows.contains(&flow) {
+                                            self.generic_flows.push(flow);
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    let receiver = self.classify(&call.receiver);
+                    let field_bound = receiver.fields.and_then(|fields| {
+                        fields
+                            .iter()
+                            .find(|(name, _)| *name == field)
+                            .map(|(_, bound)| bound.clone())
+                    });
+                    match field_bound.and_then(|bound| bound.callee) {
+                        Some(callees) => {
+                            let mut seen: Vec<Owner> = Vec::new();
+                            for callee in callees {
+                                if seen.contains(&callee.owner) {
+                                    continue;
+                                }
+                                seen.push(callee.owner.clone());
+                                match &key {
+                                    GenericKey::Param(key_param) => {
+                                        let arg = if *key_param == 0 {
+                                            Some((*call.receiver).clone())
+                                        } else {
+                                            args.get(key_param - 1).cloned()
+                                        };
+                                        if let Some(arg) = arg {
+                                            self.record_key_arg(&callee.owner, &arg);
+                                        }
+                                    }
+                                    GenericKey::Literal(literal) => {
+                                        if !self.flow_mode {
+                                            self.keys.push((
+                                                self.file.clone(),
+                                                callee.owner,
+                                                literal.clone(),
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        None => {
+                            // The receiver's callee field is
+                            // not statically placed and a
+                            // static key feeds it: fail
+                            // closed.
+                            let static_key = match &key {
+                                GenericKey::Literal(literal) => key_shaped(literal),
+                                GenericKey::Param(key_param) => key_param
+                                    .checked_sub(1)
+                                    .and_then(|at| args.get(at))
+                                    .is_some_and(|arg| {
+                                        matches!(self.eval_key(arg), Ok(KeyEval::Keys(keys))
+                                            if keys.iter().any(|k| key_shaped(k)))
+                                    }),
+                            };
+                            if static_key && !self.flow_mode {
+                                self.errors.push(format!(
+                                    "{}: unrecognised generic lookup callee naming a static key",
+                                    self.file
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
             let Some(flows) = self.guard.method_wrappers.get(&method).cloned() else {
                 return;
             };
-            let args: Vec<syn::Expr> = call.args.iter().cloned().collect();
-            let receiver_type = self.receiver_type(&call.receiver);
+            let receiver_type = self.cheap_receiver_type(&call.receiver);
             let same_file = flows.iter().any(|(_, _, _, _, file)| *file == self.file);
             for (arity, param, owner, self_type, file) in flows {
-                if arity != args.len() + 1 || param < 1 {
+                if arity != args.len() + 1 {
                     continue;
                 }
                 let applies = match &receiver_type {
@@ -5628,8 +7219,15 @@ mod tests {
                     None => !same_file || file == self.file,
                 };
                 if applies {
-                    if let Some(arg) = args.get(param - 1) {
-                        let arg = arg.clone();
+                    // Parameter 0 is the receiver itself:
+                    // "call.admit".trk(l) names its key
+                    // as the receiver.
+                    let arg = if param == 0 {
+                        Some((*call.receiver).clone())
+                    } else {
+                        args.get(param - 1).cloned()
+                    };
+                    if let Some(arg) = arg {
                         self.record_key_arg(&owner, &arg);
                     }
                 }
@@ -5641,7 +7239,7 @@ mod tests {
                 .path
                 .segments
                 .last()
-                .map(|segment| segment.ident.to_string())
+                .map(|segment| ident_name(&segment.ident))
                 .unwrap_or_default();
             if name == "include" {
                 return; // The declared-files pass judges it.
@@ -5721,7 +7319,7 @@ mod tests {
                             ) =>
                         {
                             if let Some(proc_macro2::TokenTree::Group(group)) = trees.get(at + 2) {
-                                out.push((ident.to_string(), group.stream()));
+                                out.push((ident_name(ident), group.stream()));
                                 invocations(&group.stream(), out);
                                 at += 3;
                                 continue;
@@ -5763,7 +7361,7 @@ mod tests {
     fn callee_name(func: &syn::Expr) -> Option<String> {
         match func {
             syn::Expr::Path(path) => {
-                path.path.segments.last().map(|segment| segment.ident.to_string())
+                path.path.segments.last().map(|segment| ident_name(&segment.ident))
             }
             syn::Expr::Paren(inner) => callee_name(&inner.expr),
             syn::Expr::Group(inner) => callee_name(&inner.expr),
@@ -5798,153 +7396,206 @@ mod tests {
             result
         }
 
+        /// The element bound a collection or iterator
+        /// yields: every element merged, widening only.
+        fn element_bound(bound: &Bound) -> Bound {
+            // A container's element is its inner value,
+            // not the inner value's own elements: an
+            // Option<(name, key)> from find yields the
+            // tuple, whose fields then bind by position.
+            // Merging the tuple fields here lost the key
+            // in table.iter().find(..).map(|(_, v)| *v).
+            if let Some(inner) = &bound.inner {
+                if matches!(
+                    bound.type_name.as_deref(),
+                    Some(
+                        "Option"
+                            | "Some"
+                            | "Ok"
+                            | "Cell"
+                            | "RefCell"
+                            | "Rc"
+                            | "Arc"
+                            | "Mutex"
+                            | "RwLock"
+                            | "Cow"
+                            | "Borrowed"
+                            | "Owned"
+                    )
+                ) {
+                    return (**inner).clone();
+                }
+            }
+            match &bound.elems {
+                Some(elems) if elems.len() == 1 => elems[0].clone(),
+                Some(elems) if !elems.is_empty() => merge_bounds((**elems).clone()),
+                _ => match &bound.inner {
+                    Some(inner) => (**inner).clone(),
+                    None => Bound {
+                        keys: Some(KeyEval::Runtime),
+                        type_name: bound.elem_type.clone(),
+                        ..Bound::default()
+                    },
+                },
+            }
+        }
+
+        /// Evaluate a closure body with its parameters
+        /// bound to `bound` (the element or inner value
+        /// the combinator passes it).
+        fn eval_closure_with(
+            &mut self,
+            closure: &syn::ExprClosure,
+            bound: Bound,
+        ) -> Result<KeyEval, String> {
+            self.env.push(HashMap::new());
+            for pat in &closure.inputs {
+                self.bind_pattern(pat, bound.clone());
+            }
+            let result = self.eval_key(&closure.body);
+            self.env.pop();
+            result
+        }
+
+        /// A static string or char argument: a literal,
+        /// or a binding folding to exactly one key.
+        fn static_string_arg(&mut self, expr: &syn::Expr) -> Option<String> {
+            if let syn::Expr::Lit(lit) = expr {
+                if let syn::Lit::Char(value) = &lit.lit {
+                    return Some(value.value().to_string());
+                }
+            }
+            match self.eval_key(expr) {
+                Ok(KeyEval::Keys(keys)) if keys.len() == 1 => Some(keys[0].clone()),
+                _ => None,
+            }
+        }
+
         fn eval_key_inner(&mut self, expr: &syn::Expr) -> Result<KeyEval, String> {
             match expr {
                 syn::Expr::Lit(lit) => match &lit.lit {
                     syn::Lit::Str(value) => Ok(KeyEval::Keys(vec![value.value()])),
+                    syn::Lit::Char(value) => Ok(KeyEval::Keys(vec![value.value().to_string()])),
                     _ => Err("a non-string literal names a lookup key".into()),
                 },
                 syn::Expr::Paren(inner) => self.eval_key(&inner.expr),
                 syn::Expr::Group(inner) => self.eval_key(&inner.expr),
                 syn::Expr::Reference(inner) => self.eval_key(&inner.expr),
                 syn::Expr::Cast(inner) => self.eval_key(&inner.expr),
-                syn::Expr::Unary(inner) => self.eval_key(&inner.expr),
+                syn::Expr::Unary(inner) => {
+                    // *cell, *rc, *ProbeD: through the
+                    // container or the Deref impl.
+                    let bound = self.classify(expr);
+                    if let Some(keys) = bound.keys {
+                        if matches!(keys, KeyEval::Keys(_)) {
+                            return Ok(keys);
+                        }
+                    }
+                    self.eval_key(&inner.expr)
+                }
                 syn::Expr::Await(inner) => self.eval_key(&inner.base),
                 syn::Expr::Try(inner) => self.eval_key(&inner.expr),
                 syn::Expr::Block(block) => self.eval_block(&block.block),
                 syn::Expr::Unsafe(block) => self.eval_block(&block.block),
-                syn::Expr::If(branch) => {
-                    let mut result = self.eval_block(&branch.then_branch)?;
-                    if let Some((_, otherwise)) = &branch.else_branch {
-                        result = result.merge(self.eval_key(otherwise)?);
+                syn::Expr::Async(block) => self.eval_block(&block.block),
+                syn::Expr::Const(block) => self.eval_block(&block.block),
+                syn::Expr::Loop(loop_expr) => {
+                    let mut result = KeyEval::Runtime;
+                    let mut breaks = Vec::new();
+                    collect_breaks(&loop_expr.body, &mut breaks);
+                    for expr in breaks {
+                        result = result.merge(self.eval_key(&expr)?);
                     }
                     Ok(result)
+                }
+                syn::Expr::If(branch) => {
+                    // if let Some(k) = Some("call.admit")
+                    // binds k for the then branch.
+                    self.env.push(HashMap::new());
+                    if let syn::Expr::Let(let_expr) = &*branch.cond {
+                        let bound = self.classify(&let_expr.expr);
+                        self.bind_pattern(&let_expr.pat, bound);
+                    }
+                    let result = self.eval_block(&branch.then_branch);
+                    self.env.pop();
+                    if let Some((_, otherwise)) = &branch.else_branch {
+                        return Ok(result?.merge(self.eval_key(otherwise)?));
+                    }
+                    result
                 }
                 syn::Expr::Match(branch) => {
+                    let scrutinee = self.classify(&branch.expr);
                     let mut result = KeyEval::Runtime;
                     for arm in &branch.arms {
-                        result = result.merge(self.eval_key(&arm.body)?);
+                        self.env.push(HashMap::new());
+                        self.bind_pattern(&arm.pat, scrutinee.clone());
+                        let folded = self.eval_key(&arm.body);
+                        self.env.pop();
+                        result = result.merge(folded?);
                     }
                     Ok(result)
                 }
-                syn::Expr::Path(path) => self.eval_path(&path_segments(&path.path)),
+                syn::Expr::Path(path) => self.eval_path(&path_segments_expr(path)),
                 syn::Expr::Index(index) => {
                     let bound = self.classify(&index.expr);
-                    match bound.elems {
-                        Some(elems) => match literal_index(&index.index) {
-                            Some(at) => match elems.get(at) {
-                                Some(elem) => Ok(elem.keys.clone().unwrap_or(KeyEval::Runtime)),
-                                None => Err("a key array index stands out of range".into()),
-                            },
+                    if let Some(elems) = &bound.elems {
+                        match literal_index(&index.index) {
+                            Some(at) => {
+                                return match elems.get(at) {
+                                    Some(elem) => Ok(elem.keys.clone().unwrap_or(KeyEval::Runtime)),
+                                    None => Err("a key array index stands out of range".into()),
+                                };
+                            }
                             None => {
-                                let mut result = KeyEval::Runtime;
-                                for elem in elems {
-                                    if let Some(keys) = elem.keys {
-                                        result = result.merge(keys);
+                                // A map-shaped table indexed
+                                // by its static name, else
+                                // every element widened.
+                                if let Some(name) = self.static_string_arg(&index.index) {
+                                    for elem in elems.iter() {
+                                        if let Some(fields) = &elem.elems {
+                                            if fields.len() == 2 {
+                                                if let Some(KeyEval::Keys(keys)) = &fields[0].keys {
+                                                    if keys.contains(&name) {
+                                                        return Ok(fields[1]
+                                                            .keys
+                                                            .clone()
+                                                            .unwrap_or(KeyEval::Runtime));
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                Ok(result)
-                            }
-                        },
-                        None => self.runtime_or_error(expr),
-                    }
-                }
-                syn::Expr::Field(field) => {
-                    let bound = self.classify(&field.base);
-                    let found = match &field.member {
-                        syn::Member::Named(name) => bound.fields.and_then(|fields| {
-                            fields
-                                .into_iter()
-                                .find(|(field_name, _)| field_name == &name.to_string())
-                                .map(|(_, bound)| bound)
-                        }),
-                        syn::Member::Unnamed(index) => bound
-                            .elems
-                            .and_then(|elems| elems.into_iter().nth(index.index as usize)),
-                    };
-                    match found {
-                        Some(bound) => Ok(bound.keys.unwrap_or(KeyEval::Runtime)),
-                        None => self.runtime_or_error(expr),
-                    }
-                }
-                syn::Expr::MethodCall(call) => {
-                    let method = call.method.to_string();
-                    if matches!(
-                        method.as_str(),
-                        "into"
-                            | "to_owned"
-                            | "to_string"
-                            | "as_str"
-                            | "clone"
-                            | "to_str"
-                            | "copied"
-                            | "cloned"
-                            | "as_deref"
-                            | "unwrap"
-                            | "filter"
-                    ) && call.args.len() <= 1
-                    {
-                        return self.eval_key(&call.receiver);
-                    }
-                    // Option/Result combinators keep the
-                    // receiver's static keys and add the
-                    // fallback's, so title_key().unwrap_or(k)
-                    // folds both sides.
-                    if matches!(method.as_str(), "unwrap_or" | "or" | "expect")
-                        && call.args.len() == 1
-                    {
-                        let receiver = self.eval_key(&call.receiver)?;
-                        if method == "expect" {
-                            return Ok(receiver);
-                        }
-                        return Ok(receiver.merge(self.eval_key(&call.args[0])?));
-                    }
-                    if matches!(method.as_str(), "unwrap_or_else" | "or_else" | "map" | "and_then")
-                        && call.args.len() == 1
-                    {
-                        let receiver = self.eval_key(&call.receiver)?;
-                        if let syn::Expr::Closure(closure) = &call.args[0] {
-                            self.env.push(HashMap::new());
-                            for input in &closure.inputs {
-                                if let syn::Pat::Ident(ident) = input {
-                                    self.bind(
-                                        ident.ident.to_string(),
-                                        Bound { keys: Some(receiver.clone()), ..Bound::default() },
-                                    );
-                                }
-                            }
-                            let folded = self.eval_key(&closure.body);
-                            self.env.pop();
-                            let folded = folded?;
-                            return Ok(if matches!(method.as_str(), "map" | "and_then") {
-                                folded
-                            } else {
-                                receiver.merge(folded)
-                            });
-                        }
-                        return self.runtime_or_error(expr);
-                    }
-                    if method == "collect" && call.args.is_empty() {
-                        let bound = self.classify(&call.receiver);
-                        if let Some(elems) = bound.elems {
-                            let mut folded = String::new();
-                            let mut all_static = true;
-                            for elem in elems {
-                                match elem.keys {
-                                    Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
-                                        folded.push_str(&keys[0]);
-                                    }
-                                    _ => all_static = false,
-                                }
-                            }
-                            if all_static && !folded.is_empty() {
-                                return Ok(KeyEval::Keys(vec![folded]));
+                                let element = Self::element_bound(&bound);
+                                return Ok(element.keys.unwrap_or(KeyEval::Runtime));
                             }
                         }
                     }
-                    // A crate method returning a static key.
-                    let receiver = (*call.receiver).clone();
-                    let definitions = self.select_method_defs(&method, call.args.len(), &receiver);
+                    // A string slice: "xcall.admit"[1..].
+                    if let syn::Expr::Range(range) = &*index.index {
+                        if let Ok(KeyEval::Keys(keys)) = self.eval_key(&index.expr) {
+                            let from = range
+                                .start
+                                .as_ref()
+                                .and_then(|start| literal_index(start))
+                                .unwrap_or(0);
+                            let sliced: Vec<String> = keys
+                                .iter()
+                                .map(|key| {
+                                    let to = range
+                                        .end
+                                        .as_ref()
+                                        .and_then(|end| literal_index(end))
+                                        .unwrap_or(key.len());
+                                    key.get(from..to.min(key.len())).unwrap_or("").to_owned()
+                                })
+                                .collect();
+                            return Ok(KeyEval::Keys(sliced));
+                        }
+                    }
+                    // A custom Index impl returning the key.
+                    let receiver = (*index.expr).clone();
+                    let definitions = self.select_method_defs("index", 1, &receiver);
                     if !definitions.is_empty() {
                         let mut result = KeyEval::Runtime;
                         let mut any_static = false;
@@ -5956,88 +7607,160 @@ mod tests {
                             result = result.merge(folded);
                         }
                         if any_static {
-                            return Ok(match result {
-                                KeyEval::Keys(keys) if !keys.iter().any(|key| key_shaped(key)) => {
-                                    KeyEval::Runtime
-                                }
-                                other => other,
-                            });
+                            return Ok(result);
+                        }
+                    }
+                    if let Some(inner) = &bound.inner {
+                        if let Some(keys) = &inner.keys {
+                            return Ok(keys.clone());
                         }
                     }
                     self.runtime_or_error(expr)
                 }
+                syn::Expr::Field(field) => {
+                    let bound = self.classify(&field.base);
+                    let found = match &field.member {
+                        syn::Member::Named(name) => bound
+                            .fields
+                            .as_ref()
+                            .and_then(|fields| {
+                                fields
+                                    .iter()
+                                    .find(|(field_name, _)| field_name == &ident_name(name))
+                                    .map(|(_, bound)| bound.clone())
+                            })
+                            .or_else(|| {
+                                bound.inner.as_ref().and_then(|inner| {
+                                    inner.fields.as_ref().and_then(|fields| {
+                                        fields
+                                            .iter()
+                                            .find(|(field_name, _)| field_name == &ident_name(name))
+                                            .map(|(_, bound)| bound.clone())
+                                    })
+                                })
+                            }),
+                        syn::Member::Unnamed(index) => bound
+                            .elems
+                            .as_ref()
+                            .and_then(|elems| elems.get(index.index as usize).cloned())
+                            .or_else(|| {
+                                bound.inner.as_ref().and_then(|inner| {
+                                    inner
+                                        .elems
+                                        .as_ref()
+                                        .and_then(|elems| elems.get(index.index as usize).cloned())
+                                })
+                            }),
+                    };
+                    match found {
+                        Some(bound) => Ok(bound.keys.unwrap_or(KeyEval::Runtime)),
+                        None => self.runtime_or_error(expr),
+                    }
+                }
+                syn::Expr::MethodCall(call) => self.eval_method_key(call, expr),
                 syn::Expr::Call(call) => {
-                    // Some/Ok wrap the key a label_key-style
-                    // method returns; the inner value folds.
+                    // Some/Ok and the container
+                    // constructors wrap the key; the inner
+                    // value folds through them.
                     if call.args.len() == 1 {
                         if let syn::Expr::Path(path) = &*call.func {
-                            let segments = path_segments(&path.path);
-                            if matches!(segments.last().map(String::as_str), Some("Some" | "Ok")) {
+                            let segments = path_segments_expr(path);
+                            let last = segments.last().map(String::as_str);
+                            let owner =
+                                segments.get(segments.len().saturating_sub(2)).map(String::as_str);
+                            if matches!(last, Some("Some" | "Ok" | "Borrowed" | "Owned"))
+                                || (matches!(last, Some("new" | "from" | "into" | "leak"))
+                                    && matches!(
+                                        owner,
+                                        Some(
+                                            "Box"
+                                                | "Cell"
+                                                | "RefCell"
+                                                | "Rc"
+                                                | "Arc"
+                                                | "Mutex"
+                                                | "RwLock"
+                                                | "OnceLock"
+                                                | "LazyLock"
+                                                | "Pin"
+                                                | "Cow"
+                                                | "String"
+                                                | "Vec"
+                                        )
+                                    ))
+                                || matches!(last, Some("from" | "into"))
+                            {
                                 return self.eval_key(&call.args[0]);
                             }
-                        }
-                    }
-                    // String constructors fold their
-                    // argument: String::from("call.") +
-                    // "admit" names the whole key.
-                    if call.args.len() == 1 {
-                        if let syn::Expr::Path(path) = &*call.func {
-                            let segments = path_segments(&path.path);
-                            match segments.last().map(String::as_str) {
-                                Some("from" | "into") => {
-                                    return self.eval_key(&call.args[0]);
-                                }
-                                Some("from_iter") => {
-                                    let bound = self.classify(&call.args[0]);
-                                    if let Some(elems) = bound.elems {
-                                        let mut folded = String::new();
-                                        for elem in elems {
-                                            match elem.keys {
-                                                Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
-                                                    folded.push_str(&keys[0]);
-                                                }
-                                                _ => {
-                                                    return self.runtime_or_error(expr);
-                                                }
+                            if last == Some("from_iter") {
+                                let bound = self.classify(&call.args[0]);
+                                if let Some(elems) = bound.elems {
+                                    let mut folded = String::new();
+                                    for elem in elems.iter() {
+                                        match &elem.keys {
+                                            Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                                                folded.push_str(&keys[0]);
                                             }
+                                            _ => return self.runtime_or_error(expr),
                                         }
-                                        return Ok(KeyEval::Keys(vec![folded]));
                                     }
+                                    return Ok(KeyEval::Keys(vec![folded]));
                                 }
-                                _ => {}
                             }
                         }
                     }
-                    // A closure returning a static key.
+                    // A closure returning a static key,
+                    // bound from the actual arguments.
                     let bound = self.classify(&call.func);
-                    if let Some((params, body)) = bound.closure.clone() {
+                    if let Some(closure) = bound.closure.clone() {
+                        let (params, body) = &*closure;
                         self.env.push(HashMap::new());
                         for (index, param) in params.iter().enumerate() {
                             if let Some(param) = param {
                                 let value = match call.args.get(index) {
-                                    Some(arg) => {
-                                        let arg = arg.clone();
-                                        Bound { keys: self.eval_key(&arg).ok(), ..Bound::default() }
-                                    }
+                                    Some(arg) => self.classify(arg),
                                     None => Bound::default(),
                                 };
                                 self.bind(param.clone(), value);
                             }
                         }
-                        let result = self.eval_key(&body);
+                        let result = self.eval_key(&parse_expr_text(body));
                         self.env.pop();
                         return result;
                     }
                     if let syn::Expr::Path(path) = &*call.func {
-                        let segments = path_segments(&path.path);
-                        if let Some(definitions) = self.fn_definitions(&segments, call.args.len()) {
+                        let segments = path_segments_expr(path);
+                        let definitions = self
+                            .fn_definitions(&segments, call.args.len())
+                            .or_else(|| self.assoc_fn_definitions(&segments, call.args.len()));
+                        if let Some(definitions) = definitions {
+                            let arg_bounds: Vec<Bound> =
+                                call.args.iter().map(|arg| self.classify_binding(arg)).collect();
                             let mut result = KeyEval::Runtime;
                             for definition in definitions {
-                                result = result.merge(self.eval_fn_returns(&definition)?);
+                                result = result.merge(self.eval_fn_returns_with(
+                                    &definition,
+                                    None,
+                                    &arg_bounds,
+                                )?);
                             }
                             return Ok(match result {
                                 KeyEval::Keys(keys) if !keys.iter().any(|key| key_shaped(key)) => {
-                                    KeyEval::Runtime
+                                    // A crate function
+                                    // returning a static
+                                    // non-key string is
+                                    // runtime data for the
+                                    // lookup, unless an
+                                    // argument named the key.
+                                    let arg_key = arg_bounds.iter().any(|bound| {
+                                        matches!(&bound.keys, Some(KeyEval::Keys(keys))
+                                            if keys.iter().any(|k| key_shaped(k)))
+                                    });
+                                    if arg_key {
+                                        KeyEval::Keys(keys)
+                                    } else {
+                                        KeyEval::Runtime
+                                    }
                                 }
                                 other => other,
                             });
@@ -6061,16 +7784,406 @@ mod tests {
             }
         }
 
-        fn runtime_or_error(&mut self, expr: &syn::Expr) -> Result<KeyEval, String> {
-            // A static literal inside a form the guard
-            // cannot fold fails loud; a form with no
-            // literal is a genuinely runtime key.
+        /// A method call naming a key: container and
+        /// iterator unwraps, string transforms on a
+        /// static receiver, combinators, and crate
+        /// methods returning a static key. A static
+        /// receiver through an unknown method fails
+        /// closed instead of passing as runtime.
+        fn eval_method_key(
+            &mut self,
+            call: &syn::ExprMethodCall,
+            expr: &syn::Expr,
+        ) -> Result<KeyEval, String> {
+            let method = ident_name(&call.method);
+            let receiver_bound = self.classify(&call.receiver);
+            // thread_local and container closures:
+            // K.with(|k| k.get()), K.with_borrow(|k| *k).
+            if matches!(method.as_str(), "with" | "with_borrow" | "try_with")
+                && call.args.len() == 1
+            {
+                if let syn::Expr::Closure(closure) = &call.args[0] {
+                    let bound = if method == "with_borrow" {
+                        Self::element_bound(&receiver_bound)
+                    } else {
+                        receiver_bound.clone()
+                    };
+                    return self.eval_closure_with(closure, bound);
+                }
+            }
+            // Iterator and collection element access.
+            if matches!(
+                method.as_str(),
+                "next" | "first" | "last" | "pop" | "find" | "get" | "remove" | "swap_remove"
+            ) {
+                if method == "get" && call.args.len() == 1 {
+                    if let Some(at) = literal_index(&call.args[0]) {
+                        if let Some(elems) = &receiver_bound.elems {
+                            if let Some(elem) = elems.get(at) {
+                                return Ok(elem.keys.clone().unwrap_or(KeyEval::Runtime));
+                            }
+                        }
+                    }
+                    // A map-shaped table: table.get("x").
+                    if let Some(name) = self.static_string_arg(&call.args[0]) {
+                        if let Some(elems) = &receiver_bound.elems {
+                            for elem in elems.iter() {
+                                if let Some(fields) = &elem.elems {
+                                    if fields.len() == 2 {
+                                        if let Some(KeyEval::Keys(keys)) = &fields[0].keys {
+                                            if keys.contains(&name) {
+                                                return Ok(fields[1]
+                                                    .keys
+                                                    .clone()
+                                                    .unwrap_or(KeyEval::Runtime));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if receiver_bound.elems.is_some() || receiver_bound.inner.is_some() {
+                    let element = Self::element_bound(&receiver_bound);
+                    return Ok(element.keys.unwrap_or(KeyEval::Runtime));
+                }
+                if method != "get" {
+                    // Cell::get and kin fall through to
+                    // the container unwrap below.
+                } else if receiver_bound.keys.is_some() {
+                    return Ok(receiver_bound.keys.clone().unwrap_or(KeyEval::Runtime));
+                }
+            }
+            // Closure combinators over elements, options
+            // and results.
+            if matches!(
+                method.as_str(),
+                "map" | "filter_map" | "flat_map" | "and_then" | "unwrap_or_else" | "or_else"
+            ) && call.args.len() == 1
+            {
+                if let syn::Expr::Closure(closure) = &call.args[0] {
+                    let bound = if receiver_bound.elems.is_some() || receiver_bound.inner.is_some()
+                    {
+                        Self::element_bound(&receiver_bound)
+                    } else {
+                        Bound {
+                            keys: self.eval_key(&call.receiver).ok(),
+                            type_name: receiver_bound.elem_type.clone(),
+                            ..Bound::default()
+                        }
+                    };
+                    let folded = self.eval_closure_with(closure, bound)?;
+                    return Ok(if matches!(method.as_str(), "unwrap_or_else" | "or_else") {
+                        let receiver = self.eval_key(&call.receiver)?;
+                        receiver.merge(folded)
+                    } else {
+                        folded
+                    });
+                }
+                return self.runtime_or_error(expr);
+            }
+            if method == "collect" && call.args.is_empty() {
+                if let Some(elems) = &receiver_bound.elems {
+                    let mut folded = String::new();
+                    let mut all_static = true;
+                    for elem in elems.iter() {
+                        match &elem.keys {
+                            Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                                folded.push_str(&keys[0]);
+                            }
+                            _ => all_static = false,
+                        }
+                    }
+                    if all_static && !folded.is_empty() {
+                        return Ok(KeyEval::Keys(vec![folded]));
+                    }
+                }
+            }
+            if method == "join" && call.args.len() == 1 {
+                if let Some(elems) = &receiver_bound.elems {
+                    if let Some(separator) = self.static_string_arg(&call.args[0]) {
+                        let mut parts = Vec::new();
+                        let mut all_static = true;
+                        for elem in elems.iter() {
+                            match &elem.keys {
+                                Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                                    parts.push(keys[0].clone());
+                                }
+                                _ => all_static = false,
+                            }
+                        }
+                        if all_static {
+                            return Ok(KeyEval::Keys(vec![parts.join(&separator)]));
+                        }
+                    }
+                }
+            }
+            // Option/Result fallbacks fold both sides.
+            if matches!(method.as_str(), "unwrap_or" | "or" | "expect") && call.args.len() == 1 {
+                let receiver = self.eval_key(&call.receiver)?;
+                if method == "expect" {
+                    return Ok(receiver);
+                }
+                return Ok(receiver.merge(self.eval_key(&call.args[0])?));
+            }
+            // String transforms on a static receiver fold
+            // exactly; the fragments need not be
+            // key-shaped on their own.
+            let receiver_keys = match &receiver_bound.keys {
+                Some(KeyEval::Keys(keys)) => Some(keys.clone()),
+                _ => match &*call.receiver {
+                    // A method returning a static key as
+                    // the receiver of a transform.
+                    syn::Expr::Call(_) | syn::Expr::MethodCall(_) => {
+                        match self.eval_key(&call.receiver) {
+                            Ok(KeyEval::Keys(keys)) => Some(keys),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                },
+            };
+            if let Some(keys) = &receiver_keys {
+                let transformed: Option<Vec<String>> = match method.as_str() {
+                    "replace" if call.args.len() == 2 => {
+                        match (
+                            self.static_string_arg(&call.args[0]),
+                            self.static_string_arg(&call.args[1]),
+                        ) {
+                            (Some(from), Some(to)) => {
+                                Some(keys.iter().map(|key| key.replace(&from, &to)).collect())
+                            }
+                            _ => None,
+                        }
+                    }
+                    "replacen" if call.args.len() == 3 => {
+                        match (
+                            self.static_string_arg(&call.args[0]),
+                            self.static_string_arg(&call.args[1]),
+                            literal_index(&call.args[2]),
+                        ) {
+                            (Some(from), Some(to), Some(count)) => Some(
+                                keys.iter().map(|key| key.replacen(&from, &to, count)).collect(),
+                            ),
+                            _ => None,
+                        }
+                    }
+                    "strip_prefix" | "strip_suffix" if call.args.len() == 1 => {
+                        self.static_string_arg(&call.args[0]).map(|affix| {
+                            keys.iter()
+                                .filter_map(|key| {
+                                    if method == "strip_prefix" {
+                                        key.strip_prefix(&affix).map(str::to_owned)
+                                    } else {
+                                        key.strip_suffix(&affix).map(str::to_owned)
+                                    }
+                                })
+                                .collect()
+                        })
+                    }
+                    "trim" | "trim_start" | "trim_end" if call.args.is_empty() => Some(
+                        keys.iter()
+                            .map(|key| match method.as_str() {
+                                "trim" => key.trim().to_owned(),
+                                "trim_start" => key.trim_start().to_owned(),
+                                _ => key.trim_end().to_owned(),
+                            })
+                            .collect(),
+                    ),
+                    "trim_matches" | "trim_start_matches" | "trim_end_matches"
+                        if call.args.len() == 1 =>
+                    {
+                        self.static_string_arg(&call.args[0]).map(|pattern| {
+                            let chars: Vec<char> = pattern.chars().collect();
+                            keys.iter()
+                                .map(|key| match method.as_str() {
+                                    "trim_matches" => key.trim_matches(&chars[..]).to_owned(),
+                                    "trim_start_matches" => {
+                                        key.trim_start_matches(&chars[..]).to_owned()
+                                    }
+                                    _ => key.trim_end_matches(&chars[..]).to_owned(),
+                                })
+                                .collect()
+                        })
+                    }
+                    "to_lowercase" | "to_ascii_lowercase" if call.args.is_empty() => {
+                        Some(keys.iter().map(|key| key.to_lowercase()).collect())
+                    }
+                    "to_uppercase" | "to_ascii_uppercase" if call.args.is_empty() => {
+                        Some(keys.iter().map(|key| key.to_uppercase()).collect())
+                    }
+                    "repeat" if call.args.len() == 1 => literal_index(&call.args[0])
+                        .map(|count| keys.iter().map(|key| key.repeat(count)).collect()),
+                    "get" if call.args.len() == 1 => {
+                        if let syn::Expr::Range(range) = &call.args[0] {
+                            let from = range
+                                .start
+                                .as_ref()
+                                .and_then(|start| literal_index(start))
+                                .unwrap_or(0);
+                            Some(
+                                keys.iter()
+                                    .map(|key| {
+                                        let to = range
+                                            .end
+                                            .as_ref()
+                                            .and_then(|end| literal_index(end))
+                                            .unwrap_or(key.len());
+                                        key.get(from..to.min(key.len())).unwrap_or("").to_owned()
+                                    })
+                                    .collect(),
+                            )
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(transformed) = transformed {
+                    if transformed.is_empty() {
+                        return Ok(KeyEval::Runtime);
+                    }
+                    return Ok(KeyEval::Keys(transformed));
+                }
+            }
+            // A crate method returning a static key,
+            // bound from the receiver and arguments.
+            let receiver = (*call.receiver).clone();
+            let definitions = self.select_method_defs(&method, call.args.len(), &receiver);
+            if !definitions.is_empty() {
+                let arg_bounds: Vec<Bound> =
+                    call.args.iter().map(|arg| self.classify_binding(arg)).collect();
+                let mut result = KeyEval::Runtime;
+                let mut any_static = false;
+                for definition in definitions {
+                    let folded = self.eval_fn_returns_with(
+                        &definition,
+                        Some(receiver_bound.clone()),
+                        &arg_bounds,
+                    )?;
+                    if matches!(folded, KeyEval::Keys(_)) {
+                        any_static = true;
+                    }
+                    result = result.merge(folded);
+                }
+                if any_static {
+                    return Ok(match result {
+                        KeyEval::Keys(keys) if !keys.iter().any(|key| key_shaped(key)) => {
+                            KeyEval::Runtime
+                        }
+                        other => other,
+                    });
+                }
+            }
+            // Container and identity unwraps keep the
+            // receiver's static value.
+            if matches!(
+                method.as_str(),
+                "into"
+                    | "to_owned"
+                    | "to_string"
+                    | "as_str"
+                    | "clone"
+                    | "to_str"
+                    | "copied"
+                    | "cloned"
+                    | "as_deref"
+                    | "as_ref"
+                    | "as_mut"
+                    | "deref"
+                    | "deref_mut"
+                    | "borrow"
+                    | "borrow_mut"
+                    | "unwrap"
+                    | "into_inner"
+                    | "take"
+                    | "get"
+                    | "get_mut"
+                    | "lock"
+                    | "read"
+                    | "write"
+                    | "try_lock"
+                    | "try_read"
+                    | "try_write"
+                    | "leak"
+                    | "into_boxed_str"
+                    | "filter"
+                    | "iter"
+                    | "iter_mut"
+                    | "into_iter"
+                    | "keys"
+                    | "values"
+                    | "rev"
+                    | "enumerate"
+                    | "chain"
+                    | "zip"
+                    | "take_while"
+                    | "skip_while"
+            ) && call.args.len() <= 1
+            {
+                if receiver_bound.elems.is_some()
+                    && matches!(method.as_str(), "copied" | "cloned" | "iter" | "into_iter")
+                {
+                    let element = Self::element_bound(&receiver_bound);
+                    return Ok(element.keys.unwrap_or(KeyEval::Runtime));
+                }
+                return self.eval_key(&call.receiver);
+            }
+            // A static receiver through a method the
+            // guard cannot fold fails loud.
+            if receiver_keys.is_some() {
+                return Err(format!(
+                    "unrecognised static key method {method} on a static receiver"
+                ));
+            }
+            self.runtime_or_error(expr)
+        }
+
+        /// Static key-shaped values named anywhere inside
+        /// a form: literals, bound names and consts.
+        fn static_keys_in(&mut self, expr: &syn::Expr) -> Vec<String> {
             let mut literals = Vec::new();
             collect_string_literals(expr, &mut literals);
-            if literals.iter().any(|literal| key_shaped(literal)) {
-                Err(format!("unrecognised static key form naming {}", literals.join(", ")))
-            } else {
+            let mut found: Vec<String> =
+                literals.into_iter().filter(|literal| key_shaped(literal)).collect();
+            struct Scan<'a, 'b> {
+                walker: &'b mut Walker<'a>,
+                found: Vec<String>,
+            }
+            impl<'ast> syn::visit::Visit<'ast> for Scan<'_, '_> {
+                fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+                    let segments = path_segments_expr(path);
+                    if segments.len() == 1 {
+                        if let Some(bound) = self.walker.lookup_env(&segments[0]).cloned() {
+                            if let Some(KeyEval::Keys(keys)) = bound.keys {
+                                self.found.extend(keys.into_iter().filter(|key| key_shaped(key)));
+                            }
+                            return;
+                        }
+                    }
+                    if let Ok(KeyEval::Keys(keys)) = self.walker.eval_path(&segments) {
+                        self.found.extend(keys.into_iter().filter(|key| key_shaped(key)));
+                    }
+                }
+            }
+            let mut scan = Scan { walker: self, found: Vec::new() };
+            syn::visit::visit_expr(&mut scan, expr);
+            found.extend(scan.found);
+            found.sort();
+            found.dedup();
+            found
+        }
+
+        fn runtime_or_error(&mut self, expr: &syn::Expr) -> Result<KeyEval, String> {
+            // A static key inside a form the guard cannot
+            // fold fails loud; a form naming no static
+            // key is a genuinely runtime key.
+            let found = self.static_keys_in(expr);
+            if found.is_empty() {
                 Ok(KeyEval::Runtime)
+            } else {
+                Err(format!("unrecognised static key form naming {}", found.join(", ")))
             }
         }
 
@@ -6081,12 +8194,17 @@ mod tests {
                 match stmt {
                     syn::Stmt::Local(local) => {
                         if let Some(init) = &local.init {
-                            let bound = self.classify(&init.expr);
+                            let bound = self.classify_binding(&init.expr);
                             self.bind_pattern(&local.pat, bound);
                         }
                     }
                     syn::Stmt::Expr(expr, None) => {
                         result = self.eval_key(expr);
+                    }
+                    syn::Stmt::Expr(expr, Some(_)) => {
+                        // A mutation statement before the
+                        // tail: s.push_str("admit");
+                        self.apply_mutation(expr);
                     }
                     _ => {}
                 }
@@ -6098,43 +8216,56 @@ mod tests {
         fn eval_path(&mut self, segments: &[String]) -> Result<KeyEval, String> {
             if segments.len() == 1 {
                 if let Some(bound) = self.lookup_env(&segments[0]).cloned() {
-                    return Ok(bound.keys.unwrap_or(KeyEval::Runtime));
+                    if let Some(keys) = bound.keys {
+                        return Ok(keys);
+                    }
+                    if let Some(inner) = bound.inner {
+                        return Ok(inner.keys.clone().unwrap_or(KeyEval::Runtime));
+                    }
+                    return Ok(KeyEval::Runtime);
                 }
                 if self.param_names.contains_key(&segments[0]) {
                     return Ok(KeyEval::Runtime);
                 }
             }
-            // Associated consts: Type::KEY, Self::KEY.
+            // Associated consts: Type::KEY, Self::KEY and
+            // <Type as Trait>::KEY, whose qself type and
+            // trait both name an owner to try.
             if segments.len() >= 2 {
-                let (type_name, name) =
-                    (segments[segments.len() - 2].clone(), segments[segments.len() - 1].clone());
-                if type_name == "Self" {
-                    if let Some(owner) = self.self_types.last().cloned().flatten() {
-                        if let Some((file, expr, _, _)) =
-                            self.guard.assoc_consts.get(&(owner, name.clone())).cloned()
-                        {
+                let name = segments[segments.len() - 1].clone();
+                let mut owners = vec![segments[segments.len() - 2].clone()];
+                if segments.len() >= 3 {
+                    owners.push(segments[segments.len() - 3].clone());
+                }
+                for type_name in owners {
+                    if type_name == "Self" {
+                        if let Some(owner) = self.self_types.last().cloned().flatten() {
+                            if let Some((file, expr, _, _)) =
+                                self.guard.assoc_consts.get(&(owner, name.clone())).cloned()
+                            {
+                                return self.eval_const_expr(&file, &expr);
+                            }
+                        }
+                        let mut matches: Vec<ConstDef> = self
+                            .guard
+                            .assoc_consts
+                            .iter()
+                            .filter(|((_, const_name), _)| const_name == &name)
+                            .map(|(_, value)| value.clone())
+                            .collect();
+                        matches.dedup_by(|a, b| a.0 == b.0);
+                        if matches.len() == 1 {
+                            let (file, expr, _, _) = matches.remove(0);
                             return self.eval_const_expr(&file, &expr);
                         }
-                    }
-                    let mut matches: Vec<ConstDef> = self
-                        .guard
-                        .assoc_consts
-                        .iter()
-                        .filter(|((_, const_name), _)| const_name == &name)
-                        .map(|(_, value)| value.clone())
-                        .collect();
-                    matches.dedup_by(|a, b| a.0 == b.0);
-                    if matches.len() == 1 {
-                        let (file, expr, _, _) = matches.remove(0);
+                        if matches.len() > 1 {
+                            return Err(format!("ambiguous associated const Self::{name}"));
+                        }
+                    } else if let Some((file, expr, _, _)) =
+                        self.guard.assoc_consts.get(&(type_name, name.clone())).cloned()
+                    {
                         return self.eval_const_expr(&file, &expr);
                     }
-                    if matches.len() > 1 {
-                        return Err(format!("ambiguous associated const Self::{name}"));
-                    }
-                } else if let Some((file, expr, _, _)) =
-                    self.guard.assoc_consts.get(&(type_name, name)).cloned()
-                {
-                    return self.eval_const_expr(&file, &expr);
                 }
             }
             let absolute = self.resolve_segments(segments);
@@ -6185,12 +8316,12 @@ mod tests {
             Ok(KeyEval::Runtime)
         }
 
-        fn eval_const_expr(&mut self, file: &str, expr: &syn::Expr) -> Result<KeyEval, String> {
+        fn eval_const_expr(&mut self, file: &str, expr: &str) -> Result<KeyEval, String> {
             let saved_file = std::mem::replace(&mut self.file, file.to_owned());
             let saved_module = std::mem::replace(&mut self.module, module_of_file(file));
             let saved_env = std::mem::replace(&mut self.env, vec![HashMap::new()]);
             let saved_barriers = std::mem::take(&mut self.barriers);
-            let result = self.eval_key(expr);
+            let result = self.eval_key(&parse_expr_text(expr));
             self.file = saved_file;
             self.module = saved_module;
             self.env = saved_env;
@@ -6233,10 +8364,92 @@ mod tests {
             None
         }
 
+        /// Associated-function definitions a path names:
+        /// ProbeS::k(), <Type as Trait>::k(), Self::k().
+        /// Arity counts the arguments written, so an
+        /// associated function without self matches
+        /// exactly and a UFCS method matches with its
+        /// receiver argument included.
+        fn assoc_fn_definitions(
+            &self,
+            segments: &[String],
+            arg_count: usize,
+        ) -> Option<Vec<FnDef>> {
+            if segments.len() < 2 {
+                return None;
+            }
+            let method = &segments[segments.len() - 1];
+            let mut owners = vec![segments[segments.len() - 2].clone()];
+            if segments.len() >= 3 {
+                owners.push(segments[segments.len() - 3].clone());
+            }
+            if owners.iter().any(|owner| owner == "Self") {
+                if let Some(owner) = self.self_types.last().cloned().flatten() {
+                    owners.push(owner);
+                }
+            }
+            let definitions: Vec<FnDef> = self
+                .guard
+                .methods
+                .get(method)
+                .map(|defs| {
+                    defs.iter()
+                        .filter(|def| {
+                            def.arity == arg_count
+                                && def.self_type.as_ref().is_some_and(|self_type| {
+                                    owners.contains(self_type)
+                                        || self.guard.trait_names.contains(self_type)
+                                })
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if definitions.is_empty() {
+                None
+            } else {
+                Some(definitions)
+            }
+        }
+
+        fn eval_fn_returns(&mut self, definition: &FnDef) -> Result<KeyEval, String> {
+            self.eval_fn_returns_with(definition, None, &[])
+        }
+
         /// The static keys a crate function can return:
         /// its tail expression and every return, folded
-        /// in its own module with runtime parameters.
-        fn eval_fn_returns(&mut self, definition: &FnDef) -> Result<KeyEval, String> {
+        /// in its own module with the receiver and
+        /// argument bounds the call site actually passes,
+        /// so a function returning its parameter folds
+        /// the key it was given.
+        fn eval_fn_returns_with(
+            &mut self,
+            definition: &FnDef,
+            receiver: Option<Bound>,
+            arg_bounds: &[Bound],
+        ) -> Result<KeyEval, String> {
+            let cache_key = format!(
+                "{}|{:?}|{}",
+                definition.identity,
+                receiver.as_ref().map(bound_signature),
+                arg_bounds.iter().map(bound_signature).collect::<Vec<_>>().join("|")
+            );
+            if let Some(keys) = self.guard.eval_returns_cache.lock().unwrap().get(&cache_key) {
+                return Ok(keys.clone());
+            }
+            let result = self.eval_fn_returns_inner(definition, receiver, arg_bounds);
+            if let Ok(keys) = &result {
+                self.guard.eval_returns_cache.lock().unwrap().insert(cache_key, keys.clone());
+            }
+            result
+        }
+
+        fn eval_fn_returns_inner(
+            &mut self,
+            definition: &FnDef,
+            receiver: Option<Bound>,
+            arg_bounds: &[Bound],
+        ) -> Result<KeyEval, String> {
             let identity = format!(
                 "{}::{}::{}#{}",
                 definition.module.join("::"),
@@ -6251,17 +8464,53 @@ mod tests {
                 self.return_stack.remove(&identity);
                 return Ok(KeyEval::Runtime);
             };
+            let body = parse_block_text(body);
             let mut returns = Vec::new();
-            collect_returns(body, &mut returns);
+            collect_returns(&body, &mut returns);
             let saved_file = std::mem::replace(&mut self.file, definition.file.clone());
             let saved_module = std::mem::replace(&mut self.module, definition.module.clone());
             let saved_env = std::mem::replace(&mut self.env, vec![HashMap::new()]);
             let saved_barriers = std::mem::take(&mut self.barriers);
-            for param in definition.params.iter().flatten() {
-                self.bind(
-                    param.clone(),
-                    Bound { keys: Some(KeyEval::Runtime), ..Bound::default() },
-                );
+            // A UFCS call passes the receiver as the
+            // first argument; a method call passes it
+            // separately.
+            let (receiver, arg_bounds) = match receiver {
+                Some(receiver) => (Some(receiver), arg_bounds),
+                None if definition.is_method
+                    && definition
+                        .params
+                        .first()
+                        .is_some_and(|param| param.as_deref() == Some("self"))
+                    && arg_bounds.len() == definition.arity
+                    && !arg_bounds.is_empty() =>
+                {
+                    (Some(arg_bounds[0].clone()), &arg_bounds[1..])
+                }
+                None => (None, arg_bounds),
+            };
+            let mut arg_index = 0;
+            for param in definition.params.iter() {
+                let Some(param) = param else {
+                    continue;
+                };
+                let bound = if param == "self" {
+                    receiver.clone().unwrap_or(Bound {
+                        keys: Some(KeyEval::Runtime),
+                        type_name: definition.self_type.clone(),
+                        ..Bound::default()
+                    })
+                } else {
+                    let bound = arg_bounds
+                        .get(arg_index)
+                        .cloned()
+                        .unwrap_or(Bound { keys: Some(KeyEval::Runtime), ..Bound::default() });
+                    arg_index += 1;
+                    bound
+                };
+                self.bind(param.clone(), bound);
+            }
+            if let Some(self_type) = &definition.self_type {
+                self.self_types.push(Some(self_type.clone()));
             }
             let mut result = Ok(KeyEval::Runtime);
             for expr in returns {
@@ -6279,8 +8528,147 @@ mod tests {
             self.module = saved_module;
             self.env = saved_env;
             self.barriers = saved_barriers;
+            if definition.self_type.is_some() {
+                self.self_types.pop();
+            }
             self.return_stack.remove(&identity);
             result
+        }
+
+        /// Everything a definition's return value
+        /// statically is: its keys, the callees it can
+        /// return, its elements and fields, merged over
+        /// every return expression in its own module.
+        fn return_bound(&mut self, definition: &FnDef) -> Bound {
+            let identity = definition.identity.clone();
+            if let Some(bound) = self.guard.return_bound_cache.lock().unwrap().get(&identity) {
+                return bound.clone();
+            }
+            if !self.return_stack.insert(identity.clone()) {
+                return Bound::default();
+            }
+            let Some(body) = &definition.body else {
+                self.return_stack.remove(&identity);
+                return Self::agreed_return(std::slice::from_ref(definition));
+            };
+            let body = parse_block_text(body);
+            let mut returns = Vec::new();
+            collect_returns(&body, &mut returns);
+            let saved_file = std::mem::replace(&mut self.file, definition.file.clone());
+            let saved_module = std::mem::replace(&mut self.module, definition.module.clone());
+            let saved_env = std::mem::replace(&mut self.env, vec![HashMap::new()]);
+            let saved_barriers = std::mem::take(&mut self.barriers);
+            for param in definition.params.iter().flatten() {
+                self.bind(
+                    param.clone(),
+                    Bound {
+                        keys: Some(KeyEval::Runtime),
+                        type_name: if param == "self" {
+                            definition.self_type.clone()
+                        } else {
+                            None
+                        },
+                        ..Bound::default()
+                    },
+                );
+            }
+            if let Some(self_type) = &definition.self_type {
+                self.self_types.push(Some(self_type.clone()));
+            }
+            let bounds: Vec<Bound> = returns.iter().map(|expr| self.classify(expr)).collect();
+            self.file = saved_file;
+            self.module = saved_module;
+            self.env = saved_env;
+            self.barriers = saved_barriers;
+            if definition.self_type.is_some() {
+                self.self_types.pop();
+            }
+            self.return_stack.remove(&identity);
+            let mut merged = merge_bounds(bounds);
+            if merged.type_name.is_none() {
+                merged.type_name = definition.return_type.clone();
+            }
+            if merged.elem_type.is_none() {
+                merged.elem_type = definition.return_elem.clone();
+            }
+            self.guard.return_bound_cache.lock().unwrap().insert(identity, merged.clone());
+            merged
+        }
+
+        /// A crate macro invocation expanded by
+        /// substituting its arguments for the rule's
+        /// metavariables, parsed back as an expression.
+        /// The first rule whose pattern arity matches
+        /// the argument count wins, as in macro_rules.
+        fn expand_macro_expr(&mut self, mac: &syn::Macro) -> Option<syn::Expr> {
+            let name = mac
+                .path
+                .segments
+                .last()
+                .map(|segment| ident_name(&segment.ident))
+                .unwrap_or_default();
+            let definition = self.guard.macros.get(&name).cloned()?;
+            let args = split_token_commas(&mac.tokens);
+            let arg_count = if mac.tokens.is_empty() { 0 } else { args.len() };
+            for (metavars, body) in &definition.rules {
+                if metavars.len() != arg_count {
+                    continue;
+                }
+                fn substitute(
+                    tokens: &proc_macro2::TokenStream,
+                    metavars: &[String],
+                    args: &[proc_macro2::TokenStream],
+                ) -> proc_macro2::TokenStream {
+                    let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
+                    let mut out = proc_macro2::TokenStream::new();
+                    let mut at = 0;
+                    while at < trees.len() {
+                        if let proc_macro2::TokenTree::Punct(punct) = &trees[at] {
+                            if punct.as_char() == '$' {
+                                if let Some(proc_macro2::TokenTree::Ident(name)) = trees.get(at + 1)
+                                {
+                                    if let Some(position) =
+                                        metavars.iter().position(|seen| seen == &ident_name(name))
+                                    {
+                                        if let Some(arg) = args.get(position) {
+                                            out.extend(arg.clone());
+                                        }
+                                        at += 2;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        match &trees[at] {
+                            proc_macro2::TokenTree::Group(group) => {
+                                let inner = substitute(&group.stream(), metavars, args);
+                                out.extend([proc_macro2::TokenTree::Group(
+                                    proc_macro2::Group::new(group.delimiter(), inner),
+                                )]);
+                            }
+                            tree => out.extend([tree.clone()]),
+                        }
+                        at += 1;
+                    }
+                    out
+                }
+                let body_tokens: proc_macro2::TokenStream =
+                    body.parse().expect("stored token text parses back");
+                let expanded = substitute(&body_tokens, metavars, &args);
+                // A block body folds as a block; a bare
+                // expression as itself.
+                if let Ok(expr) = syn::parse2::<syn::Expr>(expanded.clone()) {
+                    return Some(expr);
+                }
+                if let Ok(block) = syn::parse2::<syn::Block>(expanded) {
+                    return Some(syn::Expr::Block(syn::ExprBlock {
+                        attrs: Vec::new(),
+                        label: None,
+                        block,
+                    }));
+                }
+            }
+            None
         }
 
         fn eval_macro_key(&mut self, mac: &syn::Macro) -> Result<KeyEval, String> {
@@ -6288,7 +8676,7 @@ mod tests {
                 .path
                 .segments
                 .last()
-                .map(|segment| segment.ident.to_string())
+                .map(|segment| ident_name(&segment.ident))
                 .unwrap_or_default();
             let chunks = split_token_commas(&mac.tokens);
             match name.as_str() {
@@ -6326,7 +8714,7 @@ mod tests {
                             .map_err(|_| "format key argument does not parse".to_owned())?;
                         if let syn::Expr::Assign(assign) = &expr {
                             if let syn::Expr::Path(path) = &*assign.left {
-                                let segments = path_segments(&path.path);
+                                let segments = path_segments_expr(path);
                                 if segments.len() == 1 {
                                     let value = match self.eval_key(&assign.right)? {
                                         KeyEval::Keys(keys) if keys.len() == 1 => {
@@ -6347,6 +8735,24 @@ mod tests {
                     }
                     fold_format_template(&template, &positional, &named, self)
                 }
+                _ if self.guard.macros.contains_key(&name) => match self.expand_macro_expr(mac) {
+                    Some(expr) => self.eval_key(&expr),
+                    None => {
+                        let mut literals = Vec::new();
+                        collect_string_literals(
+                            &syn::Expr::Macro(syn::ExprMacro {
+                                attrs: Vec::new(),
+                                mac: mac.clone(),
+                            }),
+                            &mut literals,
+                        );
+                        if literals.iter().any(|literal| key_shaped(literal)) {
+                            Err(format!("unrecognised macro {name}! naming a static key"))
+                        } else {
+                            Ok(KeyEval::Runtime)
+                        }
+                    }
+                },
                 _ => {
                     let mut literals = Vec::new();
                     fn scan(tokens: &proc_macro2::TokenStream, out: &mut Vec<String>) {
@@ -6393,7 +8799,474 @@ mod tests {
             }
         }
 
+        /// Update the frame holding `name`, else bind in
+        /// the current frame.
+        fn update_bound(&mut self, name: &str, update: impl FnOnce(&mut Bound)) {
+            let floor = self.barriers.last().copied().unwrap_or(0);
+            for frame in self.env[floor..].iter_mut().rev() {
+                if let Some(bound) = frame.get_mut(name) {
+                    update(bound);
+                    return;
+                }
+            }
+            let mut bound = Bound::default();
+            update(&mut bound);
+            self.bind(name.to_owned(), bound);
+        }
+
+        /// A mutation statement's effect on the static
+        /// value it mutates: string building
+        /// (push_str, insert, replace_range, +=, write!),
+        /// cell replacement, and vector growth. A runtime
+        /// argument makes the value runtime; a static one
+        /// folds exactly, fragments included.
+        fn apply_mutation(&mut self, expr: &syn::Expr) {
+            match expr {
+                syn::Expr::MethodCall(call) => {
+                    let method = ident_name(&call.method);
+                    let receiver_name = match &*call.receiver {
+                        syn::Expr::Path(path) => {
+                            let segments = path_segments_expr(path);
+                            if segments.len() == 1 {
+                                Some(segments[0].clone())
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    let Some(name) = receiver_name else {
+                        return;
+                    };
+                    if self.lookup_env(&name).is_none() {
+                        return;
+                    }
+                    match method.as_str() {
+                        "push_str" | "push" | "insert_str" | "insert" => {
+                            let arg = if method.starts_with("insert") {
+                                call.args.get(1)
+                            } else {
+                                call.args.first()
+                            };
+                            let Some(arg) = arg else { return };
+                            let piece = self.static_string_arg(arg);
+                            let at = if method.starts_with("insert") {
+                                call.args.first().and_then(literal_index)
+                            } else {
+                                None
+                            };
+                            self.update_bound(&name, |bound| {
+                                bound.keys = match (&bound.keys, &piece) {
+                                    (Some(KeyEval::Keys(keys)), Some(piece)) => {
+                                        Some(KeyEval::Keys(
+                                            keys.iter()
+                                                .map(|key| match at {
+                                                    Some(at) if at <= key.len() => {
+                                                        let mut next = key.clone();
+                                                        next.insert_str(at, piece);
+                                                        next
+                                                    }
+                                                    _ => format!("{key}{piece}"),
+                                                })
+                                                .collect(),
+                                        ))
+                                    }
+                                    _ => Some(KeyEval::Runtime),
+                                };
+                            });
+                        }
+                        "clear" => {
+                            self.update_bound(&name, |bound| {
+                                bound.keys = Some(KeyEval::Keys(vec![String::new()]));
+                                bound.elems = Some(std::sync::Arc::new(Vec::new()));
+                            });
+                        }
+                        "truncate" => {
+                            let at = call.args.first().and_then(literal_index);
+                            self.update_bound(&name, |bound| {
+                                if let (Some(KeyEval::Keys(keys)), Some(at)) = (&bound.keys, at) {
+                                    bound.keys = Some(KeyEval::Keys(
+                                        keys.iter()
+                                            .map(|key| {
+                                                key.get(..at.min(key.len()))
+                                                    .unwrap_or("")
+                                                    .to_owned()
+                                            })
+                                            .collect(),
+                                    ));
+                                } else {
+                                    bound.keys = Some(KeyEval::Runtime);
+                                }
+                            });
+                        }
+                        "pop" | "remove" => {
+                            self.update_bound(&name, |bound| {
+                                if let Some(elems) = &mut bound.elems {
+                                    let elems = std::sync::Arc::make_mut(elems);
+                                    if !elems.is_empty() {
+                                        elems.pop();
+                                    }
+                                } else if let Some(KeyEval::Keys(keys)) = &bound.keys {
+                                    bound.keys = Some(KeyEval::Keys(
+                                        keys.iter()
+                                            .map(|key| {
+                                                let mut next = key.clone();
+                                                next.pop();
+                                                next
+                                            })
+                                            .collect(),
+                                    ));
+                                }
+                            });
+                        }
+                        "replace_range" => {
+                            let piece =
+                                call.args.get(1).and_then(|arg| self.static_string_arg(arg));
+                            self.update_bound(&name, |bound| {
+                                bound.keys = match (&bound.keys, &piece) {
+                                    (Some(KeyEval::Keys(keys)), Some(piece)) => {
+                                        // The range is not folded;
+                                        // widen to both the old
+                                        // value and the piece
+                                        // joined, never narrow.
+                                        let mut widened = keys.clone();
+                                        widened
+                                            .extend(keys.iter().map(|key| format!("{key}{piece}")));
+                                        Some(KeyEval::Keys(widened))
+                                    }
+                                    _ => Some(KeyEval::Runtime),
+                                };
+                            });
+                        }
+                        "set" | "replace" | "swap" => {
+                            if let Some(arg) = call.args.first() {
+                                let value = self.classify(arg);
+                                self.update_bound(&name, |bound| {
+                                    *bound = wrapped_bound(value, bound.type_name.clone());
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                    // Vector growth shares the push/insert
+                    // names with string building; the bound
+                    // shape decides. Handled above for
+                    // strings, here for element lists.
+                    if matches!(method.as_str(), "push" | "insert" | "extend" | "append") {
+                        let arg =
+                            if method == "insert" { call.args.get(1) } else { call.args.first() };
+                        if let Some(arg) = arg {
+                            let value = self.classify(arg);
+                            self.update_bound(&name, |bound| {
+                                if let Some(elems) = &mut bound.elems {
+                                    let elems = std::sync::Arc::make_mut(elems);
+                                    if method == "extend" || method == "append" {
+                                        if let Some(more) = value.elems {
+                                            elems.extend(more.iter().cloned());
+                                        } else {
+                                            elems.push(value);
+                                        }
+                                    } else {
+                                        elems.push(value);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    if matches!(method.as_str(), "sort" | "sort_by" | "reverse" | "shuffle") {
+                        self.update_bound(&name, |bound| {
+                            if let Some(elems) = &bound.elems {
+                                if !elems.is_empty() {
+                                    let merged = merge_bounds((**elems).clone());
+                                    bound.elems =
+                                        Some(std::sync::Arc::new(vec![merged; elems.len()]));
+                                }
+                            }
+                        });
+                    }
+                }
+                syn::Expr::Assign(assign) => {
+                    let value = self.classify(&assign.right);
+                    match &*assign.left {
+                        syn::Expr::Path(path) => {
+                            let segments = path_segments_expr(path);
+                            if segments.len() == 1 {
+                                let name = segments[0].clone();
+                                self.update_bound(&name, |bound| *bound = value);
+                            }
+                        }
+                        syn::Expr::Unary(unary) => {
+                            // *cell.lock().unwrap() = "call.admit"
+                            // and *guard = ..: the base name
+                            // takes the wrapped value.
+                            fn base_name(expr: &syn::Expr) -> Option<String> {
+                                match expr {
+                                    syn::Expr::Path(path) => {
+                                        let segments = path_segments_expr(path);
+                                        if segments.len() == 1 {
+                                            Some(segments[0].clone())
+                                        } else {
+                                            None
+                                        }
+                                    }
+                                    syn::Expr::MethodCall(call) => base_name(&call.receiver),
+                                    syn::Expr::Paren(inner) => base_name(&inner.expr),
+                                    syn::Expr::Reference(inner) => base_name(&inner.expr),
+                                    _ => None,
+                                }
+                            }
+                            if let Some(name) = base_name(&unary.expr) {
+                                if self.lookup_env(&name).is_some() {
+                                    self.update_bound(&name, |bound| {
+                                        *bound = wrapped_bound(value, bound.type_name.clone());
+                                    });
+                                }
+                            }
+                        }
+                        syn::Expr::Field(field) => {
+                            if let syn::Expr::Path(path) = &*field.base {
+                                let segments = path_segments_expr(path);
+                                if segments.len() == 1 {
+                                    if let syn::Member::Named(member) = &field.member {
+                                        let name = segments[0].clone();
+                                        let member = ident_name(member);
+                                        self.update_bound(&name, |bound| {
+                                            let fields = std::sync::Arc::make_mut(
+                                                bound.fields.get_or_insert_with(|| {
+                                                    std::sync::Arc::new(Vec::new())
+                                                }),
+                                            );
+                                            match fields
+                                                .iter_mut()
+                                                .find(|(seen, _)| *seen == member)
+                                            {
+                                                Some((_, slot)) => *slot = value,
+                                                None => fields.push((member, value)),
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        syn::Expr::Index(index) => {
+                            if let syn::Expr::Path(path) = &*index.expr {
+                                let segments = path_segments_expr(path);
+                                if segments.len() == 1 {
+                                    let name = segments[0].clone();
+                                    let at = literal_index(&index.index);
+                                    self.update_bound(&name, |bound| {
+                                        if let Some(elems) = &mut bound.elems {
+                                            let elems = std::sync::Arc::make_mut(elems);
+                                            match at {
+                                                Some(at) if at < elems.len() => {
+                                                    elems[at] = value;
+                                                }
+                                                _ => {
+                                                    for elem in elems.iter_mut() {
+                                                        *elem = merge_bounds(vec![
+                                                            elem.clone(),
+                                                            value.clone(),
+                                                        ]);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::AddAssign(_)) => {
+                    if let syn::Expr::Path(path) = &*binary.left {
+                        let segments = path_segments_expr(path);
+                        if segments.len() == 1 {
+                            let name = segments[0].clone();
+                            let piece = self.static_string_arg(&binary.right);
+                            if self.lookup_env(&name).is_some() {
+                                self.update_bound(&name, |bound| {
+                                    bound.keys = match (&bound.keys, &piece) {
+                                        (Some(KeyEval::Keys(keys)), Some(piece)) => {
+                                            Some(KeyEval::Keys(
+                                                keys.iter()
+                                                    .map(|key| format!("{key}{piece}"))
+                                                    .collect(),
+                                            ))
+                                        }
+                                        _ => Some(KeyEval::Runtime),
+                                    };
+                                });
+                            }
+                        }
+                    }
+                }
+                syn::Expr::Macro(mac)
+                    if matches!(
+                        mac.mac
+                            .path
+                            .segments
+                            .last()
+                            .map(|segment| ident_name(&segment.ident))
+                            .as_deref(),
+                        Some("write" | "writeln")
+                    ) =>
+                {
+                    // write!(s, "admit") appends like
+                    // push_str; a runtime hole makes the
+                    // value runtime.
+                    let chunks = split_token_commas(&mac.mac.tokens);
+                    if chunks.len() >= 2 {
+                        if let Ok(syn::Expr::Path(path)) =
+                            syn::parse2::<syn::Expr>(chunks[0].clone())
+                        {
+                            let segments = path_segments_expr(&path);
+                            if segments.len() == 1 && self.lookup_env(&segments[0]).is_some() {
+                                let name = segments[0].clone();
+                                let template = syn::parse2::<syn::Expr>(chunks[1].clone())
+                                    .ok()
+                                    .and_then(|expr| self.static_string_arg(&expr));
+                                let holes_static = chunks[2..].iter().all(|chunk| {
+                                    syn::parse2::<syn::Expr>(chunk.clone())
+                                        .ok()
+                                        .is_some_and(|expr| self.static_string_arg(&expr).is_some())
+                                });
+                                self.update_bound(&name, |bound| {
+                                    bound.keys = match (&bound.keys, &template) {
+                                        (Some(KeyEval::Keys(keys)), Some(template))
+                                            if holes_static =>
+                                        {
+                                            Some(KeyEval::Keys(
+                                                keys.iter()
+                                                    .map(|key| format!("{key}{template}"))
+                                                    .collect(),
+                                            ))
+                                        }
+                                        _ => Some(KeyEval::Runtime),
+                                    };
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        /// Whether an expression's outermost form can
+        /// carry a static key, a callee, elements or
+        /// fields worth classifying. A builder chain
+        /// ending in an ordinary method carries none of
+        /// those, and classifying every let-bound chain
+        /// recursively is the guard's hot path.
+        fn may_carry_static(&self, expr: &syn::Expr) -> bool {
+            match expr {
+                syn::Expr::Lit(_)
+                | syn::Expr::Path(_)
+                | syn::Expr::Array(_)
+                | syn::Expr::Tuple(_)
+                | syn::Expr::Struct(_)
+                | syn::Expr::Closure(_)
+                | syn::Expr::Macro(_)
+                | syn::Expr::If(_)
+                | syn::Expr::Match(_)
+                | syn::Expr::Block(_)
+                | syn::Expr::Unsafe(_)
+                | syn::Expr::Async(_)
+                | syn::Expr::Const(_)
+                | syn::Expr::Loop(_)
+                | syn::Expr::Index(_)
+                | syn::Expr::Field(_)
+                | syn::Expr::Call(_) => true,
+                syn::Expr::Paren(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Group(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Reference(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Cast(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Unary(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Await(inner) => self.may_carry_static(&inner.base),
+                syn::Expr::Try(inner) => self.may_carry_static(&inner.expr),
+                syn::Expr::Binary(binary) => matches!(binary.op, syn::BinOp::Add(_)),
+                syn::Expr::MethodCall(call) => {
+                    let method = ident_name(&call.method);
+                    matches!(
+                        method.as_str(),
+                        "iter"
+                            | "iter_mut"
+                            | "into_iter"
+                            | "cloned"
+                            | "copied"
+                            | "filter"
+                            | "map"
+                            | "filter_map"
+                            | "flat_map"
+                            | "next"
+                            | "first"
+                            | "last"
+                            | "find"
+                            | "get"
+                            | "pop"
+                            | "unwrap"
+                            | "expect"
+                            | "clone"
+                            | "to_owned"
+                            | "as_ref"
+                            | "as_deref"
+                            | "deref"
+                            | "borrow"
+                            | "lock"
+                            | "read"
+                            | "into_inner"
+                            | "take"
+                            | "with"
+                            | "with_borrow"
+                            | "collect"
+                            | "join"
+                            | "replace"
+                            | "strip_prefix"
+                            | "strip_suffix"
+                            | "label_key"
+                            | "title_key"
+                            | "unwrap_or"
+                            | "unwrap_or_else"
+                            | "or"
+                            | "or_else"
+                            | "and_then"
+                            | "map_or"
+                            | "map_or_else"
+                    ) || self.guard.methods.contains_key(&method)
+                        && self.may_carry_static(&call.receiver)
+                }
+                _ => false,
+            }
+        }
+
+        /// Classify a binding value, shallowly when its
+        /// form cannot carry static taint: the bound
+        /// still names its cheap type for later receiver
+        /// selection.
+        fn classify_binding(&mut self, expr: &syn::Expr) -> Bound {
+            if self.may_carry_static(expr) {
+                self.classify(expr)
+            } else {
+                Bound {
+                    keys: Some(KeyEval::Runtime),
+                    type_name: self.cheap_receiver_type(expr),
+                    ..Bound::default()
+                }
+            }
+        }
+
         fn classify(&mut self, expr: &syn::Expr) -> Bound {
+            if self.depth > 96 {
+                return Bound::default();
+            }
+            self.depth += 1;
+            let bound = self.classify_inner(expr);
+            self.depth -= 1;
+            bound
+        }
+
+        fn classify_inner(&mut self, expr: &syn::Expr) -> Bound {
             match expr {
                 syn::Expr::Paren(inner) => self.classify(&inner.expr),
                 syn::Expr::Group(inner) => self.classify(&inner.expr),
@@ -6408,58 +9281,108 @@ mod tests {
                 syn::Expr::Await(inner) => self.classify(&inner.base),
                 syn::Expr::Try(inner) => {
                     let bound = self.classify(&inner.expr);
-                    Bound {
-                        type_name: bound.elem_type.clone().or(bound.type_name),
-                        ..Bound::default()
+                    match bound.inner {
+                        Some(inner) => {
+                            std::sync::Arc::try_unwrap(inner).unwrap_or_else(|rc| (*rc).clone())
+                        }
+                        None => Bound {
+                            keys: bound.keys,
+                            callee: bound.callee,
+                            elems: bound.elems,
+                            fields: bound.fields,
+                            type_name: bound.elem_type.or(bound.type_name),
+                            ..Bound::default()
+                        },
                     }
+                }
+                syn::Expr::Unary(inner) => {
+                    let bound = self.classify(&inner.expr);
+                    if matches!(inner.op, syn::UnOp::Deref(_)) {
+                        if let Some(inner_bound) = bound.inner {
+                            return std::sync::Arc::try_unwrap(inner_bound)
+                                .unwrap_or_else(|rc| (*rc).clone());
+                        }
+                        // A Deref impl returning the value.
+                        let receiver = (*inner.expr).clone();
+                        let definitions = self.select_method_defs("deref", 0, &receiver);
+                        if !definitions.is_empty() {
+                            let bounds: Vec<Bound> = definitions
+                                .iter()
+                                .map(|definition| self.return_bound(definition))
+                                .collect();
+                            let merged = merge_bounds(bounds);
+                            if merged.callee.is_some() || merged.keys.is_some() {
+                                return merged;
+                            }
+                        }
+                    }
+                    Bound { keys: bound.keys, callee: bound.callee, ..Bound::default() }
                 }
                 syn::Expr::Array(array) => {
                     let elems: Vec<Bound> =
-                        array.elems.iter().map(|elem| self.classify(elem)).collect();
+                        array.elems.iter().map(|elem| self.classify_binding(elem)).collect();
                     let elem_type = elems.first().and_then(|elem| elem.type_name.clone());
-                    Bound { elems: Some(elems), elem_type, ..Bound::default() }
+                    Bound { elems: Some(std::sync::Arc::new(elems)), elem_type, ..Bound::default() }
                 }
                 syn::Expr::Tuple(tuple) => Bound {
-                    elems: Some(tuple.elems.iter().map(|elem| self.classify(elem)).collect()),
+                    elems: Some(std::sync::Arc::new(
+                        tuple.elems.iter().map(|elem| self.classify_binding(elem)).collect(),
+                    )),
                     ..Bound::default()
                 },
                 syn::Expr::Repeat(repeat) => {
                     let elem = self.classify(&repeat.expr);
                     let elem_type = elem.type_name.clone();
-                    let count = literal_index(&repeat.len).unwrap_or(1);
-                    Bound { elems: Some(vec![elem; count]), elem_type, ..Bound::default() }
+                    let count = literal_index(&repeat.len).unwrap_or(1).min(1024);
+                    Bound {
+                        elems: Some(std::sync::Arc::new(vec![elem; count])),
+                        elem_type,
+                        ..Bound::default()
+                    }
                 }
-                syn::Expr::Struct(structure) => Bound {
-                    type_name: path_segments(&structure.path).last().cloned(),
-                    fields: Some(
-                        structure
-                            .fields
-                            .iter()
-                            .map(|field| {
-                                let name = match &field.member {
-                                    syn::Member::Named(name) => name.to_string(),
-                                    syn::Member::Unnamed(index) => index.index.to_string(),
-                                };
-                                (name, self.classify(&field.expr))
-                            })
-                            .collect(),
-                    ),
-                    ..Bound::default()
-                },
+                syn::Expr::Struct(structure) => {
+                    let mut fields: Vec<(String, Bound)> = structure
+                        .fields
+                        .iter()
+                        .map(|field| {
+                            let name = match &field.member {
+                                syn::Member::Named(name) => ident_name(name),
+                                syn::Member::Unnamed(index) => index.index.to_string(),
+                            };
+                            (name, self.classify_binding(&field.expr))
+                        })
+                        .collect();
+                    if let Some(rest) = &structure.rest {
+                        let base = self.classify(rest);
+                        if let Some(base_fields) = base.fields {
+                            for (name, value) in base_fields.iter().cloned() {
+                                if !fields.iter().any(|(seen, _)| *seen == name) {
+                                    fields.push((name, value));
+                                }
+                            }
+                        }
+                    }
+                    Bound {
+                        type_name: path_segments(&structure.path).last().cloned(),
+                        fields: Some(std::sync::Arc::new(fields)),
+                        ..Bound::default()
+                    }
+                }
                 syn::Expr::Closure(closure) => {
                     let params: Vec<Option<String>> = closure
                         .inputs
                         .iter()
                         .map(|pat| match pat {
-                            syn::Pat::Ident(pat) => Some(pat.ident.to_string()),
+                            syn::Pat::Ident(pat) => Some(ident_name(&pat.ident)),
                             syn::Pat::Type(typed) => match &*typed.pat {
-                                syn::Pat::Ident(pat) => Some(pat.ident.to_string()),
+                                syn::Pat::Ident(pat) => Some(ident_name(&pat.ident)),
                                 _ => None,
                             },
                             _ => None,
                         })
                         .collect();
-                    // Wrapper flows of the closure body.
+                    // Wrapper and generic flows of the
+                    // closure body.
                     let mut probe = Walker::new(self.guard, &self.file, self.module.clone());
                     probe.flow_mode = true;
                     for (index, param) in params.iter().enumerate() {
@@ -6485,14 +9408,23 @@ mod tests {
                                 .collect(),
                         )
                     };
+                    let generic: Vec<(usize, GenericKey)> = probe
+                        .generic_flows
+                        .into_iter()
+                        .filter_map(|(source, key)| match source {
+                            GenericCallee::Param(param) => Some((param, key)),
+                            _ => None,
+                        })
+                        .collect();
                     Bound {
                         callee,
-                        closure: Some((params, (*closure.body).clone())),
+                        generic,
+                        closure: Some(std::sync::Arc::new((params, token_text(&*closure.body)))),
                         ..Bound::default()
                     }
                 }
                 syn::Expr::Path(path) => {
-                    let segments = path_segments(&path.path);
+                    let segments = path_segments_expr(path);
                     if segments == ["self"] {
                         return Bound {
                             type_name: self.self_types.last().cloned().flatten(),
@@ -6505,18 +9437,87 @@ mod tests {
                         }
                     }
                     // An associated const classifies
-                    // through its value and declared type.
+                    // through its value and declared type;
+                    // <Type as Trait>::KEY tries both
+                    // owners.
                     if segments.len() >= 2 {
-                        let type_name = if segments[segments.len() - 2] == "Self" {
-                            self.self_types.last().cloned().flatten()
-                        } else {
-                            Some(segments[segments.len() - 2].clone())
-                        };
-                        if let Some(type_name) = type_name {
+                        let mut owners = vec![segments[segments.len() - 2].clone()];
+                        if segments.len() >= 3 {
+                            owners.push(segments[segments.len() - 3].clone());
+                        }
+                        for owner in owners {
+                            let type_name = if owner == "Self" {
+                                self.self_types.last().cloned().flatten()
+                            } else {
+                                Some(owner)
+                            };
+                            if let Some(type_name) = type_name {
+                                let cache_key =
+                                    format!("assoc|{type_name}|{}", segments[segments.len() - 1]);
+                                if let Some(bound) =
+                                    self.guard.const_bound_cache.lock().unwrap().get(&cache_key)
+                                {
+                                    return bound.clone();
+                                }
+                                if let Some((file, value, declared, elem)) = self
+                                    .guard
+                                    .assoc_consts
+                                    .get(&(type_name, segments[segments.len() - 1].clone()))
+                                    .cloned()
+                                {
+                                    let mut bound = self.classify_const(&file, &value);
+                                    bound.type_name = declared.or(bound.type_name);
+                                    bound.elem_type = elem.or(bound.elem_type);
+                                    self.guard
+                                        .const_bound_cache
+                                        .lock()
+                                        .unwrap()
+                                        .insert(cache_key, bound.clone());
+                                    return bound;
+                                }
+                            }
+                        }
+                    }
+                    // A const, static or thread_local
+                    // holding a value classifies through
+                    // it.
+                    let absolute = self.resolve_segments(&segments);
+                    if absolute.len() >= 2 {
+                        let (module, name) = absolute.split_at(absolute.len() - 1);
+                        let definition = self
+                            .guard
+                            .thread_locals
+                            .get(&(module.to_vec(), name[0].clone()))
+                            .cloned()
+                            .or_else(|| {
+                                self.guard.consts.get(&(module.to_vec(), name[0].clone())).cloned()
+                            });
+                        if let Some((file, value, declared, elem)) = definition {
+                            let cache_key = format!("const|{}|{}", module.join("::"), name[0]);
+                            if let Some(bound) =
+                                self.guard.const_bound_cache.lock().unwrap().get(&cache_key)
+                            {
+                                return bound.clone();
+                            }
+                            let mut bound = self.classify_const(&file, &value);
+                            bound.type_name = declared.or(bound.type_name);
+                            bound.elem_type = elem.or(bound.elem_type);
+                            self.guard
+                                .const_bound_cache
+                                .lock()
+                                .unwrap()
+                                .insert(cache_key, bound.clone());
+                            return bound;
+                        }
+                    }
+                    if segments.len() == 1 {
+                        let mut module = self.module.clone();
+                        while module.len() > 1 {
+                            module.pop();
                             if let Some((file, value, declared, elem)) = self
                                 .guard
-                                .assoc_consts
-                                .get(&(type_name, segments[segments.len() - 1].clone()))
+                                .consts
+                                .get(&(module.clone(), segments[0].clone()))
                                 .cloned()
                             {
                                 let mut bound = self.classify_const(&file, &value);
@@ -6524,20 +9525,6 @@ mod tests {
                                 bound.elem_type = elem.or(bound.elem_type);
                                 return bound;
                             }
-                        }
-                    }
-                    // A const holding an array, tuple or
-                    // struct classifies through its value.
-                    let absolute = self.resolve_segments(&segments);
-                    if absolute.len() >= 2 {
-                        let (module, name) = absolute.split_at(absolute.len() - 1);
-                        if let Some((file, value, declared, elem)) =
-                            self.guard.consts.get(&(module.to_vec(), name[0].clone())).cloned()
-                        {
-                            let mut bound = self.classify_const(&file, &value);
-                            bound.type_name = declared.or(bound.type_name);
-                            bound.elem_type = elem.or(bound.elem_type);
-                            return bound;
                         }
                     }
                     // A unit struct or enum variant path
@@ -6556,7 +9543,7 @@ mod tests {
                         _ => None,
                     };
                     Bound {
-                        keys: self.eval_key(expr).ok(),
+                        keys: if self.flow_mode { None } else { self.eval_key(expr).ok() },
                         callee: self.callees_for_binding_path(&segments),
                         type_name,
                         ..Bound::default()
@@ -6564,51 +9551,61 @@ mod tests {
                 }
                 syn::Expr::Index(index) => {
                     let bound = self.classify(&index.expr);
-                    match bound.elems {
-                        Some(elems) => match literal_index(&index.index) {
+                    if let Some(elems) = &bound.elems {
+                        return match literal_index(&index.index) {
                             Some(at) => elems.get(at).cloned().unwrap_or_default(),
-                            None => Bound {
-                                keys: Some(KeyEval::Keys(
-                                    elems
-                                        .iter()
-                                        .filter_map(|elem| match &elem.keys {
-                                            Some(KeyEval::Keys(keys)) => Some(keys.clone()),
-                                            _ => None,
-                                        })
-                                        .flatten()
-                                        .collect(),
-                                )),
-                                callee: Some(
-                                    elems
-                                        .iter()
-                                        .filter_map(|elem| elem.callee.clone())
-                                        .flatten()
-                                        .collect(),
-                                ),
-                                type_name: elems.first().and_then(|elem| elem.type_name.clone()),
-                                ..Bound::default()
-                            },
-                        },
-                        None => Bound {
-                            keys: self.eval_key(expr).ok(),
-                            type_name: bound.elem_type,
-                            ..Bound::default()
-                        },
+                            None => Self::element_bound(&bound),
+                        };
                     }
+                    // A custom Index impl.
+                    let receiver = (*index.expr).clone();
+                    let definitions = self.select_method_defs("index", 1, &receiver);
+                    if !definitions.is_empty() {
+                        let bounds: Vec<Bound> = definitions
+                            .iter()
+                            .map(|definition| self.return_bound(definition))
+                            .collect();
+                        let merged = merge_bounds(bounds);
+                        if merged.keys.is_some() || merged.callee.is_some() {
+                            return merged;
+                        }
+                    }
+                    Bound { type_name: bound.elem_type, inner: bound.inner, ..Bound::default() }
                 }
                 syn::Expr::Field(field) => {
                     let bound = self.classify(&field.base);
                     let found = match &field.member {
-                        syn::Member::Named(name) => bound.fields.as_ref().and_then(|fields| {
-                            fields
-                                .iter()
-                                .find(|(field_name, _)| field_name == &name.to_string())
-                                .map(|(_, bound)| bound.clone())
-                        }),
+                        syn::Member::Named(name) => bound
+                            .fields
+                            .as_ref()
+                            .and_then(|fields| {
+                                fields
+                                    .iter()
+                                    .find(|(field_name, _)| field_name == &ident_name(name))
+                                    .map(|(_, bound)| bound.clone())
+                            })
+                            .or_else(|| {
+                                bound.inner.as_ref().and_then(|inner| {
+                                    inner.fields.as_ref().and_then(|fields| {
+                                        fields
+                                            .iter()
+                                            .find(|(field_name, _)| field_name == &ident_name(name))
+                                            .map(|(_, bound)| bound.clone())
+                                    })
+                                })
+                            }),
                         syn::Member::Unnamed(index) => bound
                             .elems
                             .as_ref()
-                            .and_then(|elems| elems.get(index.index as usize).cloned()),
+                            .and_then(|elems| elems.get(index.index as usize).cloned())
+                            .or_else(|| {
+                                bound.inner.as_ref().and_then(|inner| {
+                                    inner
+                                        .elems
+                                        .as_ref()
+                                        .and_then(|elems| elems.get(index.index as usize).cloned())
+                                })
+                            }),
                     };
                     match found {
                         Some(found) => found,
@@ -6619,216 +9616,640 @@ mod tests {
                                 (Some(owner), syn::Member::Named(name)) => self
                                     .guard
                                     .struct_fields
-                                    .get(&(owner.clone(), name.to_string()))
+                                    .get(&(owner.clone(), ident_name(name)))
                                     .cloned()
                                     .unwrap_or((None, None)),
                                 _ => (None, None),
                             };
-                            Bound {
-                                keys: self.eval_key(expr).ok(),
-                                type_name,
-                                elem_type,
-                                ..Bound::default()
-                            }
+                            Bound { type_name, elem_type, ..Bound::default() }
                         }
                     }
                 }
-                syn::Expr::Macro(mac)
-                    if mac.mac.path.segments.last().is_some_and(|s| s.ident == "vec") =>
-                {
-                    let elems: Vec<Bound> = split_token_commas(&mac.mac.tokens)
-                        .iter()
-                        .filter_map(|chunk| syn::parse2::<syn::Expr>(chunk.clone()).ok())
-                        .map(|expr| self.classify(&expr))
-                        .collect();
-                    let elem_type = elems.first().and_then(|elem| elem.type_name.clone());
-                    Bound {
-                        type_name: Some("Vec".into()),
-                        elems: Some(elems),
-                        elem_type,
-                        ..Bound::default()
+                syn::Expr::Macro(mac) => {
+                    let name = mac
+                        .mac
+                        .path
+                        .segments
+                        .last()
+                        .map(|segment| ident_name(&segment.ident))
+                        .unwrap_or_default();
+                    if name == "vec" {
+                        let elems: Vec<Bound> = split_token_commas(&mac.mac.tokens)
+                            .iter()
+                            .filter_map(|chunk| syn::parse2::<syn::Expr>(chunk.clone()).ok())
+                            .map(|expr| self.classify(&expr))
+                            .collect();
+                        let elem_type = elems.first().and_then(|elem| elem.type_name.clone());
+                        return Bound {
+                            type_name: Some("Vec".into()),
+                            elems: Some(std::sync::Arc::new(elems)),
+                            elem_type,
+                            ..Bound::default()
+                        };
                     }
+                    if let Some(expanded) = self.expand_macro_expr(&mac.mac) {
+                        return self.classify(&expanded);
+                    }
+                    Bound { keys: self.eval_key(expr).ok(), ..Bound::default() }
                 }
                 syn::Expr::Call(call) => {
                     if let syn::Expr::Path(path) = &*call.func {
-                        let segments = path_segments(&path.path);
-                        match segments.last().map(String::as_str) {
-                            Some("Some" | "Ok") if call.args.len() == 1 => {
-                                let inner = self.classify(&call.args[0]);
-                                return Bound {
-                                    type_name: Some(segments[segments.len() - 1].clone()),
-                                    elem_type: inner.type_name,
-                                    ..Bound::default()
-                                };
+                        let segments = path_segments_expr(path);
+                        let last = segments.last().map(String::as_str);
+                        let owner =
+                            segments.get(segments.len().saturating_sub(2)).map(String::as_str);
+                        // Container constructors wrap the
+                        // value; its taint stays reachable.
+                        if call.args.len() == 1
+                            && (matches!(last, Some("Some" | "Ok" | "Borrowed" | "Owned"))
+                                || (matches!(last, Some("new" | "from" | "into" | "pin" | "leak"))
+                                    && matches!(
+                                        owner,
+                                        Some(
+                                            "Box"
+                                                | "Cell"
+                                                | "RefCell"
+                                                | "Rc"
+                                                | "Arc"
+                                                | "Mutex"
+                                                | "RwLock"
+                                                | "OnceLock"
+                                                | "LazyLock"
+                                                | "Pin"
+                                                | "Cow"
+                                        )
+                                    )))
+                        {
+                            let inner = self.classify(&call.args[0]);
+                            let type_name =
+                                owner.map(str::to_owned).or_else(|| last.map(str::to_owned));
+                            return wrapped_bound(inner, type_name);
+                        }
+                        if matches!(last, Some("from" | "into")) && call.args.len() == 1 {
+                            let mut bound = self.classify(&call.args[0]);
+                            bound.keys = self.eval_key(expr).ok().or(bound.keys);
+                            if bound.type_name.is_none() {
+                                bound.type_name = owner.map(str::to_owned);
                             }
-                            _ => {}
+                            return bound;
                         }
                         // A constructor or variant call
-                        // carries its owner type.
+                        // carries its owner type, with its
+                        // arguments as elements.
                         if segments.len() >= 2 {
-                            let owner = &segments[segments.len() - 2];
-                            let last = &segments[segments.len() - 1];
-                            if owner.chars().next().is_some_and(char::is_uppercase)
-                                && (last.chars().next().is_some_and(char::is_uppercase)
+                            let owner_name = &segments[segments.len() - 2];
+                            let last_name = &segments[segments.len() - 1];
+                            if owner_name.chars().next().is_some_and(char::is_uppercase)
+                                && (last_name.chars().next().is_some_and(char::is_uppercase)
                                     || matches!(
-                                        last.as_str(),
+                                        last_name.as_str(),
                                         "new" | "default" | "from" | "build"
                                     ))
                             {
+                                let definitions =
+                                    self.assoc_fn_definitions(&segments, call.args.len());
+                                if let Some(definitions) = definitions {
+                                    let bounds: Vec<Bound> = definitions
+                                        .iter()
+                                        .map(|definition| self.return_bound(definition))
+                                        .collect();
+                                    let mut merged = merge_bounds(bounds);
+                                    if merged.type_name.is_none() {
+                                        merged.type_name = Some(owner_name.clone());
+                                    }
+                                    if merged.elems.is_none() && !call.args.is_empty() {
+                                        merged.elems = Some(std::sync::Arc::new(
+                                            call.args
+                                                .iter()
+                                                .map(|arg| self.classify(arg))
+                                                .collect(),
+                                        ));
+                                    }
+                                    return merged;
+                                }
                                 return Bound {
-                                    type_name: Some(owner.clone()),
+                                    type_name: Some(owner_name.clone()),
+                                    elems: Some(std::sync::Arc::new(
+                                        call.args.iter().map(|arg| self.classify(arg)).collect(),
+                                    )),
                                     ..Bound::default()
                                 };
                             }
                         }
-                        if let Some(definitions) = self.fn_definitions(&segments, call.args.len()) {
-                            return Self::agreed_return(&definitions);
+                        let definitions = self
+                            .fn_definitions(&segments, call.args.len())
+                            .or_else(|| self.assoc_fn_definitions(&segments, call.args.len()));
+                        if let Some(definitions) = definitions {
+                            let arg_bounds: Vec<Bound> =
+                                call.args.iter().map(|arg| self.classify_binding(arg)).collect();
+                            let mut bounds: Vec<Bound> = Vec::new();
+                            for definition in &definitions {
+                                let mut bound = self.return_bound(definition);
+                                if let Ok(keys) =
+                                    self.eval_fn_returns_with(definition, None, &arg_bounds)
+                                {
+                                    if matches!(keys, KeyEval::Keys(_)) {
+                                        bound.keys = Some(keys);
+                                    }
+                                }
+                                bounds.push(bound);
+                            }
+                            return merge_bounds(bounds);
                         }
                     }
-                    Bound::default()
+                    // A closure call: classify its body
+                    // with the actual arguments, so a
+                    // closure returning a lookup or a key
+                    // carries both.
+                    let func_bound = self.classify(&call.func);
+                    if let Some(closure) = func_bound.closure.clone() {
+                        let (params, body) = &*closure;
+                        self.env.push(HashMap::new());
+                        for (index, param) in params.iter().enumerate() {
+                            if let Some(param) = param {
+                                let value = match call.args.get(index) {
+                                    Some(arg) => self.classify(arg),
+                                    None => Bound::default(),
+                                };
+                                self.bind(param.clone(), value);
+                            }
+                        }
+                        let bound = self.classify(&parse_expr_text(body));
+                        self.env.pop();
+                        return bound;
+                    }
+                    // An unknown callable keeps its
+                    // arguments' taint for the same
+                    // reason as an unknown method.
+                    let mut bound = Bound::default();
+                    for arg in &call.args {
+                        if self.may_carry_taint(arg) {
+                            let arg_bound = self.classify_binding(arg);
+                            if bound.elems.is_none() && bound.fields.is_none() {
+                                bound.elems = arg_bound.elems.clone();
+                                bound.fields = arg_bound.fields.clone();
+                                bound.inner = arg_bound.inner.clone();
+                                bound.closure = arg_bound.closure.clone();
+                                bound.type_name = arg_bound.type_name.clone();
+                                bound.elem_type = arg_bound.elem_type.clone();
+                            }
+                            bound.keys = match (bound.keys, arg_bound.keys) {
+                                (Some(current), Some(other)) => Some(current.merge(other)),
+                                (current, other) => current.or(other),
+                            };
+                            if bound.callee.is_none() {
+                                bound.callee = arg_bound.callee;
+                            }
+                            for pair in arg_bound.generic {
+                                if !bound.generic.contains(&pair) {
+                                    bound.generic.push(pair);
+                                }
+                            }
+                        }
+                    }
+                    bound
                 }
-                syn::Expr::MethodCall(call) => {
-                    let method = call.method.to_string();
-                    let receiver = self.classify(&call.receiver);
-                    match method.as_str() {
-                        "clone" | "to_owned" | "as_ref" | "as_mut" | "as_deref"
-                        | "as_deref_mut" | "deref" | "deref_mut" | "borrow" => {
-                            return Bound {
-                                type_name: receiver.type_name,
-                                elem_type: receiver.elem_type,
-                                ..Bound::default()
-                            };
-                        }
-                        "iter" | "iter_mut" | "into_iter" | "keys" | "values" => {
-                            return Bound {
-                                elems: receiver.elems,
-                                elem_type: receiver.elem_type.or(receiver.type_name),
-                                ..Bound::default()
-                            };
-                        }
-                        "cloned" | "copied" => {
-                            return Bound {
-                                elems: receiver.elems,
-                                elem_type: receiver.elem_type,
-                                ..Bound::default()
-                            };
-                        }
-                        "next" | "first" | "last" | "get" | "pop" | "unwrap" | "expect"
-                        | "remove" => {
-                            return Bound { type_name: receiver.elem_type, ..Bound::default() };
-                        }
-                        "filter" | "map" | "filter_map" | "flat_map" | "enumerate" | "rev"
-                        | "take" | "skip" | "chain" | "zip" => {
-                            return Bound { elem_type: receiver.elem_type, ..Bound::default() };
-                        }
-                        _ => {}
-                    }
-                    let receiver_expr = (*call.receiver).clone();
-                    let definitions =
-                        self.select_method_defs(&method, call.args.len(), &receiver_expr);
-                    if definitions.is_empty() {
-                        Bound::default()
-                    } else {
-                        Self::agreed_return(&definitions)
-                    }
-                }
+                syn::Expr::MethodCall(call) => self.classify_method(call, expr),
                 syn::Expr::If(branch) => {
-                    let then_bound = branch
-                        .then_branch
-                        .stmts
-                        .last()
-                        .and_then(|stmt| match stmt {
-                            syn::Stmt::Expr(expr, None) => Some(self.classify(expr)),
-                            _ => None,
-                        })
-                        .unwrap_or_default();
+                    self.env.push(HashMap::new());
+                    if let syn::Expr::Let(let_expr) = &*branch.cond {
+                        let bound = self.classify(&let_expr.expr);
+                        self.bind_pattern(&let_expr.pat, bound);
+                    }
+                    let then_bound = self.classify_block(&branch.then_branch);
+                    self.env.pop();
                     match &branch.else_branch {
                         Some((_, otherwise)) => {
                             let else_bound = self.classify(otherwise);
-                            if then_bound.type_name == else_bound.type_name {
-                                Bound {
-                                    type_name: then_bound.type_name,
-                                    elem_type: then_bound.elem_type,
-                                    ..Bound::default()
-                                }
-                            } else {
-                                Bound::default()
-                            }
+                            merge_bounds(vec![then_bound, else_bound])
                         }
-                        None => Bound::default(),
+                        None => then_bound,
                     }
                 }
                 syn::Expr::Match(branch) => {
-                    let mut agreed: Option<Option<String>> = None;
-                    for arm in &branch.arms {
-                        let bound = self.classify(&arm.body);
-                        match &agreed {
-                            None => agreed = Some(bound.type_name),
-                            Some(current) if *current == bound.type_name => {}
-                            Some(_) => return Bound::default(),
-                        }
-                    }
-                    Bound { type_name: agreed.flatten(), ..Bound::default() }
+                    let scrutinee = self.classify(&branch.expr);
+                    let bounds: Vec<Bound> = branch
+                        .arms
+                        .iter()
+                        .map(|arm| {
+                            self.env.push(HashMap::new());
+                            self.bind_pattern(&arm.pat, scrutinee.clone());
+                            let bound = self.classify(&arm.body);
+                            self.env.pop();
+                            bound
+                        })
+                        .collect();
+                    merge_bounds(bounds)
                 }
-                syn::Expr::Block(block) => block
-                    .block
-                    .stmts
-                    .last()
-                    .and_then(|stmt| match stmt {
-                        syn::Stmt::Expr(expr, None) => Some(self.classify(expr)),
-                        _ => None,
-                    })
-                    .unwrap_or_default(),
+                syn::Expr::Block(block) => self.classify_block(&block.block),
+                syn::Expr::Unsafe(block) => self.classify_block(&block.block),
+                syn::Expr::Async(block) => self.classify_block(&block.block),
+                syn::Expr::Const(block) => self.classify_block(&block.block),
+                syn::Expr::Loop(loop_expr) => {
+                    let mut breaks = Vec::new();
+                    collect_breaks(&loop_expr.body, &mut breaks);
+                    let bounds: Vec<Bound> =
+                        breaks.iter().map(|expr| self.classify(expr)).collect();
+                    merge_bounds(bounds)
+                }
                 syn::Expr::Lit(lit) => match &lit.lit {
                     syn::Lit::Char(value) => Bound {
                         keys: Some(KeyEval::Keys(vec![value.value().to_string()])),
                         ..Bound::default()
                     },
+                    syn::Lit::Str(value) => Bound {
+                        keys: Some(KeyEval::Keys(vec![value.value()])),
+                        type_name: Some("str".into()),
+                        ..Bound::default()
+                    },
                     _ => Bound { keys: self.eval_key(expr).ok(), ..Bound::default() },
                 },
-                _ => Bound { keys: self.eval_key(expr).ok(), ..Bound::default() },
+                syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Add(_)) => {
+                    Bound { keys: self.eval_key(expr).ok(), ..Bound::default() }
+                }
+                _ => Bound::default(),
             }
         }
 
-        fn classify_const(&mut self, file: &str, value: &syn::Expr) -> Bound {
-            if self.depth >= 64 {
+        /// A block's tail bound, with its locals and
+        /// mutations applied in order.
+        fn classify_block(&mut self, block: &syn::Block) -> Bound {
+            self.env.push(HashMap::new());
+            let mut result = Bound::default();
+            for stmt in &block.stmts {
+                match stmt {
+                    syn::Stmt::Local(local) => {
+                        if let Some(init) = &local.init {
+                            let bound = self.classify_binding(&init.expr);
+                            self.bind_pattern(&local.pat, bound);
+                        }
+                    }
+                    syn::Stmt::Expr(expr, None) => {
+                        result = self.classify(expr);
+                    }
+                    syn::Stmt::Expr(expr, Some(_)) => {
+                        self.apply_mutation(expr);
+                    }
+                    _ => {}
+                }
+            }
+            self.env.pop();
+            result
+        }
+
+        fn classify_method(&mut self, call: &syn::ExprMethodCall, expr: &syn::Expr) -> Bound {
+            let method = ident_name(&call.method);
+            if !self.may_carry_static(expr) {
+                return Bound {
+                    keys: Some(KeyEval::Runtime),
+                    type_name: self.cheap_receiver_type(expr),
+                    ..Bound::default()
+                };
+            }
+            let receiver = self.classify(&call.receiver);
+            match method.as_str() {
+                "clone" | "to_owned" | "as_ref" | "as_mut" | "as_deref" | "as_deref_mut"
+                | "deref" | "deref_mut" | "borrow" | "borrow_mut" | "into_inner" | "take"
+                | "get" | "get_mut" | "lock" | "read" | "write" | "try_lock" | "try_read"
+                | "try_write" | "unwrap" | "expect" | "leak" | "into_boxed_str" | "as_str"
+                | "into" | "to_string" => {
+                    // A crate impl of the same name (an
+                    // AsRef or Deref returning a static
+                    // key) wins over the container unwrap.
+                    let receiver_expr = (*call.receiver).clone();
+                    let definitions =
+                        self.select_method_defs(&method, call.args.len(), &receiver_expr);
+                    if !definitions.is_empty() {
+                        let bounds: Vec<Bound> = definitions
+                            .iter()
+                            .map(|definition| self.return_bound(definition))
+                            .collect();
+                        let merged = merge_bounds(bounds);
+                        if merged.keys.is_some() || merged.callee.is_some() {
+                            return merged;
+                        }
+                    }
+                    if method == "get" && receiver.elems.is_some() {
+                        let at = call.args.first().and_then(literal_index);
+                        return match at {
+                            Some(at) => receiver
+                                .elems
+                                .as_ref()
+                                .and_then(|elems| elems.get(at).cloned())
+                                .unwrap_or_default(),
+                            None => Self::element_bound(&receiver),
+                        };
+                    }
+                    match receiver.inner {
+                        Some(inner) => {
+                            std::sync::Arc::try_unwrap(inner).unwrap_or_else(|rc| (*rc).clone())
+                        }
+                        None => Bound {
+                            keys: receiver.keys,
+                            callee: receiver.callee,
+                            elems: receiver.elems,
+                            fields: receiver.fields,
+                            closure: receiver.closure,
+                            generic: receiver.generic,
+                            type_name: receiver.elem_type.or(receiver.type_name),
+                            ..Bound::default()
+                        },
+                    }
+                }
+                "iter" | "iter_mut" | "into_iter" | "keys" | "values" | "cloned" | "copied"
+                | "filter" | "filter_map" | "rev" | "enumerate" | "chain" | "zip" | "skip"
+                | "take_while" | "skip_while" | "inspect" => {
+                    let mut bound = receiver;
+                    if method == "keys" {
+                        if let Some(elems) = &bound.elems {
+                            bound.elems = Some(std::sync::Arc::new(
+                                elems
+                                    .iter()
+                                    .map(|elem| {
+                                        elem.elems
+                                            .as_ref()
+                                            .and_then(|fields| fields.first().cloned())
+                                            .unwrap_or_default()
+                                    })
+                                    .collect(),
+                            ));
+                        }
+                    }
+                    if method == "values" {
+                        if let Some(elems) = &bound.elems {
+                            bound.elems = Some(std::sync::Arc::new(
+                                elems
+                                    .iter()
+                                    .map(|elem| {
+                                        elem.elems
+                                            .as_ref()
+                                            .and_then(|fields| fields.get(1).cloned())
+                                            .unwrap_or_default()
+                                    })
+                                    .collect(),
+                            ));
+                        }
+                    }
+                    bound
+                }
+                "map" | "flat_map" | "and_then" => {
+                    if let Some(syn::Expr::Closure(closure)) = call.args.first() {
+                        let element = Self::element_bound(&receiver);
+                        self.env.push(HashMap::new());
+                        for pat in &closure.inputs {
+                            self.bind_pattern(pat, element.clone());
+                        }
+                        let mapped = self.classify(&closure.body);
+                        self.env.pop();
+                        return Bound {
+                            elems: Some(std::sync::Arc::new(vec![mapped.clone()])),
+                            keys: mapped.keys.clone(),
+                            callee: mapped.callee.clone(),
+                            type_name: receiver.type_name,
+                            elem_type: mapped.type_name.clone(),
+                            inner: Some(std::sync::Arc::new(mapped)),
+                            ..Bound::default()
+                        };
+                    }
+                    receiver
+                }
+                "next" | "first" | "last" | "pop" | "find" | "remove" | "swap_remove" | "min"
+                | "max" => {
+                    let element = Self::element_bound(&receiver);
+                    wrapped_bound(element, Some("Option".into()))
+                }
+                "with" | "with_borrow" | "try_with" => {
+                    if let Some(syn::Expr::Closure(closure)) = call.args.first() {
+                        let bound = if method == "with_borrow" {
+                            Self::element_bound(&receiver)
+                        } else {
+                            receiver.clone()
+                        };
+                        self.env.push(HashMap::new());
+                        for pat in &closure.inputs {
+                            self.bind_pattern(pat, bound.clone());
+                        }
+                        let result = self.classify(&closure.body);
+                        self.env.pop();
+                        return result;
+                    }
+                    receiver
+                }
+                "unwrap_or" | "or" => {
+                    // Option/Result fallback: the element
+                    // or the argument, merged. Losing this
+                    // bound lost the key in
+                    // `table.iter().find(..).map(..)
+                    // .unwrap_or("")` bound to a let.
+                    let element = Self::element_bound(&receiver);
+                    match call.args.first() {
+                        Some(arg) => {
+                            let fallback = self.classify(arg);
+                            merge_bounds(vec![element, fallback])
+                        }
+                        None => element,
+                    }
+                }
+                "unwrap_or_else" | "or_else" | "map_or" | "map_or_else" => {
+                    let element = Self::element_bound(&receiver);
+                    let mut bounds = vec![element];
+                    for arg in &call.args {
+                        if let syn::Expr::Closure(closure) = arg {
+                            self.env.push(HashMap::new());
+                            for pat in &closure.inputs {
+                                self.bind_pattern(
+                                    pat,
+                                    Bound { keys: Some(KeyEval::Runtime), ..Bound::default() },
+                                );
+                            }
+                            bounds.push(self.classify(&closure.body));
+                            self.env.pop();
+                        } else {
+                            bounds.push(self.classify(arg));
+                        }
+                    }
+                    merge_bounds(bounds)
+                }
+                "collect" | "join" | "replace" | "replacen" | "strip_prefix" | "strip_suffix"
+                | "trim" | "trim_start" | "trim_end" | "to_lowercase" | "to_uppercase"
+                | "repeat" | "split" | "split_whitespace" | "chars" => {
+                    let keys = self.eval_key(expr).ok();
+                    let elems = if matches!(method.as_str(), "split" | "split_whitespace") {
+                        match &receiver.keys {
+                            Some(KeyEval::Keys(keys)) => {
+                                let separator =
+                                    call.args.first().and_then(|arg| self.static_string_arg(arg));
+                                Some(std::sync::Arc::new(
+                                    keys.iter()
+                                        .flat_map(|key| {
+                                            let parts: Vec<&str> = match &separator {
+                                                Some(separator) => {
+                                                    key.split(separator.as_str()).collect()
+                                                }
+                                                None => key.split_whitespace().collect(),
+                                            };
+                                            parts
+                                                .into_iter()
+                                                .map(|part| Bound {
+                                                    keys: Some(KeyEval::Keys(
+                                                        vec![part.to_owned()],
+                                                    )),
+                                                    ..Bound::default()
+                                                })
+                                                .collect::<Vec<_>>()
+                                        })
+                                        .collect(),
+                                ))
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    Bound { keys, elems, type_name: Some("String".into()), ..Bound::default() }
+                }
+                _ => {
+                    let receiver_expr = (*call.receiver).clone();
+                    let definitions =
+                        self.select_method_defs(&method, call.args.len(), &receiver_expr);
+                    if definitions.is_empty() {
+                        // An unknown method on a static
+                        // receiver or argument keeps the
+                        // taint: dropping it here let a
+                        // let-bound key through any
+                        // unlisted combinator pass silent.
+                        // The merged bound over-approximates,
+                        // which fails closed at the lookup.
+                        // Union only keys and callees:
+                        // merging whole bounds here merged
+                        // element and field trees at every
+                        // builder-chain level, which is
+                        // exponential in chain depth.
+                        let mut bound = receiver;
+                        for arg in &call.args {
+                            if self.may_carry_taint(arg) {
+                                let arg_bound = self.classify_binding(arg);
+                                bound.keys = match (bound.keys, arg_bound.keys) {
+                                    (Some(current), Some(other)) => Some(current.merge(other)),
+                                    (current, other) => current.or(other),
+                                };
+                                if bound.callee.is_none() {
+                                    bound.callee = arg_bound.callee;
+                                }
+                                for pair in arg_bound.generic {
+                                    if !bound.generic.contains(&pair) {
+                                        bound.generic.push(pair);
+                                    }
+                                }
+                            }
+                        }
+                        bound
+                    } else {
+                        let arg_bounds: Vec<Bound> =
+                            call.args.iter().map(|arg| self.classify_binding(arg)).collect();
+                        let mut bounds: Vec<Bound> = Vec::new();
+                        for definition in &definitions {
+                            let mut bound = self.return_bound(definition);
+                            if let Ok(keys) = self.eval_fn_returns_with(
+                                definition,
+                                Some(receiver.clone()),
+                                &arg_bounds,
+                            ) {
+                                if matches!(keys, KeyEval::Keys(_)) {
+                                    bound.keys = Some(keys);
+                                }
+                            }
+                            bounds.push(bound);
+                        }
+                        merge_bounds(bounds)
+                    }
+                }
+            }
+        }
+
+        fn classify_const(&mut self, file: &str, value: &str) -> Bound {
+            if self.depth >= 96 {
                 return Bound::default();
             }
-            self.depth += 1;
             let saved_file = std::mem::replace(&mut self.file, file.to_owned());
             let saved_module = std::mem::replace(&mut self.module, module_of_file(file));
-            let bound = self.classify(value);
+            let saved_env = std::mem::replace(&mut self.env, vec![HashMap::new()]);
+            let saved_barriers = std::mem::take(&mut self.barriers);
+            let bound = self.classify(&parse_expr_text(value));
             self.file = saved_file;
             self.module = saved_module;
-            self.depth -= 1;
+            self.env = saved_env;
+            self.barriers = saved_barriers;
             bound
         }
 
         fn bind_pattern(&mut self, pat: &syn::Pat, bound: Bound) {
             match pat {
                 syn::Pat::Ident(pat) => {
-                    self.bind(pat.ident.to_string(), bound);
+                    self.bind(ident_name(&pat.ident), bound.clone());
+                    if let Some((_, subpat)) = &pat.subpat {
+                        self.bind_pattern(subpat, bound);
+                    }
                 }
                 syn::Pat::Tuple(tuple) => {
-                    if let Some(elems) = bound.elems {
-                        for (pat, elem) in tuple.elems.iter().zip(elems) {
+                    let elems = bound
+                        .elems
+                        .clone()
+                        .or_else(|| bound.inner.as_ref().and_then(|inner| inner.elems.clone()));
+                    if let Some(elems) = elems {
+                        for (pat, elem) in tuple.elems.iter().zip(elems.iter().cloned()) {
                             self.bind_pattern(pat, elem);
+                        }
+                    } else {
+                        for pat in &tuple.elems {
+                            self.bind_pattern(pat, Self::element_bound(&bound));
+                        }
+                    }
+                }
+                syn::Pat::TupleStruct(tuple) => {
+                    // Some(k), Ok(k), Cell(k) and kin: the
+                    // wrapped value binds; a value already
+                    // unwrapped by next/find/get binds
+                    // itself.
+                    let inner = match &bound.inner {
+                        Some(inner) => (**inner).clone(),
+                        None => bound.clone(),
+                    };
+                    if tuple.elems.len() == 1 {
+                        self.bind_pattern(&tuple.elems[0], inner);
+                    } else if let Some(elems) = &inner.elems {
+                        for (pat, elem) in tuple.elems.iter().zip(elems.iter()) {
+                            self.bind_pattern(pat, elem.clone());
+                        }
+                    } else {
+                        for pat in &tuple.elems {
+                            self.bind_pattern(pat, inner.clone());
                         }
                     }
                 }
                 syn::Pat::Struct(structure) => {
-                    if let Some(fields) = bound.fields {
+                    let fields = bound
+                        .fields
+                        .clone()
+                        .or_else(|| bound.inner.as_ref().and_then(|inner| inner.fields.clone()));
+                    if let Some(fields) = fields {
                         for field in &structure.fields {
                             let name = match &field.member {
-                                syn::Member::Named(name) => name.to_string(),
+                                syn::Member::Named(name) => ident_name(name),
                                 syn::Member::Unnamed(index) => index.index.to_string(),
                             };
                             if let Some((_, value)) =
-                                fields.iter().find(|(field_name, _)| field_name == &name)
+                                fields.iter().find(|(field_name, _)| *field_name == name)
                             {
                                 self.bind_pattern(&field.pat, value.clone());
                             }
                         }
+                    }
+                }
+                syn::Pat::Slice(slice) => {
+                    let element = Self::element_bound(&bound);
+                    for pat in &slice.elems {
+                        self.bind_pattern(pat, element.clone());
                     }
                 }
                 syn::Pat::Type(typed) => {
@@ -6838,6 +10259,9 @@ mod tests {
                         bound.type_name = type_name;
                         bound.elem_type = elem_type;
                     }
+                    // A typed binding of a container keeps
+                    // the wrapped taint; the declared type
+                    // only names it.
                     self.bind_pattern(&typed.pat, bound);
                 }
                 syn::Pat::Reference(reference) => self.bind_pattern(&reference.pat, bound),
@@ -6846,6 +10270,7 @@ mod tests {
                         self.bind_pattern(case, bound.clone());
                     }
                 }
+                syn::Pat::Paren(paren) => self.bind_pattern(&paren.pat, bound),
                 _ => {}
             }
         }
@@ -6930,6 +10355,23 @@ mod tests {
         syn::visit::visit_expr(&mut Collector(out), expr);
     }
 
+    fn collect_breaks(block: &syn::Block, out: &mut Vec<syn::Expr>) {
+        struct Collector<'a>(&'a mut Vec<syn::Expr>);
+        impl<'ast> syn::visit::Visit<'ast> for Collector<'_> {
+            fn visit_expr_break(&mut self, brk: &'ast syn::ExprBreak) {
+                if let Some(expr) = &brk.expr {
+                    self.0.push((**expr).clone());
+                }
+            }
+            fn visit_item_fn(&mut self, _item: &'ast syn::ItemFn) {}
+            fn visit_expr_closure(&mut self, _closure: &'ast syn::ExprClosure) {}
+            fn visit_expr_loop(&mut self, _loop_expr: &'ast syn::ExprLoop) {}
+            fn visit_expr_while(&mut self, _while_expr: &'ast syn::ExprWhile) {}
+            fn visit_expr_for_loop(&mut self, _for_loop: &'ast syn::ExprForLoop) {}
+        }
+        syn::visit::visit_block(&mut Collector(out), block);
+    }
+
     fn collect_returns(block: &syn::Block, out: &mut Vec<syn::Expr>) {
         struct Collector<'a>(&'a mut Vec<syn::Expr>);
         impl<'ast> syn::visit::Visit<'ast> for Collector<'_> {
@@ -6959,17 +10401,14 @@ mod tests {
         }
 
         fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
-            let type_name = match &*item.self_ty {
-                syn::Type::Path(path) => path.path.segments.last().map(|s| ident_name(&s.ident)),
-                _ => None,
-            };
+            let type_name = type_names(&item.self_ty).0;
             self.self_types.push(type_name);
             syn::visit::visit_item_impl(self, item);
             self.self_types.pop();
         }
 
         fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
-            self.self_types.push(Some(item.ident.to_string()));
+            self.self_types.push(Some(ident_name(&item.ident)));
             syn::visit::visit_item_trait(self, item);
             self.self_types.pop();
         }
@@ -7018,14 +10457,34 @@ mod tests {
                     syn::visit::visit_expr(self, diverge);
                 }
                 if self.flow_mode {
-                    if let syn::Pat::Ident(pat) = &local.pat {
-                        if let Some(param) = self.param_references(&init.expr).first() {
-                            self.alias_params.insert(pat.ident.to_string(), *param);
+                    if let Some(param) = self.param_references(&init.expr).first() {
+                        fn pat_idents(pat: &syn::Pat, out: &mut Vec<String>) {
+                            match pat {
+                                syn::Pat::Ident(pat) => out.push(ident_name(&pat.ident)),
+                                syn::Pat::Tuple(tuple) => {
+                                    for pat in &tuple.elems {
+                                        pat_idents(pat, out);
+                                    }
+                                }
+                                syn::Pat::TupleStruct(tuple) => {
+                                    for pat in &tuple.elems {
+                                        pat_idents(pat, out);
+                                    }
+                                }
+                                syn::Pat::Type(typed) => pat_idents(&typed.pat, out),
+                                syn::Pat::Reference(reference) => pat_idents(&reference.pat, out),
+                                _ => {}
+                            }
+                        }
+                        let mut names = Vec::new();
+                        pat_idents(&local.pat, &mut names);
+                        for name in names {
+                            self.alias_params.insert(name, *param);
                         }
                     }
                 }
                 if !self.flow_mode {
-                    let bound = self.classify(&init.expr);
+                    let bound = self.classify_binding(&init.expr);
                     self.bind_pattern(&local.pat, bound);
                 }
             }
@@ -7034,13 +10493,13 @@ mod tests {
         fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
             syn::visit::visit_expr(self, &item.expr);
             let bound = self.classify(&item.expr);
-            self.bind(item.ident.to_string(), bound);
+            self.bind(ident_name(&item.ident), bound);
         }
 
         fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
             syn::visit::visit_expr(self, &item.expr);
             let bound = self.classify(&item.expr);
-            self.bind(item.ident.to_string(), bound);
+            self.bind(ident_name(&item.ident), bound);
         }
 
         fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
@@ -7055,12 +10514,15 @@ mod tests {
         fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
             self.process_method(call);
             syn::visit::visit_expr(self, &call.receiver);
-            // An iterator closure parameter carries the
-            // receiver's element type, so `rows.iter()
-            // .map(|row| row.label_key())` resolves to
-            // the row type's impl.
-            let method = call.method.to_string();
-            let element_closure = matches!(
+            // A closure parameter carries what the
+            // combinator passes it: an iterator element
+            // (merged over every static element), an
+            // option or container inner value, or a
+            // thread_local static's value, so
+            // `["call.admit"].iter().map(|k| t(k, l))`
+            // and `K.with(|k| t(k.get(), l))` fold.
+            let method = ident_name(&call.method);
+            let closure_bound = matches!(
                 method.as_str(),
                 "map"
                     | "filter"
@@ -7074,19 +10536,34 @@ mod tests {
                     | "inspect"
                     | "take_while"
                     | "skip_while"
+                    | "and_then"
+                    | "or_else"
+                    | "unwrap_or_else"
+                    | "with"
+                    | "with_borrow"
+                    | "try_with"
             );
             for arg in &call.args {
-                if element_closure {
+                if closure_bound {
                     if let syn::Expr::Closure(closure) = arg {
-                        let receiver = self.classify(&call.receiver);
+                        let receiver = if !self.may_carry_static(&call.receiver) {
+                            Bound {
+                                keys: Some(KeyEval::Runtime),
+                                elem_type: self.cheap_receiver_type(&call.receiver),
+                                ..Bound::default()
+                            }
+                        } else {
+                            self.classify(&call.receiver)
+                        };
+                        let bound = if method == "with" || method == "try_with" {
+                            receiver.clone()
+                        } else {
+                            Self::element_bound(&receiver)
+                        };
                         self.env.push(HashMap::new());
                         for (index, pat) in closure.inputs.iter().enumerate() {
                             let bound = if index == 0 {
-                                Bound {
-                                    keys: Some(KeyEval::Runtime),
-                                    type_name: receiver.elem_type.clone(),
-                                    ..Bound::default()
-                                }
+                                bound.clone()
                             } else {
                                 Bound { keys: Some(KeyEval::Runtime), ..Bound::default() }
                             };
@@ -7099,21 +10576,66 @@ mod tests {
                 }
                 syn::visit::visit_expr(self, arg);
             }
+            if !self.flow_mode {
+                self.apply_mutation(&syn::Expr::MethodCall(call.clone()));
+            }
+        }
+
+        fn visit_expr_match(&mut self, branch: &'ast syn::ExprMatch) {
+            syn::visit::visit_expr(self, &branch.expr);
+            let scrutinee = self.classify_binding(&branch.expr);
+            for arm in &branch.arms {
+                self.env.push(HashMap::new());
+                self.bind_pattern(&arm.pat, scrutinee.clone());
+                if let Some((_, guard)) = &arm.guard {
+                    syn::visit::visit_expr(self, guard);
+                }
+                syn::visit::visit_expr(self, &arm.body);
+                self.env.pop();
+            }
+        }
+
+        fn visit_expr_while(&mut self, loop_expr: &'ast syn::ExprWhile) {
+            syn::visit::visit_expr(self, &loop_expr.cond);
+            self.env.push(HashMap::new());
+            if let syn::Expr::Let(let_expr) = &*loop_expr.cond {
+                let bound = self.classify(&let_expr.expr);
+                self.bind_pattern(&let_expr.pat, bound);
+            }
+            syn::visit::visit_block(self, &loop_expr.body);
+            self.env.pop();
+        }
+
+        fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
+            syn::visit::visit_expr(self, &binary.left);
+            syn::visit::visit_expr(self, &binary.right);
+            if !self.flow_mode && matches!(binary.op, syn::BinOp::AddAssign(_)) {
+                self.apply_mutation(&syn::Expr::Binary(binary.clone()));
+            }
         }
 
         fn visit_expr_macro(&mut self, mac: &'ast syn::ExprMacro) {
             self.process_macro(&mac.mac);
+            if !self.flow_mode {
+                self.apply_mutation(&syn::Expr::Macro(mac.clone()));
+            }
         }
 
         fn visit_stmt_macro(&mut self, mac: &'ast syn::StmtMacro) {
             self.process_macro(&mac.mac);
+            if !self.flow_mode {
+                self.apply_mutation(&syn::Expr::Macro(syn::ExprMacro {
+                    attrs: mac.attrs.clone(),
+                    mac: mac.mac.clone(),
+                }));
+            }
         }
 
         fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
             if item.mac.path.is_ident("macro_rules") {
                 if let Some(ident) = &item.ident {
                     if !self.flow_mode {
-                        if let Some(definition) = self.guard.macros.get(&ident.to_string()) {
+                        if let Some(definition) = self.guard.macros.get(&ident_name(ident)) {
                             if definition.declares_module {
                                 self.errors.push(format!(
                                     "{}: macro {ident}! declares a module the guard cannot scan",
@@ -7134,63 +10656,24 @@ mod tests {
         fn visit_expr_assign(&mut self, assign: &'ast syn::ExprAssign) {
             syn::visit::visit_expr(self, &assign.right);
             syn::visit::visit_expr(self, &assign.left);
-            if let syn::Expr::Path(path) = &*assign.left {
-                let segments = path_segments(&path.path);
-                if segments.len() == 1 {
-                    if self.flow_mode {
+            if self.flow_mode {
+                if let syn::Expr::Path(path) = &*assign.left {
+                    let segments = path_segments_expr(path);
+                    if segments.len() == 1 {
                         if let Some(param) = self.param_references(&assign.right).first() {
                             self.alias_params.insert(segments[0].clone(), *param);
                         }
                     }
-                    if self.flow_mode {
-                        return;
-                    }
-                    let bound = self.classify(&assign.right);
-                    // Update the frame that holds the
-                    // binding, else the current frame.
-                    let floor = self.barriers.last().copied().unwrap_or(0);
-                    let mut placed = false;
-                    for frame in self.env[floor..].iter_mut().rev() {
-                        if frame.contains_key(&segments[0]) {
-                            frame.insert(segments[0].clone(), bound.clone());
-                            placed = true;
-                            break;
-                        }
-                    }
-                    if !placed {
-                        self.bind(segments[0].clone(), bound);
-                    }
                 }
+                return;
             }
+            self.apply_mutation(&syn::Expr::Assign(assign.clone()));
         }
 
         fn visit_expr_for_loop(&mut self, loop_expr: &'ast syn::ExprForLoop) {
             syn::visit::visit_expr(self, &loop_expr.expr);
-            let bound = self.classify(&loop_expr.expr);
-            let element = match bound.elems {
-                Some(elems) => {
-                    let mut keys = Vec::new();
-                    for elem in &elems {
-                        if let Some(KeyEval::Keys(elem_keys)) = &elem.keys {
-                            keys.extend(elem_keys.clone());
-                        }
-                    }
-                    Bound {
-                        keys: if keys.is_empty() {
-                            Some(KeyEval::Runtime)
-                        } else {
-                            Some(KeyEval::Keys(keys))
-                        },
-                        type_name: elems.first().and_then(|elem| elem.type_name.clone()),
-                        ..Bound::default()
-                    }
-                }
-                None => Bound {
-                    keys: Some(KeyEval::Runtime),
-                    type_name: bound.elem_type,
-                    ..Bound::default()
-                },
-            };
+            let bound = self.classify_binding(&loop_expr.expr);
+            let element = Self::element_bound(&bound);
             self.env.push(HashMap::new());
             self.bind_pattern(&loop_expr.pat, element);
             syn::visit::visit_block(self, &loop_expr.body);
@@ -7208,12 +10691,8 @@ mod tests {
 
         fn visit_expr_let(&mut self, let_expr: &'ast syn::ExprLet) {
             syn::visit::visit_expr(self, &let_expr.expr);
-            let bound = self.classify(&let_expr.expr);
-            let element = Bound {
-                type_name: bound.elem_type.clone().or(bound.type_name),
-                ..Bound::default()
-            };
-            self.bind_pattern(&let_expr.pat, element);
+            let bound = self.classify_binding(&let_expr.expr);
+            self.bind_pattern(&let_expr.pat, bound);
         }
     }
 
@@ -7227,17 +10706,37 @@ mod tests {
             inputs: &syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>,
         ) {
             for input in inputs {
-                if let syn::FnArg::Typed(typed) = input {
-                    let (type_name, elem_type) = type_names(&typed.ty);
-                    self.bind_pattern(
-                        &typed.pat,
-                        Bound {
-                            keys: Some(KeyEval::Runtime),
-                            type_name,
-                            elem_type,
-                            ..Bound::default()
-                        },
-                    );
+                match input {
+                    syn::FnArg::Receiver(_) => {
+                        self.bind(
+                            "self".to_owned(),
+                            Bound {
+                                keys: Some(KeyEval::Runtime),
+                                type_name: self.self_types.last().cloned().flatten(),
+                                ..Bound::default()
+                            },
+                        );
+                    }
+                    syn::FnArg::Typed(typed) => {
+                        let (type_name, elem_type) = type_names(&typed.ty);
+                        let inner = elem_type.as_ref().map(|elem| {
+                            std::sync::Arc::new(Bound {
+                                keys: Some(KeyEval::Runtime),
+                                type_name: Some(elem.clone()),
+                                ..Bound::default()
+                            })
+                        });
+                        self.bind_pattern(
+                            &typed.pat,
+                            Bound {
+                                keys: Some(KeyEval::Runtime),
+                                type_name,
+                                elem_type,
+                                inner,
+                                ..Bound::default()
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -7410,7 +10909,7 @@ mod tests {
                 .path
                 .segments
                 .last()
-                .map(|segment| segment.ident.to_string())
+                .map(|segment| ident_name(&segment.ident))
                 .unwrap_or_default();
             if name != "include" {
                 return Ok(());
@@ -7477,54 +10976,51 @@ mod tests {
     /// discovery off, exactly the one binary target, no
     /// build script declared. An explicit extra target
     /// or a build key fails here until the guard scans
-    /// what it compiles.
+    /// what it compiles, in whatever TOML spelling.
     fn check_manifest(manifest: &str) -> Result<(), String> {
-        let mut section = String::new();
-        let mut bins = 0;
-        let mut bin_path = String::new();
-        let mut discovery_off: HashSet<&str> = HashSet::new();
-        for line in manifest.lines() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                section = line.trim_matches(|c| c == '[' || c == ']').to_owned();
-                match section.as_str() {
-                    "bin" => bins += 1,
-                    "lib" | "example" | "test" | "bench" => {
-                        return Err(format!("an unscanned [{section}] target stands"));
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let key = key.trim();
-            let value = value.trim().trim_matches('"');
-            if section == "package" {
-                if key == "build" {
-                    return Err("a build script stands declared".into());
-                }
-                if matches!(key, "autobins" | "autoexamples" | "autotests" | "autobenches")
-                    && value == "false"
-                {
-                    discovery_off.insert(match key {
-                        "autobins" => "autobins",
-                        "autoexamples" => "autoexamples",
-                        "autotests" => "autotests",
-                        _ => "autobenches",
-                    });
-                }
-            }
-            if section == "bin" && key == "path" {
-                bin_path = value.to_owned();
+        // Parsed as TOML, never text-matched: a spaced
+        // `[[ bin ]]`, a quoted `"build"` key, a dotted
+        // `package.build` and a quoted `["package"]`
+        // table are the same manifest to Cargo, so they
+        // are the same manifest here.
+        let parsed: toml::Value =
+            manifest.parse().map_err(|error| format!("the manifest does not parse: {error}"))?;
+        let table = parsed.as_table().ok_or_else(|| "the manifest is not a table".to_owned())?;
+        for target in ["lib", "example", "test", "bench"] {
+            if table.contains_key(target) {
+                return Err(format!("an unscanned [{target}] target stands"));
             }
         }
-        if discovery_off.len() != 4 {
-            return Err("target discovery is not fully off".into());
+        let package = table
+            .get("package")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| "the manifest names no [package]".to_owned())?;
+        match package.get("build") {
+            None => {}
+            Some(toml::Value::Boolean(false)) => {}
+            Some(_) => return Err("a build script stands declared".into()),
         }
-        if bins != 1 || bin_path != "src/main.rs" {
-            return Err(format!("the binary target set drifted: {bins} bins, path {bin_path}"));
+        if package.contains_key("links") {
+            return Err("a links build script stands declared".into());
+        }
+        for discovery in ["autobins", "autoexamples", "autotests", "autobenches"] {
+            match package.get(discovery) {
+                Some(toml::Value::Boolean(false)) => {}
+                _ => return Err("target discovery is not fully off".into()),
+            }
+        }
+        let bins = table
+            .get("bin")
+            .and_then(toml::Value::as_array)
+            .ok_or_else(|| "the binary target set drifted: no [[bin]]".to_owned())?;
+        if bins.len() != 1 {
+            return Err(format!("the binary target set drifted: {} bins", bins.len()));
+        }
+        let bin =
+            bins[0].as_table().ok_or_else(|| "the binary target is not a table".to_owned())?;
+        let bin_path = bin.get("path").and_then(toml::Value::as_str).unwrap_or("");
+        if bin_path != "src/main.rs" {
+            return Err(format!("the binary target set drifted: 1 bin, path {bin_path}"));
         }
         Ok(())
     }
@@ -7539,8 +11035,17 @@ mod tests {
         let mut templates = Vec::new();
         let mut declared = Vec::new();
         let mut errors = Vec::new();
-        for (file, parsed) in &guard.files {
-            match declared_files_ast(file, parsed) {
+        // Files walk in parallel: each walker owns its
+        // environment and the guard's caches are locked,
+        // and results merge in source order, so the
+        // enumeration is the same one the serial walk
+        // produced, in a fraction of the wall time. The
+        // synthetic guard sources stay serial.
+        let walk_file = |file: &String, source: &String| {
+            let parsed = syn::parse_file(source).expect("guard sources parse in build");
+            let mut declared = Vec::new();
+            let mut errors = Vec::new();
+            match declared_files_ast(file, &parsed) {
                 Ok(files) => declared.extend(files),
                 Err(error) => errors.push(format!("{file}: {error}")),
             }
@@ -7548,9 +11053,45 @@ mod tests {
             for item in &parsed.items {
                 syn::visit::visit_item(&mut walker, item);
             }
-            keys.extend(walker.keys);
-            templates.extend(walker.templates);
             errors.extend(walker.errors);
+            (walker.keys, walker.templates, declared, errors)
+        };
+        let results: Vec<_> = if sources.len() > 10 {
+            // Largest files first over a shared index:
+            // static chunks left one thread walking
+            // connect.rs while the rest idled. Results
+            // merge in source order regardless.
+            let threads = std::thread::available_parallelism()
+                .map(|count| count.get())
+                .unwrap_or(1)
+                .min(16)
+                .min(guard.files.len());
+            let mut order: Vec<usize> = (0..guard.files.len()).collect();
+            order.sort_by_key(|index| std::cmp::Reverse(guard.files[*index].1.len()));
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let slots: Vec<std::sync::Mutex<Option<_>>> =
+                guard.files.iter().map(|_| std::sync::Mutex::new(None)).collect();
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(index) = order.get(at) else {
+                            break;
+                        };
+                        let (file, parsed) = &guard.files[*index];
+                        *slots[*index].lock().unwrap() = Some(walk_file(file, parsed));
+                    });
+                }
+            });
+            slots.into_iter().map(|slot| slot.into_inner().unwrap().expect("walked")).collect()
+        } else {
+            guard.files.iter().map(|(file, parsed)| walk_file(file, parsed)).collect()
+        };
+        for (file_keys, file_templates, file_declared, file_errors) in results {
+            keys.extend(file_keys);
+            templates.extend(file_templates);
+            declared.extend(file_declared);
+            errors.extend(file_errors);
         }
         if errors.is_empty() {
             Ok((keys, templates, declared))
