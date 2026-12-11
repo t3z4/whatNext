@@ -7467,7 +7467,11 @@ report at `missing_tiles=0` in both. A fourth fix
   search, the recording, the message edit, the
   reply and the drawer, and the album caption
   edit ends with the page peel itself, the album
-  standing with its chat. The press then peels
+  standing with its chat. That order sentence
+  covered the conversation page only: beside a
+  two-pane root module panel the in-chat search
+  was still skipped, as the eighteenth round
+  below records and closes. The press then peels
   to the panel page through the chat-list back
   exit, chat still open, the drilled, browsing
   or settings page standing exactly as it stood
@@ -7499,6 +7503,75 @@ report at `missing_tiles=0` in both. A fourth fix
   `headless-shots` (818 before this round, 1
   net new; 1 ignored capture); no paint code
   changed, so no capture run this round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  An eighteenth fix round closed the round
+  sixteen critic's last gap, Escape beside a
+  two-pane root module panel navigating to
+  Chats over the painted in-chat search bar
+  instead of peeling it. The deep layer's root
+  branches matched on the painted panel alone
+  and returned without peeling, preempting the
+  in-chat branch below them, and the new-chat
+  root navigated inside the deep layer itself.
+  Every deep branch now answers only while its
+  own layer stands and a branch that peels
+  nothing falls through, so beside the Channels
+  Followed, Communities Overview, Calls List
+  and NewChat Picker roots the press closes the
+  search bar and stands the panel, the next
+  press landing on Chats as before; the
+  new-chat root navigation belongs to that
+  landing alone. The drilled, sheet and
+  confirmation faces of the same panels still
+  peel their own layer ahead of the search bar,
+  the sibling root panels (search, business,
+  settings, media, chats, location, theme) keep
+  answering as they did, the status root still
+  lands over the share placeholder where the
+  search bar does not paint, the recording,
+  edit, reply, picker, attach menu and caption
+  exits beside the root panels are unchanged,
+  and the drawer now closes beside the new-chat
+  root as it already did beside the other roots,
+  so nothing is over-released or over-guarded. The header Back control stays
+  the panel's own explicit door and navigates
+  beside the standing search bar. The seam is
+  locked by one headless shell test collecting
+  45 faces across the four root panels and the
+  second-press landing, the sibling roots, the
+  status placeholder, every drilled, sheet and
+  confirmation face, the search bar's standing
+  place ahead of the drilled search, business
+  and settings pages and the gallery, selection
+  and chat search layers, the other conversation
+  layers beside the roots, the root landings,
+  the single-pane and portrait pages, and the
+  header Back doors, failing at `710fa74` with
+  the 6 defect faces false (the four root peels,
+  the second-press landing and the new-chat root
+  drawer close the same preemption hid) and the
+  39 guards true, passing with the fix. Gate
+  once on the lane box: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  820 with `headless-shots` (819 before this
+  round, 1 net new; 1 ignored capture); no
+  paint code changed, so no capture run this
+  round. Still
   UNVERIFIED: the stage in a real GPU window
   (pointer drags, the painted cursor per zone,
   Tab order, click ring and focus return with a
