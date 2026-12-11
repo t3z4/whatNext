@@ -6556,3 +6556,49 @@ Main and staging are never touched. PR #624 stays draft.
   the ring resolves to the header back stop until
   the save settles), and everything the earlier
   batch 28 entries name.
+
+- Batch 28 integration gate (the four lanes above
+  merged over batch 27 `422bbba`, poll and event then
+  chat row menu then auth then settings wire). The
+  merged seams needed fixes before the gate stood:
+  the auth crash dialog joined the row menu lane's
+  deferred Escape stack at its painted priority
+  (after the bug center, before the update dialog)
+  and the chat-list overlay enumeration, so Escape,
+  the covered composer, Tab and the list keys answer
+  to it like every other modal; the connect, passkey
+  PIN and dictionary fields joined the painted-field
+  layer table as body fields, the settings button and
+  stop dispatch and the dictionary editor hold under
+  a covering layer, and the account switcher closes
+  through the focus-restoring path on every door.
+  The gate then found a duplicated pane width field
+  where the poll card cap and the doodle bounds met,
+  six settings focus tests still calling the focus
+  registry without the chat-list controls argument,
+  and the received-message event past the large
+  variant bound once the poll and event standings
+  landed on the message, now boxed. Gate once on
+  the worker box (keen-catfish-56109, resumed warm,
+  tree transferred as binary patches from the box
+  base with the gzip sha256 verified identical local
+  and box before applying; the first run filled the
+  box disk mid-capture and the affected parts reran
+  after clearing the incremental cache): fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, clippy
+  `-p app --all-targets -D warnings` clean, 755
+  gpui-app tests passed in both configurations (637
+  at batch 27, 118 net new: poll and event 21, row
+  menu 31, auth 36, settings wire 30; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), 1668 app tests passed with 5 ignored, 275
+  core tests, 14 passkey tests, 9 spell tests, and
+  the capture run writing 120 PNG (102 at batch 27,
+  the poll and event cards 4, the row menu and
+  Select chats 4, the auth surfaces and Indonesian
+  connect repaint 10), every report at
+  `missing_tiles=0`. Still UNVERIFIED: everything
+  the four lane entries above name, none of it
+  re-proven by this gate, which proves the seams
+  and the paint layout only.
