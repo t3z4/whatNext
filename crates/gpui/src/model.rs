@@ -210,6 +210,41 @@ pub enum MessageStatus {
     Failed,
 }
 
+/// One receipt event against an outgoing message, the
+/// wire `ReceiptKind` whole: the Message info panel's
+/// per-person sections derive from these, never from the
+/// aggregate [`MessageStatus`] alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptKind {
+    /// Server accepted the message (single tick).
+    Sent,
+    /// Delivered to the recipient's device.
+    Delivered,
+    /// Read by the recipient.
+    Read,
+    /// Voice or video message played.
+    Played,
+    /// Read by the account holder on another device.
+    ReadSelf,
+    /// Played by the account holder on another device.
+    PlayedSelf,
+}
+
+/// One entry of a message's receipt history as the port
+/// answers it: the kind, when it landed on the model's
+/// wall-minute grid (the `sent_at` unit), and the actor's
+/// display label when the receipt named one. The live
+/// adapter resolves the wire actor address to a label at
+/// this boundary, never a raw JID; `None` is an actor-less
+/// receipt, which only a direct chat may name after its
+/// one other person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageReceipt {
+    pub kind: ReceiptKind,
+    pub at_minutes: i64,
+    pub actor: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageKind {
     Text,

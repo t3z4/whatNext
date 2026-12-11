@@ -277,9 +277,10 @@ use crate::model::{
     CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
     ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
     CommunityMember, CommunityOtherGroup, DemoModel, EventMessage, EventRsvp, Label,
-    MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, PinDuration,
-    PollMessage, Privacy, Sender, Settings, StatusAudience, StatusAudienceMode, StatusId,
-    StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
+    MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt, MessageStatus, PhotoBytes,
+    PinDuration, PollMessage, Privacy, ReceiptKind as ModelReceiptKind, Sender, Settings,
+    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate,
+    StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -1440,6 +1441,15 @@ pub struct LiveBackend {
     chats: BTreeMap<String, ChatEntry>,
     messages: BTreeMap<(String, String), Message>,
     message_meta: BTreeMap<(String, String), MessageMeta>,
+    /// The receipt history behind Message info, the
+    /// egui `receipt_log`: every wire receipt files
+    /// here bounded (32 entries a message, 4,096
+    /// histories, oldest first out), actor addresses
+    /// raw until the port read resolves them to labels.
+    /// Session state only; a restart starts the log
+    /// empty and the panel falls back honestly.
+    receipt_log: BTreeMap<MessageId, Vec<MessageReceipt>>,
+    receipt_log_order: VecDeque<MessageId>,
     /// Pre-write star values awaiting wire settlement,
     /// the egui `pending_stars` rule: a `StarChanged`
     /// confirms and clears the entry, a `StarFailed`
@@ -1808,6 +1818,8 @@ impl LiveBackend {
             chats: BTreeMap::new(),
             messages: BTreeMap::new(),
             message_meta: BTreeMap::new(),
+            receipt_log: BTreeMap::new(),
+            receipt_log_order: VecDeque::new(),
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
             pending_pins: BTreeMap::new(),
@@ -2897,7 +2909,7 @@ impl LiveBackend {
                     // so the generic path must not see them.
                     self.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
                 } else {
-                    self.apply_receipt(&chat_jid, &message_ids, kind);
+                    self.apply_receipt(&chat_jid, &message_ids, kind, at, actor.as_deref());
                 }
             }
             WireEvent::ReactionUpdate { chat_jid, message_id, actor, emoji } => {
@@ -6795,14 +6807,60 @@ impl LiveBackend {
         });
     }
 
-    fn apply_receipt(&mut self, chat_jid: &str, message_ids: &[String], kind: ReceiptKind) {
-        let status = match kind {
+    fn apply_receipt(
+        &mut self,
+        chat_jid: &str,
+        message_ids: &[String],
+        kind: ReceiptKind,
+        at: i64,
+        actor: Option<&str>,
+    ) {
+        // File the history first, the egui order: the
+        // log records what the wire said even for a
+        // message the cache no longer holds, and the
+        // panel derives its rows from exactly this.
+        let model_kind = match kind {
+            ReceiptKind::Sent => ModelReceiptKind::Sent,
+            ReceiptKind::Delivered => ModelReceiptKind::Delivered,
+            ReceiptKind::Read => ModelReceiptKind::Read,
+            ReceiptKind::Played => ModelReceiptKind::Played,
+            ReceiptKind::ReadSelf => ModelReceiptKind::ReadSelf,
+            ReceiptKind::PlayedSelf => ModelReceiptKind::PlayedSelf,
+        };
+        for message_id in message_ids {
+            let id = self.ids().message(chat_jid, message_id);
+            crate::msginfo::push_receipt(
+                &mut self.receipt_log,
+                &mut self.receipt_log_order,
+                id,
+                MessageReceipt {
+                    kind: model_kind,
+                    at_minutes: minutes(at),
+                    actor: actor.map(str::to_owned),
+                },
+            );
+        }
+        let mut status = match kind {
             ReceiptKind::Sent => MessageStatus::Sent,
             ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
                 MessageStatus::Delivered
             }
             ReceiptKind::Read | ReceiptKind::ReadSelf => MessageStatus::Read,
         };
+        // Group correctness, the egui cap: one member's
+        // named Read is not everyone's, so the ticks
+        // advance to Delivered at most; Read in a group
+        // is the aggregate the library reports without
+        // a single actor. The panel still names the
+        // reader from the log above.
+        let self_receipt = matches!(kind, ReceiptKind::ReadSelf | ReceiptKind::PlayedSelf);
+        if status == MessageStatus::Read
+            && actor.is_some()
+            && !self_receipt
+            && self.chats.get(chat_jid).is_some_and(|entry| entry.chat.is_group())
+        {
+            status = MessageStatus::Delivered;
+        }
         for message_id in message_ids {
             if let Some(message) = self.messages.get_mut(&(chat_jid.to_owned(), message_id.clone()))
             {
@@ -8799,6 +8857,37 @@ impl BackendPort for LiveBackend {
             self.messages.values().filter(|message| message.chat_id == chat_id).cloned().collect();
         messages.sort_by_key(|message| (message.sent_at, message.id));
         Ok(messages)
+    }
+
+    fn message_receipts(&self, id: MessageId) -> Vec<MessageReceipt> {
+        // Actor addresses resolve to display labels at
+        // this boundary, the egui `known_person_names`
+        // read: a saved contact or a learned session
+        // name wins, then the roster row, then the
+        // formatted number or masked identifier. Never
+        // a raw JID in the panel.
+        self.receipt_log
+            .get(&id)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| MessageReceipt {
+                        kind: entry.kind,
+                        at_minutes: entry.at_minutes,
+                        actor: entry.actor.as_deref().map(|actor| {
+                            let backend_name = self
+                                .saved_contacts
+                                .get(actor)
+                                .or_else(|| self.names.get(actor))
+                                .map_or("", String::as_str);
+                            let roster =
+                                self.chats.get(actor).map(|entry| entry.chat.name.as_str());
+                            person_label(roster, backend_name, actor)
+                        }),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn send_message(
@@ -14200,6 +14289,60 @@ mod tests {
         let chats = live.chats(ChatFilter::All, "");
         assert_eq!(chats[0].id, live.chats(ChatFilter::All, "")[0].id);
         assert_eq!(chats[0].name, "Sarah Miller");
+    }
+
+    #[test]
+    fn receipt_log_files_history_and_group_read_caps_the_ticks() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g1",
+            GROUP,
+            None,
+            "group note",
+            1_700_000_400,
+            true,
+        )));
+        live.names.insert(DM.to_owned(), "Sarah Miller".to_owned());
+        // One member's named Read: the log names her,
+        // the ticks stop at Delivered.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: GROUP.to_owned(),
+            message_ids: vec!["g1".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: Some(DM.to_owned()),
+        });
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.name == "Studio")
+            .map(|chat| chat.id)
+            .unwrap();
+        let message = live.messages(group_id).unwrap().remove(0);
+        assert_eq!(message.status, MessageStatus::Delivered);
+        let receipts = live.message_receipts(message.id);
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].kind, ModelReceiptKind::Read);
+        assert_eq!(receipts[0].actor.as_deref(), Some("Sarah Miller"));
+        // The aggregate actor-less Read settles Read.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: GROUP.to_owned(),
+            message_ids: vec!["g1".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_600,
+            actor: None,
+        });
+        let message = live.messages(group_id).unwrap().remove(0);
+        assert_eq!(message.status, MessageStatus::Read);
+        assert_eq!(live.message_receipts(message.id).len(), 2);
+        // An unknown message has no history, honestly.
+        assert!(live.message_receipts(MessageId(999_999)).is_empty());
     }
 
     #[test]

@@ -43,6 +43,7 @@
 //! wires this pane in.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{
@@ -59,6 +60,7 @@ use crate::model::{
     EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, PhotoBytes,
     PollMessage, Sender,
 };
+use crate::msginfo::MessageSelection;
 use crate::theme::Theme;
 use crate::voice::VoiceSpeed;
 
@@ -118,14 +120,16 @@ const POLL_W: f32 = 320.0;
 const EVENT_W: f32 = 340.0;
 
 /// The stream room one row paints in: the side
-/// margin, the pane width behind it, and the width
-/// row furniture beside the bubble (avatar seat,
-/// failed disc) takes from a capped card.
+/// margin, the pane width behind it, the width row
+/// furniture beside the bubble (avatar seat, failed
+/// disc) takes from a capped card, and the standing
+/// Select messages picks the bubble checkbox reads.
 #[derive(Debug, Clone, Copy)]
-struct StreamRoom {
+struct StreamRoom<'a> {
     margin: f32,
     pane_width: f32,
     extra: f32,
+    selected: Option<&'a HashSet<MessageId>>,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -196,6 +200,16 @@ pub enum ConversationAction {
     OpenJoinLink(MessageId),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
+    /// Selection bar close tapped: leave Select
+    /// messages and drop the picks.
+    SelectClose,
+    /// Selection bar Copy tapped.
+    SelectCopy,
+    /// Selection bar Star tapped.
+    SelectStar,
+    /// Selection bar Delete tapped: arms on the first
+    /// tap, deletes for me on the second.
+    SelectDelete,
 }
 
 /// Callback into the caller entity, a plain function pointer so the
@@ -630,6 +644,15 @@ pub struct Conversation<'a> {
     /// Chat font size step in points (14, 16 or 18);
     /// message body text scales from the 16 default.
     pub font_size_points: u32,
+    /// The standing Select messages mode for this chat,
+    /// when it stands: the selection bar paints under
+    /// the header and every bubble carries its checkbox.
+    /// The caller passes it only for the chat it was
+    /// made in; a bubble tap then toggles the pick
+    /// through the same `Message` action the owner
+    /// already answers, and the owner suppresses every
+    /// other bubble action while it stands.
+    pub selection: Option<&'a MessageSelection>,
 }
 
 impl<'a> Conversation<'a> {
@@ -657,6 +680,7 @@ impl<'a> Conversation<'a> {
             chat_doodle: true,
             pane_height: 0.0,
             font_size_points: 16,
+            selection: None,
         }
     }
 
@@ -696,9 +720,14 @@ impl<'a> Conversation<'a> {
         let margin = self.stream_margin;
         let pane_width = self.pane_width;
         let gif_frame = self.gif_frame.clone();
+        // The picked set rides into the list closure by
+        // value: the callback is 'static and cannot
+        // borrow the selection.
+        let selected: Option<Rc<HashSet<MessageId>>> =
+            self.selection.map(|selection| Rc::new(selection.selected().clone()));
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            let room = StreamRoom { margin, pane_width, extra: 0.0 };
+            let room = StreamRoom { margin, pane_width, extra: 0.0, selected: selected.as_deref() };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
         })
@@ -712,6 +741,9 @@ impl<'a> Conversation<'a> {
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
             .child(header(theme, chat, self.typing, locale, cx, on_action))
+            .when_some(self.selection, |pane, selection| {
+                pane.child(selection_bar(theme, selection, locale, cx, on_action))
+            })
             .child(
                 div()
                     .relative()
@@ -858,6 +890,147 @@ fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
         }
     }
     layer
+}
+
+/// The Select messages bar under the header while the
+/// mode stands: close, the live count, and the bulk
+/// actions right-aligned in native order (Copy, Star,
+/// Delete), each disabled at an empty pick. Delete
+/// arms on the first tap and its label becomes the
+/// confirm, the egui bar whole.
+fn selection_bar<T: 'static>(
+    theme: Theme,
+    selection: &MessageSelection,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let count = selection.count();
+    let enabled = count > 0;
+    let action_button =
+        |id: &'static str, label: String, danger: bool, action: ConversationAction| {
+            let ink = if !enabled {
+                colors.text_faint
+            } else if danger {
+                colors.danger
+            } else {
+                colors.text_primary
+            };
+            a11y::button(label.clone())
+                .apply(
+                    div()
+                        .id(id)
+                        .px(px(theme.spacing.s3))
+                        .py(px(theme.spacing.s1_5))
+                        .rounded(px(theme.radius.micro))
+                        .bg(colors.bg_panel.gpui())
+                        .border_1()
+                        .border_color(colors.border.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(ink.gpui())
+                        .when(enabled, |button| button.cursor_pointer())
+                        .child(label),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if enabled {
+                        on_action(this, action, cx);
+                    }
+                }))
+        };
+    div()
+        .flex_none()
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .bg(colors.bg_panel_alt.gpui())
+        .border_b_1()
+        .border_color(colors.border.gpui())
+        .child(
+            a11y::button(i18n::t("common.close", locale))
+                .apply(
+                    div()
+                        .id("message-selection-close")
+                        .size(px(28.0))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(icons::element_resting(
+                            Icon::X,
+                            icons::SIZE_ROW,
+                            colors.text_secondary,
+                        )),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, ConversationAction::SelectClose, cx);
+                })),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(colors.text_primary.gpui())
+                .child(i18n::tf(
+                    "conversation.selected_count",
+                    locale,
+                    &[("count", &count.to_string())],
+                )),
+        )
+        .child(action_button(
+            "message-selection-copy",
+            i18n::t("conversation.copy_selected", locale).to_owned(),
+            false,
+            ConversationAction::SelectCopy,
+        ))
+        .child(action_button(
+            "message-selection-star",
+            i18n::t("conversation.star_selected", locale).to_owned(),
+            false,
+            ConversationAction::SelectStar,
+        ))
+        .child(action_button(
+            "message-selection-delete",
+            i18n::t(
+                if selection.delete_armed {
+                    "conversation.delete_selected_confirm"
+                } else {
+                    "conversation.delete_selected"
+                },
+                locale,
+            )
+            .to_owned(),
+            true,
+            ConversationAction::SelectDelete,
+        ))
+}
+
+/// The checkbox disc at a bubble's top-left while
+/// Select messages stands: accent filled with the
+/// check when picked, panel filled with the faint ring
+/// when not, the egui overlay disc.
+fn select_disc(theme: Theme, picked: bool) -> Div {
+    let colors = theme.colors;
+    div()
+        .absolute()
+        .left(px(-8.0))
+        .top(px(-8.0))
+        .size(px(20.0))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if picked { colors.accent } else { colors.bg_panel }.gpui())
+        .border_1()
+        .border_color(if picked { colors.accent } else { colors.text_faint }.gpui())
+        .when(picked, |disc| {
+            disc.child(icons::element_resting(Icon::Check, 13.0, colors.on_accent))
+        })
 }
 
 // ----------------------------------------------------------------
@@ -1206,7 +1379,12 @@ fn bubble<T: 'static>(
     let colors = theme.colors;
     let message = &row.message;
     let outgoing = message.is_outgoing();
-    let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    // Select messages: a picked bubble stands under the
+    // accent wash, the egui overlay's tint over the
+    // bubble fill.
+    let picked = room.selected.map(|set| set.contains(&message.id));
+    let base_fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    let fill = if picked == Some(true) { base_fill.mix(colors.accent, 0.14) } else { base_fill };
     let radius = px(theme.radius.bubble);
     let square = px(0.0);
 
@@ -1229,7 +1407,17 @@ fn bubble<T: 'static>(
         bubble = bubble.rounded_tl(square);
     }
 
-    bubble = a11y::button(message.preview()).apply(bubble);
+    bubble = match picked {
+        // While selecting, the bubble is the checkbox:
+        // role and toggled state say so, the egui
+        // widget-info rule.
+        Some(picked) => a11y::checkbox(
+            format!("{}: {}", i18n::t("conversation.select_messages", locale), message.preview()),
+            a11y::TriState::from_bool(picked),
+        )
+        .apply(bubble),
+        None => a11y::button(message.preview()).apply(bubble),
+    };
     let weak_click = weak.clone();
     let id = message.id;
     let weak_press = weak.clone();
@@ -1247,6 +1435,9 @@ fn bubble<T: 'static>(
 
     if row.first_in_run {
         bubble = bubble.child(tail_notch(outgoing, fill));
+    }
+    if let Some(picked) = picked {
+        bubble = bubble.child(select_disc(theme, picked));
     }
     if let Some(name) = &row.sender_name {
         bubble = bubble.child(

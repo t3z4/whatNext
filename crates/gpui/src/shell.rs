@@ -185,10 +185,11 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
-    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, Sender, StatusAudienceMode, StatusId,
-    StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
-    StatusVideoSource, QUICK_REACTIONS,
+    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, ReceiptKind, Sender,
+    StatusAudienceMode, StatusId, StatusKind as ModelStatusKind,
+    StatusMediaFetch as ModelStatusFetch, StatusUpdate, StatusVideoSource, QUICK_REACTIONS,
 };
+use crate::msginfo::{self, MessageSelection};
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -2574,6 +2575,15 @@ pub struct Shell {
     picker_highlight: Option<usize>,
     /// The delete-forms / pin-duration choice dialog.
     msg_choice: Option<MsgChoice>,
+    /// The Message info panel standing over one of my
+    /// own messages, bound to its chat so a chat switch
+    /// closes it instead of describing another chat's
+    /// message. Its own surface: it never takes the
+    /// drawer slot, the egui owner ruling.
+    message_info: Option<(ChatId, MessageId)>,
+    /// The standing Select messages mode, bound to the
+    /// chat it was made in; it never outlives that chat.
+    message_selection: Option<MessageSelection>,
     /// Keyboard highlight over the choice dialog rows,
     /// cancel last.
     choice_highlight: Option<usize>,
@@ -2902,6 +2912,8 @@ impl Shell {
             reaction_picker: None,
             picker_highlight: None,
             msg_choice: None,
+            message_info: None,
+            message_selection: None,
             choice_highlight: None,
             voice_speeds: HashMap::new(),
             voice_player: None,
@@ -3079,6 +3091,30 @@ impl Shell {
         }
         self.chat_selection = Some(selection);
         cx.notify();
+    }
+
+    /// Stand Message info over one message from
+    /// outside the shell: the parity shot of the
+    /// receipt panel over the conversation.
+    pub fn open_message_info_for_shot(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat {
+            self.message_info = Some((chat_id, id));
+            cx.notify();
+        }
+    }
+
+    /// Stand Select messages with picks standing from
+    /// outside the shell: the parity shot of the bar
+    /// and the bubble checkboxes.
+    pub fn start_message_selection_for_shot(&mut self, ids: &[MessageId], cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat {
+            let mut selection = MessageSelection::new(chat_id);
+            for id in ids {
+                selection.toggle(*id);
+            }
+            self.message_selection = Some(selection);
+            cx.notify();
+        }
     }
 
     /// Which backend stands behind this shell.
@@ -4910,6 +4946,33 @@ impl Shell {
                 self.voice_fetching.insert(id);
             }
         }
+        // Prune the message surfaces against the rows
+        // that stand: a pick whose message left the
+        // conversation leaves the selection (disarming
+        // the delete), and an info panel whose message
+        // is gone closes instead of covering the
+        // composer over nothing.
+        if let Some(selection) = &mut self.message_selection {
+            if Some(selection.chat_id) == self.open_chat {
+                let present: HashSet<MessageId> = rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        ConversationRow::Message(row) => Some(row.message.id),
+                        _ => None,
+                    })
+                    .collect();
+                selection.retain_present(&present);
+            }
+        }
+        if let Some((chat_id, message_id)) = self.message_info {
+            let stands = Some(chat_id) == self.open_chat
+                && rows.iter().any(|row| {
+                    matches!(row, ConversationRow::Message(row) if row.message.id == message_id)
+                });
+            if !stands {
+                self.message_info = None;
+            }
+        }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
         // playhead and the fetch dim.
@@ -5254,6 +5317,9 @@ impl Shell {
     /// conversation; with no chat open the global search
     /// panel is the honest landing.
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
+        // Search and profile clear the info panel, the
+        // egui rule: the popup never stands over either.
+        self.message_info = None;
         match self.open_chat {
             Some(id) => {
                 self.search_state.in_chat.open(id);
@@ -5292,6 +5358,15 @@ impl Shell {
             return;
         }
         self.open_chat = Some(id);
+        // Message info and Select messages never cross
+        // chats: both were bound to the chat they opened
+        // in, and a switch drops them whole.
+        if self.message_info.is_some_and(|(chat_id, _)| chat_id != id) {
+            self.message_info = None;
+        }
+        if self.message_selection.as_ref().is_some_and(|selection| selection.chat_id != id) {
+            self.message_selection = None;
+        }
         self.sync_presence();
         // Opening marks read through the port, the native
         // tap transition; the drain rebuilds the snapshot
@@ -5323,6 +5398,8 @@ impl Shell {
         self.sync_typing(false);
         self.save_draft(cx);
         self.open_chat = None;
+        self.message_info = None;
+        self.message_selection = None;
         self.sync_presence();
         self.platform.drawer_open = false;
         self.mobile_page = MobilePage::Panel;
@@ -5364,6 +5441,7 @@ impl Shell {
         }
         self.platform.drawer_open = !self.platform.drawer_open;
         if self.platform.drawer_open {
+            self.message_info = None;
             self.drawer_subpage = InfoSubpage::Root;
             self.group_member_search.clear();
             self.group_member_search_open = false;
@@ -6052,15 +6130,17 @@ impl Shell {
                 })
                 .collect(),
             MenuKind::ConversationMore => {
-                let group = self
-                    .open_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.is_group());
-                let muted = self
-                    .open_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.muted);
-                vec![
+                let chat = self.open_chat.and_then(|id| self.model().chat(id));
+                let group = chat.is_some_and(|chat| chat.is_group());
+                let muted = chat.is_some_and(|chat| chat.muted);
+                // Select messages stands in the DM and
+                // group header menu, after Mute and
+                // before the closing separator, the egui
+                // header order; channels and broadcasts
+                // carry no such row there.
+                let selectable = chat
+                    .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group));
+                let mut items = vec![
                     MenuItem::new(if group {
                         self.label("profile.group_info", "Group info")
                     } else {
@@ -6072,10 +6152,14 @@ impl Shell {
                     } else {
                         "Mute notifications"
                     }),
-                    MenuItem::separator(),
-                    MenuItem::new(self.label("profile.clear_chat", "Clear chat")),
-                    MenuItem::danger(if group { "Exit group" } else { "Block" }),
-                ]
+                ];
+                if selectable {
+                    items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new(self.label("profile.clear_chat", "Clear chat")));
+                items.push(MenuItem::danger(if group { "Exit group" } else { "Block" }));
+                items
             }
             MenuKind::RowChat(id) => {
                 let Some(chat) = self.model().chat(id) else {
@@ -6217,6 +6301,105 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether the open chat's header menu carries
+    /// Select messages: a direct or group chat, the
+    /// egui header rows; channels and broadcasts never.
+    fn conversation_selectable(&self) -> bool {
+        self.open_chat
+            .and_then(|id| self.model().chat(id))
+            .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
+    }
+
+    /// Enter Select messages for the open chat with an
+    /// empty pick, the header menu's door. A chat the
+    /// menu never offers it in enters nothing.
+    fn start_message_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.conversation_selectable() {
+            return;
+        }
+        if let Some(chat_id) = self.open_chat {
+            self.message_selection = Some(MessageSelection::new(chat_id));
+            // The checkboxes stand on the bubbles: the
+            // virtual list remeasures so standing rows
+            // repaint with them, the star toggle rule.
+            self.refresh_rows(RowsRefresh::Remeasure);
+            cx.notify();
+        }
+    }
+
+    /// Whether Select messages stands for the open
+    /// chat, so bubble taps toggle picks and every
+    /// other bubble action stands suppressed.
+    fn message_selection_active(&self) -> bool {
+        self.message_selection
+            .as_ref()
+            .is_some_and(|selection| Some(selection.chat_id) == self.open_chat)
+    }
+
+    /// One selection-bar pick. Copy keeps the mode
+    /// standing with its picks, the egui bar; star and
+    /// the fired delete leave the mode; the first
+    /// delete tap only arms. Every bulk action walks
+    /// the conversation in order through the same
+    /// per-message port calls the message menu uses,
+    /// and a refusal toasts instead of silently
+    /// dropping the rest.
+    fn on_selection_bar(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        let Some(selection) = self.message_selection.clone() else { return };
+        if Some(selection.chat_id) != self.open_chat {
+            self.message_selection = None;
+            cx.notify();
+            return;
+        }
+        let messages = self.model().messages_for(selection.chat_id);
+        match action {
+            ConversationAction::SelectClose => {
+                self.message_selection = None;
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            ConversationAction::SelectCopy => {
+                let text = msginfo::selected_copy_text(&messages, &selection);
+                if !text.is_empty() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("conversation.copied", self.locale),
+                        None,
+                        cx,
+                    );
+                }
+            }
+            ConversationAction::SelectStar => {
+                for id in msginfo::selected_star_ids(&messages, &selection) {
+                    if let Err(error) = self.backend.set_message_starred(id, true) {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+                self.drain_backend_events();
+                self.message_selection = None;
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            ConversationAction::SelectDelete => {
+                if !selection.delete_armed {
+                    if let Some(standing) = &mut self.message_selection {
+                        standing.delete_armed = true;
+                    }
+                } else {
+                    for id in msginfo::selected_delete_ids(&messages, &selection) {
+                        if let Err(error) = self.backend.delete_message(id) {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                    self.drain_backend_events();
+                    self.message_selection = None;
+                    self.refresh_rows(RowsRefresh::Reset);
+                }
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
     /// One message-menu row pick, run after the menu
     /// closed. Every row settles through the port or an
     /// overlay that does; a refusal toasts its words.
@@ -6260,6 +6443,21 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            MessageMenuRow::MessageInfo => {
+                // Bound to the open chat and revalidated
+                // against the menu gate: a pick after the
+                // message left or stopped being mine
+                // opens nothing.
+                if let (Some(chat_id), Some(message)) = (self.open_chat, self.open_message(id)) {
+                    if message.sender == Sender::Me
+                        && !self.message_menu_context(id).in_channel
+                        && !message.deleted
+                    {
+                        self.message_info = Some((chat_id, id));
+                        cx.notify();
+                    }
                 }
             }
             MessageMenuRow::Report => {
@@ -6779,8 +6977,22 @@ impl Shell {
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
-            (MenuKind::ConversationMore, 4) => self.confirm_open_chat(ConfirmAction::ClearChat, cx),
-            (MenuKind::ConversationMore, 5) => {
+            // The Select messages row stands only in a
+            // DM or group header menu, shifting the
+            // closing rows one index down there; the
+            // pick reads the same chat fact the painted
+            // snapshot was built from.
+            (MenuKind::ConversationMore, 3) if self.conversation_selectable() => {
+                self.start_message_selection(cx)
+            }
+            (MenuKind::ConversationMore, index)
+                if index == if self.conversation_selectable() { 5 } else { 4 } =>
+            {
+                self.confirm_open_chat(ConfirmAction::ClearChat, cx)
+            }
+            (MenuKind::ConversationMore, index)
+                if index == if self.conversation_selectable() { 6 } else { 5 } =>
+            {
                 let group = self
                     .open_chat
                     .and_then(|id| self.model().chat(id))
@@ -7661,6 +7873,7 @@ impl Shell {
     fn escape_stack(&self) -> EscapeStack {
         EscapeStack {
             about_dialog: self.profile_editor.about_dialog.is_some(),
+            message_info: self.message_info.is_some(),
             reaction_picker: self.reaction_picker.is_some(),
             msg_choice: self.msg_choice.is_some(),
             dialog: self.dialog.is_some(),
@@ -7732,6 +7945,45 @@ impl Shell {
     }
 
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        // Select messages suppresses the bubble's own
+        // actions, the egui stream rule: a bubble tap
+        // toggles its pick instead of opening the menu,
+        // and the inner controls (voice, video, poll,
+        // event, join link) answer nothing while the
+        // mode stands. The header, the bar and the
+        // scroll pill stay live.
+        if self.message_selection_active() {
+            match action {
+                ConversationAction::Message(id) => {
+                    if self.open_message(id).is_some() {
+                        if let Some(selection) = &mut self.message_selection {
+                            selection.toggle(id);
+                        }
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    return;
+                }
+                ConversationAction::SelectClose
+                | ConversationAction::SelectCopy
+                | ConversationAction::SelectStar
+                | ConversationAction::SelectDelete => {
+                    self.on_selection_bar(action, cx);
+                    return;
+                }
+                ConversationAction::MessageAnchor(..)
+                | ConversationAction::VoicePlay(_)
+                | ConversationAction::OpenVideo(_)
+                | ConversationAction::VoiceSpeed(_)
+                | ConversationAction::VoiceSeek(..)
+                | ConversationAction::PollVote(..)
+                | ConversationAction::TogglePollVotes(_)
+                | ConversationAction::EventRsvp(..)
+                | ConversationAction::EventGuests(..)
+                | ConversationAction::OpenJoinLink(_) => return,
+                _ => {}
+            }
+        }
         match action {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.start_open_chat_call(true, cx),
@@ -7750,6 +8002,10 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
+            ConversationAction::SelectClose
+            | ConversationAction::SelectCopy
+            | ConversationAction::SelectStar
+            | ConversationAction::SelectDelete => self.on_selection_bar(action, cx),
             ConversationAction::PollVote(id, option) => match self.backend.vote_poll(id, option) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -17677,6 +17933,9 @@ impl Shell {
                         self.cancel_profile_edit(cx);
                     }
                 }
+                EscapeLayer::MessageInfo => {
+                    self.message_info = None;
+                }
                 EscapeLayer::ReactionPicker => {
                     self.reaction_picker = None;
                     self.picker_highlight = None;
@@ -17805,6 +18064,14 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
+        } else if self.message_selection_active() {
+            // Select messages peels like Select chats:
+            // every deferred overlay above answered
+            // first, so an overlay over the standing
+            // picks closes itself and leaves them; the
+            // bare press leaves the mode and drops them.
+            self.message_selection = None;
+            self.refresh_rows(RowsRefresh::Remeasure);
         } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
         {
             // The selection peels last: every overlay
@@ -18121,6 +18388,24 @@ impl Shell {
                             cx.notify();
                         }
                     }
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        // The Message info panel traps its one control:
+        // Tab and the arrows cycle onto the close button
+        // itself, Enter and Escape close. Nothing behind
+        // the backdrop takes a key while it stands top.
+        if top_layer == Some(EscapeLayer::MessageInfo) {
+            if let Some(nav) = nav {
+                match nav {
+                    NavKey::Escape | NavKey::Activate => {
+                        self.message_info = None;
+                        cx.notify();
+                    }
+                    _ => {}
                 }
                 cx.stop_propagation();
             }
@@ -20372,6 +20657,10 @@ impl Shell {
                 .and_then(crate::avatar::media_source);
         }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        pane.selection = self
+            .message_selection
+            .as_ref()
+            .filter(|selection| Some(selection.chat_id) == self.open_chat);
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
@@ -21178,6 +21467,230 @@ impl Shell {
                 cx.listener(|shell, _event, _window, cx| {
                     shell.msg_choice = None;
                     shell.choice_highlight = None;
+                    cx.notify();
+                }),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.modal_backdrop.gpui())
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The Message info panel: a centred dialog over
+    /// the modal backdrop, the egui popup whole. The
+    /// message itself heads it as a mini bubble, then
+    /// the per-person receipt sections the backend log
+    /// supports (Read by, Played by, Delivered to, then
+    /// the aggregate status rows); with no section the
+    /// delivery fallback states the message's rung and
+    /// the live-only note. Escape, the header X, or a
+    /// backdrop click closes it; the panel is its own
+    /// surface and never takes the drawer slot.
+    fn message_info_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let (chat_id, message_id) = self.message_info?;
+        if self.open_chat != Some(chat_id) {
+            return None;
+        }
+        let message = self.open_message(message_id)?;
+        let chat = self.model().chat(chat_id)?;
+        let colors = theme.colors;
+        let receipts = self.backend.message_receipts(message_id);
+        let peer = (chat.kind == ChatKind::Direct).then_some(chat.name.as_str());
+        let sections = msginfo::derive_info_sections(&receipts, chat.kind, peer);
+        let locale = self.locale;
+        let status_row = |icon: Icon, color: Color, text: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element_resting(icon, icons::SIZE_BADGE, color))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(text),
+                )
+        };
+        let mut body = div()
+            .id("shell-message-info-scroll")
+            .max_h(px(300.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2));
+        if sections.any() {
+            for (key, rows) in [
+                ("menu.read_by", &sections.read_by),
+                ("menu.played_by", &sections.played_by),
+                ("menu.delivered_to", &sections.delivered_to),
+            ] {
+                if rows.is_empty() {
+                    continue;
+                }
+                body = body.child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text_secondary.gpui())
+                        .child(i18n::t(key, locale)),
+                );
+                for row in rows {
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.body))
+                                    .text_color(colors.text_primary.gpui())
+                                    .child(row.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_faint.gpui())
+                                    .child(crate::model::format_clock(row.at_minutes)),
+                            ),
+                    );
+                }
+            }
+            for (kind, at) in &sections.status {
+                let (icon, color, word) = match kind {
+                    ReceiptKind::Sent => {
+                        (Icon::Done, colors.text_faint, i18n::t("menu.status_sent", locale))
+                    }
+                    ReceiptKind::Delivered => {
+                        (Icon::DoneAll, colors.text_faint, i18n::t("menu.status_delivered", locale))
+                    }
+                    ReceiptKind::Read | ReceiptKind::ReadSelf => {
+                        (Icon::DoneAll, colors.tick_read, i18n::t("menu.status_read", locale))
+                    }
+                    ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                        (Icon::Play, colors.text_faint, i18n::t("menu.status_played", locale))
+                    }
+                };
+                body = body.child(status_row(
+                    icon,
+                    color,
+                    format!("{word} \u{b7} {}", crate::model::format_clock(*at)),
+                ));
+            }
+        } else {
+            let (icon, color) = match message.status {
+                crate::model::MessageStatus::Failed => (Icon::X, colors.danger),
+                crate::model::MessageStatus::Sending => (Icon::Schedule, colors.text_faint),
+                crate::model::MessageStatus::Sent => (Icon::Done, colors.text_faint),
+                crate::model::MessageStatus::Delivered => (Icon::DoneAll, colors.text_faint),
+                crate::model::MessageStatus::Read => (Icon::DoneAll, colors.tick_read),
+            };
+            body = body
+                .child(status_row(
+                    icon,
+                    color,
+                    i18n::t(msginfo::fallback_status(message.status), locale).to_owned(),
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(i18n::t("menu.message_info_live_only", locale)),
+                );
+        }
+        let card = div()
+            .id("shell-message-info-card")
+            .role(gpui::Role::Dialog)
+            .aria_label(i18n::t("menu.message_info", locale))
+            .w(px(304.0))
+            .p(px(theme.spacing.s4))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.dialog))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                            .child(i18n::t("menu.message_info", locale)),
+                    )
+                    .child(
+                        a11y::button(i18n::t("common.close", locale))
+                            .apply(
+                                div()
+                                    .id("shell-message-info-close")
+                                    .size(px(24.0))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.message_info = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                // The message itself as a mini bubble,
+                // the native popup head.
+                div()
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .rounded(px(theme.radius.micro))
+                    .bg(colors.bubble_out.gpui())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(colors.text_primary.gpui())
+                            .child(message.preview()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_faint.gpui())
+                            .child(crate::model::format_clock(message.sent_at)),
+                    ),
+            )
+            .child(body)
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.message_info = None;
                     cx.notify();
                 }),
             );
@@ -22426,6 +22939,9 @@ impl Render for Shell {
             if let Some(overlay) = self.reaction_picker_overlay(theme, cx) {
                 root = root.child(overlay);
             }
+            if let Some(overlay) = self.message_info_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
             if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
                 root = root.child(overlay);
             }
@@ -23167,6 +23683,7 @@ fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct EscapeStack {
     about_dialog: bool,
+    message_info: bool,
     reaction_picker: bool,
     msg_choice: bool,
     dialog: bool,
@@ -23193,6 +23710,7 @@ struct EscapeStack {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeLayer {
     AboutDialog,
+    MessageInfo,
     ReactionPicker,
     MsgChoice,
     Dialog,
@@ -23221,6 +23739,8 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
     // Priority 3, reverse child order.
     if stack.about_dialog {
         Some(EscapeLayer::AboutDialog)
+    } else if stack.message_info {
+        Some(EscapeLayer::MessageInfo)
     } else if stack.reaction_picker {
         Some(EscapeLayer::ReactionPicker)
     } else if stack.msg_choice {
@@ -25899,6 +26419,17 @@ mod tests {
             }),
             Some(ReactionPicker)
         );
+        // Message info paints after the reaction picker
+        // and before the about dialog, so it peels over
+        // the picker and under the about dialog.
+        assert_eq!(
+            layer(EscapeStack { message_info: true, reaction_picker: true, ..Default::default() }),
+            Some(MessageInfo)
+        );
+        assert_eq!(
+            layer(EscapeStack { about_dialog: true, message_info: true, ..Default::default() }),
+            Some(AboutDialog)
+        );
         assert_eq!(
             layer(EscapeStack { msg_choice: true, dialog: true, ..Default::default() }),
             Some(MsgChoice)
@@ -26047,6 +26578,7 @@ mod tests {
         assert!(tab_registry_answers(None));
         for top in [
             AboutDialog,
+            MessageInfo,
             ReactionPicker,
             MsgChoice,
             Dialog,
@@ -26075,6 +26607,7 @@ mod tests {
         assert!(!composer_covered(Some(AttachMenu)));
         for top in [
             AboutDialog,
+            MessageInfo,
             ReactionPicker,
             MsgChoice,
             Dialog,

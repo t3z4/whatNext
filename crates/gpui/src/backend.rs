@@ -103,8 +103,8 @@ use std::fmt;
 use crate::model::{
     Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, ChatKind,
     Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message, MessageId,
-    PhotoBytes, PinDuration, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind,
-    StatusUpdate, MAX_PINNED_CHATS,
+    MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind, Sender, Settings,
+    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
 
@@ -2011,6 +2011,19 @@ pub trait BackendPort {
 
     /// Messages of one chat, oldest first.
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>>;
+
+    /// The receipt history behind one message's Message
+    /// info panel, oldest first: the live adapter files
+    /// every wire receipt into its bounded log (the egui
+    /// `receipt_log`) and resolves actor addresses to
+    /// display labels here; the demo backend answers its
+    /// labelled fixture. The default is empty, and an
+    /// empty history is honest: the panel then states
+    /// the message's delivery rung and the live-only
+    /// note, never invented people or times.
+    fn message_receipts(&self, _id: MessageId) -> Vec<MessageReceipt> {
+        Vec::new()
+    }
 
     /// Sends a text message, quoting `reply_to` when it
     /// stands: the quote resolves at send time against
@@ -4203,6 +4216,11 @@ pub struct DemoBackend {
     /// Demo local sticker favorites; the synced set
     /// stands empty in demo, no account syncs behind it.
     local_sticker_favorites: Vec<u64>,
+    /// Labelled demo receipt history for the seeded own
+    /// read message, in the same shape the live log
+    /// answers, so Message info paints its sections in
+    /// demo through the one port read.
+    receipts: BTreeMap<MessageId, Vec<MessageReceipt>>,
 }
 
 impl Default for DemoBackend {
@@ -4339,6 +4357,40 @@ impl DemoBackend {
                 _ => Vec::new(),
             });
         }
+        // One labelled demo receipt history: the first
+        // own read message in a direct chat carries its
+        // sent, delivered and read receipts a minute
+        // apart, actor-less the way a DM wire receipt
+        // lands, so the panel derives the peer row.
+        let mut receipts: BTreeMap<MessageId, Vec<MessageReceipt>> = BTreeMap::new();
+        let seeded =
+            model.chats().iter().filter(|chat| chat.kind == ChatKind::Direct).find_map(|chat| {
+                model
+                    .messages_for(chat.id)
+                    .into_iter()
+                    .find(|message| {
+                        message.sender == Sender::Me && message.status == MessageStatus::Read
+                    })
+                    .map(|message| (message.id, message.sent_at))
+            });
+        if let Some((id, sent_at)) = seeded {
+            receipts.insert(
+                id,
+                vec![
+                    MessageReceipt { kind: ReceiptKind::Sent, at_minutes: sent_at, actor: None },
+                    MessageReceipt {
+                        kind: ReceiptKind::Delivered,
+                        at_minutes: sent_at + 1,
+                        actor: None,
+                    },
+                    MessageReceipt {
+                        kind: ReceiptKind::Read,
+                        at_minutes: sent_at + 2,
+                        actor: None,
+                    },
+                ],
+            );
+        }
         Self {
             model,
             events: vec![BackendEvent::Connected],
@@ -4349,6 +4401,7 @@ impl DemoBackend {
             groups,
             channel_reactions: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
+            receipts,
         }
     }
 
@@ -4639,6 +4692,10 @@ impl BackendPort for DemoBackend {
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
         self.require_chat(chat_id)?;
         Ok(self.model.messages_for(chat_id).into_iter().cloned().collect())
+    }
+
+    fn message_receipts(&self, id: MessageId) -> Vec<MessageReceipt> {
+        self.receipts.get(&id).cloned().unwrap_or_default()
     }
 
     fn send_message(
@@ -6773,6 +6830,23 @@ mod tests {
         assert_eq!(messages.len(), 6);
         assert!(messages.windows(2).all(|pair| pair[0].sent_at <= pair[1].sent_at));
         assert_eq!(backend.messages(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+    }
+
+    #[test]
+    fn demo_receipt_history_seeds_the_own_read_message_only() {
+        let backend = DemoBackend::demo();
+        // The seeded own read message in the first
+        // direct chat carries its labelled history.
+        let receipts = backend.message_receipts(MessageId(2));
+        assert_eq!(
+            receipts.iter().map(|receipt| receipt.kind).collect::<Vec<_>>(),
+            [ReceiptKind::Sent, ReceiptKind::Delivered, ReceiptKind::Read]
+        );
+        assert!(receipts.iter().all(|receipt| receipt.actor.is_none()));
+        assert!(receipts.windows(2).all(|pair| pair[0].at_minutes < pair[1].at_minutes));
+        // Every other message answers honestly empty.
+        assert!(backend.message_receipts(MessageId(1)).is_empty());
+        assert!(backend.message_receipts(MessageId(999)).is_empty());
     }
 
     #[test]
