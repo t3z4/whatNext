@@ -2137,7 +2137,7 @@ mod driver {
         /// applies, at panel width.
         fn account_switcher_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let current = connect::AccountSlotView {
                 id: "demo".to_owned(),
                 label: self.model.settings.profile_name.clone(),
@@ -2173,7 +2173,7 @@ mod driver {
         /// scrubbed the same way.
         fn crash_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let message = "worker stopped unexpectedly";
             let view = connect::CrashView { message, details: None, can_restart: true };
             div()
@@ -2218,10 +2218,7 @@ mod driver {
         /// over an empty log, in the shot locale.
         fn bug_center_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = match self.locale {
-                Locale::Id => ConnectStrings::indonesian(),
-                Locale::En => ConnectStrings::default(),
-            };
+            let strings = ConnectStrings::for_locale(self.locale);
             let view = connect::BugCenterView {
                 log: &self.bug_log,
                 filter: IssueFilter::All,
@@ -2248,7 +2245,7 @@ mod driver {
         /// have to fabricate a version and notes.
         fn update_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let state = UpdateState { phase: UpdatePhase::UpToDate, ..UpdateState::default() };
             let view = connect::UpdateView {
                 state: &state,
@@ -2481,10 +2478,7 @@ mod driver {
                 | ShotKind::ConnectCode
                 | ShotKind::ConnectPasskey
                 | ShotKind::ConnectAccounts => {
-                    let strings = match self.locale {
-                        Locale::Id => ConnectStrings::indonesian(),
-                        Locale::En => ConnectStrings::default(),
-                    };
+                    let strings = ConnectStrings::for_locale(self.locale);
                     let view = connect::ConnectView {
                         state: &self.connect_state,
                         qr: None,

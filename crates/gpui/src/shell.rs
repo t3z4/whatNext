@@ -1243,7 +1243,7 @@ struct NavItem {
     target: NavTarget,
     /// Catalog key for the visible and accessible label.
     label_key: &'static str,
-    /// Source-locale label for stops the core catalog subset
+    /// Source-locale label for stops the central catalog
     /// has not copied a key for yet; the key wins whenever
     /// the catalog carries it.
     fallback: &'static str,
@@ -15938,19 +15938,10 @@ impl Shell {
 
     // -- connect ------------------------------------------------------------
 
-    /// Connect strings with the catalog's wording where the
-    /// central catalog carries the key.
+    /// Connect strings in the shell locale; the fields
+    /// resolve through the catalog inside `for_locale`.
     fn connect_strings(&self) -> ConnectStrings {
-        let mut strings = match self.locale {
-            Locale::Id => ConnectStrings::indonesian(),
-            Locale::En => ConnectStrings::default(),
-        };
-        strings.back = self.label("common.back", strings.back);
-        strings.close = self.label("common.close", strings.close);
-        strings.add_account = self.label("account.add_account", strings.add_account);
-        strings.log_out = self.label("account.log_out", strings.log_out);
-        strings.quit = self.label("account.quit", strings.quit);
-        strings
+        ConnectStrings::for_locale(self.locale)
     }
 
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
@@ -20747,7 +20738,7 @@ impl Shell {
                             div()
                                 .id("shell-back")
                                 .role(gpui::Role::Button)
-                                .aria_label("Back to chats")
+                                .aria_label(self.label("settings.back_chats", "Back to chats"))
                                 .size(px(40.0))
                                 .rounded_full()
                                 .flex()
@@ -21395,7 +21386,7 @@ impl Shell {
                                 div()
                                     .id("shortcuts-close")
                                     .role(gpui::Role::Button)
-                                    .aria_label("Close")
+                                    .aria_label(self.label("common.close", "Close"))
                                     .size(px(32.0))
                                     .rounded_full()
                                     .flex()

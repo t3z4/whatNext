@@ -61,12 +61,9 @@
 //! (`crates/app/locales/panels.toml` and
 //! `settings.toml`, plus their Indonesian twins). Keys the
 //! central i18n catalog already carries resolve through
-//! [`crate::i18n`]; the rest are copied verbatim into the
-//! local tables below until the catalog grows, never
-//! re-translated here. The Indonesian panels catalog is
-//! partial by its own header note, so the keys it has not
-//! translated yet carry the English value here too, exactly
-//! the fallback the egui shell shows. Feed grouping (one
+//! [`crate::i18n`]; the rest are copied verbatim, English
+//! and Indonesian, into the local tables below, never
+//! re-translated here. Feed grouping (one
 //! row per author, newest first, recent before viewed,
 //! muted behind Hidden, the ring's viewed flags oldest
 //! first, the viewer opening at the first unviewed item),

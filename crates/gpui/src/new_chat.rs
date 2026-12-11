@@ -619,8 +619,6 @@ pub struct Strings {
     pub loading: &'static str,
     /// No catalog key yet: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the failed load's line.
-    pub load_failed: &'static str,
 }
 
 impl Strings {
@@ -727,11 +725,6 @@ impl Strings {
             create_group: pick(locale, "Create group", "Buat grup"),
             loading: pick(locale, "Loading...", "Memuat..."),
             retry: pick(locale, "Retry", "Coba lagi"),
-            load_failed: pick(
-                locale,
-                "Could not load. Check your connection and try again.",
-                "Tidak dapat memuat. Periksa koneksi Anda dan coba lagi.",
-            ),
         }
     }
 }

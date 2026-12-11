@@ -7,12 +7,12 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1437 keys) and the module tables in
+//! this central catalog (1439 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, including keys for
 //! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 192 keys only GPUI carries. Extend this table
+//! one), plus 194 keys only GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -30,7 +30,13 @@
 //! also word the GPUI paint itself rather than the egui line
 //! (`advanced_page.renderer_note`, `profile.my_change_photo`,
 //! and the Indonesian app-lock digit lines); every other
-//! shared key matches the locale files verbatim.
+//! shared key matches the locale files verbatim, which the
+//! value guards below check key by key against the files
+//! themselves, not against a sample. The chat-row state
+//! words (`chats.row_pinned`, `chats.row_muted`) are
+//! GPUI-only: no egui key carries the adjective, so their
+//! Indonesian takes the catalogs' passive forms
+//! (`Disematkan`, `dibisukan`) in label case.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -606,6 +612,8 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.not_on_whatsapp", "{phone} is not on WhatsApp."),
     ("chats.phone", "Phone"),
     ("chats.phone_number", "Phone number"),
+    ("chats.row_muted", "muted"),
+    ("chats.row_pinned", "pinned"),
     ("chats.save_name_required", "Enter a first name to save the contact."),
     ("chats.saving_contact", "Saving the contact..."),
     ("chats.search_hint", "Search or start new chat"),
@@ -2061,6 +2069,8 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.not_on_whatsapp", "{phone} tidak menggunakan WhatsApp."),
     ("chats.phone", "Telepon"),
     ("chats.phone_number", "Nomor telepon"),
+    ("chats.row_muted", "dibisukan"),
+    ("chats.row_pinned", "disematkan"),
     ("chats.save_name_required", "Masukkan nama depan untuk menyimpan kontak."),
     ("chats.saving_contact", "Menyimpan kontak..."),
     ("chats.search_hint", "Cari atau mulai obrolan baru"),
@@ -3113,7 +3123,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1437, "central catalog key count");
+            assert_eq!(table.len(), 1439, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3147,7 +3157,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1674, "1482 egui keys plus 192 GPUI-only");
+        assert_eq!(seen.len(), 1676, "1482 egui keys plus 194 GPUI-only");
     }
 
     #[test]
@@ -3155,12 +3165,12 @@ mod tests {
         // Two keys per group the completion copied in,
         // every key here one that entered the catalog with
         // that completion, pinned with the locale files'
-        // wording in both locales: a missing entry would
-        // paint the English fallback (or the raw key) on an
-        // Indonesian surface, and a value edited on one
-        // side only would drift from the catalogs. Keys the
-        // catalog already carried, and GPUI-only keys with
-        // no locale-file wording to pin against, stay out.
+        // wording in both locales as a readable sample; the
+        // full lock over every copied key is
+        // `catalog_values_match_the_locale_files` below.
+        // Keys the catalog already carried, and GPUI-only
+        // keys with no locale-file wording to pin against,
+        // stay out of this sample.
         // The editor keys stand for surfaces GPUI has not
         // painted yet; the catalog carries them ahead of
         // the paint.
@@ -3252,16 +3262,21 @@ mod tests {
 
     #[test]
     fn every_value_is_real_copy_with_matching_placeholders() {
-        for ((key, en), (_, id)) in EN.iter().copied().zip(ID.iter().copied()) {
-            for value in [en, id] {
-                assert!(!value.is_empty(), "{key} is empty");
-                assert_ne!(value, key, "{key} resolves to itself");
+        // All five tables, not the central one alone: an
+        // emptied value or a dropped placeholder in a module
+        // table fails here too.
+        for (name, en_table, id_table) in all_tables() {
+            for ((key, en), (_, id)) in en_table.iter().copied().zip(id_table.iter().copied()) {
+                for value in [en, id] {
+                    assert!(!value.is_empty(), "{name} {key} is empty");
+                    assert_ne!(value, key, "{name} {key} resolves to itself");
+                }
+                assert_eq!(
+                    placeholders(en),
+                    placeholders(id),
+                    "placeholder mismatch for {name} {key}: en {en:?} vs id {id:?}"
+                );
             }
-            assert_eq!(
-                placeholders(en),
-                placeholders(id),
-                "placeholder mismatch for {key}: en {en:?} vs id {id:?}"
-            );
         }
     }
 
@@ -3398,5 +3413,164 @@ mod tests {
         assert_eq!(month_name(Locale::En, 13), "");
         assert_eq!(weekday_name(Locale::En, 7), "");
         assert_eq!(weekday_name(Locale::En, u32::MAX), "");
+    }
+
+    type Table = &'static [(&'static str, &'static str)];
+
+    /// Every GPUI string table, central first: the one list
+    /// the value guards below iterate, so a module table
+    /// cannot stand outside them.
+    fn all_tables() -> [(&'static str, Table, Table); 5] {
+        [
+            ("central", EN, ID),
+            ("calls", crate::calls::EN, crate::calls::ID),
+            ("channels", crate::channels::EN, crate::channels::ID),
+            ("communities", crate::communities::EN, crate::communities::ID),
+            ("status", crate::status::EN, crate::status::ID),
+        ]
+    }
+
+    /// One locale file's key-to-value rows. The files are
+    /// flat `"key" = "value"` lines under comments; values
+    /// carry TOML basic-string escapes, undone here.
+    fn locale_rows(text: &str) -> Vec<(String, String)> {
+        fn unescape(raw: &str) -> String {
+            let mut out = String::with_capacity(raw.len());
+            let mut chars = raw.chars();
+            while let Some(ch) = chars.next() {
+                if ch != '\\' {
+                    out.push(ch);
+                    continue;
+                }
+                match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some('r') => out.push('\r'),
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some('u') => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        let code = u32::from_str_radix(&hex, 16).expect("locale \\u escape");
+                        out.push(char::from_u32(code).expect("locale \\u scalar"));
+                    }
+                    other => panic!("locale escape {other:?}"),
+                }
+            }
+            out
+        }
+        text.lines()
+            .filter_map(|line| line.trim().strip_prefix('"'))
+            .filter_map(|line| line.split_once("\" = \""))
+            .map(|(key, value)| {
+                let value = value.strip_suffix('"').expect("locale value closes");
+                (key.to_owned(), unescape(value))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn catalog_values_match_the_locale_files() {
+        // The full value lock, not a sample: every one of
+        // the 1482 egui keys resolves in exactly one GPUI
+        // table with the locale files' English and
+        // Indonesian verbatim, so editing, emptying,
+        // placeholder-dropping or swapping any copied value
+        // on either side fails here naming the key. The
+        // four documented deviations (module note) are
+        // pinned to their exact GPUI wording instead.
+        const DEVIATIONS: &[(&str, &str, &str)] = &[
+            (
+                "advanced_page.renderer_note",
+                "This build paints with GPUI on the GPU. There is no renderer choice to make here.",
+                "Build ini menampilkan antarmuka dengan GPUI di GPU. Tidak ada pilihan renderer di sini.",
+            ),
+            ("app_lock.delete_digit", "Delete digit", "Hapus angka"),
+            ("app_lock.digit", "Digit {digit}", "Angka {digit}"),
+            ("profile.my_change_photo", "Change profile photo", "Ganti foto profil"),
+        ];
+        let en_files = [
+            include_str!("../../app/locales/calls.toml"),
+            include_str!("../../app/locales/chatlist.toml"),
+            include_str!("../../app/locales/common.toml"),
+            include_str!("../../app/locales/conversation.toml"),
+            include_str!("../../app/locales/panels.toml"),
+            include_str!("../../app/locales/settings.toml"),
+            include_str!("../../app/locales/shell.toml"),
+        ];
+        let id_files = [
+            include_str!("../../app/locales/id/calls.toml"),
+            include_str!("../../app/locales/id/chatlist.toml"),
+            include_str!("../../app/locales/id/common.toml"),
+            include_str!("../../app/locales/id/conversation.toml"),
+            include_str!("../../app/locales/id/panels.toml"),
+            include_str!("../../app/locales/id/settings.toml"),
+            include_str!("../../app/locales/id/shell.toml"),
+        ];
+        let mut egui: Vec<(String, String, String)> = Vec::new();
+        for (en_text, id_text) in en_files.iter().zip(id_files.iter()) {
+            // Row order differs between the twins; pair by
+            // key, not by position.
+            let mut en_rows = locale_rows(en_text);
+            let mut id_rows = locale_rows(id_text);
+            en_rows.sort();
+            id_rows.sort();
+            assert_eq!(en_rows.len(), id_rows.len(), "locale file pair row count");
+            for ((key, en), (id_key, id)) in en_rows.into_iter().zip(id_rows) {
+                assert_eq!(key, id_key, "locale file pair key order");
+                egui.push((key, en, id));
+            }
+        }
+        assert_eq!(egui.len(), 1482, "egui catalog key count");
+        let tables = all_tables();
+        let resolve = |key: &str| -> Option<(&str, &str)> {
+            tables.iter().find_map(|(_, en, id)| {
+                let en_value = en.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)?;
+                let id_value = id.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)?;
+                Some((en_value, id_value))
+            })
+        };
+        for (key, en, id) in &egui {
+            let (gpui_en, gpui_id) =
+                resolve(key).unwrap_or_else(|| panic!("{key} resolves in no GPUI table"));
+            match DEVIATIONS.iter().find(|(k, _, _)| k == key) {
+                Some((_, want_en, want_id)) => {
+                    assert_eq!((gpui_en, gpui_id), (*want_en, *want_id), "{key} deviation");
+                }
+                None => {
+                    assert_eq!(gpui_en, en, "{key} english drifted from the locale file");
+                    assert_eq!(gpui_id, id, "{key} indonesian drifted from the locale file");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn table_values_match_the_pinned_snapshot() {
+        // The locale-file lock above covers the 1482 copied
+        // keys; the 194 GPUI-only keys have no file to lock
+        // against, so every value in all five tables also
+        // folds into one pinned FNV-1a hash. Any one-sided
+        // edit, swap, emptying or placeholder drop anywhere
+        // changes it. Update the pin only in the same commit
+        // as a deliberate wording change, after checking the
+        // diff value by value.
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut fold = |bytes: &[u8]| {
+            for byte in bytes {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            hash ^= 0xff;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for (name, en, id) in all_tables() {
+            fold(name.as_bytes());
+            for ((key, en_value), (_, id_value)) in en.iter().zip(id.iter()) {
+                fold(key.as_bytes());
+                fold(en_value.as_bytes());
+                fold(id_value.as_bytes());
+            }
+        }
+        assert_eq!(hash, 0xfc2c_aad0_ed6c_54b4, "a table value changed; see the test note");
     }
 }

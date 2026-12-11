@@ -869,7 +869,7 @@ fn chat_row<T: 'static>(
     // state the check disc paints.
     let node = if pickable {
         a11y::checkbox(
-            a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned),
+            a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned, locale),
             if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
         )
     } else {
@@ -882,6 +882,7 @@ fn chat_row<T: 'static>(
             row.selected,
             index + 1,
             count,
+            locale,
         )
     };
     node.apply(

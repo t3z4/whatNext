@@ -2025,7 +2025,7 @@ fn chat_row<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned);
+    let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned, locale);
     let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()

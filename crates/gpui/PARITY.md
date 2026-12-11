@@ -6622,7 +6622,9 @@ Main and staging are never touched. PR #624 stays draft.
   (1437 central, 237 module, no key in two tables),
   which is all 1482 egui keys plus 192 GPUI-only keys,
   key-identical English and Indonesian in every table.
-  Of the 318 `label(key, fallback)` sites, the two that
+  Of the 317 literal-key `label(key, fallback)` sites
+  (255 unique keys; an earlier count of 318/256 was off by
+  one in both), the two that
   fell back before (`conversation.editing_message`,
   now catalogued, and `chat.you`, rekeyed to the
   catalogued `common.you`) now resolve in Indonesian,
@@ -6637,7 +6639,8 @@ Main and staging are never touched. PR #624 stays draft.
   and the business and voice keys are catalogued while
   those surfaces keep their standing string wiring.
   Two tests pin the counts and the disjoint module
-  tables; the value guards below pin the wording. The
+  tables; the value guards named at the end of this entry
+  pin the wording. The
   capture run gained the About dialog and the bug
   center (over an empty log, no fabricated entry) in
   both schemes and both locales. Gate once on the lane
@@ -6700,8 +6703,9 @@ Main and staging are never touched. PR #624 stays draft.
   clippy or capture rerun, the change is test pins and
   comments only. A lane audit then re-measured the
   catalog against the locale files (all 1482 egui keys
-  present, 1674 unique, no key in two tables, the 318
-  `label` sites all resolving) and found the search
+  present, 1674 unique, no key in two tables, the 317
+  literal-key `label` sites all resolving) and found the
+  search
   date picker's month discs still carrying English-only
   accessible names outside `Strings`, plus full month
   names duplicated in local tables beside the catalog's
@@ -6710,9 +6714,69 @@ Main and staging are never touched. PR #624 stays draft.
   no-key fields in `search`), and the picker title and
   the Indonesian date chip read `i18n::month_name`, the
   local full-month tables deleted with identical
-  values. Still UNVERIFIED: the Indonesian paint
-  in a real GPU window with a screen reader and IME, every
-  catalogued key whose surface GPUI has not painted yet,
-  and the struct-carried connect, business and voice
-  strings, which this lane catalogued by key but did not
-  rewire.
+  values. An independent critic then returned BELUM on
+  five gaps, closed in this round. (1) Chat-row accessible
+  names hardcoded English state words (`pinned`, `muted`,
+  unread counts) in `a11y::chat_row_label` with no locale,
+  heard on search, chat-list and communities rows; the
+  helper and its callers now thread the locale, pinned and
+  muted resolve through two new GPUI-only keys
+  (`chats.row_pinned`, `chats.row_muted`, catalog passive
+  forms in label case, since no egui key carries the
+  adjective) and unread through `conversation.unread_*`,
+  so the catalog stands at 1676 unique keys (1439 central,
+  194 GPUI-only). The shell's hardcoded `Back to chats`
+  and `Close` accessible names resolve through
+  `settings.back_chats` and `common.close` the same way.
+  (2) The value guard pinned only 24 of the roughly 647
+  completion-copied keys plus 8 module keys, and the
+  placeholder and empty checks iterated the central table
+  alone. It now locks every value: all 1482 egui keys are
+  checked against the locale files themselves
+  (`include_str!` of `crates/app/locales`, both locales,
+  the four documented deviations pinned exact), a pinned
+  FNV-1a snapshot hash folds every key and value in all
+  five tables so the 194 GPUI-only values are locked too,
+  and the empty and placeholder checks iterate all five
+  tables. Any one-sided edit, swap, emptying or dropped
+  placeholder in any table fails a test. (3) Stale notes
+  the lane left standing (the status partial-catalog note,
+  two "core catalog subset" mentions) now say what the
+  catalog is. (4) Catalogued is not wired, measured: 621
+  of 1676 keys still have no literal reference outside
+  their table definitions and tests, by group about_page
+  65 of 90, profile 63 of 195, business 54 of 63, attach
+  51 of 53, editor 28 of 28, bug_center 27 of 53,
+  conversation 25 of 41, custom_theme 24 of 52, notice 23
+  of 30, voice 20 of 20, the rest in smaller groups.
+  Those keys stand ahead of paint or behind standing
+  struct wiring in other lanes (business, voice, attach,
+  editor) and are not claimed as wired. What this lane
+  painted no longer duplicates the catalog: the connect,
+  update-dialog, account-menu, crash and bug-center
+  surfaces paint from `ConnectStrings`, whose 115 catalog
+  fields now resolve through their keys in `for_locale`
+  (a mapping test pins every field in both locales; six
+  fields whose struct Indonesian had drifted from the
+  catalog now paint the catalog wording), leaving 12
+  paired no-key fields. The About dialog already painted
+  through `label` sites; its unreferenced keys are dialog
+  states GPUI has not painted. `new_chat`'s unread
+  `load_failed` field is deleted, the failed state paints
+  the caller's reason; 27 paired no-key fields remain
+  there. Literal-key `label` sites now measure 314 over
+  254 unique keys (five shell connect overrides deleted
+  as redundant, two accessible names added), all
+  resolving. Gate once on the lane box
+  (classic-seagull-36892, resumed, patch gzip sha256
+  verified identical local and box before applying, paused
+  after): fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  763 gpui-app tests passed in both configurations (760
+  before, 3 new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run writing
+  128 PNG, every report at `missing_tiles=0`. Still
+  UNVERIFIED: the Indonesian paint
+  in a real GPU window with a screen reader and IME, and
+  every catalogued key whose surface GPUI has not painted
+  yet, counted above.

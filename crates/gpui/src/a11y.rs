@@ -61,6 +61,7 @@ use std::time::Duration;
 
 use gpui::{prelude::*, Orientation, Role, Toggled};
 
+use crate::i18n::{self, Locale};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -791,26 +792,37 @@ pub fn alert(label: impl Into<String>) -> A11y {
     node
 }
 
-/// Accessible name for a chat-list row. Unread count, mute, and
-/// pin have no AccessKit state, so they are spelled into the
-/// name; selection and position stay in state fields where
+/// Accessible name for a chat-list row, in the surface's
+/// locale: the state words resolve through the catalog
+/// (`chats.row_pinned`, `chats.row_muted`, and the
+/// `conversation.unread_*` pair), never hardcoded English.
+/// Unread count, mute, and pin have no AccessKit state, so
+/// they are spelled into the name; selection and position
+/// stay in state fields where
 /// assistive technology announces them itself. The preview is
 /// deliberately not in the name: it changes under the user and
 /// belongs in the description if anywhere.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn chat_row_label(name: &str, unread: u32, muted: bool, pinned: bool) -> String {
+pub fn chat_row_label(
+    name: &str,
+    unread: u32,
+    muted: bool,
+    pinned: bool,
+    locale: Locale,
+) -> String {
     let mut label = name.trim().to_owned();
     if pinned {
-        label.push_str(", pinned");
+        label.push_str(", ");
+        label.push_str(i18n::t("chats.row_pinned", locale));
     }
     if muted {
-        label.push_str(", muted");
+        label.push_str(", ");
+        label.push_str(i18n::t("chats.row_muted", locale));
     }
-    match unread {
-        0 => {}
-        1 => label.push_str(", 1 unread message"),
-        n => label.push_str(&format!(", {n} unread messages")),
+    if let Some(unread) = unread_badge_label(unread, locale) {
+        label.push_str(", ");
+        label.push_str(&unread);
     }
     label
 }
@@ -828,8 +840,10 @@ pub fn chat_row(
     selected: bool,
     position: usize,
     size: usize,
+    locale: Locale,
 ) -> A11y {
-    let node = list_item(chat_row_label(name, unread, muted, pinned), selected, position, size);
+    let node =
+        list_item(chat_row_label(name, unread, muted, pinned, locale), selected, position, size);
     match preview.map(str::trim).filter(|p| !p.is_empty()) {
         Some(preview) => node.with_description(preview.to_owned()),
         None => node,
@@ -840,11 +854,15 @@ pub fn chat_row(
 /// surfaces where the badge is its own node. `None` at zero:
 /// no badge, no node.
 #[must_use]
-pub fn unread_badge_label(unread: u32) -> Option<String> {
+pub fn unread_badge_label(unread: u32, locale: Locale) -> Option<String> {
     match unread {
         0 => None,
-        1 => Some("1 unread message".to_owned()),
-        n => Some(format!("{n} unread messages")),
+        n => Some(i18n::plural(
+            "conversation.unread_one",
+            "conversation.unread_messages",
+            u64::from(n),
+            locale,
+        )),
     }
 }
 
@@ -1624,13 +1642,24 @@ mod tests {
 
     #[test]
     fn chat_row_label_spells_only_what_state_cannot() {
-        assert_eq!(chat_row_label("Ana", 0, false, false), "Ana");
-        assert_eq!(chat_row_label("Ana", 1, false, false), "Ana, 1 unread message");
-        assert_eq!(chat_row_label("Ana", 3, true, true), "Ana, pinned, muted, 3 unread messages");
-        assert_eq!(unread_badge_label(0), None);
-        assert_eq!(unread_badge_label(2).as_deref(), Some("2 unread messages"));
+        assert_eq!(chat_row_label("Ana", 0, false, false, Locale::En), "Ana");
+        assert_eq!(chat_row_label("Ana", 1, false, false, Locale::En), "Ana, 1 unread message");
+        assert_eq!(
+            chat_row_label("Ana", 3, true, true, Locale::En),
+            "Ana, pinned, muted, 3 unread messages"
+        );
+        // The Indonesian name carries no English state word.
+        assert_eq!(
+            chat_row_label("Ana", 3, true, true, Locale::Id),
+            "Ana, disematkan, dibisukan, 3 pesan belum dibaca"
+        );
+        assert_eq!(chat_row_label("Ana", 1, false, false, Locale::Id), "Ana, 1 pesan belum dibaca");
+        assert_eq!(unread_badge_label(0, Locale::En), None);
+        assert_eq!(unread_badge_label(2, Locale::En).as_deref(), Some("2 unread messages"));
+        assert_eq!(unread_badge_label(2, Locale::Id).as_deref(), Some("2 pesan belum dibaca"));
 
-        let row = chat_row("Ana", Some("See you at nine"), 2, false, false, true, 1, 10);
+        let row =
+            chat_row("Ana", Some("See you at nine"), 2, false, false, true, 1, 10, Locale::En);
         assert_eq!(row.label.as_deref(), Some("Ana, 2 unread messages"));
         assert_eq!(row.description.as_deref(), Some("See you at nine"));
         assert_eq!(row.selected, Some(true));
