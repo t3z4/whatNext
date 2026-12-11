@@ -171,6 +171,16 @@ pub type BackendResult<T> = Result<T, BackendError>;
 // Events
 // ---------------------------------------------------------------------------
 
+/// Which instrument is limiting the account, the port
+/// mirror of the wire restriction kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountRestrictionKind {
+    /// The account reachout timelock is active.
+    ReachoutTimelock,
+    /// The new-chat message cap for this cycle is used up.
+    NewChatCap,
+}
+
 /// Something changed that surfaces other than the caller may render.
 /// Payloads are full snapshots, like the real `ChatUpsert` and
 /// `MessageUpsert`, so a consumer never has to read back to converge.
@@ -230,6 +240,19 @@ pub enum BackendEvent {
     TemporaryBan {
         /// Server ban reason code.
         code: u32,
+    },
+    /// The account itself is under a confirmed WhatsApp
+    /// reachout restriction (the wire
+    /// `AccountRestricted`): the shell names it in a
+    /// localized notice, the egui rule, because sends
+    /// under it fail without a send-path error.
+    /// `ends_at` is the unix second it ends, when the
+    /// server reported one.
+    AccountRestricted {
+        /// Which instrument is limiting the account.
+        kind: AccountRestrictionKind,
+        /// Unix second the restriction ends, if reported.
+        ends_at: Option<i64>,
     },
     /// The QR rotation budget ran out (the wire
     /// `QrExpired`): no further codes issue for this
@@ -1421,10 +1444,14 @@ pub struct AccountSlotInfo {
 /// `account-<n>`) share the data directory and the
 /// registry, but never this binary's roster: opening one
 /// here could run two binaries on one session store.
+/// Case folds, the egui `is_gpui_slot_id` rule: Windows
+/// and macOS fold folder names, where `GPUI-2` is the
+/// same folder as `gpui-2`.
 #[must_use]
 pub fn is_gpui_slot(id: &str) -> bool {
-    id == "gpui"
-        || id
+    let lower = id.to_ascii_lowercase();
+    lower == "gpui"
+        || lower
             .strip_prefix("gpui-")
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
@@ -1439,7 +1466,10 @@ pub fn next_gpui_slot(taken: &[String]) -> String {
     let mut n = 2;
     loop {
         let candidate = format!("gpui-{n}");
-        if !taken.iter().any(|id| id == &candidate) {
+        // Case folds with the namespace: a taken `GPUI-2`
+        // folder is `gpui-2` on a folding file system, so
+        // minting it would pair inside that store.
+        if !taken.iter().any(|id| id.eq_ignore_ascii_case(&candidate)) {
             return candidate;
         }
         n += 1;
@@ -3563,6 +3593,15 @@ pub trait BackendPort {
     /// through its own override; the default refuses.
     fn park_session(&mut self) -> BackendResult<()> {
         Err(BackendError::Unsupported("park session"))
+    }
+
+    /// Reconnects the standing session (the banner
+    /// retry while offline, lost or sync-paused): the
+    /// wire `ConnectQr`, which reconnects a linked
+    /// account and resumes its sync. The demo backend
+    /// has no transport to reconnect and refuses.
+    fn reconnect(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("reconnect"))
     }
 
     /// Every registered account slot on this device,
@@ -7858,6 +7897,11 @@ mod tests {
         assert!(!is_gpui_slot("account-2"));
         assert!(!is_gpui_slot("gpui-"));
         assert!(!is_gpui_slot("gpui-x"));
+        // Case folds, the egui rule: a folding file
+        // system reads these as the same folders.
+        assert!(is_gpui_slot("GPUI"));
+        assert!(is_gpui_slot("Gpui-2"));
+        assert_eq!(next_gpui_slot(&["GPUI-2".to_owned()]), "gpui-3");
         assert_eq!(next_gpui_slot(&["gpui".to_owned()]), "gpui-2");
         assert_eq!(
             next_gpui_slot(&["gpui".to_owned(), "gpui-2".to_owned(), "gpui-4".to_owned()]),

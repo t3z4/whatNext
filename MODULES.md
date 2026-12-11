@@ -29,7 +29,7 @@ never imports another feature module.
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
-| 2 | `crates/passkey` (passkey link ceremony: request parsing, authenticator engine, assertion assembly) | `core` |
+| 2 | `crates/passkey` (passkey link ceremony: request parsing, authenticator engine, assertion assembly) | `backend` (the hybrid transport QR matrix it encodes) |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
 | 5 | `crates/features/*` (stickers) | `core` |
 | 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core` (incl. `countries`), `backend` contract + fake (real session behind the `whatsapp` feature), `passkey`, `camera`, `video`, `store` behind the `archive` feature |

@@ -337,6 +337,9 @@ pub struct ConnectStrings {
     pub passkey_pin_continue: &'static str,
     /// PIN cancel.
     pub passkey_pin_cancel: &'static str,
+    /// PIN attempts left template, `{count}` filled
+    /// (the catalog `connect.passkey_pin_attempts`).
+    pub passkey_pin_attempts: &'static str,
     /// Assertion submitted, finishing the link.
     pub passkey_verifying: &'static str,
     /// Verification stage body over the tiles.
@@ -554,6 +557,7 @@ impl Default for ConnectStrings {
             passkey_pin_placeholder: "PIN",
             passkey_pin_continue: "Continue",
             passkey_pin_cancel: "Cancel",
+            passkey_pin_attempts: "{count} attempts left",
             passkey_verifying: "Passkey accepted. Finishing the link\u{2026}",
             passkey_confirm_body: "Check this code matches the one shown for this link, \
                                    then confirm.",
@@ -705,6 +709,7 @@ impl ConnectStrings {
                                    sendiri dan tidak pernah disimpan di sini.",
             passkey_pin_continue: "Lanjutkan",
             passkey_pin_cancel: "Batal",
+            passkey_pin_attempts: "{count} percobaan tersisa",
             passkey_verifying: "Passkey diterima. Menyelesaikan penautan\u{2026}",
             passkey_confirm_body: "Periksa kode ini cocok dengan kode yang ditampilkan \
                                    untuk penautan ini, lalu konfirmasikan.",
@@ -1566,6 +1571,38 @@ impl ConnectionState {
     #[must_use]
     pub const fn is_terminal(&self) -> bool {
         matches!(self, Self::Crashed(_) | Self::Banned)
+    }
+}
+
+/// What the banner's Retry actually dispatches, decided
+/// from the state alone so the rule is testable without
+/// a UI: a dropped or paused link reconnects (which
+/// resumes sync), a crashed worker restarts through the
+/// respawn factory, and a state whose banner paints no
+/// Retry dispatches nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerRetry {
+    /// Reconnect the standing session.
+    Reconnect,
+    /// Restart the crashed worker in its slot.
+    RestartWorker,
+    /// No Retry stands for this state.
+    None,
+}
+
+/// The [`BannerRetry`] for `state`, matching the states
+/// [`connection_banner`] paints a Retry for.
+#[must_use]
+pub const fn banner_retry(state: &ConnectionState) -> BannerRetry {
+    match state {
+        ConnectionState::Offline | ConnectionState::Lost(_) | ConnectionState::SyncPaused => {
+            BannerRetry::Reconnect
+        }
+        ConnectionState::Crashed(_) => BannerRetry::RestartWorker,
+        ConnectionState::Online
+        | ConnectionState::Syncing { .. }
+        | ConnectionState::Reconnecting
+        | ConnectionState::Banned => BannerRetry::None,
     }
 }
 
@@ -2887,7 +2924,7 @@ fn passkey_pin<T: 'static>(
             div()
                 .text_color(pal.ink_faint.gpui())
                 .text_size(px(11.0))
-                .child(format!("{left} attempts left")),
+                .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
     column
@@ -2974,7 +3011,7 @@ fn passkey_phase_line(
             div()
                 .text_color(pal.ink_faint.gpui())
                 .text_size(px(11.0))
-                .child(format!("{left} attempts left")),
+                .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
     column
@@ -4651,6 +4688,29 @@ mod tests {
         assert!(ConnectionState::Crashed("x".into()).is_terminal());
         assert!(ConnectionState::Banned.is_terminal());
         assert!(!ConnectionState::Offline.is_terminal());
+    }
+
+    #[test]
+    fn banner_retry_dispatches_per_state() {
+        assert_eq!(banner_retry(&ConnectionState::Offline), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::Lost("x".into())), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::SyncPaused), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::Crashed("x".into())), BannerRetry::RestartWorker);
+        assert_eq!(banner_retry(&ConnectionState::Online), BannerRetry::None);
+        assert_eq!(banner_retry(&ConnectionState::Reconnecting), BannerRetry::None);
+        assert_eq!(banner_retry(&ConnectionState::Banned), BannerRetry::None);
+    }
+
+    #[test]
+    fn passkey_attempts_speak_the_catalog_template() {
+        assert_eq!(
+            ConnectStrings::default().passkey_pin_attempts.replace("{count}", "2"),
+            "2 attempts left"
+        );
+        assert_eq!(
+            ConnectStrings::indonesian().passkey_pin_attempts.replace("{count}", "2"),
+            "2 percobaan tersisa"
+        );
     }
 
     #[test]

@@ -242,7 +242,8 @@ use std::sync::mpsc::{Receiver, Sender as CommandSender};
 use std::sync::{Mutex, MutexGuard};
 
 use backend::{
-    mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
+    mint_message_id, AccountRestrictionKind as WireRestrictionKind, BackendChannels,
+    BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
@@ -253,13 +254,13 @@ use backend::{
 
 use crate::backend::{
     assemble_snapshot, discover_gpui_slots, next_gpui_slot, record_registry_label,
-    taken_gpui_slots, valid_user_jid, validate_label_name, validate_quick_reply, AccountSlotInfo,
-    BackendError, BackendEvent as PortEvent, BackendPort, BackendResult, BlockedContact,
-    BroadcastListInfo,
-    BusinessCatalog, BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder,
-    BusinessOrderItem, BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
-    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
-    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
+    taken_gpui_slots, valid_user_jid, validate_label_name, validate_quick_reply,
+    AccountRestrictionKind, AccountSlotInfo, BackendError, BackendEvent as PortEvent, BackendPort,
+    BackendResult, BlockedContact, BroadcastListInfo, BusinessCatalog, BusinessCategories,
+    BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
+    BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
+    BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
+    CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
     GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia, OutgoingMediaKind,
     OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
@@ -2075,6 +2076,13 @@ impl LiveBackend {
         self.connected = false;
         self.connected_at = None;
         Ok(())
+    }
+
+    /// Reconnects the standing session: the wire
+    /// `ConnectQr`, which reconnects a linked account
+    /// and resumes its sync, the banner retry.
+    pub fn reconnect(&mut self) -> BackendResult<()> {
+        self.send(WireCommand::ConnectQr)
     }
 
     /// The slot this session runs on, from the storage
@@ -4401,6 +4409,21 @@ impl LiveBackend {
                 self.qr = None;
                 self.passkey_stage = None;
                 self.pending.push(PortEvent::TemporaryBan { code });
+            }
+            WireEvent::AccountRestricted { restriction } => {
+                // Forwarded whole: the shell words the
+                // localized notice, the egui rule, so a
+                // restricted account's silent send
+                // failures are named.
+                self.pending.push(PortEvent::AccountRestricted {
+                    kind: match restriction.kind {
+                        WireRestrictionKind::ReachoutTimelock => {
+                            AccountRestrictionKind::ReachoutTimelock
+                        }
+                        WireRestrictionKind::NewChatCap => AccountRestrictionKind::NewChatCap,
+                    },
+                    ends_at: restriction.ends_at,
+                });
             }
             WireEvent::ContactAbout { chat_jid, about } => {
                 self.apply_about(&chat_jid, &about);
@@ -11180,6 +11203,10 @@ impl BackendPort for LiveBackend {
         LiveBackend::park_session(self)
     }
 
+    fn reconnect(&mut self) -> BackendResult<()> {
+        LiveBackend::reconnect(self)
+    }
+
     fn account_slots(&self) -> Vec<AccountSlotInfo> {
         LiveBackend::account_slots(self)
     }
@@ -12265,6 +12292,18 @@ mod tests {
         );
         live.apply_wire_event(WireEvent::TemporaryBan { code: 401 });
         assert!(live.drain_events().contains(&PortEvent::TemporaryBan { code: 401 }));
+        // A confirmed restriction forwards whole, never
+        // into the wildcard: the shell words its notice.
+        live.apply_wire_event(WireEvent::AccountRestricted {
+            restriction: backend::AccountRestriction {
+                kind: WireRestrictionKind::NewChatCap,
+                ends_at: Some(1_800_000_000),
+            },
+        });
+        assert!(live.drain_events().contains(&PortEvent::AccountRestricted {
+            kind: AccountRestrictionKind::NewChatCap,
+            ends_at: Some(1_800_000_000),
+        }));
         live.apply_wire_event(WireEvent::QrExpired);
         assert!(live.drain_events().contains(&PortEvent::QrExpired));
         // QR expiry alone never retires the latch: a

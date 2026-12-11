@@ -131,11 +131,7 @@ fn open_archive(
     slot: &str,
     fake: bool,
 ) -> Result<
-    (
-        [u8; 32],
-        Option<gpui_app::live::ArchiveSearch>,
-        Option<gpui_app::live::AccountSetsStore>,
-    ),
+    ([u8; 32], Option<gpui_app::live::ArchiveSearch>, Option<gpui_app::live::AccountSetsStore>),
     String,
 > {
     let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());

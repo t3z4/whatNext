@@ -160,11 +160,11 @@ use gpui::{
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::app_lock::{GatePurpose, GateState, LockAction};
 use crate::backend::{
-    BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
-    BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
-    CallPhase as BackendCallPhase, ChannelActionKind, CommunityActionKind, ContactLookup,
-    DemoBackend, GroupActionKind, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
-    PrivacyCategory,
+    next_gpui_slot, taken_gpui_slots, AccountRestrictionKind, BackendError, BackendEvent,
+    BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad, BusinessProfileState,
+    BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase, ChannelActionKind,
+    CommunityActionKind, ContactLookup, DemoBackend, GroupActionKind, OutgoingMedia,
+    OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -644,6 +644,123 @@ fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -
         SwitchDecision::Respawn
     } else {
         SwitchDecision::Refused
+    }
+}
+
+/// What Escape does on the connect screen, pure for its
+/// test: the country picker closes first, and a plain
+/// pairing gate then holds with no exit, the native
+/// rule the connect Back already keeps. Only a linked
+/// connect screen (or the demo one) falls through to
+/// the shell's ordinary Escape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectEscape {
+    CloseCountryPicker,
+    HoldGate,
+    Pass,
+}
+
+fn connect_escape(
+    picker_open: bool,
+    live: bool,
+    gate_holds: bool,
+    on_connect: bool,
+) -> ConnectEscape {
+    if picker_open {
+        ConnectEscape::CloseCountryPicker
+    } else if on_connect && live && gate_holds {
+        ConnectEscape::HoldGate
+    } else {
+        ConnectEscape::Pass
+    }
+}
+
+/// Whether navigation may leave for `destination`: while
+/// a live pairing gate holds, no destination but the
+/// connect screen itself stands, so no shortcut, row or
+/// Escape can walk out of pairing into the chats or
+/// settings before linking.
+fn gate_blocks(live: bool, gate_holds: bool, to_connect: bool) -> bool {
+    live && gate_holds && !to_connect
+}
+
+/// The add-account plan, pure for its test: the fresh
+/// slot to pair and the parked slot Back returns to.
+/// From the demo the backend owns no roster (its slots
+/// are empty and its current slot is none), so the mint
+/// reads the taken slots refreshed from disk, the egui
+/// `refresh_known_accounts` rule, and the demo's parked
+/// live slot is the way back; minting from the demo
+/// roster alone would name `gpui-2` over a stored
+/// account. Live, the backend mints over its own disk
+/// roster and [`way_back`] decides.
+fn add_account_plan(
+    demo: bool,
+    demo_return: Option<String>,
+    current: Option<String>,
+    existing_return: Option<String>,
+    current_failed: bool,
+    backend_next: String,
+    disk_taken: &[String],
+) -> (String, Option<String>) {
+    if demo {
+        (next_gpui_slot(disk_taken), demo_return)
+    } else {
+        (backend_next, way_back(current, existing_return, current_failed))
+    }
+}
+
+/// What the manage-profiles row does, pure for its
+/// test: the connect brand-bar pill opens the account
+/// switcher, and the same row inside the standing
+/// switcher opens the Settings home, the egui account
+/// menu rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ManageProfiles {
+    OpenSwitcher,
+    SettingsHome,
+}
+
+fn manage_profiles(account_open: bool) -> ManageProfiles {
+    if account_open {
+        ManageProfiles::SettingsHome
+    } else {
+        ManageProfiles::OpenSwitcher
+    }
+}
+
+/// The localized restriction notice, the egui
+/// `restriction_message`: the catalog sentence for the
+/// kind, with the end day named in the reader's locale
+/// when the server reported one (today and yesterday in
+/// words, else the full date), and no claim about the
+/// end when it did not.
+fn restriction_notice(
+    kind: AccountRestrictionKind,
+    ends_at: Option<i64>,
+    now_unix: i64,
+    locale: Locale,
+) -> String {
+    let (until_key, plain_key) = match kind {
+        AccountRestrictionKind::ReachoutTimelock => {
+            ("notice.account_restricted_until", "notice.account_restricted")
+        }
+        AccountRestrictionKind::NewChatCap => ("notice.new_chat_cap_until", "notice.new_chat_cap"),
+    };
+    match ends_at {
+        Some(ends_at) => {
+            let day = ends_at.div_euclid(86_400);
+            let date = match day - now_unix.div_euclid(86_400) {
+                0 => i18n::t("time.today", locale).to_owned(),
+                -1 => i18n::t("time.yesterday", locale).to_owned(),
+                _ => {
+                    let (year, month, date) = calls::civil_from_days(day);
+                    format!("{date} {} {year}", i18n::month_name(locale, month))
+                }
+            };
+            i18n::tf(until_key, locale, &[("date", &date)])
+        }
+        None => i18n::t(plain_key, locale).to_owned(),
     }
 }
 
@@ -2905,6 +3022,10 @@ impl Shell {
         };
         self.backend = factory(request);
         self.mode = ShellMode::Live;
+        // A respawn leaves the demo behind whole: its
+        // parked-slot word must not outlive it and send a
+        // later exit or add back to a stale slot.
+        self.demo_return_slot = None;
         self.reset_account_state();
         self.platform.connect = platform::ConnectState::default();
         match self.backend.connect() {
@@ -3222,13 +3343,14 @@ impl Shell {
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
                     self.typing_sent_for = None;
-                    self.account_open = false;
+                    self.close_account_switcher();
                     if self.mode == ShellMode::Live {
                         desktop::discard_link_inbox(&desktop::gpui_slot_dir());
                         self.deep_link_queue.clear();
                         self.platform.on_logout();
                         self.destination = Destination::Connect;
-                        self.pending_notices.push("The device was logged out.".to_owned());
+                        let strings = self.connect_strings();
+                        self.pending_notices.push(strings.status_logged_out.to_owned());
                         self.awaiting_respawn = self.respawn.is_some();
                     }
                 }
@@ -3315,6 +3437,17 @@ impl Shell {
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                }
+                BackendEvent::AccountRestricted { kind, ends_at } => {
+                    // The localized notice, the egui
+                    // `apply_account_restricted`: without
+                    // it a restricted account's sends fail
+                    // silently, because the server word
+                    // never reaches the send path as an
+                    // error.
+                    let notice =
+                        restriction_notice(kind, ends_at, self.snapshot_now_unix(), self.locale);
+                    self.pending_notices.push(notice);
                 }
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
@@ -4489,6 +4622,17 @@ impl Shell {
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // A live pairing gate holds against every door:
+        // no navigation leaves it for the chats, settings
+        // or any other destination before linking.
+        if gate_blocks(
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            destination == Destination::Connect,
+        ) {
+            cx.notify();
+            return;
+        }
         // The lock surface is the whole-window gate,
         // never a panel destination.
         if destination == Destination::Surface(Surface::Lock) {
@@ -4575,7 +4719,7 @@ impl Shell {
             TextTarget::None
         };
         self.close_menu();
-        self.account_open = false;
+        self.close_account_switcher();
         self.attach_state.close();
         self.media_overlay = None;
         // A deep overlay belongs to its destination:
@@ -6038,7 +6182,7 @@ impl Shell {
                     // deregistration failure the backend
                     // reports is shown before anything is
                     // dropped.
-                    self.account_open = false;
+                    self.close_account_switcher();
                     self.platform.connect.logging_out();
                     self.destination = Destination::Connect;
                     cx.notify();
@@ -7228,7 +7372,7 @@ impl Shell {
     fn lock_app_now(&mut self, cx: &mut Context<Self>) {
         let settings = self.backend.settings();
         if settings.app_lock_enabled && settings.lock_code.is_some() {
-            self.account_open = false;
+            self.close_account_switcher();
             self.folder_unlocked = false;
             self.pending_locked_chat = None;
             self.gate = Some(GateState::new(GatePurpose::App));
@@ -14338,7 +14482,7 @@ impl Shell {
     /// Switches to a registered slot through the
     /// respawn factory, the egui `switch_account`.
     fn switch_account(&mut self, target: &str, cx: &mut Context<Self>) {
-        self.account_open = false;
+        self.close_account_switcher();
         let registered: Vec<String> =
             self.backend.account_slots().into_iter().map(|slot| slot.id).collect();
         match switch_decision(self.backend.current_account_slot().as_deref(), target, &registered) {
@@ -14371,17 +14515,28 @@ impl Shell {
     /// the parked account named as the way back, the
     /// egui `add_account`.
     fn add_account(&mut self, cx: &mut Context<Self>) {
-        self.account_open = false;
+        self.close_account_switcher();
         if self.respawn.is_none() {
             self.unavailable("Add account", cx);
             return;
         }
-        let fresh = self.backend.next_account_slot();
-        self.return_account = way_back(
+        // From the demo the roster refreshes from disk
+        // before the mint, the egui rule: the demo
+        // backend's empty roster would name a stored
+        // account's slot, and the parked live slot is
+        // the way back Back cancels to.
+        let demo = self.mode == ShellMode::Demo;
+        let disk_taken = if demo { taken_gpui_slots(&::backend::data_dir()) } else { Vec::new() };
+        let (fresh, back) = add_account_plan(
+            demo,
+            self.demo_return_slot.take(),
             self.backend.current_account_slot(),
             self.return_account.take(),
             connect::phase_is_failure(&self.platform.connect.phase) || self.start_error.is_some(),
+            self.backend.next_account_slot(),
+            &disk_taken,
         );
+        self.return_account = back;
         self.park_current_session();
         self.respawn_to(RespawnRequest::AddAccount(fresh));
         cx.notify();
@@ -14417,7 +14572,7 @@ impl Shell {
     /// naming the demo state instead of pretending a
     /// live session stands behind it.
     fn exit_demo(&mut self, cx: &mut Context<Self>) {
-        self.account_open = false;
+        self.close_account_switcher();
         if self.mode != ShellMode::Demo {
             cx.notify();
             return;
@@ -14588,11 +14743,11 @@ impl Shell {
                     cx.notify();
                     return;
                 }
-                self.account_open = false;
+                self.close_account_switcher();
                 self.go(Destination::Chats, cx);
             }
             ConnectAction::TryDemo => {
-                self.account_open = false;
+                self.close_account_switcher();
                 self.enter_demo(cx);
             }
             ConnectAction::SetPairMode(mode) => {
@@ -14742,13 +14897,23 @@ impl Shell {
                 self.close_account_switcher();
                 self.open_profile_editor(None, cx);
             }
-            ConnectAction::ManageProfiles => {
-                // The switcher itself is the manage
-                // surface: it stands open with every
-                // stored slot's switch row.
-                self.open_account_switcher();
-                cx.notify();
-            }
+            ConnectAction::ManageProfiles => match manage_profiles(self.account_open) {
+                // The connect brand-bar pill opens the
+                // switcher with every stored slot's row.
+                ManageProfiles::OpenSwitcher => {
+                    self.open_account_switcher();
+                    cx.notify();
+                }
+                // The row inside the standing switcher
+                // opens the Settings home, the egui
+                // account menu rule. Behind a pairing
+                // gate `go` holds, so the gate never
+                // leaks into settings.
+                ManageProfiles::SettingsHome => {
+                    self.close_account_switcher();
+                    self.go(Destination::Surface(Surface::Settings), cx);
+                }
+            },
             ConnectAction::AddAccount => {
                 self.add_account(cx);
             }
@@ -14772,8 +14937,23 @@ impl Shell {
                 }
             }
             ConnectAction::BannerRetry => {
+                // Retry dispatches for real, per state:
+                // a dropped or sync-paused link
+                // reconnects, a crashed worker restarts
+                // in its slot. The banner stands until
+                // the state it names settles.
                 self.banner_dismissed = false;
-                cx.notify();
+                match connect::banner_retry(&self.connection) {
+                    connect::BannerRetry::Reconnect => {
+                        if let Err(error) = self.backend.reconnect() {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    }
+                    connect::BannerRetry::RestartWorker => self.crash_restart(cx),
+                    connect::BannerRetry::None => cx.notify(),
+                }
             }
             ConnectAction::BannerDismiss => {
                 self.banner_dismissed = true;
@@ -15708,6 +15888,19 @@ impl Shell {
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.account_open {
             self.close_account_switcher();
+        } else if connect_escape(
+            self.phone_form.picker_open,
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            self.destination == Destination::Connect,
+        ) == ConnectEscape::CloseCountryPicker
+        {
+            // The country picker closes before anything
+            // else on the connect screen moves.
+            self.phone_form.picker_open = false;
+            if self.text_target == TextTarget::CountrySearch {
+                self.text_target = TextTarget::PhoneNumber;
+            }
         } else if self.camera_capture.is_some() {
             self.camera_capture = None;
             self.camera_timer = None;
@@ -15775,6 +15968,19 @@ impl Shell {
         {
             self.settings_state.apply(SettingsAction::Back);
         } else if self.leave_deep_door(cx) {
+            return;
+        } else if connect_escape(
+            false,
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            self.destination == Destination::Connect,
+        ) == ConnectEscape::HoldGate
+        {
+            // A plain pairing gate has no exit: Escape
+            // is consumed here and never falls through
+            // to the chats, the connect Back rule. The
+            // explicit Back row still cancels an added
+            // account to its parked slot.
             return;
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
@@ -18918,17 +19124,21 @@ impl Shell {
                 .left(px(theme.layout.rail + theme.spacing.s2))
                 .bottom(px(theme.spacing.s3))
         };
-        Some(
-            deferred(anchor.child(connect::account_switcher(
-                theme,
-                &view,
-                &strings,
-                cx,
-                Self::on_connect_action,
-            )))
-            .with_priority(2)
-            .into_any_element(),
-        )
+        // A click outside the switcher closes it, the
+        // egui account menu rule; the wrap hugs the
+        // switcher itself, so the centred connect anchor
+        // cannot swallow the outside click.
+        let switcher = div()
+            .id("account-switcher-dismiss")
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_account_switcher();
+                    cx.notify();
+                }),
+            )
+            .child(connect::account_switcher(theme, &view, &strings, cx, Self::on_connect_action));
+        Some(deferred(anchor.child(switcher)).with_priority(2).into_any_element())
     }
 
     /// The crash recovery dialog over whatever stands:
@@ -20934,6 +21144,94 @@ mod tests {
         ));
         assert!(drawer.iter().any(|id| id == "info-drawer"));
         assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
+    }
+
+    #[test]
+    fn escape_holds_the_pairing_gate_and_closes_the_picker_first() {
+        // The picker closes first, gate or not.
+        assert_eq!(connect_escape(true, true, true, true), ConnectEscape::CloseCountryPicker);
+        // A plain live pairing gate has no Escape exit.
+        assert_eq!(connect_escape(false, true, true, true), ConnectEscape::HoldGate);
+        // Linked, demo, or off the connect screen, the
+        // ordinary Escape stands.
+        assert_eq!(connect_escape(false, true, false, true), ConnectEscape::Pass);
+        assert_eq!(connect_escape(false, false, true, true), ConnectEscape::Pass);
+        assert_eq!(connect_escape(false, true, true, false), ConnectEscape::Pass);
+        // Navigation holds the same gate.
+        assert!(gate_blocks(true, true, false));
+        assert!(!gate_blocks(true, true, true));
+        assert!(!gate_blocks(true, false, false));
+        assert!(!gate_blocks(false, true, false));
+    }
+
+    #[test]
+    fn add_account_from_demo_mints_past_the_disk_roster() {
+        // The demo roster is empty, but gpui-2 stands on
+        // disk: the mint must skip it, and the parked
+        // live slot is the way back.
+        let (fresh, back) = add_account_plan(
+            true,
+            Some("gpui".to_owned()),
+            None,
+            None,
+            false,
+            "gpui-2".to_owned(),
+            &["gpui".to_owned(), "gpui-2".to_owned()],
+        );
+        assert_eq!(fresh, "gpui-3");
+        assert_eq!(back, Some("gpui".to_owned()));
+        // Live, the backend mint and the way-back rule
+        // stand as before.
+        let (fresh, back) = add_account_plan(
+            false,
+            None,
+            Some("gpui".to_owned()),
+            None,
+            false,
+            "gpui-2".to_owned(),
+            &[],
+        );
+        assert_eq!(fresh, "gpui-2");
+        assert_eq!(back, Some("gpui".to_owned()));
+    }
+
+    #[test]
+    fn manage_profiles_opens_the_switcher_then_settings_home() {
+        assert_eq!(manage_profiles(false), ManageProfiles::OpenSwitcher);
+        assert_eq!(manage_profiles(true), ManageProfiles::SettingsHome);
+    }
+
+    #[test]
+    fn restriction_notice_speaks_the_catalog_in_both_locales() {
+        // 14 November 2026, 12:00 UTC; now a week before.
+        let ends = 1_794_657_600;
+        let now = ends - 7 * 86_400;
+        assert_eq!(
+            restriction_notice(
+                AccountRestrictionKind::ReachoutTimelock,
+                Some(ends),
+                now,
+                Locale::En
+            ),
+            "Your account is restricted by WhatsApp until 14 November 2026. \
+             Some messages may not be sent until the restriction ends."
+        );
+        assert_eq!(
+            restriction_notice(AccountRestrictionKind::NewChatCap, Some(ends), now, Locale::Id),
+            "Anda telah mencapai batas untuk memulai chat baru. Anda dapat \
+             memulai chat baru lagi setelah 14 November 2026."
+        );
+        assert_eq!(
+            restriction_notice(AccountRestrictionKind::NewChatCap, None, now, Locale::En),
+            "You've reached the limit for starting new chats."
+        );
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(now),
+            now,
+            Locale::Id
+        )
+        .contains("Hari ini"));
     }
 
     #[test]

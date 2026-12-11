@@ -22,6 +22,9 @@ Main and staging are never touched. PR #624 stays draft.
 - [ ] Search in chat, global search, starred, labels, blocked
 - [ ] Media gallery viewer, profile gallery, business catalog hours
 - [ ] Connect QR passkey account menu, crash, bug center, update
+  (batch 28 wired end to end and the critic gaps settled after it;
+  the box stays open until live pairing and the native screenshot
+  pair prove it, see the batch 28 entry)
 - [ ] Tray, notifications, deep link, autostart, desktop install
 
 ## Primitives
@@ -5201,3 +5204,33 @@ Main and staging are never touched. PR #624 stays draft.
     keyboard and screen-reader operation in a real
     window; the seam tests prove the stops, actions
     and settlements only.
+  - Independent critic round five (ten gaps settled
+    after the gpui integration merge): Escape on the
+    connect surface closes the country picker first
+    and otherwise holds while the pairing gate stands;
+    adding an account from the demo mints a slot past
+    the on-disk roster instead of colliding with it;
+    Manage profiles opens the account switcher, then
+    settings home from inside it; the switcher closes
+    on an outside click and through
+    `close_account_switcher`; the chat list banner
+    Retry dispatches per connection state through the
+    port reconnect; `AccountRestricted` is wired from
+    the live adapter to a catalog notice in both
+    locales; the passkey attempts and logged-out
+    strings speak the i18n catalog; `is_gpui_slot`
+    folds case before it judges a slot name; and
+    MODULES.md names the passkey crate's real backend
+    dependency. Critic gate on the same box (patch
+    gzip sha256 verified identical local and box):
+    fmt clean, clippy `--all-targets -D warnings`
+    clean for gpui-app in both configurations and
+    for app, 664 gpui-app tests passed in both
+    configurations, 1677 app tests with 5 ignored,
+    275 core tests, 14 passkey tests, and the capture
+    wrote 112 PNG with `missing_tiles=0` on every
+    shot. Still UNVERIFIED: the live behaviours above
+    against a real account, and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the stops, actions and
+    settlements only.
