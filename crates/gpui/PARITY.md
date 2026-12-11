@@ -5278,3 +5278,36 @@ Main and staging are never touched. PR #624 stays draft.
   feature, 2 ignored doc tests), the 106-shot
   capture green with `missing_tiles=0` on every
   shot, box paused after.
+  The next re-critic pass found the list walk itself
+  still leaked behind overlays: its arrows, Home, End
+  and Page keys, Enter or Space opening or toggling a
+  row, the Menu key and Shift+F10 row menu, and Down
+  out of the search pill excluded only the attach menu
+  and gallery viewer, while the full overlay gate
+  covered just the header kebab and selection bar, and
+  the chat-list focus stop stands uncleared when an
+  overlay opens. The walk now answers under the same
+  gate as the controls, panel painted and no overlay
+  standing, through one shared seam. Escape also
+  released a standing chat selection before peeling
+  the bug center, account menu, camera, media picker,
+  attach menu or emoji panel over it, so the attach
+  menu's and gallery viewer's own Escape keys dropped
+  the picks and left the overlay standing; the
+  selection branch now sits below every overlay, the
+  gallery viewer peels even when it rode into Chats,
+  and a seam refuses the release while any of those
+  overlays stands. The fix gated once on its own lane
+  box (folk-upstash-rowmenu28fix, literate-racer-85512,
+  created for this lane, cloned at bfdd846, dev
+  packages including dbus and cmake installed, patch
+  gzip sha256 `1b9a1a10` verified identical local and
+  box, the gated shell.rs sha256 `161e8bb3` identical
+  local and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and without
+  `headless-shots`, 665 tests passed in both
+  configurations (663 at the lane head, the walk gate
+  and escape order seams 2 new; 1 ignored capture with
+  the feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every shot,
+  box paused after.

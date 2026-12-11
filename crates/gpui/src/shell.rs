@@ -15615,9 +15615,6 @@ impl Shell {
             self.picker_highlight = None;
         } else if self.menu.is_some() {
             self.close_menu();
-        } else if self.chat_selection.is_some() {
-            self.chat_selection = None;
-            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         } else if self.bug_open {
             self.bug_open = false;
             self.text_target = TextTarget::None;
@@ -15643,7 +15640,8 @@ impl Shell {
         } else if self.emoji_open {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
-        } else if self.destination == Destination::Surface(Surface::Media)
+        } else if (self.destination == Destination::Surface(Surface::Media)
+            || self.gallery_state.viewer.is_some())
             && self.gallery_escape(cx)
         {
             // Menu, viewer, then selection unwind inside
@@ -15654,6 +15652,26 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
+        } else if selection_escape_answers(
+            self.chat_selection.is_some(),
+            EscapeOverlay {
+                bug: self.bug_open,
+                account: self.account_open,
+                camera: self.camera_capture.is_some(),
+                media: self.media_overlay.is_some(),
+                attach: self.attach_state.open,
+                emoji: self.emoji_open || self.channels_emoji_open,
+                gallery_viewer: self.gallery_state.viewer.is_some(),
+            },
+        ) {
+            // The selection peels last: every overlay
+            // above answers Escape first, including the
+            // attach menu and gallery viewer, whose own
+            // Escape keys land here, so an overlay over
+            // a standing selection closes itself and
+            // leaves the picks standing.
+            self.chat_selection = None;
+            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         } else if self.text_target == TextTarget::ChatSearch {
             self.text_target = TextTarget::None;
             self.search_text.clear();
@@ -16103,8 +16121,7 @@ impl Shell {
             self.open_chat.is_some(),
         );
         if self.destination == Destination::Chats
-            && panel_painted
-            && !self.chat_list_overlay().blocks_controls()
+            && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && self.text_target == TextTarget::None
             && matches!(key, "enter" | "space")
             && !event.keystroke.modifiers.shift
@@ -16127,11 +16144,17 @@ impl Shell {
         // or toggles it, and the Menu key or Shift+F10
         // opens its row menu under the row, the egui doors.
         // Down from the search pill enters at the first row.
+        // The walk answers under the same gate as the
+        // header and selection-bar controls above: no
+        // overlay stands over the list and the panel
+        // itself paints, so a standing chat-list focus
+        // stop never walks, opens, toggles or menus a
+        // row behind a picker, menu or dialog, nor off
+        // the single-pane conversation page.
         let modifiers = event.keystroke.modifiers;
         let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if self.destination == Destination::Chats
-            && !self.attach_state.open
-            && self.gallery_state.viewer.is_none()
+            && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && ((bare
                 && self.focus_stop.as_deref() == Some("chat-list")
                 && self.text_target == TextTarget::None)
@@ -19806,10 +19829,13 @@ fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<
 }
 
 /// The overlays that can stand over the chat list
-/// while a header or selection-bar focus stop still
-/// stands behind them. Enter and Space belong to the
-/// overlay while any of them stands, the list walk's
-/// attach and gallery rule widened to every picker,
+/// while a header, selection-bar or chat-list focus
+/// stop still stands behind them. The list keys belong
+/// to the overlay while any of them stands: Enter and
+/// Space on the controls, and the walk's arrows, Home,
+/// End, Page, Enter, Space, Menu and Shift+F10 keys,
+/// plus Down out of the search pill, widened from the
+/// walk's old attach and gallery rule to every picker,
 /// menu and dialog the Chats destination can carry.
 /// The enumeration is the shell render's global
 /// overlay stack, one disposition each: status,
@@ -19846,9 +19872,9 @@ struct ChatListOverlay {
 }
 
 impl ChatListOverlay {
-    /// Whether any overlay stands, so the header kebab
-    /// and selection bar keep their hands off Enter
-    /// and Space until it closes.
+    /// Whether any overlay stands, so the header kebab,
+    /// the selection bar and the list walk keep their
+    /// hands off the keys until it closes.
     fn blocks_controls(self) -> bool {
         self.attach
             || self.gallery_viewer
@@ -19887,6 +19913,55 @@ fn chat_list_panel_painted(
 /// paints the back chevron instead of the kebab.
 fn chat_list_control_answers(action: ChatListAction, archived: bool) -> bool {
     action != ChatListAction::OpenMenu || !archived
+}
+
+/// Whether the chat list's keyboard doors answer at
+/// all: the panel itself paints and no overlay stands
+/// over it. One gate for the header kebab and
+/// selection bar and for the row walk, so the two
+/// never drift apart again.
+fn chat_list_keyboard_answers(panel_painted: bool, overlay: ChatListOverlay) -> bool {
+    panel_painted && !overlay.blocks_controls()
+}
+
+/// The overlays Escape peels before it may release a
+/// standing chat selection, the branches standing
+/// above the selection in `escape`. The deep layers
+/// peel above it too; they answer by destination, so
+/// the chain's order covers them and they need no
+/// field here. The gallery viewer stands here because
+/// it can ride into Chats over the selection, where
+/// its own Escape key must close it, not the picks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct EscapeOverlay {
+    bug: bool,
+    account: bool,
+    camera: bool,
+    media: bool,
+    attach: bool,
+    emoji: bool,
+    gallery_viewer: bool,
+}
+
+impl EscapeOverlay {
+    fn standing(self) -> bool {
+        self.bug
+            || self.account
+            || self.camera
+            || self.media
+            || self.attach
+            || self.emoji
+            || self.gallery_viewer
+    }
+}
+
+/// Whether Escape releases the chat selection: a
+/// selection stands and no overlay over it is still
+/// waiting to peel first, so the attach menu's and
+/// gallery viewer's own Escape keys close the overlay
+/// and leave the picks standing.
+fn selection_escape_answers(selection_standing: bool, overlay: EscapeOverlay) -> bool {
+    selection_standing && !overlay.standing()
 }
 
 /// Whether a standing row menu or label checklist names
@@ -21097,6 +21172,71 @@ mod tests {
         assert!(!chat_list_control_answers(ChatListAction::OpenMenu, true));
         assert!(chat_list_control_answers(ChatListAction::OpenMenu, false));
         assert!(chat_list_control_answers(ChatListAction::SelectionClose, true));
+    }
+
+    #[test]
+    fn chat_list_walk_stays_shut_behind_every_overlay() {
+        // Painted panel, no overlay: the walk answers
+        // its arrows, Home, End, Page, Enter, Space,
+        // Menu and Shift+F10 keys, and Down out of the
+        // search pill.
+        assert!(chat_list_keyboard_answers(true, ChatListOverlay::default()));
+        // Every overlay that shuts the header and
+        // selection-bar controls shuts the walk too,
+        // not just the attach menu and gallery viewer
+        // it used to name: a standing chat-list focus
+        // stop walks, opens, toggles and menus nothing
+        // behind a picker, menu or dialog.
+        for overlay in [
+            ChatListOverlay { attach: true, ..Default::default() },
+            ChatListOverlay { gallery_viewer: true, ..Default::default() },
+            ChatListOverlay { media_picker: true, ..Default::default() },
+            ChatListOverlay { camera: true, ..Default::default() },
+            ChatListOverlay { account_menu: true, ..Default::default() },
+            ChatListOverlay { bug_center: true, ..Default::default() },
+            ChatListOverlay { update_dialog: true, ..Default::default() },
+            ChatListOverlay { emoji_panel: true, ..Default::default() },
+            ChatListOverlay { active_call: true, ..Default::default() },
+            ChatListOverlay { status_overlay: true, ..Default::default() },
+            ChatListOverlay { about_dialog: true, ..Default::default() },
+            ChatListOverlay { channels_sheet: true, ..Default::default() },
+        ] {
+            assert!(!chat_list_keyboard_answers(true, overlay), "{overlay:?} must shut the walk");
+        }
+        // Off the painted panel the walk answers
+        // nothing either, overlay or not: the standing
+        // stop on the single-pane conversation page or
+        // behind a full-screen drawer is stale.
+        assert!(!chat_list_keyboard_answers(false, ChatListOverlay::default()));
+    }
+
+    #[test]
+    fn escape_peels_every_overlay_before_the_selection() {
+        // A standing selection with nothing over it:
+        // Escape releases the picks.
+        assert!(selection_escape_answers(true, EscapeOverlay::default()));
+        // Each overlay over the selection peels first,
+        // so Escape closes the overlay, the attach
+        // menu's and gallery viewer's own Escape keys
+        // included, and the picks stand until a later
+        // Escape with nothing over them.
+        for overlay in [
+            EscapeOverlay { bug: true, ..Default::default() },
+            EscapeOverlay { account: true, ..Default::default() },
+            EscapeOverlay { camera: true, ..Default::default() },
+            EscapeOverlay { media: true, ..Default::default() },
+            EscapeOverlay { attach: true, ..Default::default() },
+            EscapeOverlay { emoji: true, ..Default::default() },
+            EscapeOverlay { gallery_viewer: true, ..Default::default() },
+        ] {
+            assert!(
+                !selection_escape_answers(true, overlay),
+                "{overlay:?} must peel before the selection"
+            );
+        }
+        // No selection standing: nothing to release,
+        // overlay or not.
+        assert!(!selection_escape_answers(false, EscapeOverlay::default()));
     }
 
     #[test]
