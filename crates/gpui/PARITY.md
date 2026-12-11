@@ -7414,7 +7414,11 @@ report at `missing_tiles=0` in both. A fourth fix
   the chat-list back exit, chat still open,
   standing whatever destination the conversation
   opened over instead of replacing it with Chats
-  in the same press. The seam is locked by one
+  in the same press. That sentence covered the
+  landing only: the drilled, browsing and
+  settings branches ahead of it still answered
+  the unpainted panel, as the seventeenth round
+  below records and closes. The seam is locked by one
   headless shell test collecting 38 faces across
   the channels root Back beside a sheet over nine
   destinations and the conversation page, the
@@ -7441,5 +7445,70 @@ report at `missing_tiles=0` in both. A fourth fix
   pair; the stage-before-send preview screen
   itself (doc_preview) remains unported, so the
   tray entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A seventeenth fix round closed the round
+  fifteen critic's last gap, Escape from the
+  single-pane or portrait conversation page
+  answering the unpainted panel behind it when
+  that panel stood drilled, browsing or in the
+  settings family. Every Escape branch now
+  answers only beside the surface it paints on:
+  the deep layer's drilled pages, panel sheets
+  and confirmation, the settings editors and
+  Back, the business browse and drilled page,
+  the gallery, the chat selection and the chat
+  search field all require their painted panel,
+  while the painted conversation layers keep
+  peeling ahead of the page in their standing
+  order, the deferred stack (sheet, picker,
+  attach menu), the status overlay, the in-chat
+  search, the recording, the message edit, the
+  reply and the drawer, and the album caption
+  edit ends with the page peel itself, the album
+  standing with its chat. The press then peels
+  to the panel page through the chat-list back
+  exit, chat still open, the drilled, browsing
+  or settings page standing exactly as it stood
+  for the return, and the next press answers
+  that landed panel. The same branches answer
+  beside their painted panel in two-pane and on
+  the single-pane panel page, and the drilled
+  Back handler's dismiss half still answers
+  anywhere, so nothing is over-guarded. The
+  sixteenth round's settings-stands guard face
+  now locks the peel instead. The seam is locked
+  by one headless shell test collecting 41 faces
+  across the settings root, theme, about and
+  drilled pages, the settings body editors,
+  every drilled module page, the panel sheets
+  and confirmation, the business browse, the
+  status menu, the gallery viewer, the chat
+  selection and search field, the portrait page,
+  the painted layers peeling first, the album
+  caption, and the two-pane, panel-page and
+  drilled-Back guards, failing at `8cdbcf6` with 29 defect faces
+  false and the 12 painted-layer and panel
+  guards true, all passing with the fix. Gate once on
+  the lane box: fmt clean after the rustfmt
+  hunks were applied, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 819 with
+  `headless-shots` (818 before this round, 1
+  net new; 1 ignored capture); no paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.

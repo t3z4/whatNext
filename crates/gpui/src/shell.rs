@@ -19993,12 +19993,18 @@ impl Shell {
     /// Peel one layer inside the standing deep module:
     /// overlay, sheet, confirmation, drilled page, in that
     /// order, before Escape leaves the destination itself.
-    /// Closing the status viewer this way leaves
-    /// fullscreen with it. Returns whether a layer
+    /// Only the painted halves answer: the status overlay
+    /// and the in-chat search paint over the conversation
+    /// wherever they stand, while a drilled page, sheet or
+    /// confirmation answers only beside its painted panel,
+    /// so Escape from the single-pane conversation page
+    /// peels that page instead of stepping the unpainted
+    /// panel behind it. Closing the status viewer this way
+    /// leaves fullscreen with it. Returns whether a layer
     /// consumed it.
     fn escape_deep(&mut self, cx: &mut Context<Self>) -> bool {
         let peeled = if self.status_state.overlay_open()
-            || self.destination == Destination::Surface(Surface::Status)
+            || self.panel_is(Destination::Surface(Surface::Status))
         {
             let viewer_was_open = self.status_state.viewer.is_some();
             let peeled = self.status_state.escape();
@@ -20009,7 +20015,7 @@ impl Shell {
                 }
             }
             peeled
-        } else if self.destination == Destination::Surface(Surface::Channels) {
+        } else if self.panel_is(Destination::Surface(Surface::Channels)) {
             // The sheet itself peels in `escape`, over
             // any destination it rode to; only the
             // drilled page is left for the deep layer.
@@ -20018,7 +20024,7 @@ impl Shell {
             } else {
                 false
             }
-        } else if self.destination == Destination::Surface(Surface::Communities) {
+        } else if self.panel_is(Destination::Surface(Surface::Communities)) {
             if self.communities_state.sheet != communities::Sheet::None {
                 self.communities_state.apply(CommunitiesAction::CloseSheet)
             } else if self.communities_state.page != communities::Page::Overview {
@@ -20026,7 +20032,7 @@ impl Shell {
             } else {
                 false
             }
-        } else if self.destination == Destination::Surface(Surface::Calls) {
+        } else if self.panel_is(Destination::Surface(Surface::Calls)) {
             if self.calls_state.sheet != calls::Sheet::None {
                 self.calls_state.apply(CallsAction::CloseSheet)
             } else if self.calls_state.page.parent().is_some() {
@@ -20034,23 +20040,21 @@ impl Shell {
             } else {
                 false
             }
-        } else if self.destination == Destination::NewChat {
+        } else if self.panel_is(Destination::NewChat) {
             let strings = new_chat::Strings::for_locale(self.locale);
             if self.new_chat_state.apply(&NewChatAction::Back, &strings) {
                 true
-            } else if self.panel_is(Destination::NewChat) {
+            } else {
                 self.go(Destination::Chats, cx);
                 return true;
-            } else {
-                false
             }
         } else if self.search_state.confirm.is_some()
-            && self.destination == Destination::Surface(Surface::Search)
+            && self.panel_is(Destination::Surface(Surface::Search))
         {
             self.search_state.apply(&SearchAction::CancelConfirm)
-        } else if self.search_state.in_chat.open {
+        } else if self.search_state.in_chat.open && self.conversation_painted() {
             self.search_state.apply(&SearchAction::CloseInChatSearch)
-        } else if self.destination == Destination::Surface(Surface::Search)
+        } else if self.panel_is(Destination::Surface(Surface::Search))
             && self.search_state.page.parent().is_some()
         {
             self.search_state.apply(&SearchAction::Back)
@@ -20192,13 +20196,21 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(editor) = self.gradient_editor.take() {
+        // The body branches below answer only beside
+        // the surface they paint on, the deep layer's
+        // rule one level up: a settings editor, gallery,
+        // selection or panel field behind the
+        // single-pane conversation page stands for the
+        // return while the press peels the painted
+        // conversation layers and then the page itself.
+        if self.settings_painted() && self.gradient_editor.is_some() {
+            let editor = self.gradient_editor.take().expect("checked standing");
             self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
             cx.notify();
-        } else if self.profile_editor.editing.is_some() {
+        } else if self.settings_painted() && self.profile_editor.editing.is_some() {
             // The inline editor is a body layer: a save
             // in flight holds the press here too,
             // instead of dropping it to the branches
@@ -20225,10 +20237,7 @@ impl Shell {
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
             return;
-        } else if (self.destination == Destination::Surface(Surface::Media)
-            || self.gallery_state.viewer.is_some())
-            && self.gallery_escape(cx)
-        {
+        } else if self.gallery_painted() && self.gallery_escape(cx) {
             // Menu, viewer, then selection unwind inside
             // the gallery before the destination itself.
             // A viewer that just closed drops its player
@@ -20237,7 +20246,8 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
-        } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
+        } else if self.panel_is(Destination::Chats)
+            && selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
         {
             // The selection peels last: every overlay
             // above answers Escape first, including the
@@ -20251,28 +20261,30 @@ impl Shell {
             // behind it.
             self.chat_selection = None;
             self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
-        } else if self.text_target == TextTarget::ChatSearch {
+        } else if self.panel_is(Destination::Chats) && self.text_target == TextTarget::ChatSearch {
             self.text_target = TextTarget::None;
             self.search_text.clear();
             self.search_query.clear();
             self.view.clear_search();
             self.prune_selection();
-        } else if self.recording.is_some() {
+        } else if self.conversation_painted() && self.recording.is_some() {
             // Escape cancels a live recording before it
             // can close the chat over a hot microphone,
             // the egui layer order.
             self.cancel_recording(cx);
             return;
-        } else if self.editing.is_some() {
+        } else if self.conversation_painted() && self.editing.is_some() {
             self.cancel_edit(cx);
             return;
-        } else if self.open_chat.is_some_and(|chat_id| self.reply_targets.contains_key(&chat_id)) {
+        } else if self.conversation_painted()
+            && self.open_chat.is_some_and(|chat_id| self.reply_targets.contains_key(&chat_id))
+        {
             self.cancel_reply(cx);
             return;
-        } else if self.platform.drawer_open {
+        } else if self.drawer_painted() {
             self.platform.drawer_open = false;
             self.release_unpainted_standing_state();
-        } else if self.destination == Destination::Business
+        } else if self.panel_is(Destination::Business)
             && self.business_browse_chat.is_some()
             && matches!(
                 self.business_state.page,
@@ -20281,11 +20293,13 @@ impl Shell {
         {
             self.close_business_browse(cx);
             return;
-        } else if self.destination == Destination::Business
+        } else if self.panel_is(Destination::Business)
             && self.business_state.page.parent().is_some()
         {
             self.business_state.apply(BusinessAction::Back);
-        } else if let Some(action) = settings_escape_action(self.destination) {
+        } else if let Some(action) =
+            settings_escape_action(self.destination).filter(|_| self.settings_painted())
+        {
             // Escape walks exactly the header Back path:
             // the standing field edit ends, landing back
             // on the root refocuses its search field, a
@@ -30175,8 +30189,8 @@ mod tests {
             faces.push(("close gallery sheet over status", shell.destination == status));
             // Escape guards: the landing answers beside
             // the painted panel, the conversation page
-            // peels over Chats, the settings sibling
-            // stands, and a standing sheet peels first.
+            // peels over Chats and over the settings
+            // root, and a standing sheet peels first.
             reset(shell, Destination::Surface(Surface::Search));
             shell.platform.mode = LayoutMode::SinglePane;
             shell.mobile_page = MobilePage::Panel;
@@ -30203,9 +30217,10 @@ mod tests {
             shell.mobile_page = MobilePage::Conversation;
             shell.escape(cx);
             faces.push((
-                "escape conversation page over settings stands",
+                "escape conversation page over settings peels",
                 shell.destination == Destination::Surface(Surface::Settings)
-                    && shell.mobile_page == MobilePage::Conversation,
+                    && shell.mobile_page == MobilePage::Panel
+                    && shell.open_chat == Some(chat),
             ));
             reset(shell, channels);
             shell.platform.mode = LayoutMode::SinglePane;
@@ -30221,6 +30236,453 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "sheet and conversation page do not carry root navigation: {faces:?}"
+            );
+        });
+    }
+
+    /// Escape from the single-pane or portrait
+    /// conversation page peels the painted page
+    /// before it answers the panel behind it: a
+    /// drilled, browsing or settings-family panel
+    /// stands exactly as it stood for the return,
+    /// and the painted conversation layers (sheet,
+    /// picker, attach menu, status overlay, in-chat
+    /// search, recording, edit, reply, drawer) still
+    /// peel ahead of the page. The same branches
+    /// answer beside their painted panel in two-pane
+    /// and on the single-pane panel page, so nothing
+    /// is over-guarded.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn escape_peels_the_conversation_page_before_the_unpainted_panel() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let message = shell
+                .model()
+                .messages_for(chat)
+                .first()
+                .map(|message| message.id)
+                .expect("the demo chat has a message");
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::SinglePane;
+                shell.mobile_page = MobilePage::Conversation;
+                shell.platform.drawer_open = false;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.text_target = TextTarget::None;
+                shell.media_focused = None;
+                shell.chat_selection = None;
+                shell.search_text.clear();
+                shell.search_query.clear();
+                shell.gallery_state.clear_selection();
+                shell.gallery_state.menu_for = None;
+                shell.gallery_state.close_viewer();
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.confirm = None;
+                shell.search_state.in_chat.close();
+                shell.status_state.viewer = None;
+                shell.status_state.composer = None;
+                shell.status_state.picker = None;
+                shell.status_state.delete_confirm = None;
+                shell.status_state.create_menu_open = false;
+                shell.status_state.kebab_open = false;
+                shell.status_state.context_author = None;
+                shell.business_state.page = business::BusinessPage::Tools;
+                shell.business_browse_chat = None;
+                shell.channels_state.page = channels::ChannelsPage::Followed;
+                shell.channels_state.sheet = channels::Sheet::None;
+                shell.communities_state.page = communities::Page::Overview;
+                shell.communities_state.sheet = communities::Sheet::None;
+                shell.calls_state.page = calls::CallsPage::List;
+                shell.calls_state.sheet = calls::Sheet::None;
+                shell.new_chat_state.page = new_chat::NewChatPage::Picker;
+                shell.new_chat_state.confirm = None;
+                shell.settings_state.page = SettingsPage::Root;
+                shell.gradient_editor = None;
+                shell.profile_editor.editing = None;
+                shell.reply_targets.clear();
+                shell.recording = None;
+                shell.editing = None;
+                shell.staged.clear();
+                shell.staged_chat = None;
+                shell.return_destination = None;
+                shell.gate = None;
+                shell.close_menu();
+            };
+            let peeled = |shell: &Shell, destination: Destination| {
+                shell.destination == destination
+                    && shell.mobile_page == MobilePage::Panel
+                    && shell.open_chat == Some(chat)
+            };
+            let chats = Destination::Chats;
+            let settings = Destination::Surface(Surface::Settings);
+            // Settings family root and door pages peel
+            // instead of swallowing the press, and a
+            // drilled settings page stands drilled.
+            for (name, destination) in [
+                ("escape conversation over settings root peels", settings),
+                ("escape conversation over theme peels", Destination::Surface(Surface::Theme)),
+                ("escape conversation over about peels", Destination::Surface(Surface::About)),
+            ] {
+                reset(shell, destination);
+                shell.escape(cx);
+                faces.push((name, peeled(shell, destination)));
+            }
+            reset(shell, settings);
+            shell.settings_state.page = SettingsPage::Account;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled settings peels",
+                peeled(shell, settings) && shell.settings_state.page == SettingsPage::Account,
+            ));
+            // The second press answers the panel the
+            // first press landed on.
+            reset(shell, settings);
+            shell.escape(cx);
+            shell.escape(cx);
+            faces.push((
+                "second escape answers the landed settings panel",
+                shell.destination == chats && shell.open_chat == Some(chat),
+            ));
+            // Settings body editors stand for the return.
+            reset(shell, settings);
+            shell.gradient_editor = Some(settings_deep::GradientEditorState {
+                from: true,
+                draft: "#112233".to_owned(),
+                error: None,
+            });
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over gradient editor peels",
+                peeled(shell, settings) && shell.gradient_editor.is_some(),
+            ));
+            reset(shell, settings);
+            shell.profile_editor.editing = Some(settings_deep::ProfileField::Name);
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over profile editor peels",
+                peeled(shell, settings) && shell.profile_editor.editing.is_some(),
+            ));
+            // Drilled module pages stand drilled.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled channels peels",
+                peeled(shell, Destination::Surface(Surface::Channels))
+                    && shell.channels_state.page == channels::ChannelsPage::Directory,
+            ));
+            reset(shell, Destination::Surface(Surface::Communities));
+            shell.communities_state.page = communities::Page::Create;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled communities peels",
+                peeled(shell, Destination::Surface(Surface::Communities))
+                    && shell.communities_state.page == communities::Page::Create,
+            ));
+            reset(shell, Destination::Surface(Surface::Communities));
+            shell.communities_state.sheet = communities::Sheet::JoinLink;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over communities sheet peels",
+                peeled(shell, Destination::Surface(Surface::Communities))
+                    && shell.communities_state.sheet == communities::Sheet::JoinLink,
+            ));
+            reset(shell, Destination::Surface(Surface::Calls));
+            shell.calls_state.page = calls::CallsPage::FavoritesAll;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled calls peels",
+                peeled(shell, Destination::Surface(Surface::Calls))
+                    && shell.calls_state.page == calls::CallsPage::FavoritesAll,
+            ));
+            reset(shell, Destination::Surface(Surface::Calls));
+            shell.calls_state.sheet = calls::Sheet::Kebab;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over calls sheet peels",
+                peeled(shell, Destination::Surface(Surface::Calls))
+                    && shell.calls_state.sheet == calls::Sheet::Kebab,
+            ));
+            reset(shell, Destination::NewChat);
+            shell.new_chat_state.page = new_chat::NewChatPage::ContactForm;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled new chat peels",
+                peeled(shell, Destination::NewChat)
+                    && shell.new_chat_state.page == new_chat::NewChatPage::ContactForm,
+            ));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.search_state.page = search::SearchPage::LabelChats("1".to_owned());
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled search peels",
+                peeled(shell, Destination::Surface(Surface::Search))
+                    && shell.search_state.page == search::SearchPage::LabelChats("1".to_owned()),
+            ));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.search_state.confirm = Some(search::Confirm::ClearRecent);
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over search confirm peels",
+                peeled(shell, Destination::Surface(Surface::Search))
+                    && shell.search_state.confirm.is_some(),
+            ));
+            reset(shell, Destination::Business);
+            shell.business_state.page = business::BusinessPage::Catalog;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over drilled business peels",
+                peeled(shell, Destination::Business)
+                    && shell.business_state.page == business::BusinessPage::Catalog,
+            ));
+            reset(shell, Destination::Business);
+            shell.business_state.page = business::BusinessPage::Catalog;
+            shell.business_browse_chat = Some(other);
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over business browse peels",
+                peeled(shell, Destination::Business)
+                    && shell.business_state.page == business::BusinessPage::Catalog
+                    && shell.business_browse_chat == Some(other),
+            ));
+            // Panel state on the chats and media panels
+            // stands the same way.
+            reset(shell, Destination::Surface(Surface::Status));
+            shell.status_state.create_menu_open = true;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over status menu peels",
+                peeled(shell, Destination::Surface(Surface::Status))
+                    && shell.status_state.create_menu_open,
+            ));
+            reset(shell, Destination::Surface(Surface::Media));
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over gallery viewer peels",
+                peeled(shell, Destination::Surface(Surface::Media))
+                    && shell.gallery_state.viewer.is_some(),
+            ));
+            reset(shell, chats);
+            shell.chat_selection = Some(ChatSelection::new());
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over chat selection peels",
+                peeled(shell, chats) && shell.chat_selection.is_some(),
+            ));
+            reset(shell, chats);
+            shell.text_target = TextTarget::ChatSearch;
+            shell.search_text = "query".to_owned();
+            shell.escape(cx);
+            faces.push((
+                "escape conversation over chat search peels",
+                peeled(shell, chats) && shell.search_text == "query",
+            ));
+            // Portrait peels the same page.
+            reset(shell, settings);
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.escape(cx);
+            faces.push(("escape portrait over settings root peels", peeled(shell, settings)));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.escape(cx);
+            faces.push((
+                "escape portrait over drilled channels peels",
+                peeled(shell, Destination::Surface(Surface::Channels))
+                    && shell.channels_state.page == channels::ChannelsPage::Directory,
+            ));
+            reset(shell, Destination::Business);
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.business_state.page = business::BusinessPage::Catalog;
+            shell.business_browse_chat = Some(other);
+            shell.escape(cx);
+            faces.push((
+                "escape portrait over business browse peels",
+                peeled(shell, Destination::Business) && shell.business_browse_chat == Some(other),
+            ));
+            // Painted conversation layers peel ahead of
+            // the page and the drilled panel behind it.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.channels_state.sheet = channels::Sheet::RowMenu("1".to_owned());
+            shell.escape(cx);
+            faces.push((
+                "escape sheet peels before the conversation page",
+                shell.channels_state.sheet == channels::Sheet::None
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.emoji_open = true;
+            shell.escape(cx);
+            faces.push((
+                "escape picker peels before the conversation page",
+                !shell.emoji_open
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.attach_state.open_first(&[]);
+            shell.escape(cx);
+            faces.push((
+                "escape attach menu peels before the conversation page",
+                !shell.attach_state.open
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.status_state.viewer = Some(status::ViewerState::default());
+            shell.escape(cx);
+            faces.push((
+                "escape status overlay peels before the conversation page",
+                shell.status_state.viewer.is_none()
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.search_state.page = search::SearchPage::LabelChats("1".to_owned());
+            shell.search_state.in_chat.open(chat);
+            shell.escape(cx);
+            faces.push((
+                "escape in-chat search peels before the conversation page",
+                !shell.search_state.in_chat.open
+                    && shell.search_state.page == search::SearchPage::LabelChats("1".to_owned())
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.escape(cx);
+            faces.push((
+                "escape recording peels before the conversation page",
+                shell.recording.is_none()
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.editing = Some(message);
+            shell.escape(cx);
+            faces.push((
+                "escape edit peels before the conversation page",
+                shell.editing.is_none()
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.reply_targets.insert(chat, message);
+            shell.escape(cx);
+            faces.push((
+                "escape reply peels before the conversation page",
+                !shell.reply_targets.contains_key(&chat)
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.platform.drawer_open = true;
+            shell.escape(cx);
+            faces.push((
+                "escape drawer peels before the conversation page",
+                !shell.platform.drawer_open
+                    && shell.channels_state.page == channels::ChannelsPage::Directory
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            // The album caption edit ends with the page
+            // peel and the album stands with its chat.
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.search_state.page = search::SearchPage::LabelChats("1".to_owned());
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            shell.text_target = TextTarget::Media(media::FieldId::Caption);
+            shell.media_focused = Some(media::FieldId::Caption);
+            shell.escape(cx);
+            faces.push((
+                "escape album caption peels with the conversation page",
+                peeled(shell, Destination::Surface(Surface::Search))
+                    && shell.staged.len() == 1
+                    && shell.text_target != TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused != Some(media::FieldId::Caption),
+            ));
+            // Painted guards: the same branches answer
+            // beside their panel in two-pane and on the
+            // single-pane panel page.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.escape(cx);
+            faces.push((
+                "escape two-pane drilled channels steps",
+                shell.channels_state.page == channels::ChannelsPage::Followed,
+            ));
+            reset(shell, settings);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.settings_state.page = SettingsPage::Account;
+            shell.escape(cx);
+            faces.push((
+                "escape two-pane drilled settings steps",
+                shell.settings_state.page == SettingsPage::Root,
+            ));
+            reset(shell, Destination::Business);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.business_state.page = business::BusinessPage::Catalog;
+            shell.business_browse_chat = Some(other);
+            shell.escape(cx);
+            faces.push((
+                "escape two-pane business browse closes",
+                shell.business_browse_chat.is_none()
+                    && shell.business_state.page == business::BusinessPage::Tools,
+            ));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.mobile_page = MobilePage::Panel;
+            shell.search_state.page = search::SearchPage::LabelChats("1".to_owned());
+            shell.escape(cx);
+            faces.push((
+                "escape panel page drilled search steps",
+                shell.search_state.page == search::SearchPage::Labels,
+            ));
+            reset(shell, settings);
+            shell.mobile_page = MobilePage::Panel;
+            shell.escape(cx);
+            faces.push(("escape panel page settings root lands", shell.destination == chats));
+            reset(shell, chats);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.chat_selection = Some(ChatSelection::new());
+            shell.escape(cx);
+            faces.push((
+                "escape two-pane chat selection peels",
+                shell.chat_selection.is_none() && shell.open_chat == Some(chat),
+            ));
+            // The drilled Back handler dismiss half
+            // still answers anywhere, the established
+            // rule the Escape order does not change.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "drilled channels back still steps beside the conversation page",
+                shell.channels_state.page == channels::ChannelsPage::Followed
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "escape peels the conversation page before the unpainted panel: {faces:?}"
             );
         });
     }
