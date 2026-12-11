@@ -420,6 +420,16 @@ fn is_tray_stop(stop: &str) -> bool {
     stop.starts_with("staged-") || stop.starts_with("media-staged-")
 }
 
+/// Whether a focus stop unpaints with the conversation:
+/// the tray controls and the conversation and composer
+/// stops themselves, registered only while the
+/// conversation paints. An exit that unpaints the
+/// conversation strands a ring on any of them alike,
+/// not only on a tray stop.
+fn is_conversation_stop(stop: &str) -> bool {
+    is_tray_stop(stop) || stop == "composer" || stop == "conversation"
+}
+
 /// The caption edit after Tab lands on `landing`: only
 /// landing on the caption stop itself keeps the edit.
 /// Every other landing ends it, a tray stop and the
@@ -4060,8 +4070,8 @@ impl Shell {
                         // included) park on the rail instead
                         // of naming a dead stop over the
                         // connect screen until the respawn.
-                        self.leave_caption_edit("nav-chats");
-                        self.repark_tray_focus_return("nav-chats");
+                        self.leave_conversation_stops("nav-chats");
+                        self.repark_conversation_focus_return("nav-chats");
                         self.text_target = TextTarget::None;
                         let strings = self.connect_strings();
                         self.pending_notices.push(strings.status_logged_out.to_owned());
@@ -4385,8 +4395,8 @@ impl Shell {
                         // for the next chat to send or
                         // leaving the ring on a dead tray
                         // stop whose Tab jumps to the rail.
-                        self.leave_caption_edit(chat_list::FOCUS_LIST);
-                        self.repark_tray_focus_return(chat_list::FOCUS_LIST);
+                        self.leave_conversation_stops(chat_list::FOCUS_LIST);
+                        self.repark_conversation_focus_return(chat_list::FOCUS_LIST);
                         for entry in self.staged.drain(..) {
                             photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
                         }
@@ -5776,7 +5786,7 @@ impl Shell {
     /// page, the desktop close's rule one pane over.
     /// The album stands with its chat for the return.
     fn back_to_chat_list(&mut self) {
-        self.leave_caption_edit(chat_list::FOCUS_LIST);
+        self.leave_conversation_stops(chat_list::FOCUS_LIST);
         self.mobile_page = MobilePage::Panel;
         self.pending_focus = PendingFocus::Shell;
     }
@@ -6302,7 +6312,7 @@ impl Shell {
                 // ring lands on the rail, the rail
                 // navigation rule this direct door
                 // bypasses.
-                self.leave_caption_edit("nav-communities");
+                self.leave_conversation_stops("nav-communities");
                 self.destination = Destination::Surface(Surface::Communities);
                 self.mobile_page = MobilePage::Panel;
                 self.communities_state.join_link = format!("https://chat.whatsapp.com/{code}");
@@ -7772,8 +7782,8 @@ impl Shell {
                     // tray: its ring parks on the rail
                     // instead of restoring from the
                     // confirm dialog onto a dead stop.
-                    self.leave_caption_edit("nav-chats");
-                    self.repark_tray_focus_return("nav-chats");
+                    self.leave_conversation_stops("nav-chats");
+                    self.repark_conversation_focus_return("nav-chats");
                     self.destination = Destination::Connect;
                     cx.notify();
                 }
@@ -15485,6 +15495,21 @@ impl Shell {
         }
     }
 
+    /// Leave for a surface that unpaints the whole
+    /// conversation (the narrow panel page, the
+    /// communities surface, the connect screen, a
+    /// deleted open chat): the edit ends and a ring
+    /// naming any conversation stop, the composer
+    /// and conversation included, lands on the
+    /// landing surface's stop instead of naming a
+    /// stop the frame no longer registers.
+    fn leave_conversation_stops(&mut self, ring_home: &str) {
+        self.end_caption_edit();
+        if self.focus_stop.as_deref().is_some_and(is_conversation_stop) {
+            self.focus_stop = Some(ring_home.to_owned());
+        }
+    }
+
     /// The tray itself is leaving (its chat deleted,
     /// the account ended): a focus return captured by
     /// a layer standing over the tray must not restore
@@ -15492,6 +15517,17 @@ impl Shell {
     /// layer closes, the dead-ring jump one layer up.
     fn repark_tray_focus_return(&mut self, ring_home: &str) {
         if self.focus_return.as_deref().is_some_and(is_tray_stop) {
+            self.focus_return = Some(ring_home.to_owned());
+        }
+    }
+
+    /// The conversation itself is leaving: a focus
+    /// return captured over it must not restore the
+    /// composer, conversation or a tray stop once
+    /// none of them paints, the ring's rule one
+    /// layer up.
+    fn repark_conversation_focus_return(&mut self, ring_home: &str) {
+        if self.focus_return.as_deref().is_some_and(is_conversation_stop) {
             self.focus_return = Some(ring_home.to_owned());
         }
     }
@@ -15561,17 +15597,21 @@ impl Shell {
         if let Some(chat_id) = next {
             self.restore_staged(chat_id);
         }
-        // A close parks a composer ring too: no
-        // composer paints on the panel page, so the
-        // ring would name a dead stop there (a
-        // recording cancel on the way out lands it
-        // on the composer first).
-        if self
-            .focus_stop
-            .as_deref()
-            .is_some_and(|stop| is_tray_stop(stop) || (next.is_none() && stop == "composer"))
-        {
+        // A close parks a composer or conversation
+        // ring too: neither paints once no chat
+        // stands open, so the ring would name a dead
+        // stop there (a recording cancel on the way
+        // out lands it on the composer first), and a
+        // focus return captured over the conversation
+        // parks with it instead of restoring either
+        // stop when its layer closes.
+        if self.focus_stop.as_deref().is_some_and(|stop| {
+            is_tray_stop(stop) || (next.is_none() && (stop == "composer" || stop == "conversation"))
+        }) {
             self.focus_stop = Some(ring_home.to_owned());
+        }
+        if next.is_none() {
+            self.repark_conversation_focus_return(ring_home);
         }
     }
 
@@ -17580,8 +17620,8 @@ impl Shell {
                 // The connect screen unpaints the demo
                 // tray: its edit and ring park on the
                 // rail instead of standing behind it.
-                self.leave_caption_edit("nav-chats");
-                self.repark_tray_focus_return("nav-chats");
+                self.leave_conversation_stops("nav-chats");
+                self.repark_conversation_focus_return("nav-chats");
                 self.destination = Destination::Connect;
                 self.platform.connect = platform::ConnectState::default();
             }
@@ -23691,8 +23731,50 @@ impl Shell {
                 let _ = registry.register(stop.entry);
             }
         }
+        // The dead-ring invariant, against the whole
+        // registry this frame built (tray, connect,
+        // account and crash stops included, so a ring
+        // on any of them is live, not stranded): with
+        // no deferred layer, gate or setup prompt
+        // standing, a ring or captured focus return
+        // naming a stop the frame does not register
+        // re-parks on the active surface's live home
+        // instead of resolving Tab to the registry
+        // head. While a layer stands the ring may
+        // legitimately rest under it (an editor stop
+        // under a call, the bug center's own stop,
+        // a return captured for the close), and the
+        // gate and setup prompt own their stops
+        // outside this registry, so none of them
+        // re-parks here; the traps above already
+        // resolve their own stranded rings.
+        let mut invariant_moved = false;
+        if top_layer.is_none() && self.gate.is_none() && !setup_active {
+            if let Some(home) =
+                dead_ring_home(self.focus_stop.as_deref(), &registry, self.destination)
+            {
+                // The real focus follows the ring when
+                // it leaves the conversation family (the
+                // composer entity must not keep typing
+                // for a conversation that unpainted)
+                // and when it lands on the composer.
+                let dead = self.focus_stop.as_deref().unwrap_or_default();
+                if home.as_deref() == Some("composer") {
+                    self.pending_focus = PendingFocus::Composer;
+                } else if is_conversation_stop(dead) {
+                    self.pending_focus = PendingFocus::Shell;
+                }
+                self.focus_stop = home;
+                invariant_moved = true;
+            }
+            if let Some(home) =
+                dead_ring_home(self.focus_return.as_deref(), &registry, self.destination)
+            {
+                self.focus_return = home;
+            }
+        }
         self.focus_registry = registry;
-        ring_moved || caption_paint_cleared
+        ring_moved || caption_paint_cleared || invariant_moved
     }
 
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -25214,6 +25296,87 @@ fn resolve_focus_stop(
     None
 }
 
+/// The panel stop one destination registers while its
+/// panel paints: the chat list, a surface panel, the
+/// settings panel its rows replace, the connect screen
+/// its painted controls replace. The registry and the
+/// dead-ring home read the one table.
+fn panel_focus_stop(destination: Destination) -> &'static str {
+    match destination {
+        Destination::Chats => "chat-list",
+        Destination::Business => "business-panel",
+        Destination::Surface(Surface::Settings | Surface::Theme | Surface::About) => {
+            "settings-panel"
+        }
+        Destination::Surface(Surface::Media) => "media-gallery",
+        Destination::Surface(Surface::Status) => "status-panel",
+        Destination::Surface(Surface::Channels) => "channels-panel",
+        Destination::Surface(Surface::Communities) => "communities-panel",
+        Destination::Surface(Surface::Calls) => "calls-panel",
+        Destination::Surface(Surface::Search) => "search-panel",
+        Destination::NewChat => "new-chat-panel",
+        Destination::Connect => "connect-screen",
+        Destination::Surface(_) => "surface-panel",
+    }
+}
+
+/// The live home a ring naming a stop this frame does
+/// not register re-parks on, or `None` while the ring
+/// stands on a registered stop (or no ring stands).
+/// Every conditionally registered stop is covered by
+/// the one rule, not by a door list: the conversation
+/// and composer, the tray, the drawer, the selection
+/// bar and header kebab, the panel of a surface left
+/// behind, the rail on the connect screen, a closed
+/// overlay's stop, a settings or connect row of a
+/// page that no longer paints. The home is the active
+/// surface's own: a stop that unpainted beside a
+/// standing conversation returns to it (the drawer
+/// to the conversation, the tray, attach menu and
+/// editor stage to the composer), then the standing
+/// panel, the first settings row, the conversation,
+/// the composer, the destination's rail stop, and
+/// last the frame's first stop, which is the connect
+/// screen's first painted control once its panel
+/// stop leaves. A frame registering nothing clears
+/// the ring instead of naming a dead stop.
+fn dead_ring_home(
+    ring: Option<&str>,
+    registry: &FocusRegistry,
+    destination: Destination,
+) -> Option<Option<String>> {
+    let dead = ring?;
+    let ordered = registry.ordered();
+    if ordered.iter().any(|entry| entry.id == dead) {
+        return None;
+    }
+    let live = |id: &str| ordered.iter().any(|entry| entry.id == id);
+    let beside = match dead {
+        "info-drawer" => Some("conversation"),
+        "media-attach" => Some("composer"),
+        _ if is_tray_stop(dead) || dead.starts_with("photo-editor-") => Some("composer"),
+        _ => None,
+    };
+    let home = beside
+        .filter(|id| live(id))
+        .map(str::to_owned)
+        .or_else(|| {
+            let panel = panel_focus_stop(destination);
+            live(panel).then(|| panel.to_owned())
+        })
+        .or_else(|| {
+            ordered
+                .iter()
+                .find(|entry| entry.group == FocusGroup::Settings)
+                .map(|entry| entry.id.clone())
+        })
+        .or_else(|| live("conversation").then(|| "conversation".to_owned()))
+        .or_else(|| live("composer").then(|| "composer".to_owned()))
+        .or_else(|| nav_id(destination).filter(|id| live(id)).map(str::to_owned))
+        .or_else(|| ordered.first().map(|entry| entry.id.clone()));
+    Some(home)
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -25272,30 +25435,23 @@ fn focus_entries(
             (NAV_ITEMS.len() + RAIL_LOWER.len()) as i32,
         ));
     }
-    let (panel_id, panel_label, panel_group) = match destination {
-        Destination::Chats => ("chat-list", "Chats", FocusGroup::ChatList),
-        Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
-        Destination::Surface(Surface::Settings) => {
-            ("settings-panel", "Settings", FocusGroup::Settings)
-        }
-        Destination::Surface(Surface::Theme) => ("settings-panel", "Theme", FocusGroup::Settings),
-        Destination::Surface(Surface::About) => ("settings-panel", "About", FocusGroup::Settings),
-        Destination::Surface(Surface::Location) => {
-            ("surface-panel", "Location", FocusGroup::ChatList)
-        }
-        Destination::Surface(Surface::Media) => ("media-gallery", "Media", FocusGroup::ChatList),
-        Destination::Surface(Surface::Status) => ("status-panel", "Status", FocusGroup::ChatList),
-        Destination::Surface(Surface::Channels) => {
-            ("channels-panel", "Channels", FocusGroup::ChatList)
-        }
-        Destination::Surface(Surface::Communities) => {
-            ("communities-panel", "Communities", FocusGroup::ChatList)
-        }
-        Destination::Surface(Surface::Calls) => ("calls-panel", "Calls", FocusGroup::ChatList),
-        Destination::Surface(Surface::Search) => ("search-panel", "Search", FocusGroup::ChatList),
-        Destination::NewChat => ("new-chat-panel", "New chat", FocusGroup::ChatList),
-        Destination::Surface(_) => ("surface-panel", "Panel", FocusGroup::ChatList),
-        Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
+    let panel_id = panel_focus_stop(destination);
+    let (panel_label, panel_group) = match destination {
+        Destination::Chats => ("Chats", FocusGroup::ChatList),
+        Destination::Business => ("Business tools", FocusGroup::Settings),
+        Destination::Surface(Surface::Settings) => ("Settings", FocusGroup::Settings),
+        Destination::Surface(Surface::Theme) => ("Theme", FocusGroup::Settings),
+        Destination::Surface(Surface::About) => ("About", FocusGroup::Settings),
+        Destination::Surface(Surface::Location) => ("Location", FocusGroup::ChatList),
+        Destination::Surface(Surface::Media) => ("Media", FocusGroup::ChatList),
+        Destination::Surface(Surface::Status) => ("Status", FocusGroup::ChatList),
+        Destination::Surface(Surface::Channels) => ("Channels", FocusGroup::ChatList),
+        Destination::Surface(Surface::Communities) => ("Communities", FocusGroup::ChatList),
+        Destination::Surface(Surface::Calls) => ("Calls", FocusGroup::ChatList),
+        Destination::Surface(Surface::Search) => ("Search", FocusGroup::ChatList),
+        Destination::NewChat => ("New chat", FocusGroup::ChatList),
+        Destination::Surface(_) => ("Panel", FocusGroup::ChatList),
+        Destination::Connect => ("Connect", FocusGroup::ChatList),
     };
     // Single-pane pages take turns: the panel stop stands only
     // on the panel page, and a full-screen drawer replaces
@@ -26726,6 +26882,250 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "every direct click ends the edit: {faces:?}"
+            );
+        });
+    }
+
+    /// The ring standing on the composer or
+    /// conversation stop parks on the same exits
+    /// that park a tray ring: the narrow back, a
+    /// join deep link, a backend chat deletion
+    /// (ring and captured focus return), the
+    /// desktop and archive closes through
+    /// `switch_staged_chat`, and the demo exit to
+    /// the connect screen. Neither stop registers
+    /// once the conversation unpaints, so standing
+    /// on either is the dead-ring jump.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn conversation_ring_parks_on_the_unpaint_exits() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            shell.platform.mode = LayoutMode::SinglePane;
+            let mut faces = Vec::new();
+            for stop in ["composer", "conversation"] {
+                shell.mobile_page = MobilePage::Conversation;
+                shell.focus_stop = Some(stop.to_owned());
+                shell.escape(cx);
+                faces.push((
+                    if stop == "composer" { "escape composer" } else { "escape conversation" },
+                    shell.mobile_page == MobilePage::Panel
+                        && shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
+                ));
+            }
+            shell.mobile_page = MobilePage::Conversation;
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.back_to_chat_list();
+            faces.push((
+                "back rail conversation",
+                shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            for stop in ["composer", "conversation"] {
+                shell.destination = Destination::Chats;
+                shell.mobile_page = MobilePage::Conversation;
+                shell.focus_stop = Some(stop.to_owned());
+                shell.apply_link_action(
+                    platform::LinkAction::JoinGroup { code: "invite".to_owned() },
+                    cx,
+                );
+                faces.push((
+                    if stop == "composer" { "join composer" } else { "join conversation" },
+                    shell.focus_stop.as_deref() == Some("nav-communities"),
+                ));
+            }
+            shell.destination = Destination::Chats;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.open_chat = Some(chat);
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.close_conversation(cx);
+            faces.push((
+                "desktop close conversation",
+                shell.open_chat.is_none()
+                    && shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST)
+                    && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            shell.open_chat = Some(other);
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.toggle_archive_open(cx);
+            faces.push((
+                "archive close conversation",
+                shell.open_chat.is_none()
+                    && shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST)
+                    && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            // The bulk-archive close runs the same
+            // switch funnel with no next chat.
+            shell.open_chat = Some(chat);
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.switch_staged_chat(None, chat_list::FOCUS_LIST);
+            shell.open_chat = None;
+            faces.push((
+                "bulk close conversation",
+                shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            for (ring, captured) in [("composer", "conversation"), ("conversation", "composer")] {
+                let open = shell.model().visible_chats()[0].id;
+                shell.open_chat = Some(open);
+                shell.staged = vec![staged_entry(
+                    5,
+                    "b.png",
+                    media::StagedKind::Photo,
+                    PathBuf::from("b.png"),
+                )];
+                shell.staged_chat = Some(open);
+                shell.focus_stop = Some(ring.to_owned());
+                shell.focus_return = Some(captured.to_owned());
+                shell.backend.delete_chat(open).expect("the demo chat deletes");
+                shell.drain_backend_events();
+                faces.push((
+                    if ring == "composer" { "deleted composer" } else { "deleted conversation" },
+                    shell.open_chat.is_none()
+                        && shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST)
+                        && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
+                ));
+            }
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.exit_demo(cx);
+            faces.push((
+                "demo exit conversation",
+                shell.destination == Destination::Connect
+                    && shell.focus_stop.as_deref() == Some("nav-chats")
+                    && shell.focus_return.as_deref() == Some("nav-chats"),
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every unpaint exit parks the conversation ring: {faces:?}"
+            );
+        });
+    }
+
+    /// The registry rebuild invariant: with no layer,
+    /// gate or setup prompt standing, a ring or focus
+    /// return naming a stop the frame does not
+    /// register re-parks on the active surface's live
+    /// home, whatever conditionally registered stop
+    /// left under it, while a live ring, a ring
+    /// resting under a standing layer and the gate's
+    /// own stop stand where they are.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn dead_ring_reparks_to_the_live_home_in_the_registry_rebuild() {
+        with_headless_shell(|shell, _cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.destination = Destination::Chats;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.open_chat = Some(chat);
+            shell.platform.drawer_open = false;
+            shell.staged.clear();
+            let mut faces = Vec::new();
+            for (dead, home) in [
+                ("info-drawer", "conversation"),
+                ("chat-list-selection-delete", chat_list::FOCUS_LIST),
+                ("shell-menu", chat_list::FOCUS_LIST),
+                ("shell-dialog", chat_list::FOCUS_LIST),
+                ("media-attach", "composer"),
+                ("account-switcher", chat_list::FOCUS_LIST),
+                ("crash-close", chat_list::FOCUS_LIST),
+                ("bug-center", chat_list::FOCUS_LIST),
+                ("media-viewer", chat_list::FOCUS_LIST),
+                ("media-camera", chat_list::FOCUS_LIST),
+                ("media-forward", chat_list::FOCUS_LIST),
+                ("media-picker", chat_list::FOCUS_LIST),
+                ("photo-editor-close", "composer"),
+                ("staged-edit-999", "composer"),
+                ("media-staged-caption", "composer"),
+                ("settings-deep-back", chat_list::FOCUS_LIST),
+                ("communities-panel", chat_list::FOCUS_LIST),
+                ("connect-phone", chat_list::FOCUS_LIST),
+            ] {
+                shell.focus_stop = Some(dead.to_owned());
+                shell.focus_return = None;
+                shell.rebuild_focus_registry();
+                faces.push((dead, shell.focus_stop.as_deref() == Some(home)));
+            }
+            shell.focus_stop = Some("composer".to_owned());
+            shell.focus_return = Some("conversation".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "live ring and return stand",
+                shell.focus_stop.as_deref() == Some("composer")
+                    && shell.focus_return.as_deref() == Some("conversation"),
+            ));
+            shell.open_chat = None;
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "dead focus return parks",
+                shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            shell.open_chat = Some(chat);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_return = None;
+            shell.rebuild_focus_registry();
+            faces.push((
+                "narrow panel conversation",
+                shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            shell.mobile_page = MobilePage::Conversation;
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "narrow conversation panel",
+                shell.focus_stop.as_deref() == Some("conversation"),
+            ));
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.destination = Destination::Surface(Surface::Status);
+            shell.focus_stop = Some("composer".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push(("status composer", shell.focus_stop.as_deref() == Some("status-panel")));
+            shell.destination = Destination::Connect;
+            shell.platform.connect = platform::ConnectState::default();
+            shell.focus_stop = Some("nav-chats".to_owned());
+            shell.focus_return = Some("conversation".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "connect rail",
+                shell.focus_stop.as_deref() != Some("nav-chats")
+                    && shell
+                        .focus_stop
+                        .as_deref()
+                        .is_some_and(|ring| shell.focus_registry.ordered_ids().contains(&ring))
+                    && shell.focus_return == shell.focus_stop,
+            ));
+            shell.destination = Destination::Chats;
+            shell.bug_open = true;
+            shell.focus_stop = Some("bug-center".to_owned());
+            shell.focus_return = Some("composer".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "ring rests under its layer",
+                shell.focus_stop.as_deref() == Some("bug-center")
+                    && shell.focus_return.as_deref() == Some("composer"),
+            ));
+            shell.bug_open = false;
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.focus_stop = Some("settings-app-lock-password".to_owned());
+            shell.focus_return = None;
+            shell.rebuild_focus_registry();
+            faces.push((
+                "gate stop stands",
+                shell.focus_stop.as_deref() == Some("settings-app-lock-password"),
+            ));
+            shell.gate = None;
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every dead ring re-parks and every live one stands: {faces:?}"
             );
         });
     }

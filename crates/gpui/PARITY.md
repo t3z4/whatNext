@@ -6915,6 +6915,57 @@ report at `missing_tiles=0` in both. A fourth fix
   tests) and 809 with `headless-shots` (806 at
   the critic's HEAD, 3 net new; 1 ignored
   capture); no paint code changed, so no capture
+  run this round. A ninth fix round closed the
+  round seven critic's last gap, the ring itself
+  (not the edit) dying on those same exits when it
+  stood on the composer or conversation stop
+  instead of a tray stop, and replaced the door
+  list with the invariant behind it: the exits
+  that unpaint the conversation (the narrow back,
+  the join deep link, a backend `ChatDeleted` for
+  the open chat, `LoggedOut`, the log-out confirm
+  and the demo exit landing on the connect
+  screen) park every conversation stop, tray,
+  composer and conversation, ring and captured
+  focus return alike, and a close through
+  `switch_staged_chat` (desktop, archive and
+  bulk-archive) parks the conversation ring and
+  return beside the composer. Behind the doors,
+  the registry rebuild now re-parks any ring or
+  focus return naming a stop the frame does not
+  register onto the active surface's live home,
+  so every conditionally registered stop is
+  covered by the one rule rather than by
+  enumeration: the tray, composer and
+  conversation, the info drawer, the selection
+  bar, a left surface's panel, the rail over the
+  connect screen (whose home is its first painted
+  control, correcting the eighth round's rail
+  park over a screen that registers no rail), a
+  closed overlay's stop, and a settings or
+  connect row of a page that no longer paints.
+  The invariant stands down while a deferred
+  layer, the app gate or a setup prompt stands,
+  where a ring may rest under its layer or the
+  surface owns stops outside the registry, and
+  the editor, About and setup traps keep
+  resolving their own stranded rings. The eighth
+  round's sweep claim was accurate for the
+  caption edit and overbroad for the ring; this
+  round is the correction. The seams are locked
+  by headless shell tests, one collecting every
+  unpaint exit face and one collecting the
+  conditional stops, the live and resting rings
+  included, failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the two new tests are headless; 2 ignored doc
+  tests) and 811 with `headless-shots` (809 at
+  the critic's HEAD, 2 net new; 1 ignored
+  capture); no paint code changed, so no capture
   run this round.
   Still
   UNVERIFIED: the stage
