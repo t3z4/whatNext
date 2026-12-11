@@ -991,8 +991,21 @@ pub(super) async fn try_handle_messages(
                     } else {
                         ctx.client.blocking().unblock(&jid).await
                     };
-                    if let Err(e) = result {
-                        fail(format!("Blocking failed: {}", error_words(&e)));
+                    match result {
+                        Ok(()) => {
+                            // Report the server's list back
+                            // so the app settles the toggle
+                            // it painted optimistically, the
+                            // fake's rule; a failed fetch
+                            // stays silent and the connect
+                            // seed reconciles.
+                            if let Ok(entries) = ctx.client.blocking().get_blocklist().await {
+                                let jids =
+                                    entries.iter().map(|e| e.jid.to_string()).collect::<Vec<_>>();
+                                ctx.events.emit(BackendEvent::Blocklist(jids));
+                            }
+                        }
+                        Err(e) => fail(format!("Blocking failed: {}", error_words(&e))),
                     }
                 }
                 Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),

@@ -130,7 +130,14 @@ fn open_archive(
     data_dir: &std::path::Path,
     slot: &str,
     fake: bool,
-) -> Result<([u8; 32], Option<gpui_app::live::ArchiveSearch>), String> {
+) -> Result<
+    (
+        [u8; 32],
+        Option<gpui_app::live::ArchiveSearch>,
+        Option<gpui_app::live::AccountSetsStore>,
+    ),
+    String,
+> {
     let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());
     let key_unreadable = key_result.is_err();
     let key = gpui_app::backend::live_key_decision(key_result, fake)?;
@@ -141,7 +148,7 @@ fn open_archive(
             "whatNext-gpui: database key unavailable; the fake session runs without \
              archive search"
         );
-        return Ok((key, None));
+        return Ok((key, None, None));
     }
     // The egui slot rule: a non-default account keeps its
     // archive beside its session store.
@@ -158,14 +165,18 @@ fn open_archive(
                     std::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o600));
             }
             let shared = Arc::new(std::sync::Mutex::new(store));
-            Ok((key, Some(gpui_app::live::store_search(shared))))
+            Ok((
+                key,
+                Some(gpui_app::live::store_search(shared.clone())),
+                Some(gpui_app::live::store_account_sets(shared)),
+            ))
         }
         Err(error) => {
             eprintln!(
                 "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            Ok((key, None))
+            Ok((key, None, None))
         }
     }
 }
@@ -222,16 +233,16 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // feature only the fake session runs, under the
     // placeholder key that encrypts nothing.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search) = match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp"))
-    {
-        Ok(opened) => opened,
-        Err(message) => {
-            eprintln!("whatNext-gpui: live start aborted: {message}");
-            return LiveBackend::failed_start(message)
-                .with_settings_file(settings_path)
-                .with_storage_roots(storage_roots);
-        }
-    };
+    let (db_key, archive_search, account_sets) =
+        match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp")) {
+            Ok(opened) => opened,
+            Err(message) => {
+                eprintln!("whatNext-gpui: live start aborted: {message}");
+                return LiveBackend::failed_start(message)
+                    .with_settings_file(settings_path)
+                    .with_storage_roots(storage_roots);
+            }
+        };
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
     let config = backend::BackendConfig { data_dir, account_id: slot.to_owned(), db_key };
@@ -274,6 +285,14 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
             eprintln!("whatNext-gpui: archive search attached to the slot archive");
             live.with_search(search)
         }
+        None => live,
+    };
+    // The blocked and synced sticker sets persist in
+    // the encrypted archive, never the plaintext
+    // settings document, the egui rule.
+    #[cfg(feature = "archive")]
+    let live = match account_sets {
+        Some(sets) => live.with_account_sets(sets),
         None => live,
     };
     live

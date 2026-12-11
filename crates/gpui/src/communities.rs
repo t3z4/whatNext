@@ -268,14 +268,9 @@ pub const EN: &[(&str, &str)] = &[
     ("notice.retry", "Retry"),
     ("profile.and_more", "\u{2026} and {count} more"),
     ("profile.community_info", "Community info"),
-    ("profile.copy_link", "Copy link"),
     ("profile.exit_community", "Exit community"),
     ("profile.group_admin", "Group admin"),
     ("profile.link_copied", "Invite link copied."),
-    ("profile.make_admin", "Make admin"),
-    ("profile.remove_admin", "Remove admin"),
-    ("profile.reset_link", "Reset link"),
-    ("profile.show_link", "Show link"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -368,14 +363,9 @@ pub const ID: &[(&str, &str)] = &[
     ("notice.retry", "Coba lagi"),
     ("profile.and_more", "\u{2026} dan {count} lainnya"),
     ("profile.community_info", "Info komunitas"),
-    ("profile.copy_link", "Salin tautan"),
     ("profile.exit_community", "Keluar dari komunitas"),
     ("profile.group_admin", "Admin grup"),
     ("profile.link_copied", "Tautan undangan disalin."),
-    ("profile.make_admin", "Jadikan admin"),
-    ("profile.remove_admin", "Hapus admin"),
-    ("profile.reset_link", "Atur ulang tautan"),
-    ("profile.show_link", "Tampilkan tautan"),
 ];
 
 // ----------------------------------------------------------------

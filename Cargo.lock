@@ -348,7 +348,6 @@ dependencies = [
  "notify-rust",
  "ogg",
  "open",
- "openh264",
  "opus",
  "opusic-sys",
  "passkey",
