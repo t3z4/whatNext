@@ -1588,7 +1588,12 @@ mod driver {
                             );
                             link.link_preview = Some(crate::model::LinkPreview {
                                 title: "City Guide 2026".to_owned(),
-                                description: "The complete guide to the old town and the harbor."
+                                // Deliberately past the two
+                                // line budget, so the shot
+                                // proves the clamp instead
+                                // of a card stretched by a
+                                // long description.
+                                description: "The complete guide to the old town and the harbor, with every lane, market, ferry landing and lookout named in walking order for a full day on foot."
                                     .to_owned(),
                                 url: "https://example.com/city-guide".to_owned(),
                                 thumbnail: demo_bytes.clone(),

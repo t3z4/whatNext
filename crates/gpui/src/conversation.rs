@@ -851,7 +851,11 @@ pub fn shown_voice_ids(
 /// own viewport query, so a GIF above or below the
 /// viewport, or one the list has not measured yet,
 /// never owns the player and never asks for its
-/// bytes. A view-once GIF is sealed whole: it is
+/// bytes. Inside an album only a shown tile can own
+/// it: a GIF past the grid (under or behind the `+N`
+/// overlay) paints no frame, so naming it would waste
+/// the player and starve a later visible GIF. A
+/// view-once GIF is sealed whole: it is
 /// never the candidate, so nothing fetches, decodes
 /// or loops it, and its row stands sealed as ever.
 #[must_use]
@@ -863,8 +867,13 @@ pub fn gif_tile_candidate(
         if !visible(index) {
             return None;
         }
-        row.message_rows()
-            .into_iter()
+        let shown: &[MessageRow] = match row {
+            ConversationRow::Album(items) => &items[..items.len().min(ALBUM_MAX_TILES)],
+            ConversationRow::Message(row) => std::slice::from_ref(row.as_ref()),
+            _ => &[],
+        };
+        shown
+            .iter()
             .find(|row| {
                 row.message.kind == MessageKind::Video
                     && row.message.gif_playback
@@ -1654,7 +1663,9 @@ fn row_element<T: 'static>(
         ConversationRow::Message(row) => {
             message_row(theme, row, locale, room, weak, on_action, gif_frame)
         }
-        ConversationRow::Album(items) => album_row(theme, items, locale, room, weak, on_action),
+        ConversationRow::Album(items) => {
+            album_row(theme, items, locale, room, weak, on_action, gif_frame)
+        }
         ConversationRow::Typing(_name) => typing_row(theme, room.margin),
     }
 }
@@ -1848,7 +1859,12 @@ fn typing_row(theme: Theme, margin: f32) -> Div {
 /// from one sender as a single grid bubble, the egui
 /// `message_album` whole. Every shown tile opens its
 /// own message (a video tile opens the viewer, the
-/// single-tile rule); the first caption rides under
+/// single-tile rule, and toggles its pick while Select
+/// messages stands, the photo tile rule); a GIF tile
+/// the shared player presents paints that frame over
+/// its poster, the single-tile rule, so the candidate
+/// the scan names is never wasted on a poster. The
+/// first caption rides under
 /// the grid and the last item's time and ticks close
 /// the card. Reactions stay per message under the
 /// card, and a run-first album carries the tail.
@@ -1859,6 +1875,7 @@ fn album_row<T: 'static>(
     room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     let colors = theme.colors;
     let Some(first) = items.first() else {
@@ -1895,6 +1912,8 @@ fn album_row<T: 'static>(
                 items.len(),
                 weak,
                 on_action,
+                gif_frame,
+                room.selected.is_some(),
             ));
         }
         grid = grid.child(line);
@@ -2037,28 +2056,45 @@ fn album_tile<T: 'static>(
     total: usize,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    gif_frame: Option<&(MessageId, ImageSource)>,
+    selecting: bool,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let message = &item.message;
     let outer = px(theme.radius.bubble);
     let inner = px(theme.radius.micro);
-    let content: AnyElement = match item.photo.as_deref().and_then(crate::avatar::media_source) {
+    // The presented GIF frame belongs to this tile
+    // only, the single video tile rule: a frame keyed
+    // to another message, or standing on a plain
+    // video, never paints here.
+    let live_frame = gif_frame
+        .filter(|(id, _)| *id == message.id && message.gif_playback)
+        .map(|(_, source)| source.clone());
+    let animating = live_frame.is_some();
+    let content: AnyElement = match live_frame {
         Some(source) => {
             img(source).w(px(tile_w)).h(px(tile_h)).object_fit(ObjectFit::Cover).into_any_element()
         }
-        None => div()
-            .w(px(tile_w))
-            .h(px(tile_h))
-            .bg(colors.bg_tile.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(icons::element_resting(
-                if message.kind == MessageKind::Video { Icon::Video } else { Icon::Image },
-                icons::SIZE_LARGE,
-                colors.text_faint,
-            ))
-            .into_any_element(),
+        None => match item.photo.as_deref().and_then(crate::avatar::media_source) {
+            Some(source) => img(source)
+                .w(px(tile_w))
+                .h(px(tile_h))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            None => div()
+                .w(px(tile_w))
+                .h(px(tile_h))
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    if message.kind == MessageKind::Video { Icon::Video } else { Icon::Image },
+                    icons::SIZE_LARGE,
+                    colors.text_faint,
+                ))
+                .into_any_element(),
+        },
     };
     let mut tile = div()
         .id(("conversation-album-tile", message.id.0 as usize))
@@ -2074,7 +2110,7 @@ fn album_tile<T: 'static>(
         .rounded_bl(inner)
         .rounded_br(inner)
         .child(content);
-    if message.kind == MessageKind::Video {
+    if message.kind == MessageKind::Video && !animating {
         tile = tile.child(
             div()
                 .absolute()
@@ -2129,10 +2165,16 @@ fn album_tile<T: 'static>(
         })
         .on_click(move |_event, _window, app| {
             let _ = weak_click.update(app, |this, cx| {
-                if is_video {
+                if is_video && !selecting {
                     cx.stop_propagation();
                     on_action(this, ConversationAction::OpenVideo(id), cx);
                 } else {
+                    // A photo tile, and any tile while
+                    // Select messages stands: the shell
+                    // toggles this item's pick on
+                    // `Message`, so an album video is
+                    // selectable by its tile exactly as
+                    // an album photo is.
                     on_action(this, ConversationAction::Message(id), cx);
                 }
             });
@@ -2459,6 +2501,12 @@ fn link_preview_card<T: 'static>(
                     .text_color(colors.text_secondary.gpui())
                     .text_size(px(12.0))
                     .line_height(px(16.0))
+                    // Two lines at most, the egui
+                    // `ellipsize_lines(.., 2)` budget: a
+                    // long Open Graph description never
+                    // stretches the card past it.
+                    .max_h(px(32.0))
+                    .overflow_hidden()
                     .child(preview.description.clone()),
             )
         });
@@ -4756,6 +4804,44 @@ mod tests {
         // loops, view-once least of all.
         assert_eq!(gif_tile_candidate(&rows, |_| false), None);
         assert_eq!(gif_tile_candidate(&rows, |index| index == row_of(1)), None);
+    }
+
+    #[test]
+    fn a_gif_past_the_album_grid_never_wastes_the_tile_player() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let make = |id: u64, kind: MessageKind, gif: bool| {
+            let mut message = base.clone();
+            message.id = MessageId(id);
+            message.kind = kind;
+            message.gif_playback = gif;
+            message.view_once = false;
+            message
+        };
+        // Four photos fill the grid and the GIF stands
+        // fifth, past every shown tile: it paints no
+        // frame, so the player passes to the single GIF
+        // after the text break instead of dying on the
+        // hidden tile.
+        let messages = [
+            make(1, MessageKind::Image, false),
+            make(2, MessageKind::Image, false),
+            make(3, MessageKind::Image, false),
+            make(4, MessageKind::Image, false),
+            make(5, MessageKind::Video, true),
+            make(6, MessageKind::Text, false),
+            make(7, MessageKind::Video, true),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, model.now_minutes(), None);
+        let row_of =
+            |id: u64| rows.iter().position(|row| row.contains_message(MessageId(id))).unwrap();
+        assert_eq!(row_of(1), row_of(5));
+        assert_eq!(gif_tile_candidate(&rows, |_| true), Some((row_of(7), MessageId(7))));
+        // With the single GIF scrolled away the hidden
+        // album GIF still owns nothing.
+        assert_eq!(gif_tile_candidate(&rows, |index| index != row_of(7)), None);
     }
 
     #[test]
