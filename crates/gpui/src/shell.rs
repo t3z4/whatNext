@@ -13171,11 +13171,13 @@ impl Shell {
         }
         match action {
             ChannelsAction::Back => {
-                if self.panel_is(Destination::Surface(Surface::Channels))
-                    || (self.gate.is_none()
-                        && self.destination != Destination::Connect
-                        && self.channels_state.sheet != channels::Sheet::None)
-                {
+                // The sheet paints full-window but
+                // carries no Back control, so the root
+                // Back navigates only beside the
+                // painted panel, like its siblings; a
+                // sheet over another destination stands
+                // that destination under it.
+                if self.panel_is(Destination::Surface(Surface::Channels)) {
                     self.go(Destination::Chats, cx);
                 } else {
                     cx.notify();
@@ -20310,8 +20312,14 @@ impl Shell {
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
             && self.destination != Destination::Connect
-            && (self.panel_painted() || self.conversation_painted())
+            && self.panel_painted()
         {
+            // The landing answers only beside the
+            // painted panel; from the single-pane
+            // conversation page the press peels to
+            // the panel page below, standing the
+            // destination the conversation opened
+            // over instead of replacing it.
             self.go(Destination::Chats, cx);
             return;
         } else if self.platform.mode.is_single_pane()
@@ -29956,6 +29964,263 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "closing arms navigate only beside their painted panel: {faces:?}"
+            );
+        });
+    }
+
+    /// The channels sheet paints full-window but
+    /// carries no Back control, so a channels root
+    /// Back beside the sheet over another destination
+    /// must not replace that destination; it navigates
+    /// only beside the painted channels panel, like
+    /// every sibling root Back. The Escape landing
+    /// likewise answers only beside the painted panel:
+    /// from the single-pane conversation page the press
+    /// peels to the panel page through
+    /// `back_to_chat_list`, chat still open, whatever
+    /// destination stands behind it, instead of
+    /// replacing that destination with Chats in the
+    /// same press.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn sheet_and_conversation_page_do_not_carry_root_navigation() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.text_target = TextTarget::None;
+                shell.chat_selection = None;
+                shell.gallery_state.clear_selection();
+                shell.gallery_state.menu_for = None;
+                shell.gallery_state.close_viewer();
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.confirm = None;
+                shell.search_state.in_chat.close();
+                shell.status_state.viewer = None;
+                shell.status_state.composer = None;
+                shell.status_state.picker = None;
+                shell.status_state.delete_confirm = None;
+                shell.status_state.create_menu_open = false;
+                shell.status_state.kebab_open = false;
+                shell.status_state.context_author = None;
+                shell.business_state.page = business::BusinessPage::Tools;
+                shell.business_browse_chat = None;
+                shell.channels_state.page = channels::ChannelsPage::Followed;
+                shell.channels_state.sheet = channels::Sheet::None;
+                shell.communities_state.page = communities::Page::Overview;
+                shell.communities_state.sheet = communities::Sheet::None;
+                shell.calls_state.page = calls::CallsPage::List;
+                shell.calls_state.sheet = calls::Sheet::None;
+                shell.new_chat_state.page = new_chat::NewChatPage::Picker;
+                shell.new_chat_state.confirm = None;
+                shell.settings_state.page = SettingsPage::Root;
+                shell.return_destination = None;
+                shell.gate = None;
+                shell.close_menu();
+            };
+            let chats = Destination::Chats;
+            let status = Destination::Surface(Surface::Status);
+            let channels = Destination::Surface(Surface::Channels);
+            let sheet = || channels::Sheet::RowMenu("1".to_owned());
+            // Channels root Back beside a sheet over
+            // another destination stands that
+            // destination and the sheet.
+            for (name, destination) in [
+                ("channels root back sheet over status", status),
+                ("channels root back sheet over search", Destination::Surface(Surface::Search)),
+                ("channels root back sheet over settings", Destination::Surface(Surface::Settings)),
+                ("channels root back sheet over business", Destination::Business),
+                ("channels root back sheet over media", Destination::Surface(Surface::Media)),
+                (
+                    "channels root back sheet over communities",
+                    Destination::Surface(Surface::Communities),
+                ),
+                ("channels root back sheet over calls", Destination::Surface(Surface::Calls)),
+                ("channels root back sheet over new chat", Destination::NewChat),
+                ("channels root back sheet over location", Destination::Surface(Surface::Location)),
+            ] {
+                reset(shell, destination);
+                shell.channels_state.sheet = sheet();
+                shell.on_channels_action(ChannelsAction::Back, cx);
+                faces.push((
+                    name,
+                    shell.destination == destination
+                        && shell.channels_state.sheet != channels::Sheet::None,
+                ));
+            }
+            reset(shell, channels);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.channels_state.sheet = sheet();
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "channels root back sheet over conversation page",
+                shell.destination == channels
+                    && shell.mobile_page == MobilePage::Conversation
+                    && shell.channels_state.sheet != channels::Sheet::None,
+            ));
+            reset(shell, chats);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.channels_state.sheet = sheet();
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "channels root back sheet over chats conversation page",
+                shell.destination == chats
+                    && shell.mobile_page == MobilePage::Conversation
+                    && shell.channels_state.sheet != channels::Sheet::None,
+            ));
+            // Escape from the single-pane conversation
+            // page peels to the panel page and stands
+            // the destination behind it.
+            for (name, destination) in [
+                ("escape conversation page over search", Destination::Surface(Surface::Search)),
+                ("escape conversation page over business", Destination::Business),
+                ("escape conversation page over media", Destination::Surface(Surface::Media)),
+                ("escape conversation page over channels", channels),
+                (
+                    "escape conversation page over communities",
+                    Destination::Surface(Surface::Communities),
+                ),
+                ("escape conversation page over calls", Destination::Surface(Surface::Calls)),
+                ("escape conversation page over new chat", Destination::NewChat),
+                ("escape conversation page over status", status),
+                ("escape conversation page over location", Destination::Surface(Surface::Location)),
+            ] {
+                reset(shell, destination);
+                shell.platform.mode = LayoutMode::SinglePane;
+                shell.mobile_page = MobilePage::Conversation;
+                shell.escape(cx);
+                faces.push((
+                    name,
+                    shell.destination == destination
+                        && shell.mobile_page == MobilePage::Panel
+                        && shell.open_chat == Some(chat),
+                ));
+            }
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.escape(cx);
+            faces.push((
+                "escape portrait conversation page over search",
+                shell.destination == Destination::Surface(Surface::Search)
+                    && shell.mobile_page == MobilePage::Panel
+                    && shell.open_chat == Some(chat),
+            ));
+            // Painted and dismiss guards: the same arms
+            // still answer beside their painted surface,
+            // and the dismiss halves answer anywhere.
+            reset(shell, channels);
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push(("channels root back painted panel", shell.destination == chats));
+            reset(shell, channels);
+            shell.channels_state.sheet = sheet();
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push(("channels root back painted panel with sheet", shell.destination == chats));
+            reset(shell, status);
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.channels_state.sheet = sheet();
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "channels drilled back sheet over status",
+                shell.channels_state.page == channels::ChannelsPage::Followed
+                    && shell.destination == status,
+            ));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_channels_action(ChannelsAction::CloseSheet, cx);
+            faces.push((
+                "channels close sheet over status",
+                shell.channels_state.sheet == channels::Sheet::None && shell.destination == status,
+            ));
+            // Sibling root arms beside the painted sheet
+            // over another destination stand it too.
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push(("search root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_business_action(BusinessAction::Back, cx);
+            faces.push(("business root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_settings_action(SettingsAction::Back, cx);
+            faces.push(("settings root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_communities_action(CommunitiesAction::Back, cx);
+            faces.push(("communities root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_calls_action(CallsAction::Back, cx);
+            faces.push(("calls root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_new_chat_action(NewChatAction::Back, cx);
+            faces.push(("new chat root back sheet over status", shell.destination == status));
+            reset(shell, status);
+            shell.channels_state.sheet = sheet();
+            shell.on_media_action(MediaAction::CloseGallery, cx);
+            faces.push(("close gallery sheet over status", shell.destination == status));
+            // Escape guards: the landing answers beside
+            // the painted panel, the conversation page
+            // peels over Chats, the settings sibling
+            // stands, and a standing sheet peels first.
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.escape(cx);
+            faces.push(("escape single-pane panel page lands", shell.destination == chats));
+            reset(shell, status);
+            shell.escape(cx);
+            faces.push(("escape two-pane status panel lands", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.escape(cx);
+            faces.push(("escape two-pane search panel lands", shell.destination == chats));
+            reset(shell, chats);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation page over chats peels",
+                shell.destination == chats
+                    && shell.mobile_page == MobilePage::Panel
+                    && shell.open_chat == Some(chat),
+            ));
+            reset(shell, Destination::Surface(Surface::Settings));
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.escape(cx);
+            faces.push((
+                "escape conversation page over settings stands",
+                shell.destination == Destination::Surface(Surface::Settings)
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            reset(shell, channels);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.channels_state.sheet = sheet();
+            shell.escape(cx);
+            faces.push((
+                "escape sheet over conversation page peels sheet",
+                shell.channels_state.sheet == channels::Sheet::None
+                    && shell.destination == channels
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "sheet and conversation page do not carry root navigation: {faces:?}"
             );
         });
     }

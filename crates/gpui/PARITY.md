@@ -7275,7 +7275,7 @@ report at `missing_tiles=0` in both. A fourth fix
   | SearchAction in-chat arms | conversation column | CloseInChatSearch, ClearInChatSearch |
   | BusinessAction | Business panel | a drilled or browse Back dismisses anywhere, a root Back only beside the panel |
   | StatusAction | Status panel or its viewer and composer overlay | CloseViewer, CancelDelete, CloseComposer, CloseSheet, Escape |
-  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | CloseSheet; a drilled Back anywhere, a root Back only beside the panel or painted sheet |
+  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | CloseSheet; a drilled Back anywhere, a root Back only beside the panel |
   | CommunitiesAction | Communities panel | CloseSheet; a drilled Back anywhere, the overview Back only beside the panel |
   | CallsAction | Calls panel or the active-call stage | CloseSheet, DeclineCall, EndCall; a drilled Back anywhere, a root Back only beside the panel |
   | NewChatAction | NewChat panel | CancelConfirm; a drilled Back anywhere, a root Back only beside the panel |
@@ -7344,12 +7344,12 @@ report at `missing_tiles=0` in both. A fourth fix
   painted panel with no gate standing and never
   from the connect screen: search, business
   (the browse landing included), settings (the
-  deep-door landing included), channels beside
-  its panel or painted sheet, communities,
-  new-chat, calls and the gallery, with the
-  Escape landing and the info Back, which steps
-  only beside its painted drawer, answering the
-  same rule. The channels branch of the picker
+  deep-door landing included), channels,
+  communities, new-chat, calls and the gallery,
+  with the Escape landing beside the painted
+  panel and the info Back, which steps only
+  beside its painted drawer, answering the same
+  rule. The channels branch of the picker
   predicate names the gate like its composer
   branch, and the picker and overlay typing
   targets answer the painted predicate instead
@@ -7395,5 +7395,51 @@ report at `missing_tiles=0` in both. A fourth fix
   stage-before-send preview screen itself
   (doc_preview) remains unported, so the tray
   entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A sixteenth fix round closed the round fourteen
+  critic's last gap, the two navigation arms still
+  acting where their panel does not paint. The
+  channels sheet paints full-window but carries no
+  Back control, so its root Back no longer
+  navigates beside a sheet standing over another
+  destination; it answers only beside the painted
+  channels panel, like every sibling root Back,
+  and closing the sheet lands back on the
+  destination it rode over. The Escape landing
+  likewise answers only beside the painted panel:
+  from the single-pane or portrait conversation
+  page the press peels to the panel page through
+  the chat-list back exit, chat still open,
+  standing whatever destination the conversation
+  opened over instead of replacing it with Chats
+  in the same press. The seam is locked by one
+  headless shell test collecting 38 faces across
+  the channels root Back beside a sheet over nine
+  destinations and the conversation page, the
+  Escape peel over nine destinations and in
+  portrait, the sibling root arms beside the
+  sheet, and the painted, dismiss and landing
+  guards, failing on the pre-fix code with 21
+  defect faces false and the 17 guards true and
+  passing after. Gate once on the lane box: fmt
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed (2
+  ignored doc tests), 818 with `headless-shots`
+  (817 before this round, 1 net new; 1 ignored
+  capture); no paint code changed, so no capture
+  run this round. Still UNVERIFIED: the stage in
+  a real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME), a
+  live send of an edited or pasted photo through
+  the worker against a real linked account (no QR
+  scan), sticker packs beyond the empty state,
+  Windows and macOS, and the native screenshot
+  pair; the stage-before-send preview screen
+  itself (doc_preview) remains unported, so the
+  tray entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.
