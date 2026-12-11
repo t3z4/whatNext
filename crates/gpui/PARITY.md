@@ -7101,9 +7101,10 @@ report at `missing_tiles=0` in both. A fourth fix
   an invisible state can always be dismissed.
   Panel navigation and chat activation close a
   full-screen drawer as they land, the settings
-  search landing included, and the picker closes
-  wherever navigation or the drawer page stops
-  its composer painting. The rest of the
+  search landing included, and navigation or the
+  drawer page closes the picker where they stop
+  its composer painting; the other unpaint exits
+  were corrected in the thirteenth round below. The rest of the
   shortcut table was audited against the same
   guard in the same round: EditLastMessage arms
   only beside a painted composer, and
@@ -7149,3 +7150,94 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.
+
+  A thirteenth fix round closed the round eleven
+  critic's last gap, standing state surviving the
+  exits that unpaint its surface: the twelfth
+  round guarded the opening doors, but a typing
+  target already standing survived the drawer
+  page opening over it and a group field target
+  survived the drawer closing, the emoji picker,
+  attach menu and in-chat typing survived the
+  back rail, the archive closes, a join deep link
+  and a backend chat deletion, close_conversation
+  closed the picker and search bar but not the
+  attach menu, and the chat-list and search-page
+  focus handlers, the composer send and the tray
+  send still acted behind the Status placeholder
+  or the drawer. One release rule now answers
+  every unpaint exit instead of each exit
+  remembering its own popover: the picker and
+  attach menu close wherever the conversation
+  column stops painting, the attach sub-picker
+  closes wherever neither the column nor the
+  gallery it forwards from paints, the channels
+  picker closes off its panel and sheet, and a
+  typing target whose surface unpainted clears
+  with the caption's focused paint, each target
+  naming its surface (a panel field its
+  destination panel, the in-chat query and staged
+  caption the column, a group field the drawer,
+  an overlay field its overlay). The rule runs at
+  the back rail, desktop close, both drawer
+  transitions and the info close, back and
+  subpage doors, the archive shortcut, row and
+  bulk archive closes, the join link, chat
+  deletion, navigation, the FocusSearch landing,
+  the log-out and demo-exit connect landings and
+  the LoggedOut landing, and as an invariant in
+  the registry rebuild, the dead-ring shape, so
+  an exit that unpaints a surface without
+  releasing its state releases it on that frame;
+  the app gate and setup prompt own the window
+  while they stand and nothing releases behind
+  them, and a deferred layer over a painted
+  surface unpaints nothing, so an edit resting
+  under a call or dialog stands. State beside a
+  painted surface stands: the picker over a
+  painted composer across NextChat and beside a
+  panel, panel and in-chat typing beside the
+  two-pane drawer, and the in-chat bar itself
+  across a panel visit with only its typing
+  released, the persistence the critic observed
+  and did not count. The handler doors answer
+  the same painted rule as their sibling arms:
+  the chat-list funnel only as the Chats panel,
+  the search-page focus only as the Search
+  panel, in-chat next and previous only beside
+  the column, the composer send, paste, mic
+  press and user edit only beside the column
+  (the send restoring its text as the standing
+  draft, finishing a recording and closing the
+  picker still allowed everywhere), the tray
+  arms only beside their painted tray, a media
+  field focus only where the field paints, and
+  the group field focus and saves only beside
+  the painted drawer. The seam is locked by one
+  headless shell test collecting 32 faces across
+  the drawer transitions, the unpaint exits, the
+  handler doors, the rebuild invariant and the
+  painted guards, failing on the pre-fix code
+  with 25 defect faces false and 7 guards true
+  and passing after. Gate once on the lane box:
+  fmt clean after the rustfmt hunks were
+  applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed
+  (2 ignored doc tests), 815 with
+  `headless-shots` (814 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no
+  capture run this round. Still UNVERIFIED: the
+  stage in a real GPU window (pointer drags, the
+  painted cursor per zone, Tab order, click ring
+  and focus return with a screen reader and
+  IME), a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond the
+  empty state, Windows and macOS, and the native
+  screenshot pair; the stage-before-send preview
+  screen itself (doc_preview) remains unported,
+  so the tray entry is still interim anatomy;
+  the 1:1 verdict belongs to the independent
+  critic on re-review.
