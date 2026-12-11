@@ -6728,6 +6728,31 @@ impl Shell {
         }
     }
 
+    /// The deferred overlay stack as it stands right
+    /// now, for the Escape peel and the early key
+    /// handlers that must answer only while their own
+    /// layer stands on top of it.
+    fn escape_stack(&self) -> EscapeStack {
+        EscapeStack {
+            about_dialog: self.profile_editor.about_dialog.is_some(),
+            reaction_picker: self.reaction_picker.is_some(),
+            msg_choice: self.msg_choice.is_some(),
+            dialog: self.dialog.is_some(),
+            update_dialog: self.update_dialog_open,
+            bug_center: self.bug_open,
+            camera: self.camera_capture.is_some(),
+            media_picker: self.media_overlay.is_some(),
+            active_call: self.calls_state.active.is_some(),
+            channels_sheet: self.channels_state.sheet != channels::Sheet::None,
+            status_overlay: self.status_state.overlay_open(),
+            menu: self.menu.is_some(),
+            account_menu: self.account_open,
+            attach_menu: self.attach_state.open,
+            channels_emoji: self.channels_emoji_open,
+            emoji_panel: self.emoji_open,
+        }
+    }
+
     /// Narrow the standing selection to the chats the
     /// list currently shows, so a chat that left the
     /// roster or the visible list leaves the selection
@@ -15595,69 +15620,127 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
+        // The deferred stack peels first, in paint
+        // order: `escape_layer` reads the same stack
+        // the render paints, so an overlay an async
+        // event raised over a standing menu, attach
+        // menu or emoji panel (a finished download
+        // opening the update dialog, an incoming call
+        // raising its stage) answers the press itself
+        // instead of the covered layer under its
+        // backdrop. A layer that cannot peel, a live
+        // call or an about dialog whose save is in
+        // flight, holds the press here: nothing behind
+        // it answers either. Only with no deferred
+        // layer standing do the body layers below
+        // answer, in their standing order.
+        if let Some(layer) = escape_layer(self.escape_stack()) {
+            match layer {
+                EscapeLayer::AboutDialog => {
+                    // A save in flight cannot be
+                    // cancelled from here, the close
+                    // button's own refusal, so the press
+                    // stops at the dialog instead of
+                    // leaking to the search, recording,
+                    // drawer or destination behind it.
+                    if !self.profile_editor.saving {
+                        self.cancel_profile_edit(cx);
+                    }
+                }
+                EscapeLayer::ReactionPicker => {
+                    self.reaction_picker = None;
+                    self.picker_highlight = None;
+                }
+                EscapeLayer::MsgChoice => {
+                    self.msg_choice = None;
+                    self.choice_highlight = None;
+                }
+                EscapeLayer::Dialog => {
+                    self.close_dialog();
+                }
+                EscapeLayer::UpdateDialog => {
+                    // The egui backdrop rule: Escape
+                    // closes the dialog and never
+                    // cancels the work behind it, so a
+                    // dialog that rode over a standing
+                    // selection closes itself, not the
+                    // picks.
+                    self.update_dialog_open = false;
+                }
+                EscapeLayer::BugCenter => {
+                    self.bug_open = false;
+                    self.text_target = TextTarget::None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::Camera => {
+                    self.camera_capture = None;
+                    self.camera_timer = None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::MediaPicker => {
+                    self.media_overlay = None;
+                    self.text_target = TextTarget::None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::ActiveCall => {
+                    // Escape does nothing to a live
+                    // call, the egui rule: the End disc
+                    // stays the only terminator besides
+                    // the peer, and the press reaches
+                    // nothing behind the stage either,
+                    // the selection included.
+                }
+                EscapeLayer::ChannelsSheet => {
+                    // The sheet paints full-window over
+                    // every destination, so it peels
+                    // wherever it rode to, not only back
+                    // on Channels: a sheet carried into
+                    // Chats closes itself and leaves the
+                    // picks behind it standing.
+                    self.channels_state.apply(ChannelsAction::CloseSheet);
+                    self.text_target = TextTarget::None;
+                }
+                EscapeLayer::StatusOverlay => {
+                    // The status layer unwinds inside
+                    // `escape_deep`, viewer and composer
+                    // included; a posting composer holds
+                    // the press there.
+                    self.escape_deep(cx);
+                    return;
+                }
+                EscapeLayer::Menu => self.close_menu(),
+                EscapeLayer::AccountMenu => {
+                    self.account_open = false;
+                }
+                EscapeLayer::AttachMenu => {
+                    self.attach_state.close();
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::ChannelsEmoji => {
+                    self.channels_emoji_open = false;
+                }
+                EscapeLayer::EmojiPanel => {
+                    self.emoji_open = false;
+                    self.text_target = TextTarget::None;
+                }
+            }
+            cx.notify();
+            return;
+        }
         if self.gradient_editor.is_some() {
             self.gradient_editor = None;
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
             cx.notify();
-        } else if (self.profile_editor.about_dialog.is_some()
-            || self.profile_editor.editing.is_some())
-            && !self.profile_editor.saving
-        {
-            self.cancel_profile_edit(cx);
-        } else if self.dialog.is_some() {
-            self.close_dialog();
-        } else if self.msg_choice.is_some() {
-            self.msg_choice = None;
-            self.choice_highlight = None;
-        } else if self.reaction_picker.is_some() {
-            self.reaction_picker = None;
-            self.picker_highlight = None;
-        } else if self.menu.is_some() {
-            self.close_menu();
-        } else if self.update_dialog_open {
-            // The egui backdrop rule: Escape closes the
-            // dialog and never cancels the work behind
-            // it, so a dialog that rode over a standing
-            // selection closes itself, not the picks.
-            self.update_dialog_open = false;
-        } else if self.bug_open {
-            self.bug_open = false;
-            self.text_target = TextTarget::None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.account_open {
-            self.account_open = false;
-        } else if self.camera_capture.is_some() {
-            self.camera_capture = None;
-            self.camera_timer = None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.media_overlay.is_some() {
-            self.media_overlay = None;
-            self.text_target = TextTarget::None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.attach_state.open {
-            self.attach_state.close();
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.channels_emoji_open {
-            self.channels_emoji_open = false;
-        } else if self.emoji_open {
-            self.emoji_open = false;
-            self.text_target = TextTarget::None;
-        } else if self.calls_state.active.is_some() {
-            // Escape does nothing to a live call, the
-            // egui rule: the End disc stays the only
-            // terminator besides the peer, and the press
-            // reaches nothing behind the stage either,
-            // the selection included.
-        } else if self.channels_state.sheet != channels::Sheet::None {
-            // The sheet paints full-window over every
-            // destination, so it peels wherever it rode
-            // to, not only back on Channels: a sheet
-            // carried into Chats closes itself and
-            // leaves the picks behind it standing.
-            self.channels_state.apply(ChannelsAction::CloseSheet);
-            self.text_target = TextTarget::None;
+        } else if self.profile_editor.editing.is_some() {
+            // The inline editor is a body layer: a save
+            // in flight holds the press here too,
+            // instead of dropping it to the branches
+            // behind the profile page.
+            if !self.profile_editor.saving {
+                self.cancel_profile_edit(cx);
+            }
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
             return;
@@ -15682,10 +15765,9 @@ impl Shell {
             // a standing selection closes itself and
             // leaves the picks standing. The gate reads
             // the same full enumeration as the control
-            // and walk gates, so an overlay that could
-            // not peel (a saving about dialog, a status
-            // layer with nothing to unwind) still holds
-            // the picks instead of dropping them.
+            // and walk gates, so a standing overlay
+            // holds the picks instead of dropping them
+            // behind it.
             self.chat_selection = None;
             self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         } else if self.text_target == TextTarget::ChatSearch {
@@ -15863,7 +15945,17 @@ impl Shell {
                 .map(NavKey::Char),
         };
 
-        if self.dialog.is_some() {
+        // The early layer handlers answer only while
+        // their own layer stands on top of the deferred
+        // stack, the paint order `escape` peels in: a
+        // menu, choice, reaction picker or dialog an
+        // async overlay covered (the update dialog, a
+        // call stage, the about dialog) takes no arrow,
+        // Enter or Escape from behind that backdrop.
+        // Escape then falls through to `escape`, which
+        // peels or holds at the covering layer.
+        let top_layer = escape_layer(self.escape_stack());
+        if top_layer == Some(EscapeLayer::Dialog) {
             if let Some(nav) = nav {
                 match self.dialog_state.handle_key(nav) {
                     primitives::DialogOutcome::Cancelled => {
@@ -15904,7 +15996,9 @@ impl Shell {
 
         // The choice dialog walks its rows (cancel last)
         // on Up, Down and Tab; Enter picks the washed row.
-        if let Some(choice) = self.msg_choice {
+        let msg_choice =
+            if top_layer == Some(EscapeLayer::MsgChoice) { self.msg_choice } else { None };
+        if let Some(choice) = msg_choice {
             if let Some(nav) = nav {
                 let rows = match choice {
                     MsgChoice::DeleteForms { everyone, for_me, .. } => {
@@ -15943,7 +16037,12 @@ impl Shell {
         // The reaction picker walks its grid (eight cells
         // a row) on the arrows and Tab; Enter picks the
         // washed glyph through the strip toggle.
-        if let Some(id) = self.reaction_picker {
+        let reaction_picker = if top_layer == Some(EscapeLayer::ReactionPicker) {
+            self.reaction_picker
+        } else {
+            None
+        };
+        if let Some(id) = reaction_picker {
             if let Some(nav) = nav {
                 let glyphs = Self::reaction_picker_glyphs();
                 let step = match nav {
@@ -15980,7 +16079,8 @@ impl Shell {
             return;
         }
 
-        if let Some(kind) = self.menu {
+        let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
+        if let Some(kind) = menu {
             if let Some(nav) = nav {
                 // Left and Right walk the reaction strip
                 // over a message menu; Enter then picks
@@ -16137,6 +16237,7 @@ impl Shell {
             self.open_chat.is_some(),
         );
         if self.destination == Destination::Chats
+            && top_layer.is_none()
             && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && self.text_target == TextTarget::None
             && matches!(key, "enter" | "space")
@@ -16170,6 +16271,7 @@ impl Shell {
         let modifiers = event.keystroke.modifiers;
         let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if self.destination == Destination::Chats
+            && top_layer.is_none()
             && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && ((bare
                 && self.focus_stop.as_deref() == Some("chat-list")
@@ -16303,7 +16405,7 @@ impl Shell {
             }
         }
 
-        if self.attach_state.open {
+        if top_layer == Some(EscapeLayer::AttachMenu) {
             if let Some(nav) = nav {
                 if let Some(kind) = self.attach_state.handle_key(nav, &[]) {
                     self.on_attach_kind(kind, cx);
@@ -16317,7 +16419,10 @@ impl Shell {
             return;
         }
 
-        if self.gallery_state.viewer.is_some() {
+        // The gallery viewer is a body layer: it takes
+        // its keys only while no deferred overlay
+        // stands over it.
+        if top_layer.is_none() && self.gallery_state.viewer.is_some() {
             if let Some(nav) = nav {
                 match viewer_key_action(nav) {
                     ViewerKeyAction::Step => {
@@ -16358,7 +16463,8 @@ impl Shell {
 
         // The status viewer's arrow keys step the run,
         // unless the reply field is being typed in.
-        if self.status_state.viewer.is_some()
+        if top_layer == Some(EscapeLayer::StatusOverlay)
+            && self.status_state.viewer.is_some()
             && self.text_target != TextTarget::Status(status::Field::Reply)
             && matches!(key, "left" | "right")
         {
@@ -16384,7 +16490,7 @@ impl Shell {
         // The new-chat highlight walks its rows on the nav
         // keys, typing or not; Enter fires the row through
         // the text branch below.
-        if self.destination == Destination::NewChat {
+        if top_layer.is_none() && self.destination == Destination::NewChat {
             if let Some(nav) = nav {
                 if matches!(
                     nav,
@@ -19859,8 +19965,10 @@ fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<
 /// attach, account, media, camera, bug, update
 /// dialog and about stand here; the shell dialog
 /// (shortcuts included), choice, reaction and menu
-/// layers answer earlier in the key handler and
-/// never reach the control gate; the app-lock gate
+/// layers answer in the key handler only while they
+/// stand on top of the deferred stack, and the
+/// control and walk gates additionally require no
+/// deferred layer at all; the app-lock gate
 /// answers before all of them; the toast and update
 /// toast are bottom notices that cover no header or
 /// bar control and claim no Enter. Panel-internal
@@ -19953,6 +20061,117 @@ fn chat_list_keyboard_answers(panel_painted: bool, overlay: ChatListOverlay) -> 
 /// picks rather than drop them behind it.
 fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) -> bool {
     selection_standing && !overlay.blocks_controls()
+}
+
+/// The deferred overlays as they stand, one flag each,
+/// for the Escape peel. The render paints them as
+/// deferred children of the root in this child order:
+/// status, channels sheet, call stage, emoji, attach,
+/// account, media, camera, bug, update, menu, dialog,
+/// choice, reaction, about. Deferred priority, not
+/// child order, decides the stack between groups:
+/// priority 3 (status, sheet, call, media, camera,
+/// bug, update, dialog, choice, reaction, about)
+/// paints over priority 2 (attach, account, menu),
+/// which paints over priority 1 (the emoji pickers).
+/// Within one priority the later child paints over
+/// the earlier. The toast and update toast paint at
+/// priority 4 but claim no Escape, so they stand
+/// outside this stack.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct EscapeStack {
+    about_dialog: bool,
+    reaction_picker: bool,
+    msg_choice: bool,
+    dialog: bool,
+    update_dialog: bool,
+    bug_center: bool,
+    camera: bool,
+    media_picker: bool,
+    active_call: bool,
+    channels_sheet: bool,
+    status_overlay: bool,
+    menu: bool,
+    account_menu: bool,
+    attach_menu: bool,
+    channels_emoji: bool,
+    emoji_panel: bool,
+}
+
+/// One deferred layer Escape can peel or hold at, in
+/// the order `escape_layer` returns them: priority 3
+/// in reverse child order, then priority 2 in reverse
+/// child order, then priority 1, the channels emoji
+/// picker before the conversation one it paints over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EscapeLayer {
+    AboutDialog,
+    ReactionPicker,
+    MsgChoice,
+    Dialog,
+    UpdateDialog,
+    BugCenter,
+    Camera,
+    MediaPicker,
+    ActiveCall,
+    ChannelsSheet,
+    StatusOverlay,
+    Menu,
+    AccountMenu,
+    AttachMenu,
+    ChannelsEmoji,
+    EmojiPanel,
+}
+
+/// The topmost standing deferred layer, the one
+/// Escape peels or holds at and the one whose early
+/// key handler may answer. `None` leaves Escape to
+/// the body layers: the gradient and profile
+/// editors, the deep destinations, the gallery, the
+/// selection and the conversation behind them.
+fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
+    // Priority 3, reverse child order.
+    if stack.about_dialog {
+        Some(EscapeLayer::AboutDialog)
+    } else if stack.reaction_picker {
+        Some(EscapeLayer::ReactionPicker)
+    } else if stack.msg_choice {
+        Some(EscapeLayer::MsgChoice)
+    } else if stack.dialog {
+        Some(EscapeLayer::Dialog)
+    } else if stack.update_dialog {
+        Some(EscapeLayer::UpdateDialog)
+    } else if stack.bug_center {
+        Some(EscapeLayer::BugCenter)
+    } else if stack.camera {
+        Some(EscapeLayer::Camera)
+    } else if stack.media_picker {
+        Some(EscapeLayer::MediaPicker)
+    } else if stack.active_call {
+        Some(EscapeLayer::ActiveCall)
+    } else if stack.channels_sheet {
+        Some(EscapeLayer::ChannelsSheet)
+    } else if stack.status_overlay {
+        Some(EscapeLayer::StatusOverlay)
+    // Priority 2, reverse child order: the menu
+    // paints over the account and attach menus, and
+    // all three paint under every priority 3 layer,
+    // however late the menu child stands.
+    } else if stack.menu {
+        Some(EscapeLayer::Menu)
+    } else if stack.account_menu {
+        Some(EscapeLayer::AccountMenu)
+    } else if stack.attach_menu {
+        Some(EscapeLayer::AttachMenu)
+    // Priority 1: the channels picker paints in
+    // place of the conversation one.
+    } else if stack.channels_emoji {
+        Some(EscapeLayer::ChannelsEmoji)
+    } else if stack.emoji_panel {
+        Some(EscapeLayer::EmojiPanel)
+    } else {
+        None
+    }
 }
 
 /// Whether a standing row menu or label checklist names
@@ -21219,6 +21438,145 @@ mod tests {
         // No selection standing: nothing to release,
         // overlay or not.
         assert!(!selection_escape_answers(false, ChatListOverlay::default()));
+    }
+
+    #[test]
+    fn escape_peels_the_deferred_stack_in_paint_order() {
+        use EscapeLayer::*;
+        let layer = |stack: EscapeStack| escape_layer(stack);
+        // Nothing standing: Escape reaches the body
+        // layers.
+        assert_eq!(layer(EscapeStack::default()), None);
+        // A finished download raises the update dialog
+        // over a standing row menu without closing it:
+        // the dialog paints at priority 3 over the
+        // menu at priority 2, so it peels first and
+        // the covered menu stands for the next press.
+        assert_eq!(
+            layer(EscapeStack { menu: true, update_dialog: true, ..Default::default() }),
+            Some(UpdateDialog)
+        );
+        // An incoming call raises its stage over a
+        // standing menu, attach menu or emoji panel
+        // the same way: the stage holds the press
+        // before any of them peels behind it.
+        for covered in [
+            EscapeStack { menu: true, ..Default::default() },
+            EscapeStack { attach_menu: true, ..Default::default() },
+            EscapeStack { emoji_panel: true, ..Default::default() },
+            EscapeStack { channels_emoji: true, ..Default::default() },
+        ] {
+            assert_eq!(
+                layer(EscapeStack { active_call: true, ..covered }),
+                Some(ActiveCall),
+                "{covered:?} must not peel behind the call stage"
+            );
+        }
+        // Priority 3 peels in reverse child order: the
+        // about dialog over the reaction picker, choice
+        // and dialog it paints after, and the dialog
+        // over the update, bug, camera and media layers
+        // painted before it.
+        assert_eq!(
+            layer(EscapeStack {
+                about_dialog: true,
+                reaction_picker: true,
+                msg_choice: true,
+                dialog: true,
+                ..Default::default()
+            }),
+            Some(AboutDialog)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                reaction_picker: true,
+                msg_choice: true,
+                dialog: true,
+                ..Default::default()
+            }),
+            Some(ReactionPicker)
+        );
+        assert_eq!(
+            layer(EscapeStack { msg_choice: true, dialog: true, ..Default::default() }),
+            Some(MsgChoice)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                dialog: true,
+                update_dialog: true,
+                bug_center: true,
+                camera: true,
+                media_picker: true,
+                active_call: true,
+                channels_sheet: true,
+                status_overlay: true,
+                ..Default::default()
+            }),
+            Some(Dialog)
+        );
+        // The call stage paints after the channels
+        // sheet and status overlay at the same
+        // priority, so it holds before either peels;
+        // the sheet then peels before the status layer.
+        assert_eq!(
+            layer(EscapeStack {
+                active_call: true,
+                channels_sheet: true,
+                status_overlay: true,
+                ..Default::default()
+            }),
+            Some(ActiveCall)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                channels_sheet: true,
+                status_overlay: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(ChannelsSheet)
+        );
+        // Priority 2 peels in reverse child order, all
+        // of it under priority 3 and over the emoji
+        // pickers at priority 1.
+        assert_eq!(
+            layer(EscapeStack {
+                menu: true,
+                account_menu: true,
+                attach_menu: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(Menu)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                account_menu: true,
+                attach_menu: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(AccountMenu)
+        );
+        assert_eq!(
+            layer(EscapeStack { attach_menu: true, emoji_panel: true, ..Default::default() }),
+            Some(AttachMenu)
+        );
+        assert_eq!(
+            layer(EscapeStack { channels_emoji: true, emoji_panel: true, ..Default::default() }),
+            Some(ChannelsEmoji)
+        );
+        // The about dialog is the top layer whether or
+        // not its save is in flight: `escape` holds
+        // the press at a saving dialog instead of
+        // falling through to the search, recording,
+        // drawer or destination branches behind it,
+        // because a standing layer always answers
+        // before the body chain runs.
+        assert_eq!(
+            layer(EscapeStack { about_dialog: true, ..Default::default() }),
+            Some(AboutDialog)
+        );
     }
 
     #[test]

@@ -5349,3 +5349,66 @@ Main and staging are never touched. PR #624 stays draft.
   capture with the feature, 2 ignored doc tests),
   the 106-shot capture green with `missing_tiles=0`
   on every shot, box paused after.
+  The next re-critic pass found the paint-order claim
+  above wrong in two places, and the peel order
+  followed the claim instead of the paint. Escape
+  peeled in child order, not deferred priority
+  order: the menu, attach and account menus paint at
+  priority 2 and the emoji pickers at priority 1,
+  under the priority 3 update dialog, call stage,
+  channels sheet, status, bug, camera and media
+  backdrops, yet the early key handlers and the
+  escape chain answered the covered menu, attach
+  menu and emoji panel first. A finished download
+  raises the update dialog over a standing row menu
+  without closing it, and an incoming call raises
+  its stage over a standing menu, attach menu or
+  emoji panel, so the first Escape closed a layer
+  hidden under a backdrop and a live call did not
+  hold the press while any of them stood; inside
+  priority 3 the dialog handler also answered
+  before the choice, reaction and about layers
+  painted after it. The update dialog therefore
+  never sat below the menu in paint order, and the
+  channels emoji picker, at priority 1, never sat
+  above the channels sheet at priority 3. The same
+  pass found the about dialog leaking while its
+  save stood in flight: its branch required no save
+  running, so the chain fell past the blocked
+  selection to the chat search, recording, drawer,
+  destination and close-conversation branches
+  behind the priority 3 dialog. Escape now reads
+  one seam for the whole deferred stack, priority 3
+  in reverse child order (about, reaction, choice,
+  dialog, update, bug, camera, media, call,
+  channels sheet, status), then priority 2 in
+  reverse child order (menu, account, attach), then
+  priority 1 (channels emoji, emoji): the escape
+  chain peels or holds at that layer before any
+  body layer answers, the early dialog, choice,
+  reaction, menu and attach handlers answer only
+  while their layer stands on top, and the chat
+  list, gallery and new-chat keys require no
+  deferred layer at all. A layer that cannot peel
+  holds the press where it stands: a live call as
+  before, and an about dialog whose save is in
+  flight, the close button's own refusal, instead
+  of leaking behind it; the inline profile editor
+  holds the same way. The twelve-overlay
+  enumeration and its three gates stand unchanged.
+  The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 213e31e, patch gzip sha256
+  `af9d60cc` verified identical local and box, the
+  gated shell.rs sha256 `9e27ff03` identical local
+  and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without `headless-shots`, 666 tests passed in both
+  configurations (665 at the lane head, the deferred
+  stack peel order test 1 new, covering the
+  menu-under-update and emoji, attach and
+  menu-under-call async stacks and the about dialog
+  standing on top; 1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
