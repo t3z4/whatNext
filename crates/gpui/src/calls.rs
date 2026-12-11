@@ -94,19 +94,15 @@
 //! rows their position in the set). Hit targets keep the
 //! 40pt floor even where the painted disc is smaller.
 //!
-//! Wiring the shell still owes (not done here, this file
-//! is one module): declare `mod calls;`, hold a
-//! [`CallsState`] beside the model, feed it backend call
-//! events through the `note_*` / `set_*` methods, render
-//! [`render`] in place of the surfaces Calls panel, render
-//! [`render_overlay`] above the shell while a call stands,
-//! and run the `false` actions against the backend.
+//! Wiring: `lib.rs` declares the module and the shell
+//! holds the state beside the model, feeds it backend
+//! events, renders it in place of the old generic Calls
+//! panel, and runs its actions against the backend.
 //!
-//! UNVERIFIED, stated plainly (no build runs on this VM,
-//! the Upstash gate decides): the whole module against
-//! gpui-ce 0.2, the Material glyph family resolution the
-//! icons module already flags, and pixel parity of the
-//! stage grid against native. The history detail page has
+//! UNVERIFIED, stated plainly: pixel parity on a real
+//! GPU window and the Material glyph family resolution the
+//! icons module already flags, and the stage grid
+//! against native. The history detail page has
 //! no egui counterpart (the egui row click calls back and
 //! the opened chat carries the info); it follows the
 //! native phone call-info anatomy instead: identity,

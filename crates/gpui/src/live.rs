@@ -1351,7 +1351,6 @@ struct LiveCall {
     chat_jid: String,
     video: bool,
     outgoing: bool,
-    group: bool,
     link: bool,
     /// Unix second it started (dispatch or offer).
     started_at: i64,
@@ -2652,6 +2651,14 @@ impl LiveBackend {
     /// that drains the channel itself (for the connect surface's
     /// QR and passkey events, say) can still feed every event
     /// through the one translation.
+    //
+    // The one giant-function allowance in the crate, measured
+    // at the batch 30 ratchet: 2650 lines and cognitive
+    // complexity 307 against the workspace thresholds of 1596
+    // and 278. Splitting the wire-event match by event family
+    // retires it; until then no other function may grow past
+    // the thresholds.
+    #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     pub fn apply_wire_event(&mut self, event: WireEvent) {
         match event {
             WireEvent::Connected { account } => {
@@ -4709,7 +4716,6 @@ impl LiveBackend {
                     chat_jid: chat_jid.clone(),
                     video,
                     outgoing: false,
-                    group: group_jid.is_some(),
                     link: false,
                     started_at: now_unix(),
                     connected: false,
@@ -8195,7 +8201,6 @@ impl LiveBackend {
             chat_jid,
             video,
             outgoing: true,
-            group,
             link: false,
             started_at: now_unix(),
             connected: false,
@@ -12326,7 +12331,6 @@ impl BackendPort for LiveBackend {
             chat_jid: String::new(),
             video,
             outgoing: true,
-            group: true,
             link: true,
             started_at: now_unix(),
             connected: false,

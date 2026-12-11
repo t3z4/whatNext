@@ -7,9 +7,10 @@
 //! window. Parity state and the batch log live in `PARITY.md` at the
 //! crate root; module rules live in `ARCHITECTURE.md`.
 
-// Modules land ahead of shell wiring during the rewrite; dead code
-// warnings return once every surface is wired.
-#![allow(dead_code)]
+// Dead code warnings stand for every module but one: the
+// headless shot renderer in `shots` only compiles its capture
+// path under the `headless-shots` feature, so that module
+// alone carries the allowance while the feature is off.
 
 pub mod a11y;
 pub mod app_lock;
@@ -47,6 +48,7 @@ pub mod rowmenu;
 pub mod search;
 pub mod settings_deep;
 pub mod shell;
+#[cfg_attr(not(feature = "headless-shots"), allow(dead_code))]
 pub mod shots;
 pub mod status;
 pub mod storage;

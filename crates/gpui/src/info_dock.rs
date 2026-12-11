@@ -19,9 +19,8 @@
 //! one [`InfoAction`] per click through a plain function
 //! pointer wired with `Context::listener`. Rows whose data the
 //! caller has not loaded render as empty states, never
-//! invented members, media or security codes. Glyphs stand in
-//! for the WDS SVG icons until the asset pipeline lands, the
-//! same stand-in `surfaces` uses.
+//! invented members, media or security codes. Marks paint
+//! through the `icons` facade paths.
 //!
 //! Anatomy ported from the egui dock, not reinvented: 408 pt
 //! column (`DOCK_WIDTH`), 64 pt header with the close control

@@ -91,17 +91,13 @@
 //! and dialogs their role). Hit targets keep the 40pt
 //! floor even where the painted glyph is smaller.
 //!
-//! Wiring the shell still owes (not done here, this file
-//! is one module): declare `mod communities;`, hold a
-//! [`CommunitiesState`] beside the model, feed it the
-//! participating-communities, subgroup, member and invite
-//! answers through the `note_*` methods, render
-//! [`render`] in place of the surfaces Communities panel,
-//! and run the `false` actions against the backend.
+//! Wiring: `lib.rs` declares the module and the shell
+//! holds the state beside the model, feeds it backend
+//! events, renders it in place of the old generic Communities
+//! panel, and runs its actions against the backend.
 //!
-//! UNVERIFIED, stated plainly (no build runs on this VM,
-//! the Upstash gate decides): the whole module against
-//! gpui-ce 0.2, the Material glyph family resolution the
+//! UNVERIFIED, stated plainly: pixel parity on a real
+//! GPU window, the Material glyph family resolution the
 //! icons module already flags, and pixel parity of the
 //! connector hairline and the community tile against
 //! native. The empty state's native illustration is a

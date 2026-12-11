@@ -108,21 +108,15 @@
 //! their position in the set). Hit targets keep the 40pt
 //! floor even where the painted disc is smaller.
 //!
-//! Wiring the shell still owes (not done here, this file is
-//! one module): declare `mod status;`, hold a
-//! [`StatusState`] beside the model, feed it backend status
-//! events through the `note_*` / `set_*` methods, render
-//! [`render`] in place of the surfaces Status panel,
-//! [`render_placeholder`] on the right pane,
-//! [`render_portrait`] in the portrait Updates section and
-//! [`render_overlay`] above the shell while the viewer or
-//! composer stands, drive the viewer clock with
-//! [`StatusState::tick_viewer`] on the progress cadence,
-//! and run the `false` actions against the backend.
+//! Wiring: `lib.rs` declares the module and the shell
+//! holds the state beside the model, feeds it backend
+//! events, renders it in place of the old generic Status
+//! panel (placeholder, portrait section and overlay
+//! included), drives the viewer clock, and runs its
+//! actions against the backend.
 //!
-//! UNVERIFIED, stated plainly (no build runs on this VM,
-//! the Upstash gate decides): the whole module against
-//! gpui-ce 0.2, the Material glyph family resolution the
+//! UNVERIFIED, stated plainly: pixel parity on a real
+//! GPU window, the Material glyph family resolution the
 //! icons module already flags, and pixel parity against
 //! native. The feed ring paints as one bordered disc in the
 //! run's state color (accent while anything is unviewed,

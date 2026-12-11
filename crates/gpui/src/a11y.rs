@@ -50,12 +50,12 @@
 //! one; until then the in-app override is the only source and
 //! defaults are off.
 //!
-////! Wiring the shell still owes (not done here, this file is one
-//! module): route icon buttons and rows
-//! through the constructors instead of hand-rolled `role` plus
-//! `aria_label` pairs, register focusable surfaces in a
-//! [`FocusRegistry`] per window, and read [`A11yPrefs`] from the
-//! settings entity so motion and contrast follow the user.
+//! Wiring: the shell routes icon buttons and rows through
+//! the constructors and rebuilds a [`FocusRegistry`] from
+//! the painted destinations and overlays each frame. What
+//! it does not do yet is read [`A11yPrefs`] from the
+//! settings entity, so motion and contrast do not follow
+//! the user until that lands.
 
 use std::time::Duration;
 

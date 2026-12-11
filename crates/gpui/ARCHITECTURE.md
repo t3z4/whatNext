@@ -26,10 +26,12 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
 - `virtual` variable height window math, prefix sums, anchoring.
 - `primitives` facade components: menu, dialog, combobox, slider,
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
-- `surfaces` one function per WhatsApp surface, slicing 1:1 native,
-  Tailwind-style GPUI builders, exact padding margin gap radius.
-- `main` shell entity only: navigation, theme, selection, overlay
-  state. No business logic in render.
+- `surfaces` the secondary-surface routing table only: each
+  surface names its deep home, and the shell paints that deep
+  module. No generic stand-in page remains.
+- `shell` the shell entity: navigation, theme, selection,
+  overlay state. `main` is the thin entry point over it. No
+  business logic in render.
 
 ## Rules
 

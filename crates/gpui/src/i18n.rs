@@ -10,9 +10,8 @@
 //! this central catalog (1443 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, including keys for
-//! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 197 keys only GPUI carries. Extend this table
+//! keys resolves in both locales, plus 197 keys only
+//! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -4029,7 +4028,11 @@ mod tests {
         // 2322 at the batch 29 integration: the message
         // info, photo editor and rich text modules join
         // SOURCES with their shipped lookups.
-        assert_eq!(checked, 2322, "statically named lookup keys scanned");
+        // 2283 at the batch 30 ratchet: the dead generic
+        // surfaces slicing and its 39 lookups are deleted;
+        // the surfaces module stays in SOURCES as the
+        // routing table.
+        assert_eq!(checked, 2283, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -5450,7 +5453,11 @@ mod tests {
 
     #[derive(Clone)]
     struct MacroDef {
+        // Named for the parse record; the expansion reads
+        // the rules and patterns below, not these two.
+        #[allow(dead_code)]
         file: String,
+        #[allow(dead_code)]
         metavars: Vec<String>,
         // (metavars, body tokens) per rule, so an
         // invocation that expands to a key or a callee
@@ -16258,8 +16265,10 @@ mod tests {
         );
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
-        // literal that changes the count.
-        assert_eq!(checked, 5768, "key-shaped literal sites scanned");
+        // literal that changes the count. 5729 at the
+        // batch 30 ratchet, 39 under the batch 29 count:
+        // the deleted generic surfaces lookups.
+        assert_eq!(checked, 5729, "key-shaped literal sites scanned");
     }
 
     #[test]
