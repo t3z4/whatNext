@@ -22,8 +22,10 @@
 //! egui catalogs never carried (the broadcast title, the
 //! business and reported loading lines, the members,
 //! group-settings, starred and no-contacts empty states,
-//! the admin badge, and the encryption and chat-lock
-//! prose): their English wording is the paint itself and
+//! the admin badge, the encryption and chat-lock
+//! prose, and the attach wrong-kind refusal the egui
+//! staging never needed): their English wording is the
+//! paint itself and
 //! their Indonesian is authored here in the catalogs' style,
 //! because no egui string exists to copy.
 //!
@@ -258,11 +260,20 @@ pub const EN: &[(&str, &str)] = &[
     ("attach.caption_hint", "Add a caption…"),
     ("attach.contact", "Contact"),
     ("attach.document", "Document"),
+    ("attach.file_empty", "the file is empty"),
+    ("attach.file_not_file", "not a file"),
+    ("attach.file_too_large", "the file is larger than the {limit} MB send limit"),
+    ("attach.file_unreadable", "could not be read: {error}"),
     ("attach.location", "Location"),
     ("attach.menu", "Attach: photos, documents, location, poll"),
+    ("attach.not_attached", "Not attached: {list}."),
     ("attach.pasted_image_save_failed", "Could not save the pasted image: {error}"),
     ("attach.photo_video", "Photo & video"),
     ("attach.poll", "Create poll"),
+    ("attach.send_none", "Nothing was sent. Could not send: {list}."),
+    ("attach.send_partial", "Sent {sent} of {total} files. Could not send: {list}."),
+    ("attach.still_sending", "Still sending the previous files…"),
+    ("attach.wrong_kind", "that file type does not belong here"),
     ("business.appointment_only", "Appointment only"),
     ("business.closed", "Closed"),
     ("business.day_specific", "Specific hours"),
@@ -1096,11 +1107,20 @@ pub const ID: &[(&str, &str)] = &[
     ("attach.caption_hint", "Tambahkan keterangan…"),
     ("attach.contact", "Kontak"),
     ("attach.document", "Dokumen"),
+    ("attach.file_empty", "file kosong"),
+    ("attach.file_not_file", "bukan file"),
+    ("attach.file_too_large", "file lebih besar dari batas pengiriman {limit} MB"),
+    ("attach.file_unreadable", "tidak dapat dibaca: {error}"),
     ("attach.location", "Lokasi"),
     ("attach.menu", "Lampirkan: foto, dokumen, lokasi, jajak pendapat"),
+    ("attach.not_attached", "Tidak dilampirkan: {list}."),
     ("attach.pasted_image_save_failed", "Tidak dapat menyimpan gambar yang ditempel: {error}"),
     ("attach.photo_video", "Foto & video"),
     ("attach.poll", "Buat jajak pendapat"),
+    ("attach.send_none", "Tidak ada yang terkirim. Tidak dapat mengirim: {list}."),
+    ("attach.send_partial", "Terkirim {sent} dari {total} file. Tidak dapat mengirim: {list}."),
+    ("attach.still_sending", "Masih mengirim file sebelumnya…"),
+    ("attach.wrong_kind", "jenis file itu tidak bisa dilampirkan di sini"),
     ("business.appointment_only", "Hanya dengan janji temu"),
     ("business.closed", "Tutup"),
     ("business.day_specific", "Jam tertentu"),

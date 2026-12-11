@@ -1234,6 +1234,56 @@ pub fn staged_photo_editable(item: &StagedItem) -> bool {
     item.kind == StagedKind::Photo
 }
 
+/// One keyboard focus stop the staged tray paints, in
+/// painted order: the shell registry walks these while
+/// the tray stands and Enter and Space dispatch
+/// `action`, the same action the control's click fires.
+/// The editor entry and the HD chip are stops, not
+/// mouse-only paint, the egui tray's focusable tile,
+/// badge and stage pill.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StagedFocusStop {
+    /// Stable stop id, the element's own id key.
+    pub id: String,
+    /// Accessible name for the registry.
+    pub label: String,
+    /// What Enter and Space dispatch.
+    pub action: MediaAction,
+}
+
+/// The tray's focus stops in painted order, per tile:
+/// the edit surface of an editable photo, its remove
+/// badge, then its HD chip. A tile that offers no
+/// editor still offers its badge. The ids name the
+/// staging id, never the row index, so removing a tile
+/// cannot move another tile's ring.
+#[must_use]
+pub fn staged_focus_stops(items: &[StagedItem], locale: Locale) -> Vec<StagedFocusStop> {
+    let mut stops = Vec::new();
+    for item in items {
+        if staged_photo_editable(item) {
+            stops.push(StagedFocusStop {
+                id: format!("staged-edit-{}", item.id),
+                label: i18n::t("composer.edit_photo", locale).to_owned(),
+                action: MediaAction::EditStaged(item.id),
+            });
+        }
+        stops.push(StagedFocusStop {
+            id: format!("staged-remove-{}", item.id),
+            label: i18n::t("common.remove", locale).to_owned(),
+            action: MediaAction::RemoveStaged(item.id),
+        });
+        if staged_photo_editable(item) {
+            stops.push(StagedFocusStop {
+                id: format!("staged-hd-{}", item.id),
+                label: i18n::t("editor.hd", locale).to_owned(),
+                action: MediaAction::ToggleStagedHd(item.id),
+            });
+        }
+    }
+    stops
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -2409,6 +2459,9 @@ pub struct StagedProps<'a> {
     pub sending: bool,
     /// The caption field holds focus.
     pub caption_focused: bool,
+    /// The registry stop under the ring, when one stands
+    /// on this tray: that control paints its focus ring.
+    pub focused_stop: Option<&'a str>,
 }
 
 /// Emoji, sticker and GIF picker frame. Every list is the
@@ -4382,8 +4435,7 @@ pub fn render_staged<T: 'static>(
     let tiles: Vec<AnyElement> = props
         .items
         .iter()
-        .enumerate()
-        .map(|(index, item)| {
+        .map(|item| {
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(
                     theme,
@@ -4398,97 +4450,106 @@ pub fn render_staged<T: 'static>(
             };
             let id = item.id;
             let editable = staged_photo_editable(item);
+            let focused = |stop: String| props.focused_stop == Some(stop.as_str());
+            // The tile's controls are siblings, never a
+            // button inside a button: the edit surface
+            // covers the photo, the remove badge and the
+            // HD chip stand over it, and each is its own
+            // focus stop in that painted order, the egui
+            // tray's separately focusable tile and badge.
+            let mut tile_div = div()
+                .relative()
+                .size(px(tile))
+                .rounded(px(theme.radius.small))
+                .overflow_hidden()
+                .bg(colors.bg_tile.gpui())
+                .child(content);
+            if editable {
+                let stop_id = format!("staged-edit-{id}");
+                let ring = focused(stop_id.clone());
+                tile_div = tile_div.child(
+                    div()
+                        .id(stop_id)
+                        .role(Role::Button)
+                        .aria_label(i18n::t("composer.edit_photo", props.locale))
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size(px(tile))
+                        .rounded(px(theme.radius.small))
+                        .cursor_pointer()
+                        .when(ring, |surface| surface.border_2().border_color(colors.accent.gpui()))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, MediaAction::EditStaged(id), cx);
+                        })),
+                );
+            }
+            let remove_id = format!("staged-remove-{id}");
+            let remove_ring = focused(remove_id.clone());
+            tile_div = tile_div.child(
+                div()
+                    .id(remove_id)
+                    .role(Role::Button)
+                    .aria_label(i18n::t("common.remove", props.locale))
+                    .absolute()
+                    .top(px(theme.spacing.s1))
+                    .right(px(theme.spacing.s1))
+                    .size(px(22.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.modal_backdrop.gpui())
+                    .cursor_pointer()
+                    .when(remove_ring, |badge| badge.border_2().border_color(colors.accent.gpui()))
+                    .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, ON_SCRIM))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, MediaAction::RemoveStaged(id), cx);
+                    })),
+            );
+            if editable {
+                // The HD chip on the staged photo itself,
+                // the egui stage preview's top-bar pill at
+                // tray scale: on rests on the accent, off
+                // on the scrim, and its hint rides the
+                // description. A GIF never offers it; only
+                // an editable photo is capped.
+                let hd_id = format!("staged-hd-{id}");
+                let hd_ring = focused(hd_id.clone());
+                tile_div = tile_div.child(
+                    div()
+                        .id(hd_id)
+                        .role(Role::Button)
+                        .aria_label(i18n::t("editor.hd", props.locale))
+                        .aria_description(i18n::t("editor.hd_hint", props.locale))
+                        .aria_selected(item.hd)
+                        .absolute()
+                        .bottom(px(theme.spacing.s1))
+                        .right(px(theme.spacing.s1))
+                        .w(px(36.0))
+                        .h(px(22.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(if item.hd { theme.colors.accent } else { theme.colors.modal_backdrop }
+                            .gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if item.hd { theme.colors.on_accent } else { ON_SCRIM }.gpui())
+                        .cursor_pointer()
+                        .when(hd_ring, |chip| chip.border_2().border_color(colors.accent.gpui()))
+                        .child(i18n::t("editor.hd", props.locale))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, MediaAction::ToggleStagedHd(id), cx);
+                        })),
+                );
+            }
             div()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .id(("media-staged-tile", index))
-                        .when(editable, |tile_div| {
-                            tile_div
-                                .role(Role::Button)
-                                .aria_label(i18n::t("composer.edit_photo", props.locale))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
-                                    on_action(this, MediaAction::EditStaged(id), cx);
-                                }))
-                        })
-                        .relative()
-                        .size(px(tile))
-                        .rounded(px(theme.radius.small))
-                        .overflow_hidden()
-                        .bg(colors.bg_tile.gpui())
-                        .child(content)
-                        .child(
-                            div()
-                                .id(("media-staged-remove", index))
-                                .role(Role::Button)
-                                .aria_label("Remove attachment")
-                                .absolute()
-                                .top(px(theme.spacing.s1))
-                                .right(px(theme.spacing.s1))
-                                .size(px(22.0))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(colors.modal_backdrop.gpui())
-                                .cursor_pointer()
-                                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, ON_SCRIM))
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
-                                    // The badge's click is the
-                                    // badge's, never the editor's.
-                                    cx.stop_propagation();
-                                    on_action(this, MediaAction::RemoveStaged(id), cx);
-                                })),
-                        )
-                        .when(editable, |tile_div| {
-                            // The HD chip on the staged
-                            // photo itself, the egui stage
-                            // preview's top-bar pill at tray
-                            // scale: on rests on the accent,
-                            // off on the scrim, and its hint
-                            // rides the description. A GIF
-                            // never offers it; only an
-                            // editable photo is capped.
-                            tile_div.child(
-                                div()
-                                    .id(("media-staged-hd", index))
-                                    .role(Role::Button)
-                                    .aria_label(i18n::t("editor.hd", props.locale))
-                                    .aria_description(i18n::t("editor.hd_hint", props.locale))
-                                    .aria_selected(item.hd)
-                                    .absolute()
-                                    .bottom(px(theme.spacing.s1))
-                                    .right(px(theme.spacing.s1))
-                                    .w(px(36.0))
-                                    .h(px(22.0))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .bg(if item.hd {
-                                        theme.colors.accent
-                                    } else {
-                                        theme.colors.modal_backdrop
-                                    }
-                                    .gpui())
-                                    .text_size(px(theme.type_scale.caption))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(
-                                        if item.hd { theme.colors.on_accent } else { ON_SCRIM }
-                                            .gpui(),
-                                    )
-                                    .cursor_pointer()
-                                    .child(i18n::t("editor.hd", props.locale))
-                                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                                        cx.stop_propagation();
-                                        on_action(this, MediaAction::ToggleStagedHd(id), cx);
-                                    })),
-                            )
-                        }),
-                )
+                .child(tile_div)
                 .child(
                     div()
                         .w(px(tile))

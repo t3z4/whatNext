@@ -1381,6 +1381,16 @@ pub fn sticker_stop_index(id: &str) -> Option<usize> {
     id.strip_prefix("photo-editor-sticker-")?.parse().ok()
 }
 
+/// One sticker tile's accessible name: its file stem,
+/// the composer picker's label, falling back to the
+/// tool's name for a path with no stem.
+fn sticker_label(path: &Path, locale: Locale) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or_else(|| i18n::t("editor.tool_sticker", locale).to_owned())
+}
+
 fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
     FOCUS_STOPS.with(|cell| {
         if let Some(stops) = cell.borrow_mut().as_mut() {
@@ -1487,12 +1497,19 @@ pub struct EditorProps<'a> {
 /// Stage padding, the egui frame's symmetric margin.
 const PAD_X: f32 = 16.0;
 const PAD_Y: f32 = 12.0;
-/// One toolbar row: the button height.
-const TOOLBAR_ROW_H: f32 = 36.0;
-/// The tool chip row.
-const TOOL_ROW_H: f32 = 32.0;
-/// One controls row (aspect, palette, sizes, text field).
-const CONTROLS_ROW_H: f32 = 36.0;
+/// One toolbar row: the egui button family's 40 pt
+/// pill (`BUTTON_HEIGHT`).
+const TOOLBAR_ROW_H: f32 = 40.0;
+/// The tool chip row: the egui chip family's 28 pt
+/// pill (`CHIP_HEIGHT`). A selected element's Delete
+/// button raises its row to the button height.
+const TOOL_ROW_H: f32 = 28.0;
+/// One controls row of chips and swatches: the chip
+/// height, the palette's 24 pt swatches inside it.
+const CONTROLS_ROW_H: f32 = 28.0;
+/// One text controls row: the Add button's 40 pt pill
+/// is its tallest control, the draft field inside it.
+const TEXT_CONTROLS_ROW_H: f32 = 40.0;
 /// The sticker thumbnail row.
 const STICKER_ROW_H: f32 = 48.0;
 
@@ -1628,7 +1645,7 @@ fn chrome_heights(
             widths.push(220.0);
             widths.push(button_w(i18n::t("editor.add_text", locale)));
             let rows = wrap_rows(&widths, avail, gap);
-            rows as f32 * CONTROLS_ROW_H + (rows - 1) as f32 * gap
+            rows as f32 * TEXT_CONTROLS_ROW_H + (rows - 1) as f32 * gap
         }
         EditorTool::Sticker => STICKER_ROW_H,
     };
@@ -1646,7 +1663,10 @@ fn stage_rect(
     gap: f32,
 ) -> [f32; 4] {
     let (toolbar, tool_row, controls) = chrome_heights(window.0, tool, locale, selected);
-    let top = PAD_Y + toolbar + gap + tool_row + gap + controls;
+    // The egui stage puts SP_2_5 before the preview as
+    // well as between the chrome rows: toolbar, gap,
+    // tool row, gap, controls, gap, stage.
+    let top = PAD_Y + toolbar + gap + tool_row + gap + controls + gap;
     [PAD_X, top, (window.0 - PAD_X * 2.0).max(0.0), (window.1 - top - PAD_Y).max(0.0)]
 }
 
@@ -1678,8 +1698,40 @@ fn rgb_color(color: [u8; 3]) -> Color {
     Color::opaque((u32::from(color[0]) << 16) | (u32::from(color[1]) << 8) | u32::from(color[2]))
 }
 
-/// One toolbar text button. Disabled rests faint and
-/// answers no click, so a blocked undo looks blocked.
+/// The hover step for a filled control, core's
+/// derivation: 12 percent toward white when the fill
+/// is dark, toward black when it is light, by relative
+/// luminance. The egui button and chip palettes step
+/// their fills exactly this way on hover.
+fn hover_step(fill: Color) -> Color {
+    let channel = |shift: u32| {
+        let value = f32::from(((fill.hex >> shift) & 0xff) as u8) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+    if luminance < 0.35 {
+        fill.mix(Color::opaque(0xff_ffff), 0.12)
+    } else {
+        fill.mix(Color::opaque(0x00_0000), 0.12)
+    }
+}
+
+/// One toolbar text button, the egui button family at
+/// its 40 pt pill: Primary rests on the accent, Quiet
+/// on the surface the stage paints (the app rung in
+/// dark, the panel in light) with a hairline stroke,
+/// Secondary on the search rung; hover steps the fill
+/// one value step. Disabled rests mixed toward the
+/// panel with secondary ink, answers no click and
+/// leaves the focus stops, so a blocked undo looks
+/// blocked; its disabled state rides the a11y node as
+/// far as the pinned gpui-ce can stamp it (it has no
+/// aria_disabled builder yet, so assistive technology
+/// is not told, a named platform limit in PARITY).
 #[allow(clippy::too_many_arguments)]
 fn editor_button<T: 'static>(
     theme: Theme,
@@ -1696,41 +1748,55 @@ fn editor_button<T: 'static>(
     if enabled {
         register_focus_stop(id, &label, action);
     }
-    let (bg, fg) = match (kind, enabled) {
-        (ButtonKind::Primary, true) => (Some(colors.accent), colors.on_accent),
-        (ButtonKind::Primary, false) => (Some(colors.bg_search), colors.text_faint),
-        (ButtonKind::Secondary, true) => (Some(colors.bg_search), colors.text_primary),
-        (ButtonKind::Secondary, false) => (Some(colors.bg_search), colors.text_faint),
-        (ButtonKind::Quiet, true) => (None, colors.text_primary),
-        (ButtonKind::Quiet, false) => (None, colors.text_faint),
+    let (fill, hover, stroke, fg, ring) = match kind {
+        ButtonKind::Primary => {
+            (colors.accent, hover_step(colors.accent), None, colors.on_accent, colors.on_accent)
+        }
+        ButtonKind::Secondary => (
+            colors.bg_search,
+            hover_step(colors.bg_search),
+            None,
+            colors.text_primary,
+            colors.accent,
+        ),
+        ButtonKind::Quiet => (
+            if theme.is_dark() { colors.bg_app } else { colors.bg_panel },
+            hover_step(colors.bg_search),
+            Some(colors.hairline),
+            colors.text_primary,
+            colors.accent,
+        ),
     };
-    let mut button = div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
+    let (fill, fg) =
+        if enabled { (fill, fg) } else { (fill.mix(colors.bg_panel, 0.55), colors.text_secondary) };
+    let mut button = a11y::button(label.clone())
+        .with_disabled(!enabled)
+        .apply(div().id(id))
         .h(px(TOOLBAR_ROW_H))
         .px(px(theme.spacing.s4))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(theme.radius.button_medium))
+        .rounded_full()
+        .bg(fill.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg.gpui())
-        .when(focused && enabled, |button| button.border_1().border_color(colors.focus_ring.gpui()))
         .child(label);
-    if let Some(bg) = bg {
-        button = button.bg(bg.gpui());
+    if focused && enabled {
+        button = button.border_1().border_color(ring.gpui());
+    } else if let Some(stroke) = stroke {
+        button = button.border_1().border_color(stroke.gpui());
     }
     if enabled {
-        button = button.cursor_pointer();
-        if kind != ButtonKind::Primary {
-            button = button.hover(|style| style.bg(colors.bg_search.gpui()));
-        }
-        button = button.on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action, cx);
-        }));
+        button = button.cursor_pointer().hover(move |style| style.bg(hover.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }),
+        );
+    } else {
+        button = button.cursor(gpui::CursorStyle::OperationNotAllowed);
     }
     button
 }
@@ -1742,10 +1808,14 @@ enum ButtonKind {
     Quiet,
 }
 
-/// One selectable chip: aspect presets, tools, sizes and
-/// the HD toggle share it. Selected rests on the
-/// chip-active fill with accent ink, the shared chip
-/// anatomy; unselected reads through the search rung.
+/// One selectable chip: aspect presets, tools, sizes
+/// and the HD toggle share it, the egui chip family at
+/// 28 pt. Selected rests on the chip-active fill with
+/// accent ink; unselected is transparent over the
+/// panel (the panel fill itself, the stage's ground)
+/// and reads through its inset ring, which selected
+/// chips carry too. Hover steps the selected fill and
+/// washes the unselected one to the panel-alt rung.
 #[allow(clippy::too_many_arguments)]
 fn editor_chip<T: 'static>(
     theme: Theme,
@@ -1759,6 +1829,12 @@ fn editor_chip<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     register_focus_stop(&id, &label, action);
+    let (fill, hover, ink) = if selected {
+        (colors.chip_active, hover_step(colors.chip_active), colors.accent)
+    } else {
+        (colors.bg_panel, colors.bg_panel_alt, colors.text_secondary)
+    };
+    let ring = if focused { colors.accent } else { theme.chip_ring() };
     div()
         .id(id)
         .role(Role::Button)
@@ -1771,12 +1847,14 @@ fn editor_chip<T: 'static>(
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(if selected { colors.chip_active } else { colors.bg_search }.gpui())
-        .text_color(if selected { colors.accent } else { colors.text_secondary }.gpui())
+        .bg(fill.gpui())
+        .border_1()
+        .border_color(ring.gpui())
+        .text_color(ink.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .when(focused, |chip| chip.border_1().border_color(colors.focus_ring.gpui()))
+        .hover(move |style| style.bg(hover.gpui()))
         .child(label)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
@@ -1784,9 +1862,12 @@ fn editor_chip<T: 'static>(
 }
 
 /// The colour palette swatches the pen and text rows
-/// share: the active colour is ringed in the accent, and
-/// a hairline keeps the white swatch visible on a light
-/// surface.
+/// share, radio buttons in the egui palette's shape:
+/// the active colour is ringed in the accent, a
+/// hairline keeps the white swatch visible on a light
+/// surface, and the focus ring paints inside the
+/// accent ring, so a selected swatch under the ring
+/// keeps both, the egui two-circle paint.
 fn palette_row<T: 'static>(
     props: &EditorProps<'_>,
     cx: &mut Context<T>,
@@ -1803,22 +1884,15 @@ fn palette_row<T: 'static>(
             let stop_id = format!("photo-editor-color-{index}");
             register_focus_stop(&stop_id, &label, EditorAction::SelectColor(index));
             let focused = stop_focused(props, &stop_id);
-            div()
-                .id(stop_id)
-                .role(Role::Button)
-                .aria_label(label)
-                .aria_selected(selected)
+            let mut swatch = a11y::radio(label, selected, index + 1, PALETTE.len())
+                .apply(div().id(stop_id))
+                .relative()
                 .size(px(24.0))
                 .flex_none()
                 .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(selected || focused, |swatch| {
-                    swatch.border_2().border_color(
-                        if focused { colors.focus_ring } else { colors.accent }.gpui(),
-                    )
-                })
                 .cursor_pointer()
                 .child(
                     div()
@@ -1827,7 +1901,46 @@ fn palette_row<T: 'static>(
                         .bg(rgb_color(*color).gpui())
                         .border_1()
                         .border_color(colors.border.gpui()),
-                )
+                );
+            if selected {
+                swatch = swatch.border_2().border_color(colors.accent.gpui());
+            }
+            if focused {
+                // The egui focus circle: radius 11.25,
+                // 1.5 pt, primary ink, inside the accent
+                // ring at radius 12.
+                let ink = colors.text_primary;
+                swatch = swatch.child(
+                    canvas(
+                        |_bounds, _window, _cx| {},
+                        move |bounds, _state, window, _cx| {
+                            let center = bounds.center();
+                            let mut builder = PathBuilder::stroke(px(1.5));
+                            let steps = 48;
+                            for step in 0..=steps {
+                                let angle = step as f32 * std::f32::consts::TAU / steps as f32;
+                                let at = point(
+                                    center.x + px(angle.cos() * 11.25),
+                                    center.y + px(angle.sin() * 11.25),
+                                );
+                                if step == 0 {
+                                    builder.move_to(at);
+                                } else {
+                                    builder.line_to(at);
+                                }
+                            }
+                            if let Ok(path) = builder.build() {
+                                window.paint_path(path, ink.gpui());
+                            }
+                        },
+                    )
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size(px(24.0)),
+                );
+            }
+            swatch
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, EditorAction::SelectColor(index), cx);
                 }))
@@ -2026,16 +2139,16 @@ fn controls_row<T: 'static>(
                             .find(|(file, _)| file == path)
                             .map(|(_, source)| source.clone());
                         let stop_id = format!("photo-editor-sticker-{index}");
-                        register_focus_stop(
-                            &stop_id,
-                            i18n::t("editor.tool_sticker", props.locale),
-                            EditorAction::PlaceSticker(index),
-                        );
+                        // Tiles announce by file stem, the
+                        // composer picker's label, so two
+                        // stickers never announce alike.
+                        let label = sticker_label(path, props.locale);
+                        register_focus_stop(&stop_id, &label, EditorAction::PlaceSticker(index));
                         let tile_focused = stop_focused(props, &stop_id);
                         let mut tile = div()
                             .id(stop_id)
                             .role(Role::Button)
-                            .aria_label(i18n::t("editor.tool_sticker", props.locale))
+                            .aria_label(label)
                             .size(px(44.0))
                             .flex_none()
                             .rounded(px(theme.radius.micro))
@@ -2068,6 +2181,62 @@ fn controls_row<T: 'static>(
     }
 }
 
+/// A 1.5 pt stroke painted wholly outside `rect`
+/// (x, y, w, h in the parent's points), the egui
+/// overlay's `StrokeKind::Outside` frame: the stroke's
+/// inner edge stands on the rectangle's edge, so the
+/// frame never covers the pixels it frames. GPUI
+/// borders paint inside their element, so the stroke
+/// rides a canvas expanded by the stroke width.
+fn outside_stroke(rect: [f32; 4], radius: f32, color: Color) -> AnyElement {
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            // Centreline rectangle: inset half the stroke
+            // from the expanded canvas, radius grown by
+            // the same half so corners stay concentric.
+            let x = f32::from(bounds.origin.x) + 0.75;
+            let y = f32::from(bounds.origin.y) + 0.75;
+            let w = rect[2] + 1.5;
+            let h = rect[3] + 1.5;
+            let r = (radius + 0.75).min(w / 2.0).min(h / 2.0).max(0.0);
+            let corners = [
+                (x + w - r, y + r, -std::f32::consts::FRAC_PI_2),
+                (x + w - r, y + h - r, 0.0),
+                (x + r, y + h - r, std::f32::consts::FRAC_PI_2),
+                (x + r, y + r, std::f32::consts::PI),
+            ];
+            let mut builder = PathBuilder::stroke(px(1.5));
+            let mut first = None;
+            for (cx, cy, start) in corners {
+                let steps = 8;
+                for step in 0..=steps {
+                    let angle = start + step as f32 * std::f32::consts::FRAC_PI_2 / steps as f32;
+                    let at = point(px(cx + angle.cos() * r), px(cy + angle.sin() * r));
+                    if first.is_none() {
+                        builder.move_to(at);
+                        first = Some(at);
+                    } else {
+                        builder.line_to(at);
+                    }
+                }
+            }
+            if let Some(at) = first {
+                builder.line_to(at);
+            }
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, color.gpui());
+            }
+        },
+    )
+    .absolute()
+    .left(px(rect[0] - 1.5))
+    .top(px(rect[1] - 1.5))
+    .w(px(rect[2] + 3.0))
+    .h(px(rect[3] + 3.0))
+    .into_any_element()
+}
+
 /// The crop frame over the preview: dimmed outside,
 /// accent border, corner and edge handles. Rectangles
 /// are stage-local points.
@@ -2097,17 +2266,7 @@ fn crop_overlay(theme: Theme, rect: [f32; 4], crop: [f32; 4]) -> Vec<AnyElement>
             );
         }
     }
-    parts.push(
-        div()
-            .absolute()
-            .left(px(cx0))
-            .top(px(cy0))
-            .w(px(cx1 - cx0))
-            .h(px(cy1 - cy0))
-            .border_2()
-            .border_color(colors.accent.gpui())
-            .into_any_element(),
-    );
+    parts.push(outside_stroke([cx0, cy0, cx1 - cx0, cy1 - cy0], 0.0, colors.accent));
     // Corner handles, then edge handles at the side
     // midpoints: each side drags on its own axis, the way
     // the native crop frame does.
@@ -2221,7 +2380,12 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                 // `size` is cap height; the font size is
                 // the em, cap height being roughly 0.71 em
                 // in Roboto. The composite uses the same
-                // ratio.
+                // ratio. The preview paints semibold
+                // system sans, the egui stage's own
+                // preview face, while the composite stamps
+                // Roboto Bold: same centre and cap height,
+                // but the line width is the preview face's,
+                // not the composite's (named in PARITY).
                 let font = size * rect[3] / 0.71;
                 // The composite stamps the whole line
                 // centred on the point, however long: the
@@ -2290,18 +2454,11 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
             {
                 let w = extent[0] * 2.0 * rect[2];
                 let h = extent[1] * 2.0 * rect[3];
-                parts.push(
-                    div()
-                        .absolute()
-                        .left(px(center[0] * rect[2] - w / 2.0))
-                        .top(px(center[1] * rect[3] - h / 2.0))
-                        .w(px(w))
-                        .h(px(h))
-                        .rounded(px(theme.radius.tiny))
-                        .border_2()
-                        .border_color(colors.accent.gpui())
-                        .into_any_element(),
-                );
+                parts.push(outside_stroke(
+                    [center[0] * rect[2] - w / 2.0, center[1] * rect[3] - h / 2.0, w, h],
+                    theme.radius.tiny,
+                    colors.accent,
+                ));
             }
         }
     }
@@ -2636,6 +2793,7 @@ pub fn render<T: 'static>(
                 .items_center()
                 .child(controls_row(props, cx, on_action)),
         )
+        .child(div().h(px(gap)).flex_none())
         .child(stage_div)
 }
 
@@ -2645,6 +2803,93 @@ mod tests {
 
     fn bare_editor() -> PhotoEditor {
         PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(8, 8), Vec::new())
+    }
+
+    /// Sticker tiles announce by file stem, so two
+    /// tiles never announce alike; a stemless path
+    /// falls back to the tool name.
+    #[test]
+    fn sticker_tiles_announce_by_file_stem() {
+        assert_eq!(sticker_label(Path::new("/packs/cats/wave.png"), Locale::En), "wave");
+        assert_eq!(sticker_label(Path::new("/packs/cats/nod.png"), Locale::En), "nod");
+        assert_eq!(sticker_label(Path::new("/"), Locale::En), "Sticker");
+        assert_eq!(sticker_label(Path::new("/"), Locale::Id), "Stiker");
+    }
+
+    /// Placing a sticker and applying composites its
+    /// pixels at the centre at the placed width, the
+    /// seam the sticker tool and Apply share.
+    #[test]
+    fn placed_sticker_composites_into_the_edit() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-sticker-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let sticker = dir.join("dot.png");
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            10,
+            10,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+        .save(&sticker)
+        .expect("save sticker");
+        let mut editor = PhotoEditor::new(
+            1,
+            ChatId(1),
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                100,
+                100,
+                image::Rgb([255, 255, 255]),
+            )),
+            vec![(sticker, 1.0)],
+        );
+        editor.place_sticker(0);
+        assert_eq!(editor.selected, Some(0));
+        assert!(!editor.is_noop());
+        let bytes = editor.render_edited().expect("render");
+        let decoded = image::load_from_memory(&bytes).expect("jpeg").to_rgb8();
+        let center = decoded.get_pixel(50, 50);
+        assert!(
+            center[0] > 200 && center[1] < 80 && center[2] < 80,
+            "the sticker stamps red at the centre: {center:?}"
+        );
+        let corner = decoded.get_pixel(2, 2);
+        assert!(corner[0] > 200 && corner[1] > 200, "outside the sticker stays white");
+        // Undo removes the placement whole.
+        editor.undo();
+        assert!(editor.elements.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The chrome anatomy is the egui family's: 40 pt
+    /// toolbar buttons, 28 pt tool and controls chips,
+    /// the Add button's 40 pt text row, and the stage
+    /// below a 10 pt gap after the controls. Hover
+    /// steps a dark fill toward white and a light fill
+    /// toward black, core's derivation.
+    #[test]
+    fn chrome_anatomy_matches_the_egui_family() {
+        assert_eq!(TOOLBAR_ROW_H, 40.0);
+        assert_eq!(TOOL_ROW_H, 28.0);
+        assert_eq!(CONTROLS_ROW_H, 28.0);
+        assert_eq!(TEXT_CONTROLS_ROW_H, 40.0);
+        let (toolbar, tool_row, controls) =
+            chrome_heights(1440.0, EditorTool::Crop, Locale::En, false);
+        assert_eq!((toolbar, tool_row, controls), (40.0, 28.0, 28.0));
+        let stage = stage_rect((1440.0, 900.0), EditorTool::Crop, Locale::En, false, 10.0);
+        assert_eq!(stage[1], PAD_Y + 40.0 + 10.0 + 28.0 + 10.0 + 28.0 + 10.0);
+        let sum = |color: Color| {
+            ((color.hex >> 16) & 0xff) + ((color.hex >> 8) & 0xff) + (color.hex & 0xff)
+        };
+        let dark = Color::opaque(0x14_4d37);
+        assert_ne!(hover_step(dark), dark);
+        assert!(sum(hover_step(dark)) > sum(dark), "a dark fill lightens on hover");
+        // The accent itself is past the luminance
+        // threshold, so Apply darkens on hover, core's
+        // step for a light fill.
+        let accent = Color::opaque(0x21_c063);
+        assert!(sum(hover_step(accent)) < sum(accent), "the accent darkens on hover");
+        let light = Color::opaque(0xff_ffff);
+        assert!(sum(hover_step(light)) < sum(light), "a light fill darkens on hover");
     }
 
     #[test]
@@ -3083,7 +3328,7 @@ mod tests {
             let (_, _, text) = chrome_heights(320.0, EditorTool::Text, locale, false);
             assert_eq!(
                 text,
-                4.0 * CONTROLS_ROW_H + 24.0,
+                4.0 * TEXT_CONTROLS_ROW_H + 24.0,
                 "palette, sizes, field and Add each get a row: {locale:?}"
             );
             let stage = stage_rect((320.0, 900.0), EditorTool::Text, locale, false, 10.0);

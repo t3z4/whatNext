@@ -6653,8 +6653,12 @@ Main and staging are never touched. PR #624 stays draft.
   executor, the egui worker shape, with the tray resting
   disabled while a send stands and a reset dropping the
   in-flight album; element preview matches the composite
-  (stickers paint their own aspect, long text paints the
-  whole centred line, both clipped to the preview); and
+  geometry (stickers paint their own aspect, long text
+  paints the whole centred line, both clipped to the
+  preview; the preview face is semibold system sans,
+  the egui stage's own, while the composite stamps
+  Roboto Bold, so a placed line's width is the preview
+  face's, not the composite's); and
   the staged tray carries the HD chip on each editable
   photo tile, flipping the same choice as the editor
   chip. A second fix round closed the rest: the text
@@ -6665,29 +6669,72 @@ Main and staging are never touched. PR #624 stays draft.
   starts that row at the first tile; the staged-send
   worker checks metadata before reading and bounds the
   read at the egui 512 MiB cap, refusing an empty,
-  oversized or non-file entry in the tray refusal's
-  words; a refused album's caption returns ahead of a
+  oversized or non-file entry in the egui refusal's
+  words in the dispatch locale; a refused album's
+  caption returns ahead of a
   caption typed during the send instead of dropping
   either; only the tray Send control rests disabled
   while a send stands, so the next album can stage
   behind it; and a finished send refreshes and scrolls
   only the chat captured at dispatch while it still
-  stands open. Gate once on the lane box
-  (pet-joey-22339, resumed, patch gzip sha256 verified
-  identical local and box before applying, formatted
-  shell.rs sha256 verified identical on the way back):
-  fmt clean, clippy `-p gpui-app --all-targets
-  -D warnings` clean with and without
-  `headless-shots`, 782 gpui-app tests passed in both
-  configurations (778 before the second fix round, 4
-  net new; 1 ignored capture with the feature, 2
-  ignored doc tests in both), and the capture run
-  writing 124 PNG, every report at
-  `missing_tiles=0`. Still UNVERIFIED: the stage in a
-  real GPU window (pointer drags, the painted cursor
-  per zone, Tab order, click ring and focus return
-  with a screen reader and IME), a live send of an
-  edited or pasted photo through the worker, sticker
-  packs beyond the empty state, Windows and macOS,
-  and the native screenshot pair; the 1:1 verdict
-  belongs to the independent critic on re-review.
+  stands open. A third fix round closed the second
+  critic's gaps: the tray's edit surface, remove badge
+  and HD chip are sibling controls and keyboard focus
+  stops tabbing before the composer (Enter and Space
+  dispatch their clicks, the ring paints on the
+  standing stop and returns to the tile after the
+  editor), never a button inside a button; staged-send
+  and staging refusals speak the egui catalog wording
+  in English and Indonesian (empty, too large with the
+  limit, not a file, unreadable, still sending) and
+  the finish toast names every failed file with its
+  reason, a partial album stated as partial, where it
+  once named only the last failure in hardcoded
+  English; the chrome is the egui button and chip
+  anatomy (40 pt toolbar pills with the Quiet surface
+  fill and hairline, hover stepping every fill
+  including Apply, 28 pt tool and controls chips
+  transparent with the inset ring when unselected,
+  the Add button's 40 pt text row, the 10 pt gap
+  before the stage, the crop frame and selection
+  outline as a 1.5 pt stroke outside the rectangle,
+  and a selected swatch keeping its accent ring under
+  the focus ring); palette swatches announce as radio
+  buttons with their place in the set, sticker tiles
+  announce by file stem like the composer picker, and
+  disabled Undo and Redo carry their disabled state on
+  the a11y node as far as the pinned gpui-ce stamps
+  it, which has no aria_disabled builder yet, so
+  assistive technology is not told and that part is
+  not 1:1; the editor focus trap yields to a covering
+  call, dialog, update or crash layer instead of
+  composing editor-only stops under it; and the seams
+  are locked by tests (the painted focus-stop order
+  collected from a real render per tool, apply
+  repoint with thumbnail and old-temp discard, paste
+  staging and classification, the send worker's
+  refusals and standard-quality transform, the settle
+  seam naming every failure with the caption riding
+  once, and sticker placement compositing into the
+  edit). Gate once on the lane box (pet-joey-22339, resumed;
+the before capture ran on the critic's HEAD, then the
+fix diff transferred as patch gzip sha256 verified
+identical local and box, formatted files pulled back
+byte-identical): fmt clean, clippy `-p gpui-app
+--all-targets -D warnings` clean with and without
+`headless-shots`, 792 gpui-app tests passed (782 at
+the critic's HEAD, 10 net new; 2 ignored doc tests)
+and 793 with `headless-shots` (the painted-order
+render test joins; 1 ignored capture), and the
+capture run writing 124 PNG before and after, every
+report at `missing_tiles=0` in both.Still UNVERIFIED: the stage
+  in a real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker,
+  sticker packs beyond the empty state, Windows and
+  macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray entry
+  is still interim anatomy; the 1:1 verdict belongs
+  to the independent critic on re-review.

@@ -299,17 +299,50 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
 const MAX_SEND_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Why a staged file of `size` bytes cannot be sent, in
-/// the tray refusal's words, or `None` when it can. The
-/// worker checks it before and after reading, because
-/// the file can change, or grow, between staging and
-/// sending, the egui size policy.
-fn staged_size_problem(size: u64) -> Option<&'static str> {
+/// the egui refusal's words in `locale`, or `None` when
+/// it can. The worker checks it before and after
+/// reading, because the file can change, or grow,
+/// between staging and sending, the egui size policy.
+fn staged_size_problem(size: u64, locale: Locale) -> Option<String> {
     if size == 0 {
-        Some("that file is empty")
+        Some(i18n::t("attach.file_empty", locale).to_owned())
     } else if size > MAX_SEND_BYTES {
-        Some("that file is too large to send")
+        Some(i18n::tf(
+            "attach.file_too_large",
+            locale,
+            &[("limit", &(MAX_SEND_BYTES / 1024 / 1024).to_string())],
+        ))
     } else {
         None
+    }
+}
+
+/// The notice for a finished staged send: `None` when
+/// every file went out, otherwise a summary that names
+/// each file that did not, with its reason. A partial
+/// album is always reported as partial, the egui
+/// `staged_send_summary` in the shell locale.
+fn staged_send_summary(sent: usize, failed: &[(String, String)], locale: Locale) -> Option<String> {
+    if failed.is_empty() {
+        return None;
+    }
+    let list = failed
+        .iter()
+        .map(|(name, reason)| format!("{name} ({reason})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if sent == 0 {
+        Some(i18n::tf("attach.send_none", locale, &[("list", &list)]))
+    } else {
+        Some(i18n::tf(
+            "attach.send_partial",
+            locale,
+            &[
+                ("sent", &sent.to_string()),
+                ("total", &(sent + failed.len()).to_string()),
+                ("list", &list),
+            ],
+        ))
     }
 }
 
@@ -325,20 +358,27 @@ fn staged_size_problem(size: u64) -> Option<&'static str> {
 /// check and the read still cannot exceed the cap.
 type StagedReadResult = Result<(Vec<u8>, Option<String>), String>;
 
-fn read_staged_for_send(path: &std::path::Path, standard_photo: bool) -> StagedReadResult {
+fn read_staged_for_send(
+    path: &std::path::Path,
+    standard_photo: bool,
+    locale: Locale,
+) -> StagedReadResult {
     use std::io::Read as _;
-    let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    let unreadable = |error: std::io::Error| {
+        i18n::tf("attach.file_unreadable", locale, &[("error", &error.to_string())])
+    };
+    let meta = std::fs::metadata(path).map_err(unreadable)?;
     if !meta.is_file() {
-        return Err("that is not a file".to_owned());
+        return Err(i18n::t("attach.file_not_file", locale).to_owned());
     }
-    if let Some(problem) = staged_size_problem(meta.len()) {
-        return Err(problem.to_owned());
+    if let Some(problem) = staged_size_problem(meta.len(), locale) {
+        return Err(problem);
     }
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let file = std::fs::File::open(path).map_err(unreadable)?;
     let mut read = Vec::new();
-    file.take(MAX_SEND_BYTES + 1).read_to_end(&mut read).map_err(|error| error.to_string())?;
-    if let Some(problem) = staged_size_problem(read.len() as u64) {
-        return Err(problem.to_owned());
+    file.take(MAX_SEND_BYTES + 1).read_to_end(&mut read).map_err(unreadable)?;
+    if let Some(problem) = staged_size_problem(read.len() as u64, locale) {
+        return Err(problem);
     }
     if standard_photo {
         if let Some(transformed) = photo_editor::standard_photo_bytes(&read) {
@@ -373,6 +413,131 @@ fn merge_returned_caption(returned: String, standing: &str) -> String {
 /// refreshes it then.
 fn staged_finish_touches_open_chat(open_chat: Option<ChatId>, captured: ChatId) -> bool {
     open_chat == Some(captured)
+}
+
+/// How one staged send settled: how many files went
+/// out, every file that did not with its reason, the
+/// refused entries in staging order for the tray, and
+/// whether the caption never rode a sent file.
+struct StagedSendOutcome {
+    sent: usize,
+    failed: Vec<(String, String)>,
+    remaining: Vec<StagedEntry>,
+    caption_pending: bool,
+}
+
+/// Settle one staged send whose bytes the worker read:
+/// send each file in staging order through `send`, the
+/// caption riding the first photo, video or document
+/// that goes out. A file the worker refused and a file
+/// the backend refused both return in `remaining` and
+/// are named in `failed`; no failure overwrites
+/// another. A sent file's pasted or edited temp is
+/// discarded, a refused file keeps its file. The shell
+/// finish path and its tests share this seam; only the
+/// backend call itself differs.
+fn settle_staged_send(
+    entries: Vec<StagedEntry>,
+    results: Vec<StagedReadResult>,
+    caption: &str,
+    data_dir: &std::path::Path,
+    mut send: impl FnMut(&OutgoingMedia) -> Result<(), String>,
+) -> StagedSendOutcome {
+    let mut outcome = StagedSendOutcome {
+        sent: 0,
+        failed: Vec::new(),
+        remaining: Vec::new(),
+        caption_pending: !caption.is_empty(),
+    };
+    for (entry, result) in entries.into_iter().zip(results) {
+        let kind = match entry.item.kind {
+            media::StagedKind::Photo => OutgoingMediaKind::Photo,
+            media::StagedKind::Video => OutgoingMediaKind::Video,
+            media::StagedKind::Gif => OutgoingMediaKind::Gif,
+            media::StagedKind::Document => OutgoingMediaKind::Document,
+            media::StagedKind::Audio => OutgoingMediaKind::Audio,
+        };
+        let takes_caption = matches!(
+            kind,
+            OutgoingMediaKind::Photo | OutgoingMediaKind::Video | OutgoingMediaKind::Document
+        );
+        let (data, mime) = match result {
+            Ok((data, mime)) => (data, mime.unwrap_or_else(|| entry.mime.clone())),
+            Err(reason) => {
+                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.remaining.push(entry);
+                continue;
+            }
+        };
+        let media = OutgoingMedia {
+            kind,
+            data,
+            mime,
+            caption: if outcome.caption_pending && takes_caption {
+                caption.to_owned()
+            } else {
+                String::new()
+            },
+            file_name: Some(entry.item.name.clone()),
+            seconds: 0,
+            view_once: entry.item.view_once,
+            waveform: None,
+        };
+        match send(&media) {
+            Ok(()) => {
+                outcome.sent += 1;
+                if takes_caption {
+                    outcome.caption_pending = false;
+                }
+                // The bytes went out; a pasted or edited
+                // temp backing the item has no owner left
+                // and is deleted. A refused file stays
+                // staged with its file.
+                photo_editor::discard_pasted_temp(&entry.path, data_dir);
+            }
+            Err(reason) => {
+                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.remaining.push(entry);
+            }
+        }
+    }
+    outcome
+}
+
+/// Repoint one staged entry at its edited file: the
+/// path, mime, thumbnail and size label follow the
+/// edit, and the replaced file is discarded when it
+/// was one of ours (a pasted photo or an earlier edit);
+/// a picked file on the user's disk is never touched.
+fn repoint_staged_entry(
+    entry: &mut StagedEntry,
+    path: PathBuf,
+    size: u64,
+    data_dir: &std::path::Path,
+) {
+    let old_path = std::mem::replace(&mut entry.path, path.clone());
+    entry.mime = "image/jpeg".to_owned();
+    entry.item.thumb =
+        Some(crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media));
+    entry.item.size_label = format_bytes(size);
+    photo_editor::discard_pasted_temp(&old_path, data_dir);
+}
+
+/// Write one pasted clipboard image into the pasted
+/// scratch dir under a unique name, answering its path.
+/// The bytes decode first, so a paste that is not an
+/// image writes nothing.
+fn write_pasted_image(
+    bytes: &[u8],
+    data_dir: &std::path::Path,
+    now_unix: i64,
+) -> Result<PathBuf, String> {
+    let rgba = photo_editor::decode_pasted_image(bytes).map(|image| image.to_rgba8())?;
+    let dir = photo_editor::pasted_dir_in(data_dir);
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = photo_editor::pasted_image_path_in(&dir, now_unix);
+    rgba.save(&path).map_err(|error| error.to_string())?;
+    Ok(path)
 }
 
 /// A staged file's size label, one decimal past bytes.
@@ -14465,10 +14630,28 @@ impl Shell {
                 if self.staged.is_empty() {
                     self.staged_caption.clear();
                 }
+                // A ring on the removed tile's stops
+                // lands on the next tray stop, or the
+                // composer when the tray emptied, never
+                // on a stop that no longer paints.
+                if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("staged-")) {
+                    let items: Vec<media::StagedItem> =
+                        self.staged.iter().map(|entry| entry.item.clone()).collect();
+                    self.focus_stop = media::staged_focus_stops(&items, self.locale)
+                        .first()
+                        .map(|stop| stop.id.clone())
+                        .or_else(|| Some("composer".to_owned()));
+                }
                 cx.notify();
             }
-            MediaAction::EditStaged(id) => self.open_photo_editor(id, cx),
+            MediaAction::EditStaged(id) => {
+                // The pressed tile takes the ring, so the
+                // editor's focus return lands back on it.
+                self.focus_stop = Some(format!("staged-edit-{id}"));
+                self.open_photo_editor(id, cx);
+            }
             MediaAction::ToggleStagedHd(id) => {
+                self.focus_stop = Some(format!("staged-hd-{id}"));
                 if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
                     if media::staged_photo_editable(&entry.item) {
                         entry.item.hd = !entry.item.hd;
@@ -15001,19 +15184,45 @@ impl Shell {
                 path: file.path,
             });
         }
-        if let Some(refused) = selection.refused.first() {
-            let name = refused
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| refused.path.display().to_string());
-            let reason = match refused.refusal {
-                platform::AttachRefusal::WrongKind(_) => "that file type does not belong here",
-                platform::AttachRefusal::NotAFile => "that is not a file",
-                platform::AttachRefusal::Empty => "that file is empty",
-                platform::AttachRefusal::TooLarge => "that file is too large to send",
-            };
-            self.toast(ToastKind::Info, format!("Could not attach {name}: {reason}"), None, cx);
+        if !selection.refused.is_empty() {
+            // Every refused file is named with its
+            // reason, the egui staging notice; naming
+            // only the first hid the rest of the pick.
+            let list = selection
+                .refused
+                .iter()
+                .map(|refused| {
+                    let name = refused
+                        .path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| refused.path.display().to_string());
+                    let reason = match refused.refusal {
+                        platform::AttachRefusal::WrongKind(_) => {
+                            i18n::t("attach.wrong_kind", self.locale).to_owned()
+                        }
+                        platform::AttachRefusal::NotAFile => {
+                            i18n::t("attach.file_not_file", self.locale).to_owned()
+                        }
+                        platform::AttachRefusal::Empty => {
+                            i18n::t("attach.file_empty", self.locale).to_owned()
+                        }
+                        platform::AttachRefusal::TooLarge => i18n::tf(
+                            "attach.file_too_large",
+                            self.locale,
+                            &[("limit", &(MAX_SEND_BYTES / 1024 / 1024).to_string())],
+                        ),
+                    };
+                    format!("{name} ({reason})")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.toast(
+                ToastKind::Info,
+                i18n::tf("attach.not_attached", self.locale, &[("list", &list)]),
+                None,
+                cx,
+            );
         } else {
             cx.notify();
         }
@@ -15036,7 +15245,12 @@ impl Shell {
             return;
         };
         if self.staged_sending {
-            self.toast(ToastKind::Info, "Still sending the staged files", None, cx);
+            self.toast(
+                ToastKind::Info,
+                i18n::t("attach.still_sending", self.locale).to_owned(),
+                None,
+                cx,
+            );
             return;
         }
         if self.staged.is_empty() {
@@ -15065,12 +15279,18 @@ impl Shell {
                 (entry.path.clone(), standard_photo)
             })
             .collect();
+        // The worker's refusals speak the locale the
+        // send was dispatched in, the egui worker's
+        // words captured with the album.
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let results = cx
                 .background_executor()
                 .spawn(async move {
                     jobs.iter()
-                        .map(|(path, standard_photo)| read_staged_for_send(path, *standard_photo))
+                        .map(|(path, standard_photo)| {
+                            read_staged_for_send(path, *standard_photo, locale)
+                        })
                         .collect::<Vec<_>>()
                 })
                 .await;
@@ -15095,7 +15315,9 @@ impl Shell {
     /// Land one staged send whose bytes the worker read:
     /// send each file in staging order, return the
     /// refused to the tray ahead of anything staged
-    /// while the worker ran, and name the first refusal.
+    /// while the worker ran, and toast the summary that
+    /// names every file that did not go out, a partial
+    /// album stated as partial.
     fn finish_staged_send(
         &mut self,
         chat_id: ChatId,
@@ -15105,60 +15327,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.staged_sending = false;
-        let mut caption_pending = !caption.is_empty();
-        let mut remaining = Vec::new();
-        let mut failure: Option<String> = None;
-        for (entry, result) in entries.into_iter().zip(results) {
-            let kind = match entry.item.kind {
-                media::StagedKind::Photo => OutgoingMediaKind::Photo,
-                media::StagedKind::Video => OutgoingMediaKind::Video,
-                media::StagedKind::Gif => OutgoingMediaKind::Gif,
-                media::StagedKind::Document => OutgoingMediaKind::Document,
-                media::StagedKind::Audio => OutgoingMediaKind::Audio,
-            };
-            let takes_caption = matches!(
-                kind,
-                OutgoingMediaKind::Photo | OutgoingMediaKind::Video | OutgoingMediaKind::Document
-            );
-            let (data, mime) = match result {
-                Ok((data, mime)) => (data, mime.unwrap_or_else(|| entry.mime.clone())),
-                Err(error) => {
-                    failure = Some(format!("Could not read {}: {error}", entry.item.name));
-                    remaining.push(entry);
-                    continue;
-                }
-            };
-            let media = OutgoingMedia {
-                kind,
-                data,
-                mime,
-                caption: if caption_pending && takes_caption {
-                    caption.clone()
-                } else {
-                    String::new()
-                },
-                file_name: Some(entry.item.name.clone()),
-                seconds: 0,
-                view_once: entry.item.view_once,
-                waveform: None,
-            };
-            match self.backend.send_media(chat_id, &media) {
-                Ok(_) => {
-                    if takes_caption {
-                        caption_pending = false;
-                    }
-                    // The bytes went out; a pasted or
-                    // edited temp backing the item has no
-                    // owner left and is deleted. A refused
-                    // file stays staged with its file.
-                    photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
-                }
-                Err(error) => {
-                    failure = Some(error.to_string());
-                    remaining.push(entry);
-                }
-            }
-        }
+        let data_dir = backend_data_dir();
+        let backend = &mut self.backend;
+        let outcome = settle_staged_send(entries, results, &caption, &data_dir, |media| {
+            backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.to_string())
+        });
+        let mut remaining = outcome.remaining;
         if !remaining.is_empty() {
             // Refused files return ahead of anything
             // staged during the send, and a caption that
@@ -15166,7 +15340,7 @@ impl Shell {
             // the worker read.
             remaining.append(&mut self.staged);
             self.staged = remaining;
-            if caption_pending {
+            if outcome.caption_pending {
                 let merged = merge_returned_caption(caption, &self.staged_caption);
                 self.staged_caption = merged;
             }
@@ -15176,7 +15350,7 @@ impl Shell {
             self.refresh_rows(RowsRefresh::Append);
             conversation::scroll_to_bottom(&self.list_state);
         }
-        match failure {
+        match staged_send_summary(outcome.sent, &outcome.failed, self.locale) {
             Some(message) => self.toast(ToastKind::Info, message, None, cx),
             None => cx.notify(),
         }
@@ -15191,24 +15365,19 @@ impl Shell {
     /// or dropped, and any file a previous session left
     /// behind is swept at startup.
     fn stage_pasted_image(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
-        let decoded = photo_editor::decode_pasted_image(bytes).map(|image| image.to_rgba8());
-        let dir = photo_editor::pasted_dir_in(&backend_data_dir());
-        let _ = std::fs::create_dir_all(&dir);
-        let path = photo_editor::pasted_image_path_in(&dir, self.snapshot_now_unix());
-        let saved = decoded.and_then(|rgba| rgba.save(&path).map_err(|error| error.to_string()));
-        if let Err(error) = saved {
-            self.toast(
-                ToastKind::Info,
-                i18n::tf(
-                    "attach.pasted_image_save_failed",
-                    self.locale,
-                    &[("error", &error.to_string())],
-                ),
-                None,
-                cx,
-            );
-            return;
-        }
+        let written = write_pasted_image(bytes, &backend_data_dir(), self.snapshot_now_unix());
+        let path = match written {
+            Ok(path) => path,
+            Err(error) => {
+                self.toast(
+                    ToastKind::Info,
+                    i18n::tf("attach.pasted_image_save_failed", self.locale, &[("error", &error)]),
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
         let selection = platform::classify_attach_paths(
             platform::AttachPick::Drop,
             std::slice::from_ref(&path),
@@ -15402,18 +15571,7 @@ impl Shell {
         };
         if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == editor.staged_id)
         {
-            let old_path = std::mem::replace(&mut entry.path, path.clone());
-            entry.mime = "image/jpeg".to_owned();
-            entry.item.thumb = Some(crate::asset_cache::resource_source(
-                path,
-                crate::asset_cache::ImageClass::Media,
-            ));
-            entry.item.size_label = format_bytes(size);
-            // The replaced file's life ends here when it
-            // was one of ours (a pasted photo or an
-            // earlier edit); a picked file on the user's
-            // disk is never touched.
-            photo_editor::discard_pasted_temp(&old_path, &backend_data_dir());
+            repoint_staged_entry(entry, path, size, &backend_data_dir());
         }
         cx.notify();
     }
@@ -19443,6 +19601,21 @@ impl Shell {
             }
         }
 
+        // Enter and Space on a staged tray stop dispatch
+        // its click action: the editor entry opens the
+        // stage, the badge unstages, the HD chip flips
+        // the quality choice. Only with no layer over
+        // the tray and no field edit standing, so a
+        // caption Enter still answers the caption.
+        if matches!(key, "enter" | "space")
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && self.activate_staged_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // Enter and Space activate the standing focus
         // stop on the connect, account and crash
         // surfaces, the same action its click fires.
@@ -19555,6 +19728,17 @@ impl Shell {
                 // dispatch the stop instead of typing.
                 if self.text_target == TextTarget::PhotoEditorText {
                     self.text_target = TextTarget::None;
+                }
+            } else if id.starts_with("staged-") {
+                // Landing on a tray stop ends the caption
+                // edit, so Enter and Space dispatch the
+                // stop instead of typing into the caption
+                // behind the ring.
+                if self.text_target == TextTarget::Media(media::FieldId::Caption) {
+                    self.text_target = TextTarget::None;
+                    if self.media_focused == Some(media::FieldId::Caption) {
+                        self.media_focused = None;
+                    }
                 }
             } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
@@ -21108,6 +21292,7 @@ impl Shell {
                     caption: &self.staged_caption,
                     sending: self.staged_sending,
                     caption_focused: self.media_focused == Some(media::FieldId::Caption),
+                    focused_stop: self.focus_stop.as_deref(),
                 };
                 column = column.child(
                     div()
@@ -22717,6 +22902,23 @@ impl Shell {
         Some(fingerprint)
     }
 
+    /// Fires the standing staged tray stop's action,
+    /// the same action its click fires. Returns whether
+    /// a tray stop claimed the key.
+    fn activate_staged_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let items: Vec<media::StagedItem> =
+            self.staged.iter().map(|entry| entry.item.clone()).collect();
+        let Some(found) = media::staged_focus_stops(&items, self.locale)
+            .into_iter()
+            .find(|candidate| candidate.id == stop)
+        else {
+            return false;
+        };
+        self.on_media_action(found.action, cx);
+        true
+    }
+
     /// Fires the standing focus stop's action on the
     /// connect, account-switcher and crash surfaces.
     /// Returns whether a stop claimed the key.
@@ -22799,23 +23001,54 @@ impl Shell {
         let about_stops: &[settings_deep::SettingsFocusStop] =
             if self.profile_editor.about_dialog.is_some() { &self.about_focus_stops } else { &[] };
         // The photo editor stage is a full-window modal:
-        // while it stands the walk traps on its painted
-        // stops alone, in painted order, and a ring
-        // stranded off them (an undo that just disabled
-        // its own stop) resolves into the trap.
-        let (entries, resolved) =
-            if self.photo_editor.is_some() && !self.editor_focus_stops.is_empty() {
-                editor_frame_entries(&self.editor_focus_stops, self.focus_stop.as_deref())
-            } else {
-                frame_focus_entries(
-                    base,
-                    &self.settings_focus_stops,
-                    about_stops,
-                    settings_painted,
-                    setup_active,
-                    self.focus_stop.as_deref(),
-                )
-            };
+        // while it stands on top of the deferred stack
+        // the walk traps on its painted stops alone, in
+        // painted order, and a ring stranded off them
+        // (an undo that just disabled its own stop)
+        // resolves into the trap. A layer covering the
+        // stage (a call, a dialog, the update dialog)
+        // owns the registry instead: the editor stops
+        // leave it and no ring resolves onto a control
+        // under the covering layer; the ring record
+        // naming an editor stop rests until the cover
+        // lifts and the trap resumes where it stood.
+        let top_layer = escape_layer(self.escape_stack());
+        let (mut entries, resolved) = if editor_owns_focus_trap(
+            top_layer,
+            self.photo_editor.is_some(),
+            self.editor_focus_stops.is_empty(),
+        ) {
+            editor_frame_entries(&self.editor_focus_stops, self.focus_stop.as_deref())
+        } else {
+            frame_focus_entries(
+                base,
+                &self.settings_focus_stops,
+                about_stops,
+                settings_painted,
+                setup_active,
+                self.focus_stop.as_deref(),
+            )
+        };
+        // The staged tray's controls tab before the
+        // composer they stand above, in painted order:
+        // the edit surface, remove badge and HD chip of
+        // each tile are keyboard stops, not mouse-only
+        // paint. Only while the tray paints and no
+        // editor stage covers it.
+        let tray_painted = self.photo_editor.is_none()
+            && self.open_chat.is_some()
+            && self.destination == Destination::Chats
+            && (self.platform.mode == LayoutMode::TwoPane
+                || self.mobile_page == MobilePage::Conversation);
+        if tray_painted && !self.staged.is_empty() {
+            let items: Vec<media::StagedItem> =
+                self.staged.iter().map(|entry| entry.item.clone()).collect();
+            let stops = media::staged_focus_stops(&items, self.locale);
+            let count = stops.len() as i32;
+            entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
+                FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
+            }));
+        }
         let ring_moved = resolved.is_some();
         if let Some(resolved) = resolved {
             self.focus_stop = Some(resolved);
@@ -24264,23 +24497,20 @@ fn compose_focus_entries(
     entries
 }
 
-/// One painted frame's registry entries and the stop
-/// its ring resolves to, the whole composition the
-/// shell rebuild runs after painting. The About
-/// modal's stops join before the ring resolves, in
-/// dialog group so the registry traps Tab on them:
-/// resolving first read the dialog's own thought
-/// field as a stop the profile page no longer
-/// registers and moved the ring onto the header back
-/// stop behind the standing dialog, whose Enter then
-/// left the profile with the dialog still open. A
-/// ring stranded while the dialog stands (its emoji
-/// picker closed under it, say) resolves into the
-/// trap's first stop, never onto a page stop behind
-/// the modal. `None` keeps the standing ring, which
-/// is also what the next frame over the same painted
-/// stops returns once a resolve landed, so the
-/// repaint a resolve owes cannot loop.
+/// Whether the photo editor stage owns the focus
+/// trap this frame: only while it stands open with
+/// painted stops and no deferred layer covers it. A
+/// call stage, dialog, update or crash layer over the
+/// editor takes the registry; the editor trap resumes
+/// when the cover lifts.
+fn editor_owns_focus_trap(
+    top_layer: Option<EscapeLayer>,
+    editor_open: bool,
+    stops_empty: bool,
+) -> bool {
+    editor_open && !stops_empty && top_layer == Some(EscapeLayer::PhotoEditor)
+}
+
 /// One editor frame's registry entries and the stop
 /// its ring resolves to: the stage's painted stops in
 /// dialog group, trapping Tab inside the stage, and a
@@ -24304,6 +24534,23 @@ fn editor_frame_entries(
     (entries, resolved)
 }
 
+/// One painted frame's registry entries and the stop
+/// its ring resolves to, the whole composition the
+/// shell rebuild runs after painting. The About
+/// modal's stops join before the ring resolves, in
+/// dialog group so the registry traps Tab on them:
+/// resolving first read the dialog's own thought
+/// field as a stop the profile page no longer
+/// registers and moved the ring onto the header back
+/// stop behind the standing dialog, whose Enter then
+/// left the profile with the dialog still open. A
+/// ring stranded while the dialog stands (its emoji
+/// picker closed under it, say) resolves into the
+/// trap's first stop, never onto a page stop behind
+/// the modal. `None` keeps the standing ring, which
+/// is also what the next frame over the same painted
+/// stops returns once a resolve landed, so the
+/// repaint a resolve owes cannot loop.
 fn frame_focus_entries(
     base: Vec<FocusEntry>,
     settings_stops: &[settings_deep::SettingsFocusStop],
@@ -24714,10 +24961,291 @@ mod tests {
 
     #[test]
     fn staged_send_size_policy_matches_the_egui_cap() {
-        assert_eq!(staged_size_problem(1), None);
-        assert_eq!(staged_size_problem(MAX_SEND_BYTES), None);
-        assert_eq!(staged_size_problem(0), Some("that file is empty"));
-        assert_eq!(staged_size_problem(MAX_SEND_BYTES + 1), Some("that file is too large to send"));
+        assert_eq!(staged_size_problem(1, Locale::En), None);
+        assert_eq!(staged_size_problem(MAX_SEND_BYTES, Locale::En), None);
+        assert_eq!(staged_size_problem(0, Locale::En).as_deref(), Some("the file is empty"));
+        assert_eq!(
+            staged_size_problem(MAX_SEND_BYTES + 1, Locale::En).as_deref(),
+            Some("the file is larger than the 512 MB send limit")
+        );
+        // The same refusals in Indonesian, the egui
+        // catalog's words, never English leaking through.
+        assert_eq!(staged_size_problem(0, Locale::Id).as_deref(), Some("file kosong"));
+        assert_eq!(
+            staged_size_problem(MAX_SEND_BYTES + 1, Locale::Id).as_deref(),
+            Some("file lebih besar dari batas pengiriman 512 MB")
+        );
+    }
+
+    /// The finished-send summary names every failed
+    /// file with its reason and states a partial album
+    /// as partial, in both locales; a clean send is
+    /// silent. The last failure never overwrites the
+    /// first.
+    #[test]
+    fn staged_send_summary_names_every_failure() {
+        let failed = vec![
+            ("a.png".to_owned(), "the file is empty".to_owned()),
+            ("b.png".to_owned(), "not a file".to_owned()),
+        ];
+        assert_eq!(staged_send_summary(3, &[], Locale::En), None);
+        assert_eq!(
+            staged_send_summary(2, &failed, Locale::En).as_deref(),
+            Some(
+                "Sent 2 of 4 files. Could not send: a.png (the file is empty), b.png (not a file)."
+            )
+        );
+        assert_eq!(
+            staged_send_summary(0, &failed, Locale::En).as_deref(),
+            Some(
+                "Nothing was sent. Could not send: a.png (the file is empty), b.png (not a file)."
+            )
+        );
+        let failed_id = vec![
+            ("a.png".to_owned(), "file kosong".to_owned()),
+            ("b.png".to_owned(), "bukan file".to_owned()),
+        ];
+        assert_eq!(
+            staged_send_summary(1, &failed_id, Locale::Id).as_deref(),
+            Some("Terkirim 1 dari 3 file. Tidak dapat mengirim: a.png (file kosong), b.png (bukan file).")
+        );
+    }
+
+    fn staged_entry(id: u64, name: &str, kind: media::StagedKind, path: PathBuf) -> StagedEntry {
+        StagedEntry {
+            item: media::StagedItem {
+                id,
+                name: name.to_owned(),
+                kind,
+                thumb: None,
+                size_label: String::new(),
+                view_once: false,
+                hd: false,
+            },
+            path,
+            mime: "image/png".to_owned(),
+        }
+    }
+
+    /// The settle seam the finish path runs: worker
+    /// refusals and backend refusals both return and
+    /// are named, the caption rides the first sent
+    /// captionable file only, sent temps are discarded
+    /// and refused files keep theirs.
+    #[test]
+    fn staged_send_settle_names_all_and_rides_caption_once() {
+        let dir = std::env::temp_dir().join(format!("whatnext-settle-test-{}", std::process::id()));
+        let pasted = photo_editor::pasted_dir_in(&dir);
+        std::fs::create_dir_all(&pasted).expect("mkdir");
+        let sent_temp = pasted.join("pasted-1-1-0.png");
+        let refused_temp = pasted.join("pasted-1-1-1.png");
+        std::fs::write(&sent_temp, b"x").expect("write");
+        std::fs::write(&refused_temp, b"x").expect("write");
+        let entries = vec![
+            staged_entry(1, "empty.png", media::StagedKind::Photo, refused_temp.clone()),
+            staged_entry(2, "ok.png", media::StagedKind::Photo, sent_temp.clone()),
+            staged_entry(3, "later.png", media::StagedKind::Photo, dir.join("later.png")),
+            staged_entry(4, "boom.png", media::StagedKind::Document, dir.join("boom.pdf")),
+        ];
+        let results = vec![
+            Err("the file is empty".to_owned()),
+            Ok((vec![1], None)),
+            Ok((vec![2], Some("image/jpeg".to_owned()))),
+            Ok((vec![3], None)),
+        ];
+        let mut captions = Vec::new();
+        let outcome = settle_staged_send(entries, results, "album", &dir, |media| {
+            captions.push((media.file_name.clone(), media.caption.clone(), media.mime.clone()));
+            if media.file_name.as_deref() == Some("boom.png") {
+                Err("backend refused".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(outcome.sent, 2);
+        assert_eq!(
+            outcome.failed,
+            vec![
+                ("empty.png".to_owned(), "the file is empty".to_owned()),
+                ("boom.png".to_owned(), "backend refused".to_owned()),
+            ],
+            "every failure named, first and last"
+        );
+        assert_eq!(
+            outcome.remaining.iter().map(|entry| entry.item.name.as_str()).collect::<Vec<_>>(),
+            ["empty.png", "boom.png"],
+            "refused files return in staging order"
+        );
+        assert!(!outcome.caption_pending, "the caption rode a sent file");
+        assert_eq!(
+            captions,
+            vec![
+                (Some("ok.png".to_owned()), "album".to_owned(), "image/png".to_owned()),
+                (Some("later.png".to_owned()), String::new(), "image/jpeg".to_owned()),
+                (Some("boom.png".to_owned()), String::new(), "image/png".to_owned()),
+            ],
+            "caption on the first sent file only, worker mime honoured"
+        );
+        assert!(!sent_temp.exists(), "a sent temp is discarded");
+        assert!(refused_temp.exists(), "a refused temp keeps its file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The send worker's refusals and transforms on
+    /// real files: empty, oversized (refused from
+    /// metadata, never read), non-file and missing in
+    /// the dispatch locale's words; a standard photo
+    /// caps and re-encodes, HD bytes stay verbatim.
+    #[test]
+    fn staged_send_worker_refuses_and_transforms() {
+        let dir = std::env::temp_dir().join(format!("whatnext-worker-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let empty = dir.join("empty.png");
+        std::fs::write(&empty, b"").expect("write");
+        assert_eq!(read_staged_for_send(&empty, false, Locale::Id).unwrap_err(), "file kosong");
+        let big = dir.join("big.bin");
+        let file = std::fs::File::create(&big).expect("create");
+        file.set_len(MAX_SEND_BYTES + 1).expect("sparse");
+        drop(file);
+        assert_eq!(
+            read_staged_for_send(&big, false, Locale::En).unwrap_err(),
+            "the file is larger than the 512 MB send limit"
+        );
+        assert_eq!(read_staged_for_send(&dir, false, Locale::En).unwrap_err(), "not a file");
+        let missing = read_staged_for_send(&dir.join("gone.png"), false, Locale::Id).unwrap_err();
+        assert!(missing.starts_with("tidak dapat dibaca: "), "{missing}");
+        // A 2000 px photo at standard quality caps to
+        // 1600 and answers the JPEG mime; verbatim keeps
+        // the PNG bytes and no mime override.
+        let photo = dir.join("photo.png");
+        image::DynamicImage::new_rgb8(2000, 100).save(&photo).expect("save");
+        let (bytes, mime) = read_staged_for_send(&photo, true, Locale::En).expect("standard");
+        assert_eq!(mime.as_deref(), Some("image/jpeg"));
+        let decoded = image::load_from_memory(&bytes).expect("jpeg decodes");
+        assert_eq!(decoded.width(), 1600);
+        let (bytes, mime) = read_staged_for_send(&photo, false, Locale::En).expect("verbatim");
+        assert_eq!(mime, None);
+        assert_eq!(bytes, std::fs::read(&photo).expect("read"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Paste staging writes a uniquely named PNG in
+    /// the pasted dir that classifies as a staged
+    /// photo; non-image bytes write nothing.
+    #[test]
+    fn pasted_image_writes_and_classifies_as_photo() {
+        let dir = std::env::temp_dir().join(format!("whatnext-paste-test-{}", std::process::id()));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4, 4)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("encode");
+        let first = write_pasted_image(png.get_ref(), &dir, 1_700_000_000).expect("write");
+        let second = write_pasted_image(png.get_ref(), &dir, 1_700_000_000).expect("write");
+        assert_ne!(first, second, "same-second pastes never share a path");
+        assert_eq!(first.parent(), Some(photo_editor::pasted_dir_in(&dir).as_path()));
+        let selection = platform::classify_attach_paths(
+            platform::AttachPick::Drop,
+            std::slice::from_ref(&first),
+        );
+        assert_eq!(selection.staged.len(), 1, "the paste stages");
+        assert!(selection.refused.is_empty());
+        assert!(write_pasted_image(b"not an image", &dir, 1_700_000_000).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Apply's repoint: path, mime, thumbnail and size
+    /// follow the edit; a replaced pasted temp is
+    /// discarded, a picked file never is.
+    #[test]
+    fn apply_repoint_follows_edit_and_discards_only_ours() {
+        let dir = std::env::temp_dir().join(format!("whatnext-apply-test-{}", std::process::id()));
+        let pasted = photo_editor::pasted_dir_in(&dir);
+        std::fs::create_dir_all(&pasted).expect("mkdir");
+        let old_temp = pasted.join("pasted-1-1-0.png");
+        std::fs::write(&old_temp, b"x").expect("write");
+        let edited = pasted.join("pasted-1-1-1.jpg");
+        std::fs::write(&edited, b"jpeg").expect("write");
+        let mut entry = staged_entry(1, "photo.png", media::StagedKind::Photo, old_temp.clone());
+        repoint_staged_entry(&mut entry, edited.clone(), 2048, &dir);
+        assert_eq!(entry.path, edited);
+        assert_eq!(entry.mime, "image/jpeg");
+        assert!(entry.item.thumb.is_some(), "the thumbnail follows the edit");
+        assert_eq!(entry.item.size_label, format_bytes(2048));
+        assert!(!old_temp.exists(), "the replaced temp is discarded");
+        let picked = dir.join("holiday.png");
+        std::fs::write(&picked, b"x").expect("write");
+        let mut entry = staged_entry(2, "holiday.png", media::StagedKind::Photo, picked.clone());
+        repoint_staged_entry(&mut entry, edited, 4, &dir);
+        assert!(picked.exists(), "a picked file is never discarded");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The editor trap answers only while the stage
+    /// stands on top: a call, dialog, update, crash or
+    /// any other covering layer takes the registry,
+    /// and a closed or stopless stage never traps.
+    #[test]
+    fn editor_trap_yields_to_covering_layers() {
+        use EscapeLayer::*;
+        assert!(editor_owns_focus_trap(Some(PhotoEditor), true, false));
+        for top in [
+            AboutDialog,
+            ReactionPicker,
+            MsgChoice,
+            Dialog,
+            UpdateDialog,
+            CrashDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            ActiveCall,
+        ] {
+            assert!(
+                !editor_owns_focus_trap(Some(top), true, false),
+                "the trap yields under {top:?}"
+            );
+        }
+        assert!(!editor_owns_focus_trap(None, true, false));
+        assert!(!editor_owns_focus_trap(Some(PhotoEditor), false, false));
+        assert!(!editor_owns_focus_trap(Some(PhotoEditor), true, true));
+    }
+
+    /// The tray stops tab in painted order before the
+    /// composer: edit, remove and HD per editable
+    /// photo, remove alone for the rest, ids naming
+    /// the staging id.
+    #[test]
+    fn staged_tray_stops_walk_before_the_composer() {
+        let items = vec![
+            staged_entry(7, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item,
+            staged_entry(9, "b.gif", media::StagedKind::Gif, PathBuf::from("b.gif")).item,
+        ];
+        let stops = media::staged_focus_stops(&items, Locale::En);
+        assert_eq!(
+            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            ["staged-edit-7", "staged-remove-7", "staged-hd-7", "staged-remove-9"]
+        );
+        assert_eq!(stops[0].action, MediaAction::EditStaged(7));
+        assert_eq!(stops[2].action, MediaAction::ToggleStagedHd(7));
+        let count = stops.len() as i32;
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
+            .expect("composer registers");
+        for (index, stop) in stops.into_iter().enumerate() {
+            registry
+                .register(FocusEntry::new(
+                    stop.id,
+                    stop.label,
+                    FocusGroup::Composer,
+                    index as i32 - count,
+                ))
+                .expect("tray stop registers");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["staged-edit-7", "staged-remove-7", "staged-hd-7", "staged-remove-9", "composer"]
+        );
     }
 
     #[test]

@@ -2764,14 +2764,149 @@ mod driver {
         }
         Ok(reports)
     }
+    /// A probe entity that paints the editor once and
+    /// records the focus stops that paint registered,
+    /// so a test can lock the painted Tab order itself
+    /// instead of a hand-built stop list.
+    struct EditorProbe {
+        editor: photo_editor::PhotoEditor,
+        stops: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl Render for EditorProbe {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let sticker_scroll = gpui::ScrollHandle::new();
+            let props = photo_editor::EditorProps {
+                theme: Theme::for_scheme(Scheme::Dark),
+                locale: Locale::En,
+                editor: &self.editor,
+                hd: false,
+                text_focused: false,
+                focused_stop: Some("photo-editor-close"),
+                sticker_thumbs: &[],
+                sticker_scroll: &sticker_scroll,
+                window: (1440.0, 900.0),
+            };
+            fn ignore(_: &mut EditorProbe, _: EditorAction, _: &mut Context<EditorProbe>) {}
+            let (element, stops) =
+                photo_editor::collect_focus_stops(|| photo_editor::render(&props, cx, ignore));
+            *self.stops.lock().expect("probe stops") =
+                stops.into_iter().map(|stop| (stop.id, stop.label)).collect();
+            element
+        }
+    }
+
+    /// Paint `editor` in a headless window and answer
+    /// the focus stops the paint registered, in order.
+    pub(crate) fn editor_painted_focus_stops(
+        editor: photo_editor::PhotoEditor,
+    ) -> Vec<(String, String)> {
+        let stops = Arc::new(Mutex::new(Vec::new()));
+        let probe_stops = Arc::clone(&stops);
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::new(Mutex::new(SceneStats::default())),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
+        cx.update(shell::register);
+        let window = cx
+            .open_window(size(px(1440.0), px(900.0)), move |_, cx| {
+                cx.new(|_| EditorProbe { editor, stops: probe_stops })
+            })
+            .expect("probe window opens");
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+        cx.run_until_parked();
+        let painted = stops.lock().expect("probe stops").clone();
+        painted
+    }
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::capture_core_shots;
+#[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
+use driver::editor_painted_focus_stops;
 
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
-    use super::capture_core_shots;
+    use super::{capture_core_shots, editor_painted_focus_stops};
+
+    /// The editor's painted focus stops in painted
+    /// order, collected from a real render per tool:
+    /// toolbar (disabled undo and redo absent), tools,
+    /// Delete for a selected element, then the active
+    /// tool's controls. A registration reorder in the
+    /// render fails here, not in a hand-built list.
+    #[test]
+    fn editor_painted_focus_stops_walk_in_painted_order() {
+        use crate::photo_editor::{EditorTool, PhotoEditor};
+        let bare = |stickers: Vec<(std::path::PathBuf, f32)>| {
+            PhotoEditor::new(
+                1,
+                crate::model::ChatId(1),
+                image::DynamicImage::new_rgb8(8, 8),
+                stickers,
+            )
+        };
+        let ids = |editor: PhotoEditor| {
+            editor_painted_focus_stops(editor).into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        let toolbar = [
+            "photo-editor-close",
+            "photo-editor-hd",
+            "photo-editor-rotate",
+            "photo-editor-cancel",
+            "photo-editor-apply",
+            "photo-editor-tool-0",
+            "photo-editor-tool-1",
+            "photo-editor-tool-2",
+            "photo-editor-tool-3",
+        ];
+        let mut crop: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        crop.extend((0..7).map(|index| format!("photo-editor-aspect-{index}")));
+        assert_eq!(ids(bare(Vec::new())), crop, "crop stops, undo and redo disabled absent");
+
+        let mut pen = bare(Vec::new());
+        pen.rotate();
+        pen.select_tool(EditorTool::Pen);
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.insert(2, "photo-editor-undo".to_owned());
+        want.extend((0..8).map(|index| format!("photo-editor-color-{index}")));
+        want.extend((0..3).map(|index| format!("photo-editor-pen-width-{index}")));
+        assert_eq!(ids(pen), want, "pen stops with undo standing");
+
+        let mut text = bare(Vec::new());
+        text.select_tool(EditorTool::Text);
+        text.text_draft = "hi".to_owned();
+        assert!(text.add_text());
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.insert(2, "photo-editor-undo".to_owned());
+        want.push("photo-editor-delete-element".to_owned());
+        want.extend((0..8).map(|index| format!("photo-editor-color-{index}")));
+        want.extend((0..3).map(|index| format!("photo-editor-text-size-{index}")));
+        want.push("photo-editor-text-draft".to_owned());
+        want.push("photo-editor-add-text".to_owned());
+        assert_eq!(ids(text), want, "text stops in painted order, field before Add");
+
+        let mut sticker = bare(vec![
+            (std::path::PathBuf::from("/packs/wave.png"), 1.0),
+            (std::path::PathBuf::from("/packs/nod.png"), 1.0),
+        ]);
+        sticker.select_tool(EditorTool::Sticker);
+        let stops = editor_painted_focus_stops(sticker);
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.push("photo-editor-sticker-0".to_owned());
+        want.push("photo-editor-sticker-1".to_owned());
+        assert_eq!(
+            stops.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            want,
+            "sticker stops after the tools"
+        );
+        assert_eq!(stops[9].1, "wave", "tiles announce by file stem");
+        assert_eq!(stops[10].1, "nod");
+    }
 
     /// The parity shot run. Ignored by default because it
     /// writes files and needs system fonts; run it on the
