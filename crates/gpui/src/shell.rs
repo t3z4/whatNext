@@ -7509,12 +7509,21 @@ impl Shell {
                 // Leaving the editor drops the open field;
                 // the next open reseeds from the standing
                 // profile. A save in flight still settles
-                // through its backend answer.
+                // through its backend answer. The step
+                // lands on the root like every other page,
+                // so its search field takes the ring and
+                // typing together instead of stranding
+                // both on the editor that just left.
                 self.profile_editor.editing = None;
                 if matches!(self.text_target, TextTarget::Profile(_)) {
                     self.text_target = TextTarget::None;
                 }
-                self.settings_state.apply(action);
+                if let Some((stop, target)) =
+                    profile_back(&mut self.settings_state, self.destination)
+                {
+                    self.text_target = target;
+                    self.focus_stop = Some(stop.to_owned());
+                }
                 cx.notify();
                 return;
             }
@@ -18538,6 +18547,8 @@ impl Shell {
     /// Rebuild the focus registry from what stands open:
     /// rail destinations, the panel, conversation and
     /// composer, then whichever overlay traps traversal.
+    /// Runs at the end of `render`, after painting
+    /// collected this frame's stops, never before it.
     fn rebuild_focus_registry(&mut self) {
         let mut registry = FocusRegistry::new();
         let mut entries = focus_entries(
@@ -18558,8 +18569,8 @@ impl Shell {
             self.platform.drawer_open,
         );
         // Settings rows are the stops, not one panel
-        // stop, while the panel paints and the last
-        // render collected them. A standing setup
+        // stop, while the panel paints and this render
+        // collected them. A standing setup
         // prompt traps the walk on its own stops alone,
         // the egui modal: no rail, conversation or
         // composer stop stands while it does.
@@ -18713,7 +18724,6 @@ impl Render for Shell {
                 composer.insert_emoji(&glyph, window, cx);
             });
         }
-        self.rebuild_focus_registry();
         match std::mem::take(&mut self.pending_focus) {
             PendingFocus::None => {}
             PendingFocus::Shell => window.focus(&self.focus_handle, cx),
@@ -18911,6 +18921,15 @@ impl Render for Shell {
         if let Some(overlay) = self.toast_overlay(theme, cx) {
             root = root.child(overlay);
         }
+        // The registry rebuilds last, after the body
+        // and overlays painted: painting is what
+        // collects this frame's settings and About
+        // stops, so building before it composed the
+        // previous frame's stops (or none on a cold
+        // landing) and resolved the ring onto a stop
+        // this frame never painted, with no poll
+        // repaint guaranteed to correct it.
+        self.rebuild_focus_registry();
         root
     }
 }
@@ -19049,6 +19068,21 @@ fn settings_back_landing(
         .then_some(("settings-deep-search", TextTarget::SettingsSearch))
 }
 
+/// Step Back out of the profile editor and name where
+/// focus lands: the editor's parent is the root, so
+/// the root search landing applies here exactly as
+/// on every other page stepping onto the root. The
+/// editor branch returns early for its own cleanup,
+/// and this keeps that early return from skipping
+/// the landing the generic Back path applies.
+fn profile_back(
+    state: &mut SettingsDeepState,
+    destination: Destination,
+) -> Option<(&'static str, TextTarget)> {
+    state.apply(SettingsAction::Back);
+    settings_back_landing(destination, state.page)
+}
+
 /// The stop `go` lands focus on for a settings
 /// destination, which has no rail stop: the root
 /// search field at the root, the header back stop on
@@ -19068,10 +19102,28 @@ fn settings_landing_stop(destination: Destination, page: SettingsPage) -> Option
 }
 
 /// Whether `id` is a stop of the app lock setup
-/// prompt: its own controls plus the header back
-/// stop the page paints above them.
+/// prompt: the dial, the password field and its
+/// reveal, Continue, the password toggle, Cancel,
+/// plus the header back stop the page paints above
+/// them. The idle page's own app lock stops (the
+/// enable switch, lock now, change code) share the
+/// id prefix but are not prompt stops: naming them
+/// here let a first-frame trap walk onto controls
+/// the prompt never painted.
 fn is_setup_stop(id: &str) -> bool {
-    id == "settings-deep-back" || id.starts_with("settings-app-lock-")
+    matches!(
+        id,
+        "settings-deep-back"
+            | "settings-app-lock-clear"
+            | "settings-app-lock-delete"
+            | "settings-app-lock-continue"
+            | "settings-app-lock-password"
+            | "settings-app-lock-reveal"
+            | "settings-app-lock-password-toggle"
+            | "settings-app-lock-cancel"
+    ) || id
+        .strip_prefix("settings-app-lock-digit-")
+        .is_some_and(|digit| digit.len() == 1 && digit.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// What one key does while the setup prompt stands.
@@ -19400,9 +19452,11 @@ fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<Foc
 /// registry traps even if a caller keeps other
 /// entries) and no rail or composer stop can take
 /// the ring, or an Enter meant for it, mid-setup.
-/// Before the first setup paint collects its stops
-/// the header back stop stands alone, the stop the
-/// prompt lands on.
+/// The stops are the ones this frame painted, so
+/// the idle page's stops never leak into the trap;
+/// a painted page that registered no prompt stop
+/// still traps on the header back stop alone, the
+/// stop the prompt lands on.
 fn compose_focus_entries(
     mut entries: Vec<FocusEntry>,
     stops: &[settings_deep::SettingsFocusStop],
@@ -20144,6 +20198,161 @@ mod tests {
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::Chats);
         assert_eq!(settings_back_landing(Destination::Surface(Surface::Theme), state.page), None);
+    }
+
+    #[test]
+    fn profile_back_lands_on_the_root_search() {
+        // Escape and the back arrow share the Back
+        // dispatch, and the profile editor branch steps
+        // through profile_back: leaving the editor for
+        // the root refocuses the root search field, stop
+        // and typing target together, like every other
+        // page stepping onto the root. The early return
+        // for the editor cleanup must not strand typing
+        // with no target and the ring on a left stop.
+        assert_eq!(
+            settings_escape_action(Destination::Surface(Surface::Settings)),
+            Some(SettingsAction::Back)
+        );
+        let mut state = SettingsDeepState { page: SettingsPage::Profile, ..Default::default() };
+        let landing = profile_back(&mut state, Destination::Surface(Surface::Settings));
+        assert_eq!(state.page, SettingsPage::Root);
+        assert_eq!(landing, Some(("settings-deep-search", TextTarget::SettingsSearch)));
+    }
+
+    #[test]
+    fn first_frame_registry_reads_the_stops_that_frame_painted() {
+        // One frame in order: a transition lands the
+        // ring, the frame paints and collects that
+        // page's stops, and only then does the registry
+        // rebuild from the collected stops. Rebuilding
+        // before the paint composed the previous
+        // frame's stops instead, and no poll repaint
+        // was guaranteed to correct the stale frame.
+        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+            segment: None,
+        };
+        let base = |destination| {
+            focus_entries(
+                destination,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
+        };
+        // Cold door landing: nothing collected yet, the
+        // ring lands on the header back stop, the first
+        // frame paints the door page and collects its
+        // stops, and the rebuild after that paint keeps
+        // the ring on the back stop the page registered
+        // instead of resolving it onto the panel stop.
+        let mut collected: Vec<settings_deep::SettingsFocusStop> = Vec::new();
+        let ring =
+            settings_landing_stop(Destination::Surface(Surface::Theme), SettingsPage::ThemePicker);
+        assert_eq!(ring, Some("settings-deep-back"));
+        assert!(collected.is_empty());
+        collected = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-theme-row", SettingsAction::Back),
+        ];
+        let entries = compose_focus_entries(
+            base(Destination::Surface(Surface::Theme)),
+            &collected,
+            true,
+            false,
+        );
+        assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
+        assert_eq!(resolve_focus_stop(ring, &entries, true, false), None);
+        // Setup from the idle app lock page: the last
+        // frame collected the idle stops, starting the
+        // prompt lands the ring on the back stop, and
+        // the first prompt frame paints the dial and
+        // collects its stops in place of the idle ones.
+        // The idle stops share the prompt id prefix but
+        // are not prompt stops.
+        for idle in
+            ["settings-app-lock-enable", "settings-app-lock-now", "settings-app-lock-change"]
+        {
+            assert!(!is_setup_stop(idle), "{idle}");
+        }
+        collected = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-app-lock-enable", SettingsAction::Toggle(SettingToggle::AppLockEnabled)),
+            stop("settings-app-lock-now", SettingsAction::LockNow),
+            stop("settings-app-lock-change", SettingsAction::ChangeAppLockCode),
+        ];
+        let ring = Some("settings-deep-back");
+        assert!(collected.iter().any(|stop| stop.id == "settings-app-lock-enable"));
+        collected = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-app-lock-digit-1", SettingsAction::PinDigit(1)),
+            stop("settings-app-lock-clear", SettingsAction::PinClear),
+            stop("settings-app-lock-delete", SettingsAction::PinDelete),
+            stop("settings-app-lock-password-toggle", SettingsAction::TogglePinPassword),
+            stop("settings-app-lock-cancel", SettingsAction::CancelAppLockSetup),
+        ];
+        let entries = compose_focus_entries(
+            base(Destination::Surface(Surface::Settings)),
+            &collected,
+            true,
+            true,
+        );
+        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "settings-deep-back",
+                "settings-app-lock-digit-1",
+                "settings-app-lock-clear",
+                "settings-app-lock-delete",
+                "settings-app-lock-password-toggle",
+                "settings-app-lock-cancel",
+            ]
+        );
+        assert_eq!(resolve_focus_stop(ring, &entries, true, true), None);
+        // A full Tab walk cycles only stops the prompt
+        // painted, and Enter on each walked stop
+        // dispatches that stop, never a Continue submit
+        // behind a ring standing on an invisible stop.
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid first-frame stop");
+        }
+        assert!(registry.is_trapped());
+        let mut current = "settings-deep-back";
+        for _ in 0..collected.len() {
+            let action = collected
+                .iter()
+                .find(|stop| stop.id == current)
+                .expect("walked stop painted")
+                .action;
+            assert_eq!(
+                setup_key_outcome("enter", Some(current), &collected),
+                SetupKey::Dispatch(action),
+                "{current}"
+            );
+            current = registry.next(Some(current)).expect("trap stop").id.as_str();
+        }
+        assert_eq!(current, "settings-deep-back");
+        // A ring left on an idle stop resolves into the
+        // trap, and Enter then dispatches the resolved
+        // back stop instead of submitting the PIN.
+        let resolved = resolve_focus_stop(Some("settings-app-lock-enable"), &entries, true, true);
+        assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
+        assert_eq!(
+            setup_key_outcome("enter", resolved.as_deref(), &collected),
+            SetupKey::Dispatch(SettingsAction::Back)
+        );
     }
 
     #[test]

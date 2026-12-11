@@ -5309,3 +5309,45 @@ Main and staging are never touched. PR #624 stays draft.
   the Escape path in a real GPU window with a screen
   reader and IME, and everything the batch 27 and
   batch 28 entries above name.
+- Batch 28 settings wire, critic round three (lane
+  `feat/gpui-settings-wire28`): the focus registry
+  now rebuilds at the end of render, after the body
+  and overlays painted and collected that frame's
+  settings and About stops, instead of before the
+  paint from the previous frame's stops. A cold
+  Theme or About door landing keeps its ring on the
+  header back stop the first frame registers rather
+  than resolving onto the unpainted panel stop, and
+  the app lock setup trap on its first frame holds
+  only the prompt stops that frame painted. The
+  setup stop test names the prompt controls
+  explicitly (dial, clear, delete, Continue,
+  password field and reveal, password toggle,
+  Cancel, header back) instead of the whole app
+  lock id prefix, so the idle page's enable, lock
+  now and change code stops can never enter the
+  trap or take an Enter meant for a painted stop.
+  Back and Escape out of the profile editor land on
+  the root search field with its typing target,
+  the same root landing every other page gets,
+  instead of the editor branch returning early with
+  typing stranded. Two tests drive the paths: the
+  first frame in order (transition lands the ring,
+  paint collects the stops, rebuild composes them,
+  a full Tab walk cycles only painted prompt stops
+  and Enter dispatches each walked stop), and the
+  profile Back step onto the root search. Gate on
+  the lane box (busy-heron-62096, resumed, shell
+  patch gzip sha256 verified identical local and
+  box before applying, formatted shell sha256
+  identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 665 gpui-app
+  tests passed in both configurations (663 before,
+  2 new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), 27 video tests, 1687
+  app tests passed with 5 ignored. Still
+  UNVERIFIED: the first-frame trap, the door
+  landing ring and the profile root landing in a
+  real GPU window with a screen reader and IME, and
+  everything the earlier batch 28 entries name.
