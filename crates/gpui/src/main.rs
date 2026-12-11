@@ -294,7 +294,34 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     live
 }
 
+/// Installs the log subscriber before anything spawns:
+/// WHATNEXT_LOG wins, else the persisted Advanced debug
+/// choice in this slot's settings document picks debug
+/// over info, the egui launch rule. The switch applies
+/// on restart, as its caption says.
+fn init_logging() {
+    let slot_doc = backend::data_dir().join("accounts").join(ACCOUNT_ID).join("settings.json");
+    let debug = std::fs::read_to_string(slot_doc)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|doc| doc["advanced_debug"].as_bool().unwrap_or(false));
+    let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| {
+        if debug {
+            "debug".to_owned()
+        } else {
+            "info".to_owned()
+        }
+    });
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_new(filter)
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .try_init();
+}
+
 fn main() {
+    init_logging();
     if std::env::args().any(|arg| arg == "--bench") {
         bench();
         return;

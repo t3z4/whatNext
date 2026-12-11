@@ -65,7 +65,7 @@ use crate::voice::VoiceSpeed;
 /// Stream side margin at desktop widths: the egui stream clamps
 /// 5.5 percent of the pane into 14..=72, which lands near here on a
 /// full conversation pane. The shell feeds the real pane width
-/// through [`Conversation::with_pane_width`]; this constant is
+/// through [`Conversation::with_pane_size`]; this constant is
 /// only the unknown-width fallback.
 const STREAM_MARGIN: f32 = 63.0;
 
@@ -450,6 +450,42 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .collect()
 }
 
+/// How many voice notes auto-download prefetches at
+/// once: the shell byte cache's own bound, so a long
+/// history never queues downloads the cache would
+/// evict before a tap.
+pub const VOICE_PREFETCH_LIMIT: usize = 8;
+
+/// The voice message ids an auto-download prefetch
+/// should ask about: the most recent shown voice rows
+/// whose bytes the shell does not hold yet, capped at
+/// [`VOICE_PREFETCH_LIMIT`]. View-once notes never
+/// prefetch, and the adapter's per-message mark keeps
+/// each ask once-only.
+#[must_use]
+pub fn shown_voice_ids(
+    rows: &[ConversationRow],
+    held: impl Fn(MessageId) -> bool,
+) -> Vec<MessageId> {
+    let mut ids: Vec<MessageId> = rows
+        .iter()
+        .rev()
+        .filter_map(|row| match row {
+            ConversationRow::Message(row)
+                if row.message.kind == MessageKind::Voice
+                    && !row.message.view_once
+                    && !held(row.message.id) =>
+            {
+                Some(row.message.id)
+            }
+            _ => None,
+        })
+        .take(VOICE_PREFETCH_LIMIT)
+        .collect();
+    ids.reverse();
+    ids
+}
+
 /// The GIF tile that owns the one looping player:
 /// the first visible GIF in stream order, the egui
 /// stream rule where the shared player animates one
@@ -583,6 +619,17 @@ pub struct Conversation<'a> {
     /// the egui in-place animation. `None` leaves
     /// every GIF tile on its poster.
     pub gif_frame: Option<(MessageId, ImageSource)>,
+    /// Paint the WhatsApp doodle tile behind the
+    /// stream (Settings > Chats, on by default).
+    pub chat_doodle: bool,
+    /// The pane bounds the doodle grid covers, the
+    /// actual painted size the caller measured; zero
+    /// or non-finite covers nothing.
+    pub pane_width: f32,
+    pub pane_height: f32,
+    /// Chat font size step in points (14, 16 or 18);
+    /// message body text scales from the 16 default.
+    pub font_size_points: u32,
 }
 
 impl<'a> Conversation<'a> {
@@ -607,6 +654,10 @@ impl<'a> Conversation<'a> {
             pane_width: 0.0,
             wallpaper_photo: None,
             gif_frame: None,
+            chat_doodle: true,
+            pane_width: 0.0,
+            pane_height: 0.0,
+            font_size_points: 16,
         }
     }
 
@@ -618,19 +669,24 @@ impl<'a> Conversation<'a> {
         self
     }
 
-    /// The same pane at a known width, so the stream margin
-    /// follows the egui clamp instead of the desktop fallback.
+    /// The same pane at a known size, so the stream
+    /// margin follows the egui clamp instead of the
+    /// desktop fallback and the doodle grid covers
+    /// the bounds the caller measured (the shell
+    /// passes the pane width and the window height;
+    /// the layer clips the surplus).
     #[must_use]
-    pub fn with_pane_width(mut self, pane_width: f32) -> Self {
+    pub fn with_pane_size(mut self, pane_width: f32, pane_height: f32) -> Self {
         self.stream_margin = stream_margin_for_width(pane_width);
         self.pane_width = pane_width;
+        self.pane_height = pane_height;
         self
     }
 
     /// Builds the pane: header, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
     pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
-        let theme = self.theme;
+        let theme = scaled_theme(self.theme, self.font_size_points);
         let locale = self.locale;
         let Some(chat) = self.chat else {
             return empty_pane(theme, locale);
@@ -663,6 +719,9 @@ impl<'a> Conversation<'a> {
                     .flex_1()
                     .flex()
                     .flex_col()
+                    .when(self.chat_doodle && self.wallpaper_photo.is_none(), |pane| {
+                        pane.child(doodle_layer(theme, self.pane_width, self.pane_height))
+                    })
                     .when_some(self.wallpaper_photo.clone(), |pane, source| {
                         crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
                         pane.child(
@@ -686,6 +745,120 @@ impl<'a> Conversation<'a> {
                     }),
             )
     }
+}
+
+/// The theme at one chat font size step: message body
+/// text and its leading scale from the 16 pt default,
+/// every other rung standing. Pure, so the step seam
+/// tests without a window.
+#[must_use]
+pub fn scaled_theme(mut theme: Theme, font_size_points: u32) -> Theme {
+    let scale = font_size_points as f32 / 16.0;
+    theme.type_scale.body *= scale;
+    theme.type_scale.leading_body *= scale;
+    theme
+}
+
+/// The vendored WhatsApp doodle tiles, held by the
+/// shared ui-kit crate both shells paint from
+/// (sourcing record in its doodle module): dark
+/// 540x981 white ink, light 550x999 black ink,
+/// attenuated to the WDS chat foreground wallpaper
+/// token exactly as egui does. The bytes ride a path
+/// include because depending on ui-kit would pull
+/// egui into this build.
+const DOODLE_DARK_PNG: &[u8] = include_bytes!("../../ui-kit/assets/doodle-dark.png");
+const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../../ui-kit/assets/doodle-light.png");
+
+fn doodle_source(dark: bool) -> Option<ImageSource> {
+    thread_local! {
+        static CACHE: RefCell<Option<(Option<ImageSource>, Option<ImageSource>)>> =
+            const { RefCell::new(None) };
+    }
+    CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            let build = |png: &[u8], ink: [u8; 3], peak_alpha: f32| {
+                let rgba = image::load_from_memory(png).ok()?.to_rgba8();
+                let peak = rgba.pixels().map(|p| p[3]).max().unwrap_or(0) as f32 / 255.0;
+                if peak <= 0.0 {
+                    return None;
+                }
+                let scale = peak_alpha / peak;
+                let mut out = image::RgbaImage::new(rgba.width(), rgba.height());
+                for (dst, src) in out.pixels_mut().zip(rgba.pixels()) {
+                    let a = (src[3] as f32 * scale).round().clamp(0.0, 255.0) as u8;
+                    *dst = image::Rgba([ink[0], ink[1], ink[2], a]);
+                }
+                Some(ImageSource::Render(std::sync::Arc::new(gpui::RenderImage::new(vec![
+                    image::Frame::new(out),
+                ]))))
+            };
+            *slot = Some((
+                build(DOODLE_DARK_PNG, [255, 255, 255], 0.10),
+                build(DOODLE_LIGHT_PNG, [0xEA, 0xE0, 0xD3], 1.0),
+            ));
+        }
+        let (dark_tile, light_tile) = slot.as_ref()?;
+        if dark {
+            dark_tile.clone()
+        } else {
+            light_tile.clone()
+        }
+    })
+}
+
+/// The tile origins covering a `width` by `height`
+/// pane at natural tile size, anchored top-left and
+/// stepping until the bottom-right is covered, the
+/// egui `tile_origins` rule. Degenerate or
+/// non-finite sizes cover nothing, and a grid past
+/// the ui-kit tile cap covers nothing rather than
+/// stalling the frame.
+#[must_use]
+pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<(f32, f32)> {
+    if !width.is_finite()
+        || !height.is_finite()
+        || !tile_w.is_finite()
+        || !tile_h.is_finite()
+        || width <= 0.0
+        || height <= 0.0
+        || tile_w <= 0.0
+        || tile_h <= 0.0
+    {
+        return Vec::new();
+    }
+    let columns = (width / tile_w).ceil();
+    let rows = (height / tile_h).ceil();
+    if !columns.is_finite() || !rows.is_finite() || columns * rows > 10_000.0 {
+        return Vec::new();
+    }
+    let (columns, rows) = (columns as usize, rows as usize);
+    let mut origins = Vec::with_capacity(columns * rows);
+    for row in 0..rows {
+        for col in 0..columns {
+            origins.push((col as f32 * tile_w, row as f32 * tile_h));
+        }
+    }
+    origins
+}
+
+/// The doodle tiled at natural size behind the
+/// stream, columns and rows derived from the pane
+/// bounds the caller measured, clipped by the layer
+/// itself, the egui rect rule.
+fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+    let dark = theme.scheme == crate::theme::Scheme::Dark;
+    let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
+    let mut layer = div().absolute().inset_0().overflow_hidden();
+    if let Some(source) = doodle_source(dark) {
+        for (x, y) in doodle_origins(width, height, tile_w, tile_h) {
+            layer = layer.child(
+                img(source.clone()).absolute().left(px(x)).top(px(y)).w(px(tile_w)).h(px(tile_h)),
+            );
+        }
+    }
+    layer
 }
 
 // ----------------------------------------------------------------
@@ -3216,5 +3389,75 @@ mod tests {
         assert_eq!(event_tally_line(&event, Locale::En), "No responses yet");
         event.start_time = 0;
         assert_eq!(event_when_line(&event, Locale::En), None);
+    }
+
+    #[test]
+    fn font_step_scales_body_text_only() {
+        let base = Theme::dark();
+        let large = scaled_theme(base, 18);
+        assert_eq!(large.type_scale.body, base.type_scale.body * 18.0 / 16.0);
+        assert_eq!(large.type_scale.leading_body, base.type_scale.leading_body * 18.0 / 16.0);
+        assert_eq!(scaled_theme(base, 16).type_scale.body, base.type_scale.body);
+        assert!(scaled_theme(base, 14).type_scale.body < base.type_scale.body);
+    }
+
+    #[test]
+    fn voice_prefetch_skips_held_and_view_once() {
+        let (_model, mut rows) = demo_rows();
+        for row in &mut rows {
+            if let ConversationRow::Message(row) = row {
+                row.message.kind = MessageKind::Voice;
+                row.message.view_once = false;
+            }
+        }
+        let all = shown_voice_ids(&rows, |_| false);
+        assert_eq!(all.len(), 6);
+        assert!(shown_voice_ids(&rows, |_| true).is_empty());
+        if let ConversationRow::Message(row) = &mut rows[2] {
+            row.message.view_once = true;
+        }
+        assert_eq!(shown_voice_ids(&rows, |_| false).len(), 5);
+    }
+
+    #[test]
+    fn voice_prefetch_caps_at_the_cache_bound() {
+        let (_model, mut rows) = demo_rows();
+        // Twelve voice rows: only the most recent
+        // cache-bound count prefetches.
+        while rows.len() < 12 {
+            let extra = rows.last().unwrap().clone();
+            rows.push(extra);
+        }
+        for (index, row) in rows.iter_mut().enumerate() {
+            if let ConversationRow::Message(row) = row {
+                row.message.kind = MessageKind::Voice;
+                row.message.view_once = false;
+                row.message.id = MessageId(index as u64 + 100);
+            }
+        }
+        let ids = shown_voice_ids(&rows, |_| false);
+        assert_eq!(ids.len(), VOICE_PREFETCH_LIMIT);
+        assert_eq!(ids.last(), Some(&MessageId(111)), "the newest note prefetches");
+    }
+
+    #[test]
+    fn doodle_origins_cover_a_4k_pane() {
+        let origins = doodle_origins(3840.0, 2160.0, 540.0, 981.0);
+        // 8 columns by 3 rows; the last tile passes
+        // the bottom-right corner.
+        assert_eq!(origins.len(), 24);
+        let (x, y) = *origins.last().unwrap();
+        assert!(x + 540.0 >= 3840.0);
+        assert!(y + 981.0 >= 2160.0);
+        assert!(doodle_origins(0.0, 2160.0, 540.0, 981.0).is_empty());
+        assert_eq!(doodle_origins(100.0, 100.0, 540.0, 981.0), vec![(0.0, 0.0)]);
+        // A small pane paints a small grid, never the
+        // 8K cover grid.
+        assert_eq!(doodle_origins(1000.0, 900.0, 540.0, 981.0).len(), 2);
+        // Non-finite bounds or tiles cover nothing.
+        assert!(doodle_origins(f32::NAN, 900.0, 540.0, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, f32::INFINITY, 540.0, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, 900.0, f32::NAN, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, 900.0, 540.0, f32::INFINITY).is_empty());
     }
 }

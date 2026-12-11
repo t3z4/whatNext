@@ -24,6 +24,8 @@
 
 use gpui::{canvas, div, point, prelude::*, px, AnyElement, Context, Div, FontWeight, PathBuilder};
 
+use crate::a11y;
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
 
@@ -249,6 +251,8 @@ pub fn render_dial<T: 'static>(
     theme: Theme,
     entry_len: usize,
     diameter: f32,
+    locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> Div {
@@ -359,17 +363,26 @@ pub fn render_dial<T: 'static>(
     const DIGITS: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
     for (index, digit) in DIGITS.into_iter().enumerate() {
         let (key_x, key_y) = dial_key_center(diameter / 2.0, diameter / 2.0, ring_r, index);
+        let stop_id = format!("settings-app-lock-digit-{digit}");
+        let focused = focused_stop == Some(stop_id.as_str());
         dial = dial.child(
-            div()
-                .id(("app-lock-digit", index))
+            a11y::button(i18n::tf("app_lock.digit", locale, &[("digit", &digit.to_string())]))
+                .apply(div().id(("app-lock-digit", index)))
                 .absolute()
                 .left(px(key_x - key_r))
                 .top(px(key_y - key_r))
                 .size(px(key_r * 2.0))
                 .rounded_full()
-                .bg(key_fill.gpui())
+                .bg(if focused { colors.bg_search } else { key_fill }.gpui())
                 .border_1()
-                .border_color(colors.border.mix(colors.text_faint, 0.4).gpui())
+                .border_color(
+                    if focused {
+                        colors.focus_ring
+                    } else {
+                        colors.border.mix(colors.text_faint, 0.4)
+                    }
+                    .gpui(),
+                )
                 .flex()
                 .items_center()
                 .justify_center()
@@ -396,11 +409,14 @@ pub fn render_dial<T: 'static>(
         .items_center()
         .justify_between()
         .child(
-            div()
-                .id("app-lock-clear")
+            a11y::button(i18n::t("app_lock.clear", locale).to_owned())
+                .apply(div().id("app-lock-clear"))
                 .h(px(40.0))
                 .px(px(theme.spacing.s4))
                 .rounded(px(theme.radius.button_medium))
+                .when(focused_stop == Some("settings-app-lock-clear"), |button| {
+                    button.border_1().border_color(colors.focus_ring.gpui())
+                })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -408,7 +424,7 @@ pub fn render_dial<T: 'static>(
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child("Clear")
+                .child(i18n::t("app_lock.clear", locale))
                 .on_click(cx.listener({
                     let on_action = on_action.clone();
                     move |this, _event, _window, cx| {
@@ -417,11 +433,14 @@ pub fn render_dial<T: 'static>(
                 })),
         )
         .child(
-            div()
-                .id("app-lock-delete")
+            a11y::button(i18n::t("app_lock.delete_digit", locale).to_owned())
+                .apply(div().id("app-lock-delete"))
                 .w(px(56.0))
                 .h(px(40.0))
                 .rounded(px(theme.radius.button_medium))
+                .when(focused_stop == Some("settings-app-lock-delete"), |button| {
+                    button.border_1().border_color(colors.focus_ring.gpui())
+                })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -640,8 +659,15 @@ pub fn render_gate<T: 'static>(
             )
             .child(render_password_field(theme, gate, column_w, cx, on_action.clone()));
     } else {
-        column =
-            column.child(render_dial(theme, gate.entry_len(), column_w, cx, on_action.clone()));
+        column = column.child(render_dial(
+            theme,
+            gate.entry_len(),
+            column_w,
+            Locale::En,
+            None,
+            cx,
+            on_action.clone(),
+        ));
     }
     column = column
         .child(render_primary(theme, "Unlock", gate.ready(), column_w, cx, on_action.clone()))

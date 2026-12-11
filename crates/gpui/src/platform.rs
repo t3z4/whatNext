@@ -1477,6 +1477,50 @@ impl NotificationState {
     }
 }
 
+/// Plays the outgoing-message sound: a short
+/// synthesized two-tone blip on the default output
+/// device, on its own thread, the egui shell's chirp
+/// verbatim. Best effort: no audio device is a silent
+/// no-op, never an error.
+pub fn play_outgoing_sound() {
+    std::thread::Builder::new()
+        .name("whatNext-outgoing-sound".to_owned())
+        .spawn(|| {
+            use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+            let host = cpal::default_host();
+            let Some(device) = host.default_output_device() else { return };
+            let Ok(config) = device.default_output_config() else { return };
+            let sample_rate = config.sample_rate() as f32;
+            let channels = config.channels() as usize;
+            let total = (sample_rate * 0.14) as usize;
+            let mut frame = 0_usize;
+            let stream = device.build_output_stream(
+                config.config(),
+                move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    for chunk in data.chunks_mut(channels) {
+                        let t = frame as f32 / sample_rate;
+                        let freq = if t < 0.07 { 880.0 } else { 1318.5 };
+                        let envelope = (1.0 - frame as f32 / total.max(1) as f32).max(0.0);
+                        let sample =
+                            (2.0 * std::f32::consts::PI * freq * t).sin() * 0.12 * envelope;
+                        for slot in chunk.iter_mut() {
+                            *slot = sample;
+                        }
+                        frame += 1;
+                    }
+                },
+                |_| {},
+                None,
+            );
+            if let Ok(stream) = stream {
+                if stream.play().is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(180));
+                }
+            }
+        })
+        .ok();
+}
+
 /// Hands one popup to the single notification worker: a
 /// lazily started thread fed by a bounded channel, the egui
 /// shell's poster whole. Best effort: the planner already

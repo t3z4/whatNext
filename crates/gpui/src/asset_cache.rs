@@ -225,6 +225,22 @@ thread_local! {
     static REGISTRY: RefCell<Registry> = RefCell::new(Registry::new());
 }
 
+/// Scales every class cap by the Advanced cache-size
+/// percent (50, 100, 200 or 400), the egui
+/// `advanced_cache_scale` applied to its texture
+/// caches. Eviction itself still runs on the frame
+/// drain, so a shrink lands on the next frame.
+pub fn set_cache_scale(percent: u32) {
+    REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.caps = [
+            MAX_AVATAR_IMAGES * percent as usize / 100,
+            MAX_MEDIA_IMAGES * percent as usize / 100,
+            MAX_STICKER_IMAGES * percent as usize / 100,
+        ];
+    });
+}
+
 /// Stamps a source as used now, registering it under
 /// `class` when the registry does not know it yet (a
 /// repaint after eviction, or a stored source whose

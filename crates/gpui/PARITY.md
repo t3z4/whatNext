@@ -1286,7 +1286,8 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical to the local lane before the run):
   fmt `--check` exit 1 with exactly the 5 held live/media
   diffs and nothing else, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
+  --all-targets -- -D warnings` clean with and
+  without
   `headless-shots`, 436 tests passed with and without
   `headless-shots` (1 ignored capture in the headless
   run), and the capture re-ran all 48 shots painted in
@@ -4471,7 +4472,8 @@ Main and staging are never touched. PR #624 stays draft.
   sha256 verified identical local and box before
   applying): fmt clean after one formatting commit
   on the merged seams, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
+  --all-targets -- -D warnings` clean with and
+  without
   `headless-shots`, 590 gpui-app tests passed in
   both configurations (579 at batch 25, 11 new: the
   gif tile 4, the critic-fix seams 3, the gif
@@ -4490,6 +4492,315 @@ Main and staging are never touched. PR #624 stays draft.
   this gate, which proves the seams and the paint
   layout only.
 
+- Batch 28 settings wire (lane `feat/gpui-settings-wire28`
+  over batch 26 `e41748a`, surface map A10 plus the
+  advanced rows of A11 that share the seam): the
+  WhatsApp-family switches that painted without settling
+  now fold into the port settings and persist in the slot
+  document under the egui keys. Link previews ride
+  `SetLinkPreviews` on edit and hand over once per
+  session after app-state sync reports in, the egui
+  linked-and-synced rule, and a remote sync report
+  adopts into the page; the default message timer rides
+  `SetDefaultDisappearingTimer` and adopts
+  `DefaultDisappearingTimerChanged` the same way. Chat
+  doodle paints the vendored WhatsApp tiles behind the
+  conversation (dark white ink, light #EAE0D3 ink, the egui
+  alphas) unless a wallpaper photo stands; font size
+  scales the conversation type scale from the 16 point
+  standing size; replace-text-with-emoji runs the egui
+  emoticon table over the composer as you type, never
+  inside a word or a link; spell check underlines
+  misspelled words from the shared engine (below) with
+  the persisted personal words seeded in; the outgoing
+  sound plays the egui two-tone chirp when a send leaves.
+  Media auto-download offers photos, voice messages and
+  video posters on the storage page and the shell honors
+  each kind before fetching; documents keep the honest
+  note that they download on save, and the page says this
+  device cannot tell Wi-Fi from mobile data so both
+  allowing choices download. Security notifications and
+  chat backup offer no switch or choice at all now: the
+  rows carry the honest unavailable wording in both
+  locales instead of a dead toggle, because no
+  security-code watch and no backup create or restore
+  stands behind them. Advanced: the renderer row states
+  GPUI on the GPU with no choice to make, debug logging
+  installs the tracing subscriber at launch under
+  `WHATNEXT_LOG` or the persisted choice, cache size
+  scales the asset-cache caps, and render scale, frame
+  rate cap, animations and media quality carry one
+  unavailable note with no choice offered. The spell
+  engine and the bundled English and Indonesian Hunspell
+  dictionaries extracted from the egui app into
+  `crates/spell`, shared by both shells like
+  `crates/video`; the egui composer keeps only its paint
+  half in `spell_paint.rs`. `SettingsChanged` boxes its
+  payload now that the settings document outgrew the
+  enum. Three new i18n keys and three reworded, English
+  and Indonesian paired.
+  Gate once on the lane box (folk-upstash-settings28,
+  busy-heron-62096; the named resume box answered 500 and
+  this box already stood for the lane, cloned at
+  `e41748a`, patch gzip sha256 verified identical local
+  and box before applying): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, clippy clean for the spell
+  and app crates, 598 gpui-app tests passed in both
+  configurations (590 at batch 26, 8 new, the last
+  from the independent critic round:
+  `batch28_settings_wire_persist_and_adopt`,
+  `batch28_wire_choices_round_trip`,
+  `batch28_unbacked_choices_settle_nothing`,
+  `media_auto_download_keys_round_trip`,
+  `voice_prefetch_skips_held_and_view_once`,
+  `emoticons_convert_whole_tokens_only` and
+  `font_step_scales_body_text_only` and
+  `batch28_wire_failure_settles_nothing`; 1 ignored capture
+  with the feature, 2
+  ignored doc tests in both), 9 spell tests, and the
+  capture run writing 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED: link
+  previews and the default timer against a real linked
+  account (no QR scan in this lane), the doodle and font
+  scale in a real GPU window, spell underlines under a
+  real IME composition, the outgoing chirp on a real
+  audio device, and auto-download kind decisions against
+  live media arrivals.
+  Critic round over the lane head: a refused settings
+  write now settles nothing on the page (the wire rows
+  repaint the standing values and the failure toasts),
+  a timer send that fails after the preview send rolls
+  the preview choice back on the wire, and locale,
+  cache caps and composer settings apply only once a
+  sync lands.
+  Second critic round (independent, verdict not yet):
+  the rollback reseeds the whole paint state from the
+  backend's standing settings instead of three wire
+  rows, so doodle, font, auto-download, autoplay,
+  language, cache, notifications, theme and wallpaper
+  revert with the rest; the wire dispatch leads with
+  the app-state patches (timer, then link previews)
+  before the privacy writes and the profile save, and
+  a partway failure settles exactly the fields that
+  left, so paint never reverts a value the account
+  already took and a persist failure after assignment
+  keeps the assigned values standing. The link-preview
+  handover waits for app-state sync evidence with
+  the egui marker standing only once the dispatch
+  leaves, and retries on later polls (the evidence
+  is `SyncCompleted` alone, third round below). Voice auto-download
+  prefetches through the adapter's per-message mark
+  (idle once, failed waits for the tap, landed never
+  again), capped at the byte-cache bound of most
+  recent notes, and a failed prefetch never toasts.
+  The personal dictionary editor paints under the
+  spell switch with the egui parse, persistence and
+  live checker update, seeded beside the live name
+  directory (saved contacts and certified names).
+  Doodle tiles derive columns and rows from the
+  pane bounds (third round below) and the tile
+  files live in
+  `crates/ui-kit/assets` for both shells. Settings
+  rows and segments carry switch, radio and button
+  roles with toggled state, labels and descriptions,
+  registry stops, Enter and Space activation, and
+  arrow
+  movement across segments.
+  Gate on the lane box (busy-heron-62096, branch clone
+  at `4a77a0d`, patch gzip sha256 verified identical
+  local and box, formatted tree pulled back
+  hash-identical): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without
+  `headless-shots`, clippy clean for spell, ui-kit
+  and app, 607 gpui-app tests passed in both
+  configurations (598 before, 9 new), spell and
+  ui-kit 112 passed, app 1687 passed with 5 ignored,
+  capture 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED:
+  the handover and partial settle against a real
+  linked account, the dictionary editor under a real
+  IME, row and segment keyboard focus in a real GPU
+  window with a screen reader, and the doodle grid
+  on a real 4K pane.
+  Third critic round (independent, verdict not yet;
+  this entry corrects the second round where it
+  overclaimed): voice prefetch reports whether a
+  fetch actually dispatched, and the shell marks
+  fetching only then, so a failed, landed, loading
+  or demo no-op never strands the tap. The
+  link-preview handover latches only on
+  `SyncCompleted`, including before `Connected`; a
+  privacy state, a timer adoption and a link-preview
+  adoption are not sync evidence, and adoption sets
+  the marker without sending back. The dictionary
+  editor carries no element tab stop, activation
+  hands keyboard focus to the shell root, and its
+  keys reach the sync even if the field took focus;
+  spell seeding reads the whole session name
+  directory (sender push names, group and community
+  members, saved contacts, certified names, own
+  profile) beside chat titles, and a persist failure
+  after assignment still pushes the words to the
+  checker without normalizing the typed text or
+  toasting per keystroke. Settings rows, person
+  rows, the dictionary field and one stop per
+  segmented group register in the shell focus
+  registry in painted order with focus rings; Enter
+  and Space dispatch the stop, segment arrows move
+  selection from the group stop, and a row click
+  returns focus to the shell root so Escape and
+  shortcuts keep working. Doodle origins derive
+  from the pane width and window height bounds and
+  refuse non-finite sizes, replacing the 8K cover
+  grid. Partial
+  settle is proven through the real dispatch failing
+  mid-sequence, and theme and wallpaper rollback
+  assert whole. Gate on the lane box
+  (busy-heron-62096, patch gzip sha256 verified
+  identical local and box, formatted tree pulled
+  back hash-identical): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 612 gpui-app
+  tests passed in both configurations (607 before,
+  5 new), capture 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED: the
+  handover against a real linked account, editor
+  and row focus in a real GPU window with a screen
+  reader and IME, and the doodle grid on a real
+  pane.
+  Fourth critic round (independent, over
+  `0fd1c2d`, verdict BELUM at that head, fixed in
+  this round): an autostart save failure rolls the
+  OS entry back whole, the egui rule, whether the
+  dispatch was refused before assignment or only
+  the document persist failed after it, and the
+  resync reverts any assigned value with it, so
+  entry, document and switch never strand apart
+  until the launch reconcile; a rollback failure
+  keeps the switch on the flipped value the entry
+  actually holds. Voice fetches dispatched over a
+  link that dies settle instead of stranding the
+  note: connection loss and log-out mark them
+  failed so the tap retries, a worker crash marks
+  them idle so auto-download prefetches the
+  restarted worker, the shell clears its fetching
+  marks on disconnect, and fetching marks no
+  longer exclude a prefetch candidate. The root
+  menu rows, profile block, header back, search
+  clear and profile value rows register registry
+  stops with button roles, focus rings and Enter
+  and Space dispatch like the row grammar, the
+  header constructing before the body so its stop
+  walks first; one new i18n key
+  (`settings.clear_search`) EN/ID paired. Spell
+  seeding is a superset of the egui session names,
+  stated as such, and a dictionary edit returning
+  to the standing words clears the persist-error
+  latch so a later failure toasts again.
+  Gate on the lane box (busy-heron-62096 resumed,
+  patch gzip sha256 verified identical local and
+  box, formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 611 gpui-app tests passed in
+  both configurations (612 before, the autostart
+  seam test removed with its helper), capture 88
+  PNG with `missing_tiles=0` and `skipped_bg=0` on
+  every shot.
+  Still UNVERIFIED: the handover and partial
+  settle against a real linked account, editor
+  and row focus in a real GPU window with a screen
+  reader and IME, the doodle grid on a real pane,
+  and voice tap recovery against live media.
+  Fifth critic round (independent, over `313e49f`,
+  verdict BELUM at that head, fixed in this round):
+  the five fourth-round gaps stand closed, and the
+  custom controls outside the row grammar were
+  judged against the egui shell, which gives them
+  keyboard focus, roles and rings (accent cards and
+  the radius slider in `custom_theme.rs`, the PIN
+  dial keys in `lock_pin.rs`, the About dialog
+  controls in `about_dialog.rs`), so their missing
+  registry stops were a parity gap, not a named
+  deviation. Wallpaper tiles and accent swatches
+  now register radio stops, the gradient rows and
+  radius step buttons button stops, the PIN dial
+  keys, clear and delete, Continue and the password
+  reveal register in painted order with Tab walking
+  the setup beside typed digits, and the About
+  dialog controls register dialog stops that trap
+  Tab inside the modal while the thought field
+  keeps its text routing until a stop is focused.
+  The profile photo disc, phone copy row, privacy
+  contact checkboxes and the editor cancel and save
+  buttons register the same way. A voice tap no
+  longer trusts the shell fetching mark alone: the
+  backend answers a running fetch as a no-op, so a
+  mark stranded by a worker crash redispatches on
+  the tap even with auto-download off. Five new
+  i18n keys EN/ID paired and sorted (603 each).
+  Gate on the lane box (busy-heron-62096 resumed,
+  patch gzip sha256 verified identical local and
+  box, formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 611 gpui-app tests passed in
+  both configurations, capture 88 PNG with
+  `missing_tiles=0` and `skipped_bg=0` on every
+  shot.
+  Still UNVERIFIED: the custom-control stops, the
+  About trap and the PIN setup walk in a real GPU
+  window with a screen reader, and voice tap
+  recovery against live media.
+  Sixth critic round (independent, over
+  `d8c450c`, verdict BELUM at that head, fixed in
+  this round): a settings button stop reached by
+  Tab while a field edit stood had its Enter and
+  Space swallowed by the field, so Tab to the
+  gradient Cancel stop and Enter saved instead
+  of cancelling, and the painted text fields
+  carried no registry stop to tab back to. Every
+  painted settings text field now registers a
+  stop with a text-input role, value and focus
+  ring in painted order (root search, profile
+  name and About, the About dialog thought
+  field, the gradient hex field and the app
+  lock password field, beside the dictionary
+  field that already stood), and the walk
+  routes typing by the stop it lands on:
+  landing on a field edits it, landing on any
+  other stop ends the standing field edit.
+  Activating a non-field control, by tap, Enter
+  or Space, ends the edit the same way, a
+  button stop dispatches ahead of any standing
+  edit, and the account disc and bug center
+  blur the field when they open. Field stops
+  keep the field rule whole: Enter submits and
+  Space types, the password field included,
+  whose setup keyboard keeps owning its typing
+  beside the walk. The root search takes typing
+  and the landing stop only while the root page
+  paints it, clearing it returns focus to the
+  field, landing back on the root refocuses it,
+  and a field tap while its editor or dialog
+  stands refocuses without discarding the
+  draft. The radius step stops carry the
+  standing value in their label, the egui
+  slider widget-info value in button form.
+  Gate on the lane box (busy-heron-62096
+  resumed, the two changed files sha256
+  verified identical local and box, the
+  formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean with and without
+  `headless-shots`, 613 gpui-app tests passed
+  in both configurations (611 before, 2 new).
+  Still UNVERIFIED: the field stops and the
+  button dispatch in a real GPU window with a
+  screen reader and IME, and voice tap recovery
+  against live media.
 - Batch 27 message-menu lane (branch
   `feat/gpui-msgmenu27`, base `d69cd59`): the native
   message menu ported from the egui reference in its
@@ -6057,3 +6368,191 @@ Main and staging are never touched. PR #624 stays draft.
     landing and modal keyboard ownership included;
     the seam tests prove the decisions and
     settlements only.
+- Batch 28 settings wire, critic round two (lane
+  `feat/gpui-settings-wire28`, batch 27 `gpui`
+  `422bbba` merged in, union resolution keeping both
+  sides of the three conflicted files): Escape from
+  a drilled settings page now dispatches the header
+  Back action itself instead of applying it to the
+  state alone, so the standing field edit ends (a
+  dictionary edit on Chats cannot keep swallowing
+  typing on the root page), landing back on the root
+  refocuses its search field with its typing target,
+  a door drilled past its page walks parents before
+  exiting, and Back out of a standing setup prompt
+  abandons it with the entry wiped. The app lock
+  setup prompt traps Tab on its own stops alone, the
+  egui code prompt modal: the composed registry
+  holds only the prompt controls and the header back
+  stop in the dialog group, a ring stranded outside
+  resolves into the trap, Enter and Space dispatch
+  the stop under the ring, and the password field
+  keeps typing whole beside the modal keys. Focus
+  landing on a drilled or door page names the header
+  back stop the page registers, never an unpainted
+  panel stop, and a ring naming a stop the painted
+  page no longer registers resolves to that page's
+  first stop. Three seam tests drive the dispatch
+  paths: the Escape to Back chain with its field
+  edit end and root landing, the setup trap walk
+  with its key dispatch, and the landing stop
+  against the composed registry. Gate on the lane
+  box (busy-heron-62096, resumed, tree transferred
+  as a binary patch from the batch 26 base with the
+  gzip sha256 verified identical local and box
+  before applying): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 663 gpui-app tests passed in
+  both configurations (660 from the union of the
+  two lanes, 3 new; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), 27 video
+  tests, 1687 app tests passed with 5 ignored.
+  Still UNVERIFIED: the trap, the landing ring and
+  the Escape path in a real GPU window with a screen
+  reader and IME, and everything the batch 27 and
+  batch 28 entries above name.
+- Batch 28 settings wire, critic round three (lane
+  `feat/gpui-settings-wire28`): the focus registry
+  now rebuilds at the end of render, after the body
+  and overlays painted and collected that frame's
+  settings and About stops, instead of before the
+  paint from the previous frame's stops. A cold
+  Theme or About door landing keeps its ring on the
+  header back stop the first frame registers rather
+  than resolving onto the unpainted panel stop, and
+  the app lock setup trap on its first frame holds
+  only the prompt stops that frame painted. The
+  setup stop test names the prompt controls
+  explicitly (dial, clear, delete, Continue,
+  password field and reveal, password toggle,
+  Cancel, header back) instead of the whole app
+  lock id prefix, so the idle page's enable, lock
+  now and change code stops can never enter the
+  trap or take an Enter meant for a painted stop.
+  Back and Escape out of the profile editor land on
+  the root search field with its typing target,
+  the same root landing every other page gets,
+  instead of the editor branch returning early with
+  typing stranded. Two tests drive the paths: the
+  first frame in order (transition lands the ring,
+  paint collects the stops, rebuild composes them,
+  a full Tab walk cycles only painted prompt stops
+  and Enter dispatches each walked stop), and the
+  profile Back step onto the root search. Gate on
+  the lane box (busy-heron-62096, resumed, shell
+  patch gzip sha256 verified identical local and
+  box before applying, formatted shell sha256
+  identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 665 gpui-app
+  tests passed in both configurations (663 before,
+  2 new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), 27 video tests, 1687
+  app tests passed with 5 ignored. Still
+  UNVERIFIED: the first-frame trap, the door
+  landing ring and the profile root landing in a
+  real GPU window with a screen reader and IME, and
+  everything the earlier batch 28 entries name.
+- Batch 28 settings wire, critic round four (lane
+  `feat/gpui-settings-wire28`): the round three
+  entry overstated the About dialog. The rebuild
+  resolved the ring before the dialog stops joined
+  the entries, so opening the dialog moved the ring
+  off its thought field onto the header back stop
+  behind the modal, and Enter left the profile with
+  the dialog still open. The composition now runs
+  through one seam, `frame_focus_entries`, which
+  joins the About stops in dialog group before
+  resolving; a ring stranded while the dialog stands
+  (its emoji picker closed under the walked cell)
+  resolves to the trap's first stop, never to a page
+  stop behind the modal. A resolve also reports the
+  moved ring, and render notifies once more so the
+  resolved stop paints its ring before Enter can
+  dispatch it: a drill that strands the root ring
+  and a setup dial-to-password switch with Continue
+  unready both resolved to the header back stop
+  behind a frame that painted no ring there, with no
+  poll repaint guaranteed. The owed frame cannot
+  loop, because the resolved stop is one the painted
+  frame registered and rebuilding the same stops
+  resolves nothing. The first-frame and profile Back
+  tests now drive that same seam instead of composing
+  helpers by hand, and one new test covers the About
+  ring, the trap walk, the stranded cell, and the
+  moved-ring report settling in one frame for the
+  drill and setup cases. The render call site order
+  itself (paint, rebuild, notify on a moved ring)
+  has no unit seam; it stands proven by reading that
+  one call site, not by a test, and a headless shell
+  render asserting it stays owed. Gate on the lane
+  box (busy-heron-62096, resumed, fresh clone at
+  `fcbc4bf`, shell patch gzip sha256 verified
+  identical local and box before applying, formatted
+  shell sha256 identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 666 gpui-app tests
+  passed in both configurations (665 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), 27 video tests, 1687 app tests
+  passed with 5 ignored. Still UNVERIFIED: the About
+  ring, the owed repaint and the trap in a real GPU
+  window with a screen reader and IME, and
+  everything the earlier batch 28 entries name.
+- Batch 28 settings wire, critic round five (lane
+  `feat/gpui-settings-wire28`): the keyboard gap the
+  first verdict named stands closed at `61da09d` by
+  reading every dispatch path whole. A settings
+  button stop dispatches Enter and Space ahead of a
+  standing field edit, the walk ends the edit when it
+  lands on a button and hands typing to the field
+  stop it lands on, every painted settings text field
+  (search, profile name and About, gradient hex,
+  dictionary, app lock password) carries a registry
+  stop, the setup prompt traps Tab on its painted
+  stops with Enter and Space dispatching the stop
+  under the ring, the About dialog traps the same
+  way, and Escape walks the header Back dispatch.
+  Three gaps beside that class closed this round.
+  The settings group sorted after the conversation
+  and composer in Tab order though the panel paints
+  left of them, so Shift+Tab from the first settings
+  stop landed in the composer; the group now sorts
+  with the panel it replaces, rail then settings
+  then conversation then composer. Activating a
+  settings control never moved the ring onto it, so
+  Tab and Enter after a tap answered the stop the
+  walk last stood on; activation now names the
+  painted stop dispatching that action, segment
+  groups by any segment and the About stops ahead
+  of the page behind them, with field and landing
+  handlers still overriding where they name a stop.
+  An About emoji or duration pick closed its picker
+  under the walked cell and the ring resolved onto
+  the dialog close stop, whose Enter discards the
+  dialog; the pick now returns ring and typing to
+  the thought field. Gradient editor save, cancel
+  and Escape return the ring to the gradient row
+  that opened the editor, and profile editor and
+  About dialog cancel and confirm return it to the
+  profile row, instead of resolving onto the header
+  back stop. One test covers the panel Tab order
+  against a standing conversation, the activation
+  stop lookup, and the return landings. Gate once
+  on the lane box (busy-heron-62096, resumed, patch
+  gzip sha256 verified identical local and box
+  before applying, formatted shell and a11y sha256
+  identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 667 gpui-app tests
+  passed in both configurations (666 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 102
+  PNG with `missing_tiles=0` on every report. Still
+  UNVERIFIED: the Tab order, click ring and focus
+  returns in a real GPU window with a screen reader
+  and IME, the ring while an async profile save
+  stands (the editor stops rest while saving, so
+  the ring resolves to the header back stop until
+  the save settles), and everything the earlier
+  batch 28 entries name.

@@ -91,6 +91,10 @@ video = { path = "../video" }
 # request parsing, the Linux authenticator engine and
 # assertion assembly (extracted in batch 28).
 passkey = { path = "../passkey" }
+# Composer spell checking: the shared Hunspell engine and
+# bundled English and Indonesian dictionaries, extracted
+# from the egui app in batch 28.
+spell = { path = "../spell" }
 # The protocol boundary: BackendCommand, BackendEvent, the
 # LiveChat/LiveMessage/LiveStatus/LiveChannel payloads, the
 # Backend trait, spawn_backend, and the deterministic
@@ -131,6 +135,11 @@ notify-rust = "4"
 # line the egui app carries; the scheme allowlist in
 # platform.rs decides what may reach it.
 open = "5"
+# Debug logging (Advanced): the tracing subscriber the
+# egui shell installs, same versions; the filter reads
+# WHATNEXT_LOG, else the persisted advanced_debug choice.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 cpal = "0.18"
 ogg = "0.9"
 opus = "0.4.0"

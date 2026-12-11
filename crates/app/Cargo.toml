@@ -80,10 +80,10 @@ serde_json = "1"
 # synchronous.
 base64 = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
-# Pure-Rust Hunspell engine for the composer's spell checker,
-# over the bundled en_US and id_ID dictionaries in
-# assets/dicts/ (see the NOTICE file there for their licenses).
-spellbook = "0.4.2"
+# Composer spell checking, shared with the GPUI shell: the
+# Hunspell engine and bundled en_US and id_ID dictionaries
+# live in the spell crate.
+spell = { path = "../spell" }
 # Channel live-update counters key poll tallies by the
 # SHA-256 of the option name (the protocol's option hash);
 # the app matches them back to the options it renders.

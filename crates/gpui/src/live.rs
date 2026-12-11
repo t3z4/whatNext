@@ -309,6 +309,22 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.app_lock_enabled != b.app_lock_enabled
         || a.lock_code != b.lock_code
         || a.auto_download_photos != b.auto_download_photos
+        || a.auto_download_audio != b.auto_download_audio
+        || a.auto_download_videos != b.auto_download_videos
+        || a.auto_download_documents != b.auto_download_documents
+        || a.link_previews != b.link_previews
+        || a.default_ephemeral_secs != b.default_ephemeral_secs
+        || a.chat_doodle != b.chat_doodle
+        || a.font_size_points != b.font_size_points
+        || a.replace_emoticons != b.replace_emoticons
+        || a.spell_check != b.spell_check
+        || a.spell_personal != b.spell_personal
+        || a.notify_outgoing_sound != b.notify_outgoing_sound
+        || a.language != b.language
+        || a.theme_system != b.theme_system
+        || a.advanced_debug != b.advanced_debug
+        || a.advanced_media_cap != b.advanced_media_cap
+        || a.advanced_cache_scale != b.advanced_cache_scale
         || a.custom_theme != b.custom_theme
         || a.chat_wallpaper != b.chat_wallpaper
         || a.wallpaper_photo != b.wallpaper_photo
@@ -322,8 +338,17 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // The egui ThemeId spellings; Auto has no port
     // standing yet, so it leaves the scheme standing.
     match doc["theme"].as_str() {
-        Some("Light") => settings.theme = crate::model::Theme::Light,
-        Some("Dark") => settings.theme = crate::model::Theme::Dark,
+        Some("Light") => {
+            settings.theme = crate::model::Theme::Light;
+            settings.theme_system = false;
+        }
+        Some("Dark") => {
+            settings.theme = crate::model::Theme::Dark;
+            settings.theme_system = false;
+        }
+        // The egui Auto spelling: follow the system
+        // appearance; the shell resolves the scheme.
+        Some("Auto") => settings.theme_system = true,
         _ => {}
     }
     settings.enter_to_send = doc["enter_sends"].as_bool().unwrap_or(true);
@@ -372,14 +397,63 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // disabled native theme, never a guessed accent.
     settings.custom_theme = serde_json::from_value(doc["custom_theme"].clone()).unwrap_or_default();
     settings.chat_wallpaper = doc["chat_wallpaper"].as_str().unwrap_or("default").to_owned();
+    // Batch 28 settings, under the egui key names and
+    // defaults: link previews, the default timer (only
+    // the protocol durations load), doodle, emoticons,
+    // spell check with its personal words, outgoing
+    // sound, and the advanced debug, media cap and
+    // cache scale, each clamped to its offered set.
+    settings.auto_download_audio = MediaAutoDownload::from_key(doc["auto_download_audio"].as_str());
+    settings.auto_download_videos = match doc["auto_download_videos"].as_str() {
+        Some("wifi") => MediaAutoDownload::Wifi,
+        Some("wifi_and_mobile") => MediaAutoDownload::WifiAndMobile,
+        _ => MediaAutoDownload::Never,
+    };
+    settings.auto_download_documents =
+        MediaAutoDownload::from_key(doc["auto_download_documents"].as_str());
+    settings.link_previews = doc["link_previews"].as_bool().unwrap_or(true);
+    settings.default_ephemeral_secs = match doc["default_ephemeral_secs"].as_u64() {
+        Some(secs) if core::model::EPHEMERAL_OPTIONS.contains(&(secs as u32)) => secs as u32,
+        _ => 0,
+    };
+    settings.chat_doodle = doc["chat_doodle"].as_bool().unwrap_or(true);
+    settings.font_size_points = match doc["font_size"].as_u64() {
+        Some(14) => 14,
+        Some(18) => 18,
+        _ => 16,
+    };
+    settings.replace_emoticons = doc["replace_emoticons"].as_bool().unwrap_or(true);
+    settings.spell_check = doc["spell_check"].as_bool().unwrap_or(true);
+    settings.spell_personal = doc["spell_personal"]
+        .as_array()
+        .map(|words| words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect())
+        .unwrap_or_default();
+    settings.notify_outgoing_sound = doc["notify_outgoing_sound"].as_bool().unwrap_or(false);
+    settings.language = doc["language"].as_str().and_then(crate::i18n::Locale::from_code);
+    settings.advanced_debug = doc["advanced_debug"].as_bool().unwrap_or(false);
+    settings.advanced_media_cap = match doc["advanced_media_cap"].as_u64() {
+        Some(512) => 512,
+        Some(2048) => 2048,
+        _ => 1024,
+    };
+    settings.advanced_cache_scale = match doc["advanced_cache_scale"].as_u64() {
+        Some(50) => 50,
+        Some(200) => 200,
+        Some(400) => 400,
+        _ => 100,
+    };
 }
 
 /// Stamps the local preferences into a settings
 /// document under the egui key names.
 fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
-    doc["theme"] = serde_json::json!(match settings.theme {
-        crate::model::Theme::Light => "Light",
-        crate::model::Theme::Dark => "Dark",
+    doc["theme"] = serde_json::json!(if settings.theme_system {
+        "Auto"
+    } else {
+        match settings.theme {
+            crate::model::Theme::Light => "Light",
+            crate::model::Theme::Dark => "Dark",
+        }
     });
     doc["enter_sends"] = serde_json::json!(settings.enter_to_send);
     doc["animated_autoplay"] = serde_json::json!(settings.animated_autoplay);
@@ -408,6 +482,21 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["custom_theme"] =
         serde_json::to_value(&settings.custom_theme).unwrap_or(serde_json::Value::Null);
     doc["chat_wallpaper"] = serde_json::json!(settings.chat_wallpaper);
+    doc["auto_download_audio"] = serde_json::json!(settings.auto_download_audio.key());
+    doc["auto_download_videos"] = serde_json::json!(settings.auto_download_videos.key());
+    doc["auto_download_documents"] = serde_json::json!(settings.auto_download_documents.key());
+    doc["link_previews"] = serde_json::json!(settings.link_previews);
+    doc["default_ephemeral_secs"] = serde_json::json!(settings.default_ephemeral_secs);
+    doc["chat_doodle"] = serde_json::json!(settings.chat_doodle);
+    doc["font_size"] = serde_json::json!(settings.font_size_points);
+    doc["replace_emoticons"] = serde_json::json!(settings.replace_emoticons);
+    doc["spell_check"] = serde_json::json!(settings.spell_check);
+    doc["spell_personal"] = serde_json::json!(settings.spell_personal);
+    doc["notify_outgoing_sound"] = serde_json::json!(settings.notify_outgoing_sound);
+    doc["language"] = serde_json::json!(settings.language.map(|locale| locale.code()));
+    doc["advanced_debug"] = serde_json::json!(settings.advanced_debug);
+    doc["advanced_media_cap"] = serde_json::json!(settings.advanced_media_cap);
+    doc["advanced_cache_scale"] = serde_json::json!(settings.advanced_cache_scale);
 }
 
 /// The wallpaper photo file beside the slot settings
@@ -576,6 +665,14 @@ fn member_rows(rows: Vec<(String, String, bool, Option<String>)>) -> Vec<Communi
         .collect()
 }
 
+/// Whether a label is just a formatted phone number
+/// standing in for an unresolved name.
+fn is_phone_label(label: &str) -> bool {
+    let digits = label.chars().filter(char::is_ascii_digit).count();
+    digits >= 7
+        && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'))
+}
+
 /// The label for one person the wire named by address:
 /// a roster name or a backend-carried name wins, else
 /// the formatted number for a phone address (the
@@ -718,6 +815,12 @@ struct MessageMeta {
     /// keeps `voice_refs`. Never kept for view-once
     /// media.
     voice_ref: Option<VoiceRef>,
+    /// Voice fetch state, the poster fetch's dedupe:
+    /// auto-download prefetches an idle note once, a
+    /// failed prefetch waits for the user's own tap,
+    /// and a landed note never prefetches again even
+    /// after the shell's byte cache evicts it.
+    voice_fetch: PhotoFetch,
     /// The wire kind is a video, the one kind the
     /// `FetchVideo` and `FetchVideoPoster` commands
     /// serve.
@@ -1468,6 +1571,12 @@ pub struct LiveBackend {
     /// whole on each report. The status audience base
     /// set and the picker's saved half.
     saved_contacts: BTreeMap<String, String>,
+    /// The session name directory, the egui
+    /// `session.names`: sender push names, direct-chat
+    /// titles, and group and community member names by
+    /// JID, learned as events land. Spell seeding and
+    /// mention resolution read it whole.
+    names: BTreeMap<String, String>,
     /// A saved contact's other address forms, each
     /// naming its canonical JID, so an audience list
     /// recorded in either form resolves to the person.
@@ -1566,6 +1675,21 @@ pub struct LiveBackend {
     /// one (`with_settings_file`). `None` keeps them
     /// session-only, the demo and test standing.
     settings_file: Option<std::path::PathBuf>,
+    /// The link-preview value the running session was
+    /// actually handed, the egui marker: `None` until
+    /// the handover leaves, so a failed dispatch
+    /// retries on a later poll instead of stranding
+    /// the choice for the session.
+    link_previews_synced: Option<bool>,
+    /// The first sync completed this session, latched
+    /// only by `SyncCompleted` (which the library can
+    /// deliver before `Connected`, so the latch stands
+    /// across the connect and across reconnects). The
+    /// link-preview handover is an app-state patch and
+    /// cannot land before it, the egui
+    /// linked-and-synced gate. A privacy state or an
+    /// account adoption is not sync evidence.
+    link_previews_synced_once: bool,
     /// The storage roots the Storage and data page
     /// measures, when the host attached them
     /// (`with_storage_roots`). `None` keeps the page
@@ -1584,6 +1708,11 @@ pub struct LiveBackend {
     /// a second park sends nothing.
     parked: bool,
     privacy: BTreeMap<String, String>,
+    /// Test seam: sends left before `send` starts
+    /// refusing, so a dispatch can fail mid-sequence
+    /// the way a dying channel does.
+    #[cfg(test)]
+    fail_sends_after: std::cell::Cell<Option<usize>>,
     /// Confirmed privacy exception lists by wire
     /// category, adopted from `PrivacyState`'s
     /// `{category}_exceptions` keys.
@@ -1720,6 +1849,7 @@ impl LiveBackend {
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             saved_contacts: BTreeMap::new(),
+            names: BTreeMap::new(),
             contact_alt_forms: HashMap::new(),
             status_audience: None,
             status_privacy_asked: false,
@@ -1754,11 +1884,15 @@ impl LiveBackend {
             settings: Settings::default(),
             pending_own_profile: None,
             settings_file: None,
+            link_previews_synced: None,
+            link_previews_synced_once: false,
             storage_roots: None,
             qr: None,
             passkey_stage: None,
             parked: false,
             privacy: BTreeMap::new(),
+            #[cfg(test)]
+            fail_sends_after: std::cell::Cell::new(None),
             privacy_exceptions: BTreeMap::new(),
             blocked_jids: HashSet::new(),
             pending_blocks: BTreeMap::new(),
@@ -2214,6 +2348,13 @@ impl LiveBackend {
     }
 
     fn send(&self, command: WireCommand) -> BackendResult<()> {
+        #[cfg(test)]
+        if let Some(remaining) = self.fail_sends_after.get() {
+            if remaining == 0 {
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+            self.fail_sends_after.set(Some(remaining - 1));
+        }
         self.commands
             .send(command)
             .map_err(|_| BackendError::Unavailable("backend worker is gone".to_owned()))
@@ -2261,7 +2402,67 @@ impl LiveBackend {
                 }
             }
         }
+        // The egui frame rule: a handover that failed
+        // to leave retries on the next poll, marker
+        // unset until it actually goes.
+        self.handover_link_previews();
         applied
+    }
+
+    /// Hand the standing link-preview choice to the
+    /// session once it is linked and the first sync
+    /// has completed, and the value differs from the
+    /// last handover that left. Before that the marker
+    /// stays unset and nothing is attempted, so the
+    /// first poll after `SyncCompleted` hands the
+    /// current value over.
+    fn handover_link_previews(&mut self) {
+        if self.connected
+            && self.link_previews_synced_once
+            && self.link_previews_synced != Some(self.settings.link_previews)
+            && self
+                .send(WireCommand::SetLinkPreviews { enabled: self.settings.link_previews })
+                .is_ok()
+        {
+            self.link_previews_synced = Some(self.settings.link_previews);
+        }
+    }
+
+    /// Latch the first completed sync and run the
+    /// deferred link-preview handover. The one latch:
+    /// `SyncCompleted` alone proves bootstrap finished,
+    /// and it can land before `Connected`, so the
+    /// latch sets whether or not the link stands yet
+    /// and the handover itself gates on the link.
+    fn note_sync_completed(&mut self) {
+        self.link_previews_synced_once = true;
+        self.handover_link_previews();
+    }
+
+    /// Reset voice fetches dispatched over a link
+    /// that just died: they never land, so the mark
+    /// must not strand the note. A lost connection
+    /// or log-out settles failed (the tap retries, a
+    /// prefetch does not); a worker crash settles
+    /// idle, so the auto-download prefetch asks the
+    /// restarted worker again on the next refresh.
+    fn reset_voice_loading(&mut self, settled: PhotoFetch) {
+        for meta in self.message_meta.values_mut() {
+            if meta.voice_fetch == PhotoFetch::Loading {
+                meta.voice_fetch = settled;
+            }
+        }
+    }
+
+    /// Learn one directory name, the egui rule: empty
+    /// and unresolved-identifier labels (a raw number
+    /// or masked LID standing in for a name) never
+    /// enter the directory.
+    fn learn_name(&mut self, jid: &str, name: &str) {
+        let name = name.trim();
+        if !name.is_empty() && !name.contains('\u{2022}') && !is_phone_label(name) {
+            self.names.insert(jid.to_owned(), name.to_owned());
+        }
     }
 
     /// Whether the backend run has ended for good (see
@@ -2391,12 +2592,25 @@ impl LiveBackend {
                 self.passkey_stage = None;
                 self.record_slot_label(&account);
                 self.account = Some(account);
+                // The persisted link-preview choice goes
+                // out once per session, the egui rule,
+                // but the handover waits for app-state
+                // sync evidence: the account write is a
+                // patch that cannot be built while the
+                // first sync still runs, and attempting
+                // it here would lose it for the session.
+                self.link_previews_synced = None;
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
                 self.release_rich_session_state();
                 self.call_au_resync.clear();
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Failed);
+                self.link_previews_synced = None;
+                // The session ended; the next account
+                // earns its own first sync.
+                self.link_previews_synced_once = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
                 self.typing_sent_for = None;
@@ -2417,6 +2631,8 @@ impl LiveBackend {
                 // for that settlement, the egui rule.
                 // Only logout and crash release them.
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Failed);
+                self.link_previews_synced = None;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
                 self.typing_sent_for = None;
@@ -2430,6 +2646,8 @@ impl LiveBackend {
             WireEvent::Crashed { summary, restarted } => {
                 self.release_rich_session_state();
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Idle);
+                self.link_previews_synced = None;
                 // The link died with the crash: forget
                 // the presence, watch and typing markers
                 // exactly as a drop does, or a restart
@@ -2529,6 +2747,12 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatRenamed { chat_jid, title, .. } => {
+                // A direct chat's title is the contact's
+                // name and joins the directory; a channel
+                // or group title is not a person.
+                if chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid") {
+                    self.learn_name(&chat_jid, &title);
+                }
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.name = title;
                     let snapshot = entry.chat.clone();
@@ -2620,6 +2844,32 @@ impl LiveBackend {
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::LinkPreviewsChanged { enabled } => {
+                // Another device changed the account
+                // preference; adopt and persist it, the
+                // egui adoption. The marker takes the
+                // adopted value and no command goes back:
+                // the sync already carries the value, and
+                // an adoption is not sync-completion
+                // evidence for the deferred handover.
+                self.link_previews_synced = Some(enabled);
+                if self.settings.link_previews != enabled {
+                    self.settings.link_previews = enabled;
+                    let _ = self.persist_local_settings();
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                }
+            }
+            WireEvent::DefaultDisappearingTimerChanged { duration_secs } => {
+                if core::model::EPHEMERAL_OPTIONS.contains(&duration_secs)
+                    && self.settings.default_ephemeral_secs != duration_secs
+                {
+                    self.settings.default_ephemeral_secs = duration_secs;
+                    let _ = self.persist_local_settings();
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
@@ -3469,6 +3719,7 @@ impl LiveBackend {
                     for alt in &contact.alt_jids {
                         self.contact_alt_forms.insert(alt.clone(), contact.jid.clone());
                     }
+                    self.learn_name(&contact.jid, &contact.name);
                     self.saved_contacts.insert(contact.jid, contact.name);
                 }
                 self.pending.push(PortEvent::StatusAudienceChanged);
@@ -3896,6 +4147,9 @@ impl LiveBackend {
                 }
             }
             WireEvent::CommunityLinkedParticipants { community_jid, members } => {
+                for (jid, name, _admin, _label) in &members {
+                    self.learn_name(jid, name);
+                }
                 self.community_members.insert(community_jid.clone(), member_rows(members));
                 if let Some(snapshot) = self.community_snapshot(&community_jid) {
                     self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -3913,6 +4167,9 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
+                for (jid, name, _admin, _label) in &members {
+                    self.learn_name(jid, name);
+                }
                 self.group_members.insert(chat_jid.clone(), member_rows(members));
                 self.group_own_admin.insert(chat_jid.clone(), own_admin);
                 self.group_own_label.insert(chat_jid.clone(), own_label);
@@ -4582,7 +4839,7 @@ impl LiveBackend {
                 if jid == self.own_jid {
                     self.settings.own_photo = Some(photo.clone());
                     let snapshot = self.settings.clone();
-                    self.pending.push(PortEvent::SettingsChanged(snapshot));
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 }
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = Some(photo);
@@ -4676,7 +4933,7 @@ impl LiveBackend {
                         .push(PortEvent::OwnProfileSaveSettled { success: true, message: None });
                 }
                 let snapshot = self.settings.clone();
-                self.pending.push(PortEvent::SettingsChanged(snapshot));
+                self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 // Own-catalog and own verified-name asks
                 // that arrived before the own JID was known
                 // dispatch now that it stands.
@@ -4704,7 +4961,16 @@ impl LiveBackend {
                     });
                 }
             }
+            WireEvent::SenderNamed { sender_jid, name } => {
+                self.learn_name(&sender_jid, &name);
+            }
+            WireEvent::SyncCompleted => {
+                self.note_sync_completed();
+            }
             WireEvent::PrivacyState(state) => {
+                // A privacy state is not bootstrap
+                // evidence; only SyncCompleted latches
+                // the link-preview handover gate.
                 self.apply_privacy(state);
             }
             WireEvent::PhotoBytes { chat_jid, message_id, bytes } => {
@@ -4881,10 +5147,18 @@ impl LiveBackend {
                 if self.messages.get(&key).is_some_and(|message| message.view_once) {
                     return;
                 }
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.voice_fetch = PhotoFetch::Loaded;
+                }
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.pending.push(PortEvent::VoiceBytes { message_id: id, bytes });
             }
             WireEvent::VoiceFetchFailed { chat_jid, message_id, message } => {
+                if let Some(meta) =
+                    self.message_meta.get_mut(&(chat_jid.clone(), message_id.clone()))
+                {
+                    meta.voice_fetch = PhotoFetch::Failed;
+                }
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.pending.push(PortEvent::VoiceFetchFailed { message_id: id, message });
             }
@@ -5789,6 +6063,8 @@ impl LiveBackend {
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.photo_fetch);
         let previous_poster_fetch =
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
+        let previous_voice_fetch =
+            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.voice_fetch);
         // A landed poster is fetched pixels too: it
         // survives a re-upsert whose payload carries no
         // thumbnail, or the tile would stand on its
@@ -5977,6 +6253,10 @@ impl LiveBackend {
             }
             _ => (None, Vec::new()),
         };
+        // Voice bytes live in the shell cache, not on
+        // the message, so a loaded mark stands as the
+        // fetch-once record; only view-once resets it.
+        let voice_fetch = if live.view_once { PhotoFetch::Idle } else { previous_voice_fetch };
         let message = Message {
             id,
             chat_id,
@@ -6062,6 +6342,7 @@ impl LiveBackend {
                 video_ref: if live.view_once { None } else { live.video_ref.clone() },
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
                 poster_fetch,
+                voice_fetch,
                 server_id: live.server_id,
                 // The channel poll meta derives from the
                 // message standing itself, preservation
@@ -7447,7 +7728,7 @@ impl LiveBackend {
             self.settings.read_receipts = receipts != "none";
         }
         let snapshot = self.settings.clone();
-        self.pending.push(PortEvent::SettingsChanged(snapshot));
+        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
     }
 }
 
@@ -7962,6 +8243,7 @@ impl LiveBackend {
                 video_ref: None,
                 poster_ref: None,
                 poster_fetch: PhotoFetch::Idle,
+                voice_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -7986,6 +8268,43 @@ impl LiveBackend {
 
     fn ephemeral_secs(&self, jid: &str) -> u32 {
         self.chats.get(jid).map_or(0, |entry| entry.ephemeral_secs)
+    }
+}
+
+/// The settings fields one `update_settings` dispatch
+/// actually put on the wire, so a partway failure
+/// settles exactly those and no others.
+#[derive(Default)]
+struct SentSettings {
+    timer: bool,
+    link_previews: bool,
+    last_seen: bool,
+    read_receipts: bool,
+    profile: bool,
+}
+
+impl SentSettings {
+    fn any(&self) -> bool {
+        self.timer || self.link_previews || self.last_seen || self.read_receipts || self.profile
+    }
+
+    /// Fold the sent fields of `attempted` into the
+    /// standing settings. The profile fields stay
+    /// confirmed-only until the read-back, so a sent
+    /// profile settles nothing here.
+    fn apply(&self, standing: &mut Settings, attempted: &Settings) {
+        if self.timer {
+            standing.default_ephemeral_secs = attempted.default_ephemeral_secs;
+        }
+        if self.link_previews {
+            standing.link_previews = attempted.link_previews;
+        }
+        if self.last_seen {
+            standing.last_seen_privacy = attempted.last_seen_privacy;
+        }
+        if self.read_receipts {
+            standing.read_receipts = attempted.read_receipts;
+        }
     }
 }
 
@@ -8592,6 +8911,7 @@ impl BackendPort for LiveBackend {
                 video_ref: None,
                 poster_ref: None,
                 poster_fetch: PhotoFetch::Idle,
+                voice_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -9359,8 +9679,89 @@ impl BackendPort for LiveBackend {
                 "View once voice message. For your privacy, it opens only on your phone.",
             ));
         }
+        // The user's own tap: a fetch already running
+        // is the answer, a failed or evicted one asks
+        // again.
+        if self.message_meta.get(&key).is_some_and(|meta| meta.voice_fetch == PhotoFetch::Loading) {
+            return Ok(());
+        }
         let voice_ref = self.message_meta.get(&key).and_then(|meta| meta.voice_ref.clone());
-        self.send(WireCommand::FetchVoice { chat_jid, message_id, voice_ref })
+        match self.send(WireCommand::FetchVoice { chat_jid, message_id, voice_ref }) {
+            Ok(()) => {
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.voice_fetch = PhotoFetch::Loading;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.voice_fetch = PhotoFetch::Failed;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn prefetch_voice(&mut self, id: MessageId) -> BackendResult<bool> {
+        self.poll();
+        let Some(key) = self.ids().message_wire.get(&id).cloned() else {
+            return Ok(false);
+        };
+        // Auto-download asks once per note: idle only,
+        // never view-once, and a failed or landed note
+        // waits for the user's tap instead of retrying
+        // on every row refresh. Only a dispatched fetch
+        // reports true, so the shell fetching mark
+        // never strands over a no-op.
+        let voice_ref = {
+            let Some(meta) = self.message_meta.get_mut(&key) else {
+                return Ok(false);
+            };
+            if !meta.is_voice || meta.view_once || meta.voice_fetch != PhotoFetch::Idle {
+                return Ok(false);
+            }
+            meta.voice_fetch = PhotoFetch::Loading;
+            meta.voice_ref.clone()
+        };
+        let (chat_jid, message_id) = key.clone();
+        if self.send(WireCommand::FetchVoice { chat_jid, message_id, voice_ref }).is_err() {
+            if let Some(meta) = self.message_meta.get_mut(&key) {
+                meta.voice_fetch = PhotoFetch::Failed;
+            }
+            return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+        }
+        Ok(true)
+    }
+
+    fn spell_names(&self) -> Vec<String> {
+        // The live name directory whole beside the
+        // chat titles the shell adds, a superset of
+        // the egui session names: learned sender,
+        // member and
+        // direct-chat names, saved contacts, certified
+        // names, group and community member rows, the
+        // senders standing on filed messages, and the
+        // own profile name.
+        let mut names: Vec<String> = self.names.values().cloned().collect();
+        names.extend(self.saved_contacts.values().cloned());
+        names.extend(self.verified_names.values().flatten().cloned());
+        for members in self.group_members.values().chain(self.community_members.values()) {
+            names.extend(members.iter().map(|member| member.label.clone()));
+        }
+        for message in self.messages.values() {
+            if let Sender::Other(name) = &message.sender {
+                names.push(name.clone());
+            }
+        }
+        if !self.settings.profile_name.is_empty() {
+            names.push(self.settings.profile_name.clone());
+        }
+        names.retain(|name| {
+            !name.trim().is_empty() && !name.contains('\u{2022}') && !is_phone_label(name)
+        });
+        names.sort();
+        names.dedup();
+        names
     }
 
     fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
@@ -12173,31 +12574,97 @@ impl BackendPort for LiveBackend {
             || settings.about_emoji != self.settings.about_emoji
             || settings.about_expiry_secs != self.settings.about_expiry_secs;
         let photo_changed = settings.own_photo != self.settings.own_photo;
-        if name_changed || about_changed || photo_changed {
-            if self.pending_own_profile.is_some() {
-                return Err(BackendError::Unavailable(
-                    "a profile save is already in progress".to_owned(),
-                ));
+        if (name_changed || about_changed || photo_changed) && self.pending_own_profile.is_some() {
+            return Err(BackendError::Unavailable(
+                "a profile save is already in progress".to_owned(),
+            ));
+        }
+        if name_changed && settings.profile_name.trim().is_empty() {
+            return Err(BackendError::Invalid("Your name cannot be empty."));
+        }
+        // Wire order, most refusal-prone first: the
+        // app-state patches (default timer, link
+        // previews) lead, the privacy writes follow,
+        // the profile save closes. Every field that
+        // actually left is recorded, so a failure
+        // partway settles exactly the sent fields
+        // into the standing settings and reverts
+        // nothing that already reached the account;
+        // the shell reseeds its paint from here.
+        let mut sent = SentSettings::default();
+        let mut dispatch = |live: &mut Self| -> BackendResult<()> {
+            if settings.default_ephemeral_secs != live.settings.default_ephemeral_secs {
+                live.send(WireCommand::SetDefaultDisappearingTimer {
+                    duration_secs: settings.default_ephemeral_secs,
+                })?;
+                sent.timer = true;
             }
-            if name_changed && settings.profile_name.trim().is_empty() {
-                return Err(BackendError::Invalid("Your name cannot be empty."));
+            if settings.link_previews != live.settings.link_previews
+                && live.link_previews_synced_once
+            {
+                // Before the first completed sync the
+                // patch cannot land; the marker stays
+                // behind the new value and the handover
+                // sends it once sync completes, the egui
+                // rule.
+                live.send(WireCommand::SetLinkPreviews { enabled: settings.link_previews })?;
+                sent.link_previews = true;
+                live.link_previews_synced = Some(settings.link_previews);
             }
-            let pending = PendingOwnProfile {
-                name: name_changed.then(|| settings.profile_name.clone()),
-                about: about_changed.then(|| settings.about.clone()),
-                about_emoji: about_changed.then(|| settings.about_emoji.trim().to_owned()),
-                about_expiry_secs: about_changed.then_some(settings.about_expiry_secs).flatten(),
-                photo: photo_changed
-                    .then(|| settings.own_photo.as_ref().map(|bytes| bytes.to_vec())),
-            };
-            self.send(WireCommand::UpdateOwnProfile {
-                name: pending.name.clone(),
-                about: pending.about.clone(),
-                about_emoji: pending.about_emoji.clone().filter(|emoji| !emoji.is_empty()),
-                about_expiry_secs: pending.about_expiry_secs,
-                photo: pending.photo.clone(),
-            })?;
-            self.pending_own_profile = Some(pending);
+            if settings.last_seen_privacy != live.settings.last_seen_privacy {
+                let value = match settings.last_seen_privacy {
+                    Privacy::Everyone => "all",
+                    Privacy::MyContacts => "contacts",
+                    Privacy::Nobody => "none",
+                };
+                live.send(WireCommand::SetPrivacy {
+                    category: "last".to_owned(),
+                    value: value.to_owned(),
+                })?;
+                sent.last_seen = true;
+            }
+            if settings.read_receipts != live.settings.read_receipts {
+                live.send(WireCommand::SetPrivacy {
+                    category: "readreceipts".to_owned(),
+                    value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
+                })?;
+                sent.read_receipts = true;
+            }
+            if name_changed || about_changed || photo_changed {
+                let pending = PendingOwnProfile {
+                    name: name_changed.then(|| settings.profile_name.clone()),
+                    about: about_changed.then(|| settings.about.clone()),
+                    about_emoji: about_changed.then(|| settings.about_emoji.trim().to_owned()),
+                    about_expiry_secs: about_changed
+                        .then_some(settings.about_expiry_secs)
+                        .flatten(),
+                    photo: photo_changed
+                        .then(|| settings.own_photo.as_ref().map(|bytes| bytes.to_vec())),
+                };
+                live.send(WireCommand::UpdateOwnProfile {
+                    name: pending.name.clone(),
+                    about: pending.about.clone(),
+                    about_emoji: pending.about_emoji.clone().filter(|emoji| !emoji.is_empty()),
+                    about_expiry_secs: pending.about_expiry_secs,
+                    photo: pending.photo.clone(),
+                })?;
+                live.pending_own_profile = Some(pending);
+                sent.profile = true;
+            }
+            Ok(())
+        };
+        if let Err(error) = dispatch(self) {
+            if sent.any() {
+                sent.apply(&mut self.settings, &settings);
+                if sent.timer || sent.link_previews {
+                    let _ = self.persist_local_settings();
+                }
+                let snapshot = self.settings.clone();
+                self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+            }
+            return Err(error);
+        }
+        if sent.profile {
             // The standing profile keeps the confirmed
             // values until the backend's read-back settles
             // the save; the editor holds the draft.
@@ -12207,32 +12674,18 @@ impl BackendPort for LiveBackend {
             settings.about_expiry_secs = self.settings.about_expiry_secs;
             settings.own_photo = self.settings.own_photo.clone();
         }
-        if settings.last_seen_privacy != self.settings.last_seen_privacy {
-            let value = match settings.last_seen_privacy {
-                Privacy::Everyone => "all",
-                Privacy::MyContacts => "contacts",
-                Privacy::Nobody => "none",
-            };
-            self.send(WireCommand::SetPrivacy {
-                category: "last".to_owned(),
-                value: value.to_owned(),
-            })?;
-        }
-        if settings.read_receipts != self.settings.read_receipts {
-            self.send(WireCommand::SetPrivacy {
-                category: "readreceipts".to_owned(),
-                value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
-            })?;
-        }
         let local_changed = local_settings_changed(&settings, &self.settings);
         self.settings = settings;
         let snapshot = self.settings.clone();
-        self.pending.push(PortEvent::SettingsChanged(snapshot));
+        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
         if local_changed {
             // The in-memory value stands either way, like
             // the egui persist; the error rides back so a
             // caller that changed OS state first (the
-            // autostart switch) can roll it back.
+            // autostart switch) can roll it back. The
+            // paint reseeds from the assigned settings,
+            // so a persist failure never reverts a value
+            // the wire already took.
             self.persist_local_settings()
                 .map_err(|error| BackendError::Unavailable(error.to_string()))?;
         }
@@ -13532,6 +13985,9 @@ mod tests {
         assert!(cmd_rx.try_recv().is_err(), "refusal sends nothing");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let _ = live.drain_events();
+        // Session start alone sends nothing: the
+        // link-preview handover waits for app-state sync.
+        assert!(cmd_rx.try_recv().is_err());
         assert!(live.can_log_out());
         live.log_out().expect("linked log out dispatches");
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::Disconnect)));
@@ -16964,10 +17420,9 @@ mod tests {
         changed.read_receipts = true;
         changed.theme = crate::model::Theme::Light;
         live.update_settings(changed).unwrap();
-        assert!(matches!(
-            cmd_rx.try_recv(),
-            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
-        ));
+        // Privacy writes lead the profile save: the
+        // app-state and privacy fields settle before
+        // the profile dispatch closes the write.
         assert!(matches!(
             cmd_rx.try_recv(),
             Ok(WireCommand::SetPrivacy { ref category, ref value })
@@ -16977,6 +17432,10 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::SetPrivacy { ref category, ref value })
                 if category == "readreceipts" && value == "all"
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
         ));
         // Theme is a local preference: stored, no wire command.
         assert_eq!(live.settings().theme, crate::model::Theme::Light);
@@ -17105,6 +17564,366 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn batch28_settings_wire_persist_and_adopt() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings28-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["whatNext"],"notify_outgoing_sound":true,"language":"id","advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
+        )
+        .unwrap();
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        let settings = live.settings();
+        assert!(settings.theme_system, "the egui Auto spelling loads as system");
+        assert!(!settings.link_previews);
+        assert_eq!(settings.default_ephemeral_secs, 604_800);
+        assert!(!settings.chat_doodle);
+        assert_eq!(settings.font_size_points, 18);
+        assert!(!settings.replace_emoticons);
+        assert!(!settings.spell_check);
+        assert_eq!(settings.spell_personal, ["whatNext"]);
+        assert!(settings.notify_outgoing_sound);
+        assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
+        assert!(settings.advanced_debug);
+        assert_eq!(settings.advanced_media_cap, 2048);
+        assert_eq!(settings.advanced_cache_scale, 200);
+        assert_eq!(settings.auto_download_audio, MediaAutoDownload::Never);
+        assert_eq!(settings.auto_download_videos, MediaAutoDownload::Wifi);
+        assert_eq!(settings.auto_download_documents, MediaAutoDownload::WifiAndMobile);
+
+        // Session start alone sends nothing: the
+        // persisted preview choice hands over only
+        // once the first sync completes, the egui
+        // linked-and-synced gate. A privacy state is
+        // not that evidence.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        assert!(cmd_rx.try_recv().is_err(), "no handover before sync");
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
+        assert!(cmd_rx.try_recv().is_err(), "privacy state is not sync evidence");
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        let mut changed = live.settings();
+        changed.link_previews = true;
+        changed.default_ephemeral_secs = 86_400;
+        changed.chat_doodle = true;
+        live.update_settings(changed).unwrap();
+        // App-state patches lead, timer before previews.
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 86_400 })
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: true })));
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["theme"], "Auto");
+        assert_eq!(doc["link_previews"], true);
+        assert_eq!(doc["default_ephemeral_secs"], 86_400);
+        assert_eq!(doc["chat_doodle"], true);
+        assert_eq!(doc["font_size"], 18);
+        assert_eq!(doc["language"], "id");
+        assert_eq!(doc["advanced_cache_scale"], 200);
+
+        // Remote sync adopts both account values and
+        // persists them; the marker takes the adopted
+        // value and nothing sends back, the egui
+        // adoption.
+        live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: false });
+        live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged {
+            duration_secs: 7_776_000,
+        });
+        assert!(!live.settings().link_previews);
+        assert_eq!(live.settings().default_ephemeral_secs, 7_776_000);
+        assert!(cmd_rx.try_recv().is_err(), "adoption sends nothing back");
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "the marker stands on the adopted value");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["link_previews"], false);
+        assert_eq!(doc["default_ephemeral_secs"], 7_776_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch28_wire_failure_settles_nothing() {
+        let (mut live, cmd_rx) = manual();
+        drop(cmd_rx);
+        let mut changed = live.settings();
+        changed.link_previews = false;
+        changed.default_ephemeral_secs = 86_400;
+        changed.chat_doodle = false;
+        assert!(live.update_settings(changed).is_err());
+        let standing = live.settings();
+        assert!(standing.link_previews, "a dead channel keeps the standing choice");
+        assert_eq!(standing.default_ephemeral_secs, 0);
+        assert!(standing.chat_doodle, "local rows ride the same refused write");
+    }
+
+    #[test]
+    fn settings_dispatch_order_and_partial_settle() {
+        // Order: timer, link previews, last seen, read
+        // receipts, profile last.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        while cmd_rx.try_recv().is_ok() {}
+        let mut changed = live.settings();
+        changed.default_ephemeral_secs = 86_400;
+        changed.link_previews = false;
+        changed.last_seen_privacy = Privacy::Nobody;
+        changed.read_receipts = false;
+        changed.profile_name = "Rifan T".to_owned();
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 86_400 })
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, .. }) if category == "last"
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, .. }) if category == "readreceipts"
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::UpdateOwnProfile { .. })));
+
+        // Partial settle folds exactly the sent fields:
+        // a timer that left stands, receipts that never
+        // left keep the standing value.
+        let mut standing = Settings::default();
+        let mut attempted = standing.clone();
+        attempted.default_ephemeral_secs = 604_800;
+        attempted.read_receipts = false;
+        attempted.link_previews = false;
+        let sent = SentSettings { timer: true, ..SentSettings::default() };
+        sent.apply(&mut standing, &attempted);
+        assert_eq!(standing.default_ephemeral_secs, 604_800);
+        assert!(standing.read_receipts, "unsent receipts never revert or advance");
+        assert!(standing.link_previews);
+
+        // The same settle through the real dispatch:
+        // the channel dies after the timer and preview
+        // patches leave, before last seen. Exactly the
+        // sent fields stand; privacy, profile and the
+        // local doodle row keep the standing values.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        while cmd_rx.try_recv().is_ok() {}
+        live.fail_sends_after.set(Some(2));
+        let mut changed = live.settings();
+        changed.default_ephemeral_secs = 86_400;
+        changed.link_previews = false;
+        changed.last_seen_privacy = Privacy::Nobody;
+        changed.read_receipts = false;
+        changed.profile_name = "Rifan T".to_owned();
+        changed.chat_doodle = false;
+        assert!(live.update_settings(changed).is_err(), "the third dispatch refuses");
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 86_400 })
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(cmd_rx.try_recv().is_err(), "nothing past the refusal left");
+        let standing = live.settings();
+        assert_eq!(standing.default_ephemeral_secs, 86_400, "sent timer stands");
+        assert!(!standing.link_previews, "sent previews stand");
+        assert_ne!(standing.last_seen_privacy, Privacy::Nobody, "unsent last seen stands");
+        assert!(standing.read_receipts, "unsent receipts stand");
+        assert_ne!(standing.profile_name, "Rifan T", "unsent profile stands");
+        assert!(standing.chat_doodle, "local rows never assigned on a refused write");
+    }
+
+    #[test]
+    fn persist_failure_keeps_assigned_settings() {
+        // The settings document's parent is a file, so
+        // the persist fails after the wire dispatch and
+        // the assignment: the standing settings keep
+        // the new values, never reverting under them.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-persist-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_settings_file(blocker.join("settings.json"));
+        let mut changed = live.settings();
+        changed.chat_doodle = false;
+        changed.font_size_points = 18;
+        assert!(live.update_settings(changed).is_err());
+        assert!(!live.settings().chat_doodle, "assigned values stand");
+        assert_eq!(live.settings().font_size_points, 18);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_previews_handover_waits_for_sync_and_retries() {
+        let (mut live, cmd_rx) = manual();
+        let mut changed = live.settings();
+        changed.link_previews = false;
+        live.update_settings(changed).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no session, no handover attempt");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "connected alone is not synced");
+        // Neither a privacy state nor an account
+        // adoption is bootstrap evidence.
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        while cmd_rx.try_recv().is_ok() {}
+        live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged { duration_secs: 0 });
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "adoption is not sync evidence");
+        // SyncCompleted alone latches, and the standing
+        // value hands over.
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "marker set, no resend");
+        // A reconnect re-arms the marker; the sync
+        // latch stands, so the handover leaves on the
+        // first poll after the link returns.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "gone".to_owned() });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+
+        // SyncCompleted before Connected still latches:
+        // the library can deliver it first, and the
+        // connect must not clear it.
+        let (mut live, cmd_rx) = manual();
+        let mut changed = live.settings();
+        changed.link_previews = false;
+        live.update_settings(changed).unwrap();
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(cmd_rx.try_recv().is_err(), "synced but not linked yet");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+
+        // Adoption before sync: the marker takes the
+        // adopted value, nothing sends back, and the
+        // later SyncCompleted does not re-send it.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: false });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        live.poll();
+        assert!(!live.settings().link_previews);
+        assert!(cmd_rx.try_recv().is_err(), "adopted value never sends back");
+    }
+
+    #[test]
+    fn spell_names_cover_the_session_directory() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        // Sender push name, group member, saved
+        // contact, own profile: the egui session names
+        // beside the chat titles the shell adds.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: "10000000002@s.whatsapp.net".to_owned(),
+            name: "Bima Pushname".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![(
+                "10000000003@s.whatsapp.net".to_owned(),
+                "Citra Member".to_owned(),
+                false,
+                None,
+            )],
+            own_admin: false,
+            own_label: None,
+        });
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: "10000000004@s.whatsapp.net".to_owned(),
+                name: "Dewi Saved".to_owned(),
+                alt_jids: Vec::new(),
+            }],
+        });
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan Owner".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        // Unresolved labels never enter the directory.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: "10000000005@s.whatsapp.net".to_owned(),
+            name: "+62 851-9651-9731".to_owned(),
+        });
+        let names = live.spell_names();
+        for expected in
+            ["Sarah Miller", "Bima Pushname", "Citra Member", "Dewi Saved", "Rifan Owner"]
+        {
+            assert!(names.iter().any(|name| name == expected), "{expected} in {names:?}");
+        }
+        assert!(!names.iter().any(|name| name.contains("851")), "phone labels stay out: {names:?}");
+    }
+
+    #[test]
+    fn voice_prefetch_asks_once_and_tap_retries() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        while cmd_rx.try_recv().is_ok() {}
+        live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+            "v1",
+            MediaKind::Voice,
+            1_700_000_760,
+        )));
+        let note = live.messages(chat_id).unwrap().pop().unwrap().id;
+        assert!(live.prefetch_voice(note).unwrap(), "idle dispatch reports true");
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
+        assert!(!live.prefetch_voice(note).unwrap(), "loading is a no-op");
+        assert!(cmd_rx.try_recv().is_err(), "loading prefetches once");
+        live.apply_wire_event(WireEvent::VoiceFetchFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            message: "gone".to_owned(),
+        });
+        assert!(!live.prefetch_voice(note).unwrap(), "failed is a no-op, tap stays live");
+        assert!(cmd_rx.try_recv().is_err(), "failed prefetch never retries itself");
+        // The user's tap retries the failed note.
+        live.fetch_voice(note).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
+        live.apply_wire_event(WireEvent::VoiceBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            bytes: vec![1, 2, 3],
+        });
+        assert!(!live.prefetch_voice(note).unwrap(), "landed is a no-op");
+        assert!(cmd_rx.try_recv().is_err(), "landed notes never prefetch again");
+        assert!(!live.prefetch_voice(MessageId(999_999)).unwrap(), "unknown note is a no-op");
+
+        // A fetch dispatched over a link that dies
+        // never lands and must not strand the note:
+        // connection loss settles it failed (tap
+        // retries), a worker crash settles it idle
+        // (prefetch asks the restarted worker).
+        live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+            "v2",
+            MediaKind::Voice,
+            1_700_000_820,
+        )));
+        let second = live.messages(chat_id).unwrap().pop().unwrap().id;
+        assert!(live.prefetch_voice(second).unwrap());
+        while cmd_rx.try_recv().is_ok() {}
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "gone".to_owned() });
+        assert!(!live.prefetch_voice(second).unwrap(), "failed after loss, tap stays live");
+        live.fetch_voice(second).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        assert!(live.prefetch_voice(second).unwrap(), "idle after crash, prefetch redispatches");
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
+    }
     #[test]
     fn own_profile_photo_and_about_land_in_settings() {
         let (mut live, cmd_rx) = manual();

@@ -473,7 +473,7 @@ pub enum BackendEvent {
     /// `VideoFetchFailed`), in user words.
     VideoFetchFailed { message_id: MessageId, message: String },
     /// Settings were replaced; theme and privacy readers re-render.
-    SettingsChanged(Settings),
+    SettingsChanged(Box<Settings>),
     /// An own-profile save dispatched through
     /// [`BackendPort::update_settings`] settled: the live
     /// adapter answers success only on the backend's
@@ -2265,6 +2265,32 @@ pub trait BackendPort {
     /// egui test-mode wording. The default refuses.
     fn fetch_voice(&mut self, _id: MessageId) -> BackendResult<()> {
         Err(BackendError::Unsupported("voice messages"))
+    }
+
+    /// Auto-download prefetch of one voice note: the
+    /// adapter asks once per note (idle only), a
+    /// failed prefetch never retries on its own and
+    /// never toasts, and a landed note never
+    /// prefetches again. `Ok(true)` only when a fetch
+    /// actually dispatched; `Ok(false)` is the no-op
+    /// (already loading, failed, landed, view-once, or
+    /// not a voice note), so the caller never marks a
+    /// note fetching over a fetch that never left and
+    /// the user's tap stays live. The default has
+    /// nothing to prefetch.
+    fn prefetch_voice(&mut self, _id: MessageId) -> BackendResult<bool> {
+        Ok(false)
+    }
+
+    /// The live name directory for spell checking:
+    /// every name the adapter learned this session
+    /// (sender push names, group and community
+    /// members, saved contacts, certified names, the
+    /// own profile), beside the chat titles the shell
+    /// adds, a superset of the egui session names.
+    /// The default knows none.
+    fn spell_names(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Fetches a video message's moving picture for
@@ -6521,7 +6547,7 @@ impl BackendPort for DemoBackend {
             || settings.about_expiry_secs != self.model.settings.about_expiry_secs
             || settings.own_photo != self.model.settings.own_photo;
         self.model.settings = settings;
-        self.events.push(BackendEvent::SettingsChanged(self.model.settings.clone()));
+        self.events.push(BackendEvent::SettingsChanged(Box::new(self.model.settings.clone())));
         if profile_changed {
             // No account stands behind the demo data, so
             // the local apply is the settlement.
@@ -7116,6 +7142,10 @@ mod tests {
             backend.fetch_voice(id),
             Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
         );
+        // Prefetch is a no-op in demo, never a dispatch
+        // mark: the tap still reaches the test-mode
+        // refusal above.
+        assert_eq!(backend.prefetch_voice(id), Ok(false));
         // The incoming demo note takes the played
         // record.
         let incoming = backend
