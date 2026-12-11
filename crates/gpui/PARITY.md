@@ -9195,3 +9195,40 @@ report at `missing_tiles=0` in both. A fourth fix
   path-elsewhere crate compiling against this
   manifest, which the synthetic manifest probes
   stand in for.
+
+- Batch 29 integration gate (the four lanes above merged over
+  batch 28 `b4c069a`, message info and select messages then rich
+  text then photo editor then i18n, each lane critic-passed before
+  its merge). The merged seams needed fixes before the gate stood:
+  the selection preview reads through `preview_in` so a selected
+  message previews the same body the conversation paints; the
+  `conversation_painted` guard and the caption blur close
+  together, so a caption edit cannot outlive the surface that
+  painted it; Escape leaves message selection before it reaches
+  the layers under it; the reveal pick and the sticker scroll
+  answer to the same painted surface; selection and message info
+  fold outside the editor trap instead of being captured by it; a
+  ring whose stop leaves the registry reparks instead of pointing
+  at a dead stop; the capture set stands at 138 shots; and the
+  attach refusal names `attach.wrong_kind` through the catalog.
+  The catalog now counts 1443 central keys, 1679 in total, 197 of
+  them GPUI-only, with 2322 statically named lookup keys checked
+  against the table each lookup searches and the dotted inventory
+  at 5768 key-shaped literals, its non-catalog allowance carrying
+  the filename and domain sites the four lanes added by exact
+  count per file. Gate once on the integrator box (noble-
+  lionfish-62708, tree identical to the local clone, the i18n
+  allowance patch sha256-verified identical local and box before
+  applying): fmt `--all --check` clean, clippy `-p gpui-app --all-
+  targets -D warnings` clean with and without `headless-shots`,
+  850 gpui-app tests passed in the default configuration and 882
+  with `headless-shots` (0 failed in both; 1 ignored capture with
+  the feature, 2 ignored doc tests in both), the i18n tests 17
+  passed on their own before the full gate, and the capture run
+  writing 138 PNG (120 at batch 28), every report at
+  `missing_tiles=0`. Still UNVERIFIED: everything the four lane
+  entries above name, none of it re-proven by this gate, which
+  proves the seams and the paint layout only; the paint in a real
+  GPU window, live QR pairing, and Windows and macOS stand
+  unproven, and the theoretical guard forms beyond the shipped
+  code stand as accepted limits rather than integration blockers.
