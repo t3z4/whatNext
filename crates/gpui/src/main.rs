@@ -89,6 +89,52 @@ fn bench() {
         report.per_query_ns(),
         report.checksum
     );
+    // Secondary uniform lists (channels, search and new
+    // chat rows at 72 pt, calls rows at 64 pt) share the
+    // chat list geometry; measure both row heights at the
+    // same 10,000-row scale, plus the owned snapshot the
+    // uniform processor closes over, cloned once per panel
+    // render the way the channels panel clones it.
+    for (label, row_h) in [("secondary72", 72.0), ("secondary64", 64.0)] {
+        let list = r#virtual::UniformList::new(10_000, row_h);
+        let report = r#virtual::benchmark_uniform_window_queries(&list, 10_000, 900.0, 200.0);
+        println!(
+            "{label}_scroll_10000_per_query_ns={:.1} checksum={}",
+            report.per_query_ns(),
+            report.checksum
+        );
+    }
+    let entries: Vec<gpui_app::channels::ChannelEntry> = (0..10_000)
+        .map(|i| gpui_app::channels::ChannelEntry {
+            role: gpui_app::channels::Role::Follower,
+            muted: false,
+            follower_muted: false,
+            favorite: false,
+            blocked: false,
+            id: format!("channel-{i:05}"),
+            name: format!("Channel {i:05}"),
+            description: String::new(),
+            followers: 1_000,
+            verified: false,
+            invite_code: None,
+            created_label: None,
+            unread: 0,
+            last_post: "Last update".to_owned(),
+            last_time_label: "12:00".to_owned(),
+            photo: None,
+            category: None,
+        })
+        .collect();
+    let started = Instant::now();
+    let mut cloned = 0usize;
+    for _ in 0..100 {
+        let snapshot: std::rc::Rc<[gpui_app::channels::ChannelEntry]> = entries.to_vec().into();
+        cloned += snapshot.len();
+    }
+    println!(
+        "channel_snapshot_clone_100x10000_ms={:.3} cloned={cloned}",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     match rss_bytes() {
         Some(rss) => println!("rss_bytes={rss}"),
         None => println!("rss_bytes=unavailable"),

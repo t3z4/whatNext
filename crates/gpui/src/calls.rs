@@ -116,9 +116,11 @@
 
 use std::time::{Duration, Instant};
 
+use std::rc::Rc;
+
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
-    Stateful, StyledImage,
+    div, img, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, ImageSource,
+    ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -2260,6 +2262,11 @@ pub struct CallsState {
     pub active: Option<ActiveCall>,
     /// An incoming call waiting for the stage to clear.
     pub pending_incoming: Option<PendingIncoming>,
+    /// Scroll positions of the virtualized history and
+    /// favorites lists, kept across frames.
+    pub history_scroll: crate::r#virtual::ListScroll,
+    /// The favorites page list's scroll position.
+    pub favorites_scroll: crate::r#virtual::ListScroll,
 }
 
 impl CallsState {
@@ -3252,6 +3259,20 @@ pub fn render<T: 'static>(
             history_detail(props, peer_id, cx, on_action).into_any_element()
         }
     };
+    // Past the virtualization line the list and favorites
+    // bodies own their scroller (the uniform row list);
+    // below it every page keeps the standing whole-body
+    // scroll, favorites section included.
+    let virtualized = match &props.state.page {
+        CallsPage::List => crate::r#virtual::virtualizes(
+            visible_rows(props.history, props.contacts, props.state.filter, &props.state.search)
+                .len(),
+        ),
+        CallsPage::FavoritesAll => crate::r#virtual::virtualizes(
+            favorite_contacts(props.contacts, &props.state.search).len(),
+        ),
+        CallsPage::HistoryDetail { .. } => false,
+    };
     let mut panel = div()
         .relative()
         .w(px(WIDTH))
@@ -3260,8 +3281,11 @@ pub fn render<T: 'static>(
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(panel_header(props, cx, on_action))
-        .child(
+        .child(panel_header(props, cx, on_action));
+    panel = if virtualized {
+        panel.child(body)
+    } else {
+        panel.child(
             div()
                 .id("calls-scroll")
                 .flex_1()
@@ -3270,7 +3294,8 @@ pub fn render<T: 'static>(
                 .flex_col()
                 .pb(px(theme.spacing.s6))
                 .child(body),
-        );
+        )
+    };
     if props.e2ee_footer && !props.portrait {
         panel = panel.child(e2ee_footer(props));
     }
@@ -3505,11 +3530,64 @@ fn list_body<T: 'static>(
     body =
         body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = rows.len();
-    body.children(
-        rows.into_iter()
-            .enumerate()
-            .map(|(i, row)| history_row(props, &row, i + 1, total, cx, on_action)),
-    )
+    if crate::r#virtual::virtualizes(total) {
+        // The chat list pattern: grouped rows snapshot
+        // owned with their contact seat, only the visible
+        // window builds; favorites and the Recent header
+        // stand pinned while history scrolls under them.
+        let snapshot: Rc<[(GroupedRow, Option<Contact>)]> = rows
+            .into_iter()
+            .map(|row| {
+                let contact = props.contact(&row.entry.peer_id).cloned();
+                (row, contact)
+            })
+            .collect::<Vec<_>>()
+            .into();
+        let (now_unix, tz) = (props.now_unix, props.tz_offset_minutes);
+        return body.flex_1().min_h(px(0.0)).child(
+            div().flex_1().min_h(px(0.0)).child(
+                uniform_list(
+                    "calls-recent-rows",
+                    total,
+                    cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                        range
+                            .map(|index| {
+                                let (row, contact) = &snapshot[index];
+                                history_row(
+                                    theme,
+                                    locale,
+                                    now_unix,
+                                    tz,
+                                    row,
+                                    contact.as_ref(),
+                                    index + 1,
+                                    total,
+                                    cx,
+                                    on_action,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(state.history_scroll.handle())
+                .size_full(),
+            ),
+        );
+    }
+    body.children(rows.into_iter().enumerate().map(|(i, row)| {
+        history_row(
+            theme,
+            locale,
+            props.now_unix,
+            props.tz_offset_minutes,
+            &row,
+            props.contact(&row.entry.peer_id),
+            i + 1,
+            total,
+            cx,
+            on_action,
+        )
+    }))
 }
 
 /// Favorites section: header with See all, three rows.
@@ -3532,13 +3610,9 @@ fn favorites_section<T: 'static>(
             cx,
             on_action,
         ))
-        .children(
-            favorites
-                .iter()
-                .take(FAVORITES_COLLAPSED)
-                .enumerate()
-                .map(|(i, contact)| favorite_row(props, contact, i + 1, total, cx, on_action)),
-        )
+        .children(favorites.iter().take(FAVORITES_COLLAPSED).enumerate().map(|(i, contact)| {
+            favorite_row(theme, props.locale, contact, i + 1, total, cx, on_action)
+        }))
 }
 
 /// The full Favorites page: every favorite row, same
@@ -3553,26 +3627,56 @@ fn favorites_page<T: 'static>(
         return no_match_state(props);
     }
     let total = favorites.len();
+    let (theme, locale) = (props.theme, props.locale);
+    if crate::r#virtual::virtualizes(total) {
+        let snapshot: Rc<[Contact]> = favorites.into_iter().cloned().collect::<Vec<_>>().into();
+        return div().flex_1().min_h(px(0.0)).flex().flex_col().child(
+            div().flex_1().min_h(px(0.0)).child(
+                uniform_list(
+                    "calls-favorites-rows",
+                    total,
+                    cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                        range
+                            .map(|index| {
+                                favorite_row(
+                                    theme,
+                                    locale,
+                                    &snapshot[index],
+                                    index + 1,
+                                    total,
+                                    cx,
+                                    on_action,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(props.state.favorites_scroll.handle())
+                .size_full(),
+            ),
+        );
+    }
     div().flex().flex_col().children(
         favorites
             .into_iter()
             .enumerate()
-            .map(|(i, contact)| favorite_row(props, contact, i + 1, total, cx, on_action)),
+            .map(|(i, contact)| favorite_row(theme, locale, contact, i + 1, total, cx, on_action)),
     )
 }
 
 /// One favorite row: avatar, name, video and voice discs
 /// at the trailing edge. The row body opens the chat; the
 /// discs start real calls.
+#[allow(clippy::too_many_arguments)]
 fn favorite_row<T: 'static>(
-    props: &CallsProps<'_>,
+    theme: Theme,
+    locale: Locale,
     contact: &Contact,
     position: usize,
     total: usize,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
     let colors = theme.colors;
     let node = a11y::list_item(contact.name.clone(), false, position, total);
     let peer_id = contact.id.clone();
@@ -3608,7 +3712,8 @@ fn favorite_row<T: 'static>(
         );
     for kind in FAVORITE_CALL_KINDS {
         row = row.child(call_disc_button(
-            props,
+            theme,
+            locale,
             ("calls-favorite-call", position * 2 + usize::from(kind.is_video())),
             kind,
             &contact.name,
@@ -3627,7 +3732,8 @@ fn favorite_row<T: 'static>(
 /// "Voice call, Name" for assistive tech.
 #[allow(clippy::too_many_arguments)]
 fn call_disc_button<T: 'static>(
-    props: &CallsProps<'_>,
+    theme: Theme,
+    locale: Locale,
     id: impl Into<gpui::ElementId>,
     kind: CallKind,
     name: &str,
@@ -3636,11 +3742,11 @@ fn call_disc_button<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     icon_button(
-        props.theme,
+        theme,
         id,
         kind.icon(),
-        format!("{}, {}", s(kind.label_key(), props.locale), name),
-        props.theme.colors.text_secondary,
+        format!("{}, {}", s(kind.label_key(), locale), name),
+        theme.colors.text_secondary,
         action,
         cx,
         on_action,
@@ -3655,25 +3761,27 @@ fn call_disc_button<T: 'static>(
 /// history detail. The row body calls back, the egui
 /// click rule; the detail is its own target so the two
 /// never fight.
+#[allow(clippy::too_many_arguments)]
 fn history_row<T: 'static>(
-    props: &CallsProps<'_>,
+    theme: Theme,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
     row: &GroupedRow,
+    contact: Option<&Contact>,
     position: usize,
     total: usize,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
     let colors = theme.colors;
-    let locale = props.locale;
     let entry = &row.entry;
-    let contact = props.contact(&entry.peer_id);
     let name =
         contact.map(|c| c.name.clone()).unwrap_or_else(|| entry.display_name(locale).to_owned());
     let subtitle = if entry.missed {
-        missed_subtitle(entry, props.now_unix, props.tz_offset_minutes, locale)
+        missed_subtitle(entry, now_unix, tz_offset_minutes, locale)
     } else {
-        day_time_line(entry, props.now_unix, props.tz_offset_minutes, locale)
+        day_time_line(entry, now_unix, tz_offset_minutes, locale)
     };
     let node = a11y::list_item(
         format!("{}{}, {}", name, row.count_suffix(), subtitle),
@@ -3699,12 +3807,7 @@ fn history_row<T: 'static>(
                     .text_color(colors.text_secondary.gpui())
                     .child(format!(
                         "\u{00b7} {}",
-                        relative_day(
-                            entry.started_at,
-                            props.now_unix,
-                            props.tz_offset_minutes,
-                            locale
-                        )
+                        relative_day(entry.started_at, now_unix, tz_offset_minutes, locale)
                     )),
             )
             .into_any_element()
@@ -4482,7 +4585,8 @@ fn picker_row<T: 'static>(
                 .child(contact.name.clone()),
         );
     row = row.child(call_disc_button(
-        props,
+        props.theme,
+        props.locale,
         ("calls-picker-voice", position),
         CallKind::Voice,
         &contact.name,
@@ -4491,7 +4595,8 @@ fn picker_row<T: 'static>(
         on_action,
     ));
     row = row.child(call_disc_button(
-        props,
+        props.theme,
+        props.locale,
         ("calls-picker-video", position),
         CallKind::Video,
         &contact.name,

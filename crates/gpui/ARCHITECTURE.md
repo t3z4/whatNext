@@ -23,7 +23,11 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
 - `composer` pure text state: selection, undo, IME marked text,
   mentions, formatting, bidi. Platform glue implements
   `EntityInputHandler` in one small adapter.
-- `virtual` variable height window math, prefix sums, anchoring.
+- `virtual` variable height window math, prefix sums, anchoring,
+  plus the shared scroll handle and the forty row line past
+  which the fixed height secondary lists (channels, calls,
+  new chat, search) build only the visible window through
+  `uniform_list`, the chat list pattern.
 - `primitives` facade components: menu, dialog, combobox, slider,
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
 - `surfaces` one function per WhatsApp surface, slicing 1:1 native,

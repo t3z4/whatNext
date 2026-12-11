@@ -94,19 +94,21 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 68 PNGs: shell (light and dark, desktop and mobile) plus 32
-module surfaces in light and dark (chat list, conversation,
-settings root and the account, privacy, chats, notifications,
-storage, shortcuts, help, theme and app-lock sub-pages, status,
-channels, communities, calls, new chat, search, media gallery
-and viewer, business, connect, info drawer root, media
-sub-page and group root, drawer-push composition, composer
-emoji picker and attach menu, a primitives sheet, the account
-switcher, the update dialog in its up-to-date state, and the
-generic location slicing the shell still routes to; the video
-transport seek pair stands unshot because the demo model
-carries no video item and inventing one would paint fixture
-data as if it were real)
+That writes 206 PNGs: the shell in light and dark on desktop
+and mobile, the shell menu, reply, poll, event, message info,
+select, chat row menu and select chats states in both schemes,
+65 module surfaces in light and dark (including the status
+viewer and composer, channel view and info, community home
+and create, the call dialpad, starred, labels, blocked and
+archived, the profile, wallpaper and custom theme settings
+pages, the lock dial, the staged tray, the poll and event
+picker sheets, the video transport over a labelled fixture
+player, voice and rich kind bubbles, the drawer starred
+sub-page and the business catalog), and 28 of those surfaces
+again in Indonesian in both schemes. Fixture-backed shots say
+so at their seed; none paints fixture data as a live account.
+No native-reference pair stands behind these shots yet, and
+the CPU raster does not prove GPU compositing
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. The capture runs as a plain debug

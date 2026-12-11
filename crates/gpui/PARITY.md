@@ -9232,3 +9232,53 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window, live QR pairing, and Windows and macOS stand
   unproven, and the theoretical guard forms beyond the shipped
   code stand as accepted limits rather than integration blockers.
+
+- Batch 30 proof lane (A20 screenshot coverage, A21 secondary
+  virtualization, over batch 29 `1c86b7c`). The capture set
+  stands at 206 shots (138 at batch 29): 65 module surfaces in
+  light and dark, 28 of them again in Indonesian in both
+  schemes, plus the shell states. The new surfaces are the
+  status viewer and composer, channel view and info, community
+  home and create, the call dialpad, starred, labels, blocked
+  and archived, the profile, wallpaper and custom theme
+  settings pages, the lock dial, the staged tray, the poll and
+  event picker sheets, the video transport over a labelled
+  fixture player, voice and rich kind bubbles, the drawer
+  starred sub-page and the business catalog. Fixture-backed
+  shots name their seed; no native-reference pair stands
+  behind any shot yet, and the CPU raster still does not prove
+  GPU compositing. The fixed height secondary lists
+  (channels followed, calls history and favorites, new chat
+  labels, label chats and blocked, search labels, label
+  chats, blocked and archived) build only the visible window
+  through `uniform_list` past forty rows, the chat list
+  pattern with a shared scroll handle in `virtual.rs`; at or
+  below forty rows the standing paint, chrome scrolling with
+  the rows, stays exact. The mixed chrome bodies (status
+  feed, communities, business pages, media gallery, drawer
+  member list) still paint every row into their scroll div;
+  virtualizing them needs their section chrome split from
+  the row window and stands open. The bench at 10,000 rows on
+  the lane box (touched-moth-35552, release): chat window
+  query 3.6 ns, secondary 72 pt rows 3.4 ns, secondary 64 pt
+  rows 3.1 ns, variable height bubbles 81.9 ns, search over
+  10,000 chats 29.388 ms for 100 queries, and the owned
+  channel snapshot the uniform processor closes over cloning
+  10,000 entries in about 2.78 ms per panel render. No egui
+  bench harness stands in the tree, so no egui comparison
+  number is claimed. Gate on the lane box, patch sha256
+  verified identical local and box before applying: fmt
+  `--all --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`, 851
+  gpui-app tests passed in the default configuration and 883
+  with `headless-shots` (0 failed in both; 1 ignored capture
+  with the feature, 2 ignored doc tests in both; batch 29
+  stood at 850 and 882, the one new test pins the scroll
+  handle equality), and the capture run writing 206 PNG,
+  every report at `missing_tiles=0`. The i18n pins move with
+  the lane: 2324 statically named lookup keys checked and
+  5771 key-shaped literals, the weekend.jpg fixture name
+  joining the non-catalog allowance by exact count. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window paint
+  and frame time, the mixed chrome lists above at scale,
+  live QR pairing, Windows and macOS.

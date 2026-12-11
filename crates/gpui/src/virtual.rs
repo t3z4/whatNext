@@ -25,9 +25,92 @@
 //! rebuilds the suffix from there. Measuring a screenful of bubbles per
 //! frame therefore costs one suffix rebuild, not one per bubble.
 
+use std::cell::Cell;
 use std::hint::black_box;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+/// The scroll handle one secondary panel list keeps across
+/// frames for GPUI's `uniform_list`, the chat list's pattern
+/// carried to the fixed-height secondary lists (channels,
+/// calls, new chat, search). The panel state structs derive
+/// `Clone` and `PartialEq` over their model fields, so the
+/// handle rides in this wrapper: clones share the one scroll
+/// position, and equality ignores it, because where a list
+/// stands scrolled is view state, never model identity.
+#[derive(Clone, Default)]
+pub struct ListScroll {
+    handle: gpui::UniformListScrollHandle,
+    /// The keyboard highlight index last revealed, so a
+    /// render reveals the highlight only when it moved and
+    /// never snaps a mouse-scrolled list back to it.
+    revealed: Rc<Cell<Option<usize>>>,
+}
+
+impl ListScroll {
+    /// A list scrolled to the top.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The handle `uniform_list` tracks.
+    #[must_use]
+    pub fn handle(&self) -> &gpui::UniformListScrollHandle {
+        &self.handle
+    }
+
+    /// Scroll the keyboard highlight into view with the
+    /// least movement, once per highlight change. A
+    /// highlight past the standing rows reveals nothing.
+    pub fn reveal_highlight(&self, highlight: usize, rows: usize) {
+        if highlight >= rows || self.revealed.get() == Some(highlight) {
+            return;
+        }
+        self.revealed.set(Some(highlight));
+        self.handle.scroll_to_item(highlight, gpui::ScrollStrategy::Nearest);
+    }
+
+    /// Forget the revealed highlight, so the next render
+    /// reveals it again (a page or query change resets the
+    /// highlight and the list with it).
+    pub fn reset(&self) {
+        self.revealed.set(None);
+        self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
+    }
+}
+
+impl std::fmt::Debug for ListScroll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListScroll").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for ListScroll {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ListScroll {}
+
+/// Rows past which a secondary list virtualizes through
+/// `uniform_list` instead of painting every row into a
+/// scroll div. Forty fixed rows stand taller than any
+/// panel viewport, so below the line the standing paint
+/// (chrome scrolling with the rows) stays exact and above
+/// it only the visible window builds, the chat list's
+/// pattern. Lists whose scroll area already holds rows
+/// alone virtualize at any count; this line governs the
+/// lists whose chrome shares the scroller.
+pub const VIRTUALIZE_ABOVE: usize = 40;
+
+/// Whether a chrome-sharing list of `rows` virtualizes.
+#[must_use]
+pub const fn virtualizes(rows: usize) -> bool {
+    rows > VIRTUALIZE_ABOVE
+}
 
 /// Where [`VariableList::scroll_offset_for`] places an item, mirroring
 /// GPUI's `ScrollStrategy`.
@@ -753,6 +836,20 @@ mod tests {
         let distinct: std::collections::HashSet<u32> =
             first.iter().map(|height| height.to_bits()).collect();
         assert!(distinct.len() > 8, "fixture must exercise varied heights");
+    }
+
+    #[test]
+    fn list_scroll_equality_ignores_scroll_position() {
+        // Panel states derive PartialEq over model fields;
+        // the scroll handle must never split two equal
+        // states, and revealing is guarded by row count.
+        let scroll = ListScroll::new();
+        assert_eq!(scroll, ListScroll::new());
+        scroll.reveal_highlight(5, 3);
+        scroll.reveal_highlight(2, 3);
+        scroll.reveal_highlight(2, 3);
+        scroll.reset();
+        assert_eq!(scroll, scroll.clone());
     }
 
     #[test]
