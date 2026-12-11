@@ -3044,9 +3044,11 @@ mod driver {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation | ShotKind::RichText | ShotKind::LatexMath | ShotKind::AlbumLink | ShotKind::VoiceRich => {
-                    self.conversation_element(cx)
-                }
+                ShotKind::Conversation
+                | ShotKind::RichText
+                | ShotKind::LatexMath
+                | ShotKind::AlbumLink
+                | ShotKind::VoiceRich => self.conversation_element(cx),
                 ShotKind::Settings
                 | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
@@ -3498,8 +3500,13 @@ mod driver {
                         options: vec!["Saturday".to_owned(), "Sunday".to_owned()],
                         allow_multiple: false,
                     };
-                    let props =
-                        media::PollProps { theme, draft: &draft, focused: None, width: 440.0 };
+                    let props = media::PollProps {
+                        theme,
+                        locale: self.locale,
+                        draft: &draft,
+                        focused: None,
+                        width: 440.0,
+                    };
                     div()
                         .size_full()
                         .flex()
@@ -3673,6 +3680,7 @@ mod driver {
                     let state = media::ContactState::default();
                     let props = media::ContactProps {
                         theme,
+                        locale: self.locale,
                         state: &state,
                         contacts: &contacts,
                         width: 440.0,
@@ -3701,6 +3709,7 @@ mod driver {
                     let state = media::ForwardState::default();
                     let props = media::ForwardProps {
                         theme,
+                        locale: self.locale,
                         state: &state,
                         targets: &targets,
                         width: 440.0,
@@ -3720,6 +3729,7 @@ mod driver {
                     // unavailable state, never a fake preview.
                     let props = media::CameraProps {
                         theme,
+                        locale: self.locale,
                         preview: None,
                         ready: false,
                         error: Some("No camera is available on this device."),

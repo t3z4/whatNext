@@ -1183,6 +1183,7 @@ fn scheme_from_gtk_settings(text: &str) -> Option<crate::theme::Scheme> {
 
 /// The Windows personalize value: 0 is dark apps, 1
 /// is light apps.
+#[cfg(any(windows, test))]
 fn scheme_from_windows_value(value: u32) -> Option<crate::theme::Scheme> {
     match value {
         0 => Some(crate::theme::Scheme::Dark),
@@ -1193,6 +1194,7 @@ fn scheme_from_windows_value(value: u32) -> Option<crate::theme::Scheme> {
 
 /// The macOS global interface style: `Dark` states
 /// dark, and the key standing absent is light.
+#[cfg(any(target_os = "macos", test))]
 fn scheme_from_macos_style(style: Option<&str>) -> Option<crate::theme::Scheme> {
     match style {
         Some("Dark") => Some(crate::theme::Scheme::Dark),

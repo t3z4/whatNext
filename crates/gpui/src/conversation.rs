@@ -1947,7 +1947,7 @@ fn album_row<T: 'static>(
             div()
                 .px(px(ALBUM_CAPTION_INSET))
                 .pt(px(theme.spacing.s1))
-                .child(text_body(theme, caption, weak, on_action)),
+                .child(text_body(theme, caption, weak, on_action, None)),
         );
     }
     if let Some(last) = items.last() {
@@ -2627,7 +2627,7 @@ fn message_body<T: 'static>(
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
         // total without inventing a second anatomy.
-        MessageKind::Notice => text_body(theme, row, weak, on_action),
+        MessageKind::Notice => text_body(theme, row, weak, on_action, None),
     }
 }
 

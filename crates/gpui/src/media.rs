@@ -3513,6 +3513,7 @@ fn gallery_grid<T: 'static>(
         let snapshot: std::rc::Rc<[MediaItem]> =
             visible.iter().map(|item| (*item).clone()).collect::<Vec<_>>().into();
         let state = props.state.clone();
+        let locale = props.locale;
         let list = uniform_list(
             "media-gallery-grid",
             rows,
@@ -3525,6 +3526,7 @@ fn gallery_grid<T: 'static>(
                             .map(|index| {
                                 media_cell(
                                     theme,
+                                    locale,
                                     &state,
                                     &snapshot[index],
                                     cell,
@@ -3563,6 +3565,7 @@ fn gallery_grid<T: 'static>(
                 .map(|(col_index, item)| {
                     media_cell(
                         theme,
+                        props.locale,
                         props.state,
                         item,
                         cell,
@@ -3753,8 +3756,10 @@ fn with_tile_keyboard_weak<T: 'static>(
 /// right click opens the item context menu, as native
 /// does. Document and link rows keep their trailing menu
 /// control, the row anatomy.
+#[allow(clippy::too_many_arguments)]
 fn media_cell<T: 'static>(
     theme: Theme,
+    locale: Locale,
     state: &GalleryState,
     item: &MediaItem,
     cell: f32,
@@ -3765,7 +3770,7 @@ fn media_cell<T: 'static>(
     let colors = theme.colors;
     let selected = state.selection.contains(&item.id);
     let content: AnyElement = if item.view_once {
-        tile_placeholder(theme, Icon::LooksOne, i18n::t("view_once.label", props.locale), cell)
+        tile_placeholder(theme, Icon::LooksOne, i18n::t("view_once.label", locale), cell)
             .into_any_element()
     } else {
         match (item.load, item.tile_source()) {
@@ -3778,36 +3783,36 @@ fn media_cell<T: 'static>(
                 ObjectFit::Cover,
             ),
             (LoadState::Loading, _) => {
-                tile_placeholder(theme, Icon::Image, i18n::t("gallery.loading", props.locale), cell)
+                tile_placeholder(theme, Icon::Image, i18n::t("gallery.loading", locale), cell)
                     .into_any_element()
             }
             (LoadState::Failed, _) => tile_placeholder(
                 theme,
                 Icon::Block,
-                i18n::t("gallery.could_not_load", props.locale),
+                i18n::t("gallery.could_not_load", locale),
                 cell,
             )
             .into_any_element(),
             (LoadState::NotDownloaded, _) => tile_placeholder(
                 theme,
                 Icon::Download,
-                i18n::t("menu.save_to_device", props.locale),
+                i18n::t("menu.save_to_device", locale),
                 cell,
             )
             .into_any_element(),
             (LoadState::Ready, None) => {
-                tile_placeholder(theme, Icon::Image, item.kind.label(props.locale), cell)
+                tile_placeholder(theme, Icon::Image, item.kind.label(locale), cell)
                     .into_any_element()
             }
         }
     };
     let label = if item.sender.is_empty() {
-        item.kind.label(props.locale).to_string()
+        item.kind.label(locale).to_string()
     } else {
         i18n::tf(
             "gallery.kind_from",
-            props.locale,
-            &[("kind", item.kind.label(props.locale)), ("sender", &item.sender)],
+            locale,
+            &[("kind", item.kind.label(locale)), ("sender", &item.sender)],
         )
     };
     let mut tile = div()
@@ -4084,8 +4089,10 @@ fn gallery_rows<T: 'static>(
             .map(|(index, item)| {
                 let item = (*item).clone();
                 let state = props.state.clone();
+                let locale = props.locale;
                 let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
-                    gallery_row(theme, props.locale, &state, &item, index, weak, on_action).into_any_element()
+                    gallery_row(theme, locale, &state, &item, index, weak, on_action)
+                        .into_any_element()
                 });
                 thunk
             })
@@ -4111,7 +4118,8 @@ fn gallery_rows<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            gallery_row(theme, props.locale, props.state, item, index, &weak, on_action).into_any_element()
+            gallery_row(theme, props.locale, props.state, item, index, &weak, on_action)
+                .into_any_element()
         })
         .collect();
     (div().py(px(theme.spacing.s2)).flex().flex_col().children(rows).into_any_element(), false)

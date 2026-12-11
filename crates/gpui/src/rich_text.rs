@@ -530,7 +530,6 @@ fn list_item(line: &[Atom]) -> Option<(String, &[Atom])> {
 /// Parses one line's inline formatting with the message's
 /// resolved mention spans. Only a span at its exact range
 /// paints as a mention; unspanned `@` text is plain.
-#[cfg(test)]
 #[must_use]
 pub(crate) fn parse_inline(text: &str, spans: &[MentionSpan]) -> Vec<Segment> {
     let span_map: HashMap<usize, &MentionSpan> = spans
