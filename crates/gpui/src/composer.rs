@@ -25,6 +25,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::i18n::{self, Locale};
+
 // ---------------------------------------------------------------------------
 // Configuration and small value types
 // ---------------------------------------------------------------------------
@@ -45,8 +47,8 @@ pub struct ComposerConfig {
 impl Default for ComposerConfig {
     fn default() -> Self {
         Self {
-            placeholder: "Type a message".to_owned(),
-            accessibility_label: "Message composer".to_owned(),
+            placeholder: i18n::t("conversation.type_message", Locale::En).to_owned(),
+            accessibility_label: i18n::t("composer.field_label", Locale::En).to_owned(),
             max_graphemes: None,
             undo_limit: 100,
         }
@@ -254,6 +256,17 @@ impl ComposerState {
 
     pub fn config(&self) -> &ComposerConfig {
         &self.config
+    }
+
+    /// Point the placeholder and the field's base
+    /// accessibility label at `locale`'s catalog words.
+    /// The shell feeds this with the interface locale,
+    /// like the scheme; a caller that customised either
+    /// word through the config gets the catalog word
+    /// back, because the paint has one wording source.
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.config.placeholder = i18n::t("conversation.type_message", locale).to_owned();
+        self.config.accessibility_label = i18n::t("composer.field_label", locale).to_owned();
     }
 
     // -- reading -----------------------------------------------------------
@@ -1090,18 +1103,32 @@ impl ComposerState {
 
     /// Structured accessibility announcement for the field.
     pub fn accessibility(&self) -> AccessibilityInfo {
+        self.accessibility_localized(Locale::En)
+    }
+
+    /// [`Self::accessibility`] in `locale`'s words: the
+    /// hint and the counted state words resolve through
+    /// the catalog, so a screen reader hears the same
+    /// language the field paints.
+    pub fn accessibility_localized(&self, locale: Locale) -> AccessibilityInfo {
         AccessibilityInfo {
-            label: self.accessibility_label(),
+            label: self.accessibility_label_localized(locale),
             value: self.text.clone(),
-            hint: "Press Enter to send, Shift Enter for a new line".to_owned(),
+            hint: i18n::t("composer.hint", locale).to_owned(),
         }
     }
 
     /// One-line label: field name, size, selection, composition, direction.
     pub fn accessibility_label(&self) -> String {
+        self.accessibility_label_localized(Locale::En)
+    }
+
+    /// [`Self::accessibility_label`] in `locale`'s words.
+    pub fn accessibility_label_localized(&self, locale: Locale) -> String {
         let mut label = self.config.accessibility_label.clone();
         if self.text.is_empty() {
-            label.push_str(", empty");
+            label.push_str(", ");
+            label.push_str(i18n::t("composer.label_empty", locale));
             if !self.config.placeholder.is_empty() {
                 label.push_str(". ");
                 label.push_str(&self.config.placeholder);
@@ -1109,16 +1136,29 @@ impl ComposerState {
             return label;
         }
         let count = self.grapheme_count();
-        label.push_str(&format!(", {count} character{}", if count == 1 { "" } else { "s" }));
+        label.push_str(", ");
+        label.push_str(&i18n::plural(
+            "composer.characters_one",
+            "composer.characters_many",
+            count as u64,
+            locale,
+        ));
         if self.has_selection() {
             let selected = grapheme_count(self.selected_text());
-            label.push_str(&format!(", {selected} selected"));
+            label.push_str(", ");
+            label.push_str(&i18n::tf(
+                "composer.label_selected",
+                locale,
+                &[("count", &selected.to_string())],
+            ));
         }
         if self.is_composing() {
-            label.push_str(", composing text");
+            label.push_str(", ");
+            label.push_str(i18n::t("composer.label_composing", locale));
         }
         if self.is_rtl() {
-            label.push_str(", right to left");
+            label.push_str(", ");
+            label.push_str(i18n::t("composer.label_rtl", locale));
         }
         label
     }
@@ -1987,6 +2027,14 @@ mod tests {
         let rtl = state("مرحبا");
         assert!(rtl.accessibility_label().ends_with(", right to left"));
 
+        let mut indonesian = ComposerState::new();
+        indonesian.set_locale(Locale::Id);
+        assert_eq!(
+            indonesian.accessibility_label_localized(Locale::Id),
+            "Kolom pesan, kosong. Ketik pesan"
+        );
+        indonesian.set_text("halo");
+        assert_eq!(indonesian.accessibility_label_localized(Locale::Id), "Kolom pesan, 4 karakter");
         let info = composer.accessibility();
         assert_eq!(info.value, "hello");
         assert!(!info.hint.is_empty());
