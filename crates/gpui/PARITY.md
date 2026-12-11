@@ -5412,3 +5412,51 @@ Main and staging are never touched. PR #624 stays draft.
   feature, 2 ignored doc tests), the 106-shot
   capture green with `missing_tiles=0` on every
   shot, box paused after.
+  The next re-critic pass found the focus paths under
+  the deferred stack still leaking: the composer entity
+  holds its own focus past the shell key handler, so
+  typing, editing commands, paste, formatting, mention
+  completion and Enter sent behind an async call stage
+  or update dialog raised over it, painted text fields
+  answered Enter, Backspace and typed text under any
+  layer but their own (the chat search pruning the
+  selection behind a call, the status reply sending
+  behind its stage), and Tab walked the focus registry
+  behind every layer whose handler had not already
+  taken the press. The shell now tells the composer
+  each render whether a deferred layer or a standing
+  gate covers it, the folder gate replacing the whole
+  window exactly as the app gate does, and the entity
+  holds every handler while covered, Escape and Tab
+  excepted: those propagate, and the shell, which
+  previously dropped them at its focus guard, now
+  peels or holds at the covering layer and holds Tab
+  under any deferred layer. The emoji panel and attach
+  menu are the composer's own popovers and never cover
+  it; a picked emoji waits out a cover raised between
+  the pick and the frame, the field, emoji, attach and
+  mic presses hold while covered (a recording already
+  standing still finishes its gesture), and the shell
+  event gate is the second line for a press that raced
+  the sync, restoring a covered send as the standing
+  draft. Painted fields answer only while their owning
+  layer stands on top, a body field only with no layer
+  standing, through pure seams naming every field's
+  owner. The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 34322f3, patch gzip sha256
+  `7f64e190` verified identical local and box, the
+  gated files sha256 `dded2855` and `934ad753`
+  identical local and box): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 668 tests passed
+  in both configurations (666 at the lane head, the
+  painted field owner and tab registry and composer
+  cover seams 2 new; 1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot capture
+  green with `missing_tiles=0` on every shot, box
+  paused after. Still UNVERIFIED: the covered
+  composer, painted fields and Tab hold in a real GPU
+  window under a real pointer and IME, and every wire
+  write against a real linked account (no QR scan in
+  this lane).

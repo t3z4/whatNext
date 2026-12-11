@@ -15303,6 +15303,35 @@ impl Shell {
         event: ComposerEvent,
         cx: &mut Context<Self>,
     ) {
+        // The composer entity holds its own focus, so a
+        // layer raised over it, an incoming call or an
+        // update dialog, never reaches the shell's key
+        // handler; the entity is told it stands covered
+        // each render and holds its typing and send
+        // itself. This gate is the second line for a
+        // press that raced that sync: a covered send
+        // restores its text as the standing draft instead
+        // of leaving, a covered edit states no typing and
+        // parks no draft, and the attach, mic, emoji and
+        // paste doors stay shut. A recording already
+        // standing finishes its own gesture, and the
+        // emoji panel and attach menu, the composer's own
+        // popovers, never cover it.
+        if composer_holds(escape_layer(self.escape_stack()), self.gate.is_some()) {
+            match event {
+                ComposerEvent::Send(text) => {
+                    composer.update(cx, |composer, cx| composer.set_text(&text, cx));
+                    cx.notify();
+                    return;
+                }
+                ComposerEvent::Changed { user_edit: true }
+                | ComposerEvent::AttachRequested
+                | ComposerEvent::MicPressed
+                | ComposerEvent::EmojiToggled(true)
+                | ComposerEvent::PasteAttachments(_) => return,
+                _ => {}
+            }
+        }
         match event {
             ComposerEvent::Send(text) => {
                 self.sync_typing(false);
@@ -15920,6 +15949,26 @@ impl Shell {
             return;
         }
         if window.focused(cx) != Some(self.focus_handle.clone()) {
+            // The composer entity holds its own focus, so
+            // its Escape and Tab arrive here only after
+            // its own popup handlers propagated them: a
+            // covered Escape peels or holds at the
+            // covering layer instead of dying at this
+            // guard, an uncovered one peels the body
+            // layers as the egui global rule does, and a
+            // Tab under a deferred layer holds instead of
+            // landing focus behind its backdrop. Every
+            // other press stays the composer's.
+            match event.keystroke.key.as_str() {
+                "escape" => {
+                    self.escape(cx);
+                    cx.stop_propagation();
+                }
+                "tab" if escape_layer(self.escape_stack()).is_some() => {
+                    cx.stop_propagation();
+                }
+                _ => {}
+            }
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -16512,22 +16561,53 @@ impl Shell {
             }
         }
 
+        // A painted field answers typing only while the
+        // layer that owns it stands on top of the deferred
+        // stack: a body field (the chat search, a panel
+        // search) answers only with no layer standing, and
+        // a layer's own field (the about dialog's thought,
+        // the bug center's search, a media picker's draft,
+        // the status reply, the emoji picker's search)
+        // only while that layer is the top one. An async
+        // overlay over a standing field, an incoming call
+        // over the chat search or the status reply, an
+        // update dialog over either, holds Enter,
+        // Backspace and typed text where they stand, so
+        // nothing edits or sends behind its backdrop and
+        // the chat search never prunes the selection
+        // behind a call. Escape still reaches `escape`,
+        // which peels or holds at the covering layer, and
+        // Tab walks the registry only with no layer
+        // standing, the registry's stops naming the body
+        // behind every layer but the dialog, menu, choice,
+        // reaction and attach handlers above, which walk
+        // their own rows and already returned.
         if self.text_target != TextTarget::None {
+            let answers = text_target_answers(
+                self.text_target,
+                top_layer,
+                self.profile_editor.about_dialog.is_some(),
+                self.channels_emoji_open,
+            );
             match key {
-                "enter" => {
+                "escape" => self.escape(cx),
+                "enter" if answers => {
                     self.text_target_enter(cx);
                     cx.stop_propagation();
                 }
-                "backspace" => {
+                "backspace" if answers => {
                     self.edit_text_target(|text| {
                         text.pop();
                     });
                     cx.notify();
                     cx.stop_propagation();
                 }
-                "escape" => self.escape(cx),
-                "tab" => self.walk_focus(event.keystroke.modifiers.shift, cx),
-                _ => {
+                "tab" if answers && tab_registry_answers(top_layer) => {
+                    self.walk_focus(event.keystroke.modifiers.shift, cx);
+                    cx.stop_propagation();
+                }
+                "enter" | "backspace" | "tab" => cx.stop_propagation(),
+                _ if answers => {
                     if let Some(text) = event.keystroke.key_char.as_deref() {
                         if !text.chars().any(char::is_control) {
                             let text = text.to_owned();
@@ -16537,6 +16617,7 @@ impl Shell {
                         }
                     }
                 }
+                _ => cx.stop_propagation(),
             }
             return;
         }
@@ -16544,9 +16625,15 @@ impl Shell {
         // Tab walks the accessibility focus registry; the
         // stop it lands on is the shell's focus record, and
         // the composer stop hands real focus to the composer
-        // entity, every other stop to the shell root.
+        // entity, every other stop to the shell root. The
+        // walk answers only with no deferred layer
+        // standing, for the reason above: a layer whose
+        // handler did not already take the press holds it
+        // instead of landing focus behind its backdrop.
         if key == "tab" {
-            self.walk_focus(event.keystroke.modifiers.shift, cx);
+            if tab_registry_answers(top_layer) {
+                self.walk_focus(event.keystroke.modifiers.shift, cx);
+            }
             cx.stop_propagation();
         } else if key == "escape" {
             self.escape(cx);
@@ -19531,10 +19618,22 @@ impl Render for Shell {
                 .map(|(_, fraction)| fraction);
             self.start_voice_player(message_id, &bytes, seek, cx);
         }
-        if let Some(glyph) = self.pending_emoji.take() {
-            self.composer.update(cx, |composer, cx| {
-                composer.insert_emoji(&glyph, window, cx);
-            });
+        // The composer entity takes typing and Enter on
+        // its own focus, past the shell's key handler, so
+        // each render tells it whether a deferred layer
+        // or a standing gate covers it; the setter
+        // answers only on a change, so a steady frame
+        // stays quiet. A picked emoji waits out a cover
+        // raised between the pick and this frame, then
+        // lands when it lifts.
+        let covered = composer_holds(escape_layer(self.escape_stack()), self.gate.is_some());
+        self.composer.update(cx, |composer, cx| composer.set_covered(covered, cx));
+        if !covered {
+            if let Some(glyph) = self.pending_emoji.take() {
+                self.composer.update(cx, |composer, cx| {
+                    composer.insert_emoji(&glyph, window, cx);
+                });
+            }
         }
         self.rebuild_focus_registry();
         match std::mem::take(&mut self.pending_focus) {
@@ -20172,6 +20271,118 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
     } else {
         None
     }
+}
+
+/// The deferred layer that owns a painted text field,
+/// `None` for a body field no layer owns. The about
+/// thought belongs to its dialog only while the dialog
+/// stands, the same field editing inline on the profile
+/// page otherwise; the emoji picker's search belongs to
+/// whichever picker paints it, the channels one over
+/// the create name field or the conversation one over
+/// the composer. The staged caption rides the tray
+/// above the composer, a body field; every other media
+/// field stands in a media picker. The channels fields
+/// paint on the channels pages themselves, the sheet
+/// over them carrying menus only, and the calls fields
+/// on the calls pages, the call stage painting over
+/// both.
+fn text_target_layer(
+    target: TextTarget,
+    about_dialog_open: bool,
+    channels_emoji_open: bool,
+) -> Option<EscapeLayer> {
+    match target {
+        TextTarget::PickerSearch | TextTarget::Media(media::FieldId::PickerSearch) => {
+            Some(if channels_emoji_open {
+                EscapeLayer::ChannelsEmoji
+            } else {
+                EscapeLayer::EmojiPanel
+            })
+        }
+        TextTarget::BugSearch => Some(EscapeLayer::BugCenter),
+        TextTarget::LocationSearch
+        | TextTarget::ContactSearch
+        | TextTarget::Media(
+            media::FieldId::LocationSearch
+            | media::FieldId::LocationName
+            | media::FieldId::ContactSearch
+            | media::FieldId::ForwardSearch
+            | media::FieldId::PollQuestion
+            | media::FieldId::PollOption(_)
+            | media::FieldId::EventName
+            | media::FieldId::EventDescription
+            | media::FieldId::EventStartDate
+            | media::FieldId::EventStartTime
+            | media::FieldId::EventEndDate
+            | media::FieldId::EventEndTime
+            | media::FieldId::EventLocation
+            | media::FieldId::EventLink,
+        ) => Some(EscapeLayer::MediaPicker),
+        TextTarget::Status(_) => Some(EscapeLayer::StatusOverlay),
+        TextTarget::Profile(settings_deep::ProfileField::About) if about_dialog_open => {
+            Some(EscapeLayer::AboutDialog)
+        }
+        TextTarget::None
+        | TextTarget::ChatSearch
+        | TextTarget::SettingsSearch
+        | TextTarget::GallerySearch
+        | TextTarget::Business(_)
+        | TextTarget::Channels(_)
+        | TextTarget::Communities(_)
+        | TextTarget::Calls(_)
+        | TextTarget::NewChat(_)
+        | TextTarget::SearchPage
+        | TextTarget::InChatSearch
+        | TextTarget::Media(media::FieldId::GallerySearch | media::FieldId::Caption)
+        | TextTarget::GroupInfo(_)
+        | TextTarget::Profile(_)
+        | TextTarget::GradientStop => None,
+    }
+}
+
+/// Whether a painted field takes typing now: its owning
+/// layer is the top deferred layer, a body field
+/// answering only while no layer stands.
+fn text_target_answers(
+    target: TextTarget,
+    top_layer: Option<EscapeLayer>,
+    about_dialog_open: bool,
+    channels_emoji_open: bool,
+) -> bool {
+    target != TextTarget::None
+        && text_target_layer(target, about_dialog_open, channels_emoji_open) == top_layer
+}
+
+/// Whether Tab walks the focus registry now. The
+/// registry names the rail, the standing panel, the
+/// conversation and the composer, so a walk under any
+/// deferred layer lands focus behind that layer; the
+/// dialog, choice, reaction, menu and attach handlers
+/// walk their own rows before Tab reaches the registry.
+fn tab_registry_answers(top_layer: Option<EscapeLayer>) -> bool {
+    top_layer.is_none()
+}
+
+/// Whether a deferred layer covers the composer entity,
+/// which holds its own focus and takes typing and Enter
+/// without the shell's key handler ever seeing them.
+/// The emoji panel and the attach menu are the
+/// composer's own popovers and never cover it; every
+/// other standing layer, a call stage or an update
+/// dialog raised over a focused composer included,
+/// holds its typing and its send.
+fn composer_covered(top_layer: Option<EscapeLayer>) -> bool {
+    !matches!(top_layer, None | Some(EscapeLayer::EmojiPanel | EscapeLayer::AttachMenu))
+}
+
+/// Whether the composer holds now: a covering deferred
+/// layer, or any standing gate. The folder gate replaces
+/// the whole window exactly as the app gate does, so it
+/// covers the composer the same way even though the app
+/// itself is not locked.
+fn composer_holds(top_layer: Option<EscapeLayer>, gate_open: bool) -> bool {
+    composer_covered(top_layer) || gate_open
 }
 
 /// Whether a standing row menu or label checklist names
@@ -21577,6 +21788,124 @@ mod tests {
             layer(EscapeStack { about_dialog: true, ..Default::default() }),
             Some(AboutDialog)
         );
+    }
+
+    #[test]
+    fn text_fields_answer_only_under_their_owning_layer() {
+        use EscapeLayer::*;
+        let answers = |target, top, about, channels_emoji| {
+            text_target_answers(target, top, about, channels_emoji)
+        };
+        // A body field answers with no layer standing
+        // and holds under every one: the chat search
+        // under an incoming call or an update dialog
+        // takes no typing, Backspace or Enter, so it
+        // never edits or prunes the selection behind
+        // the backdrop.
+        assert!(answers(TextTarget::ChatSearch, None, false, false));
+        for top in [ActiveCall, UpdateDialog, StatusOverlay, Menu, EmojiPanel] {
+            assert!(
+                !answers(TextTarget::ChatSearch, Some(top), false, false),
+                "chat search must hold under {top:?}"
+            );
+        }
+        // A layer's own field answers while that layer
+        // stands on top and holds under any other: the
+        // status reply under its viewer, never under a
+        // call covering it, where Enter would send the
+        // reply behind the call stage.
+        let reply = TextTarget::Status(status::Field::Reply);
+        assert!(answers(reply, Some(StatusOverlay), false, false));
+        assert!(!answers(reply, Some(ActiveCall), false, false));
+        assert!(!answers(reply, None, false, false));
+        assert!(answers(TextTarget::BugSearch, Some(BugCenter), false, false));
+        assert!(!answers(TextTarget::BugSearch, Some(UpdateDialog), false, false));
+        let poll = TextTarget::Media(media::FieldId::PollQuestion);
+        assert!(answers(poll, Some(MediaPicker), false, false));
+        assert!(!answers(poll, Some(ActiveCall), false, false));
+        assert!(answers(TextTarget::LocationSearch, Some(MediaPicker), false, false));
+        // The emoji picker's search belongs to whichever
+        // picker paints it.
+        assert!(answers(TextTarget::PickerSearch, Some(EmojiPanel), false, false));
+        assert!(answers(TextTarget::PickerSearch, Some(ChannelsEmoji), false, true));
+        assert!(!answers(TextTarget::PickerSearch, Some(ChannelsEmoji), false, false));
+        // The about thought belongs to its dialog only
+        // while the dialog stands; inline on the profile
+        // page it is a body field.
+        let about = TextTarget::Profile(settings_deep::ProfileField::About);
+        assert!(answers(about, Some(AboutDialog), true, false));
+        assert!(!answers(about, Some(ActiveCall), true, false));
+        assert!(answers(about, None, false, false));
+        assert!(!answers(about, Some(AboutDialog), false, false));
+        // The staged caption is a body field, and no
+        // target answers nothing.
+        let caption = TextTarget::Media(media::FieldId::Caption);
+        assert!(answers(caption, None, false, false));
+        assert!(!answers(caption, Some(EmojiPanel), false, false));
+        assert!(!answers(TextTarget::None, None, false, false));
+    }
+
+    #[test]
+    fn tab_registry_and_composer_hold_under_covering_layers() {
+        use EscapeLayer::*;
+        // Tab walks the registry only with no deferred
+        // layer standing; the dialog, choice, reaction,
+        // menu and attach handlers walk their own rows
+        // before the registry is reached.
+        assert!(tab_registry_answers(None));
+        for top in [
+            AboutDialog,
+            ReactionPicker,
+            MsgChoice,
+            Dialog,
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            ActiveCall,
+            ChannelsSheet,
+            StatusOverlay,
+            Menu,
+            AccountMenu,
+            AttachMenu,
+            ChannelsEmoji,
+            EmojiPanel,
+        ] {
+            assert!(!tab_registry_answers(Some(top)), "tab must hold under {top:?}");
+        }
+        // The composer answers uncovered and under its
+        // own emoji panel and attach menu, and holds
+        // under every other layer, a call stage or an
+        // update dialog raised over its focus included.
+        assert!(!composer_covered(None));
+        assert!(!composer_covered(Some(EmojiPanel)));
+        assert!(!composer_covered(Some(AttachMenu)));
+        for top in [
+            AboutDialog,
+            ReactionPicker,
+            MsgChoice,
+            Dialog,
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            ActiveCall,
+            ChannelsSheet,
+            StatusOverlay,
+            Menu,
+            AccountMenu,
+            ChannelsEmoji,
+        ] {
+            assert!(composer_covered(Some(top)), "composer must hold under {top:?}");
+        }
+        // Any standing gate covers it too, the folder
+        // gate replacing the whole window exactly as
+        // the app gate does; no gate and no layer, or
+        // only its own popovers, leaves it answering.
+        assert!(composer_holds(None, true));
+        assert!(composer_holds(Some(EmojiPanel), true));
+        assert!(!composer_holds(None, false));
+        assert!(!composer_holds(Some(AttachMenu), false));
     }
 
     #[test]
