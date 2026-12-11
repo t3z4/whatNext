@@ -6602,3 +6602,87 @@ Main and staging are never touched. PR #624 stays draft.
   the four lane entries above name, none of it
   re-proven by this gate, which proves the seams
   and the paint layout only.
+
+- Batch 29 message info and select messages lane
+  (branch `feat/gpui-msginfo29`, base `b4c069a`): the
+  two surfaces the batch 27 menu lane left uncarried.
+  Message info stands in the message menu after Pin
+  under the egui gate whole (my own message, never a
+  channel post, never a tombstone), and opens the
+  centred panel the egui popup paints: the message
+  itself as a mini bubble over the per-person receipt
+  sections (Read by, Played by, Delivered to, then the
+  aggregate status rows), derived in the pure
+  `msginfo` seam from identity the receipts actually
+  carry. A person row exists only for a named actor,
+  or for an actor-less receipt in a direct chat naming
+  its one other person; actor-less group, channel and
+  broadcast receipts stay aggregate lines, a reader or
+  player leaves the delivered list, and a repeated
+  receipt updates its row in place. The history rides
+  one port read, `message_receipts`: the live adapter
+  files every wire receipt into the bounded log the
+  egui session keeps (32 entries a message, 4,096
+  histories, oldest first out) and resolves actor
+  addresses to display labels at that boundary, never
+  a raw JID; the demo backend answers one labelled
+  fixture history for its seeded own read message so
+  the sections paint in demo through the same read.
+  With no section standing the panel states the
+  message's delivery rung and the live-only note,
+  never invented people or times. One member's named
+  group Read now caps the ticks at Delivered, the
+  egui group rule, while the panel still names the
+  reader. The panel is its own surface over the modal
+  backdrop at the choice dialog's deferred priority:
+  Escape, the header X and a backdrop click close it,
+  Tab and the arrows trap on its one control, the
+  composer and text fields hold under it, and search,
+  the profile drawer and a chat switch clear it, the
+  egui clearing rules. Select messages stands in the
+  direct and group header menu after Mute, before the
+  closing separator, never in a channel or broadcast
+  menu. While it stands the bar under the header
+  carries close, the live count and Copy, Star and
+  Delete in native order, disabled at an empty pick;
+  every bubble carries its checkbox disc and a picked
+  bubble stands under the accent wash, a bubble tap
+  toggles the pick, and every inner bubble action
+  (voice, video, poll, event, join link) stands
+  suppressed at the dispatch seam. Copy joins the
+  visible text in conversation order with view-once
+  captions and deleted bodies redacted, keeps the
+  mode standing and toasts; star reaches only the
+  unstarred picks through the menu's own toggle, so
+  bulk star never unstars; delete arms on the first
+  tap with the confirm label and deletes for me on
+  the second, any pick change or prune disarming it.
+  The mode is bound to its chat, prunes picks whose
+  messages leave, and leaves by its close, Escape
+  (under every deferred overlay, which peels first),
+  a chat switch, or a settled bulk star or delete.
+  The locale tables gain the seven selection and
+  live-only keys in both locales. Gate once on the
+  lane box (folk-upstash-msgmenu27, kind-vervet-54406,
+  resumed and reset to the `b4c069a` base, the lane
+  tree transferred as a binary patch with the gzip
+  sha256
+  `50987dfbe880decf64eaba3fc54588adb1ad678b58596c527e9ba03c2f1171d6`
+  verified identical local and box before applying): fmt
+  clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 766 gpui-app tests passed in both
+  configurations (755 at batch 28, 11 new; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), and the capture run writing 124 PNG (120 at
+  batch 28, Message info and Select messages in both
+  schemes), every report at `missing_tiles=0`. Still
+  UNVERIFIED: receipt histories against a real linked
+  account (no QR scan in this lane; the log is
+  session state, so a restart starts it empty and the
+  panel falls back), bulk copy, star and delete
+  settlement on the wire, the panel, bar and discs in
+  a real GPU window with a screen reader, and a
+  keyboard-only walk of the picks (the bubbles carry
+  checkbox roles and toggled state, but no focus stop
+  reaches them yet, the standing conversation gap).
