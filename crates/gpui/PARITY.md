@@ -6636,8 +6636,8 @@ Main and staging are never touched. PR #624 stays draft.
   among them) stand in the catalog ahead of the paint,
   and the business and voice keys are catalogued while
   those surfaces keep their standing string wiring.
-  Two tests pin the counts, the disjoint module tables
-  and one Indonesian value per completed group. The
+  Two tests pin the counts and the disjoint module
+  tables; the value guards below pin the wording. The
   capture run gained the About dialog and the bug
   center (over an empty log, no fabricated entry) in
   both schemes and both locales. Gate once on the lane
@@ -6653,9 +6653,36 @@ Main and staging are never touched. PR #624 stays draft.
   PNG (120 before, the About dialog and bug center
   pairs 8), every report at `missing_tiles=0`, the
   Indonesian settings, connect, About dialog and bug
-  center shots among them. Still UNVERIFIED: the
-  Indonesian paint in a real GPU window with a screen
-  reader and IME, every catalogued key whose surface
-  GPUI has not painted yet, and the struct-carried
-  connect, business and voice strings, which this lane
-  catalogued by key but did not rewire.
+  center shots among them. The critic round then closed
+  the duplication this lane left standing: `new_chat`
+  and `search` still carried verbatim copies of the 41
+  catalogued fields their `Strings` structs name (30 in
+  `new_chat`, 28 central plus the two `chats.*` lookup
+  lines in the `calls` table; 11 in `search`, all
+  central) under notes claiming the catalog had not
+  copied them yet. Both structs now resolve those fields
+  through their keys in `for_locale`, the fields with no
+  catalog key yet (28 in `new_chat`, 21 in `search`)
+  keep their paired local wording, and the stale notes
+  say so. The value guard grew with it: two keys per
+  completed group pinned verbatim in both locales, two
+  keys per module table pinned the same way, and a
+  field-to-key mapping test in each rewired module, so a
+  swapped mapping or a one-sided value edit fails a test
+  instead of painting. Gate once on the critic box
+  (heroic-guppy-05228, resumed at `eba9ea3`, patch gzip
+  sha256 verified identical local and box before
+  applying, paused after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 760 gpui-app tests passed in
+  both configurations (757 before, 3 new; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture rerun: no shot or value changed, the
+  rewired fields resolve to the same strings the copies
+  carried, verified verbatim field by field before the
+  move. Still UNVERIFIED: the Indonesian paint in a real
+  GPU window with a screen reader and IME, every
+  catalogued key whose surface GPUI has not painted yet,
+  and the struct-carried connect, business and voice
+  strings, which this lane catalogued by key but did not
+  rewire.

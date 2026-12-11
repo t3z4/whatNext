@@ -3151,30 +3151,99 @@ mod tests {
     }
 
     #[test]
-    fn completed_groups_resolve_in_indonesian() {
-        // One key per group the completion copied in, with
-        // the locale files' Indonesian wording: a missing
-        // entry would paint the English fallback (or the raw
-        // key) on an Indonesian surface. The editor key
-        // stands for surfaces GPUI has not painted yet; the
-        // catalog carries it ahead of the paint.
-        for (key, id) in [
-            ("about_page.check_updates", "Periksa pembaruan"),
-            ("bug_center.empty", "Belum ada error"),
-            ("business.hours", "Jam buka"),
-            ("connect.title", "Pindai untuk masuk"),
-            ("conversation.editing_message", "Mengedit pesan"),
-            ("editor.title", "Edit foto"),
-            ("empty.chats_invite", "Undang teman"),
-            ("nav.bug_center", "Pusat bug"),
-            ("notice.retry", "Coba lagi"),
-            ("profile.link_copied", "Tautan undangan disalin."),
-            ("voice.record_label", "Pesan suara"),
+    fn completed_groups_resolve_in_both_locales() {
+        // Two keys per group the completion copied in,
+        // with the locale files' wording in both locales:
+        // a missing entry would paint the English fallback
+        // (or the raw key) on an Indonesian surface, and a
+        // value edited on one side only would drift from
+        // the catalogs. The editor keys stand for surfaces
+        // GPUI has not painted yet; the catalog carries
+        // them ahead of the paint.
+        for (key, en, id) in [
+            ("about_page.check_updates", "Check for updates", "Periksa pembaruan"),
+            (
+                "about_page.auto_check_caption",
+                "Check for a new version once a day on launch",
+                "Periksa versi baru sekali sehari saat dibuka",
+            ),
+            ("bug_center.empty", "No errors yet", "Belum ada error"),
+            ("bug_center.area_calls", "Calls", "Panggilan"),
+            ("business.hours", "Opening hours", "Jam buka"),
+            ("business.add_hours", "Add opening hours", "Tambah jam buka"),
+            ("connect.title", "Scan to log in", "Pindai untuk masuk"),
+            (
+                "connect.code_expired",
+                "That pairing code expired. Request a new one.",
+                "Kode penautan itu kedaluwarsa. Minta yang baru.",
+            ),
+            ("conversation.editing_message", "Editing message", "Mengedit pesan"),
+            ("conversation.blocked_note", "You blocked this contact", "Anda memblokir kontak ini"),
+            ("editor.title", "Edit photo", "Edit foto"),
+            ("editor.apply", "Apply", "Terapkan"),
+            ("empty.chats_invite", "Invite friends", "Undang teman"),
+            ("empty.channels_title", "Your channels", "Saluran Anda"),
+            ("nav.bug_center", "Bug center", "Pusat bug"),
+            ("nav.archived", "Archived", "Diarsipkan"),
+            ("notice.retry", "Retry", "Coba lagi"),
+            ("notice.clearing_chat", "Clearing chat…", "Membersihkan chat…"),
+            ("profile.link_copied", "Invite link copied.", "Tautan undangan disalin."),
+            ("profile.about", "About", "Tentang"),
+            ("voice.record_label", "Voice message", "Pesan suara"),
+            (
+                "voice.decode_failed",
+                "That voice note could not be decoded.",
+                "Pesan suara tersebut tidak dapat didekode.",
+            ),
+            ("common.you", "You", "Anda"),
+            ("common.cancel", "Cancel", "Batal"),
         ] {
+            assert_eq!(t(key, Locale::En), en, "{key}");
             assert_eq!(t(key, Locale::Id), id, "{key}");
-            assert_ne!(t(key, Locale::En), key, "{key} missing in English");
         }
-        assert_eq!(t("common.you", Locale::Id), "Anda");
+    }
+
+    #[test]
+    fn module_tables_carry_their_own_wording() {
+        // The disjoint test pins where module keys live;
+        // these pins hold what they say, two keys per
+        // table in both locales, so a value swapped or
+        // left in English on the Indonesian side fails
+        // here instead of painting.
+        fn check(resolve: fn(&str, Locale) -> &str, rows: &[(&str, &str, &str)]) {
+            for (key, en, id) in rows {
+                assert_eq!(resolve(key, Locale::En), *en, "{key}");
+                assert_eq!(resolve(key, Locale::Id), *id, "{key}");
+            }
+        }
+        check(
+            crate::calls::s,
+            &[
+                ("call.incoming_voice", "Incoming voice call", "Panggilan suara masuk"),
+                ("calls.clear_history", "Delete call history?", "Hapus riwayat panggilan?"),
+            ],
+        );
+        check(
+            crate::channels::s,
+            &[
+                ("channels.admin_title", "Channel admins", "Admin saluran"),
+                ("channels.post_hint", "Post an update", "Kirim pembaruan"),
+            ],
+        );
+        check(
+            crate::communities::s,
+            &[
+                ("community.add_group", "Add group", "Tambah grup"),
+                ("community.read_more", "Read more", "Baca selengkapnya"),
+            ],
+        );
+        check(
+            crate::status::s,
+            &[
+                ("updates.reply_send", "Send reply", "Kirim balasan"),
+                ("updates.selected_count", "{count} selected", "{count} dipilih"),
+            ],
+        );
     }
 
     #[test]
