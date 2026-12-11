@@ -1019,6 +1019,17 @@ impl FocusRegistry {
             .find(|group| self.entries.iter().any(|e| e.group == *group && e.is_reachable()))
     }
 
+    /// Whether a reachable stop stands registered under
+    /// this id, trap or no trap: a captured focus return
+    /// naming a stop behind a modal viewer is live even
+    /// though Tab cannot walk to it until the modal
+    /// closes, so liveness reads every entry while
+    /// traversal reads `ordered`.
+    #[must_use]
+    pub fn contains_reachable(&self, id: &str) -> bool {
+        self.entries.iter().any(|e| e.id == id && e.is_reachable())
+    }
+
     /// Reachable stops in Tab order: group, then order, then
     /// registration. When a trapping group has reachable
     /// stops only its stops are returned, because a modal
@@ -1681,6 +1692,12 @@ mod tests {
             .expect("valid entry");
         assert!(registry.is_trapped());
         assert_eq!(registry.ordered_ids(), vec!["dialog-cancel", "dialog-delete"]);
+        // Liveness reads past the trap: the stops behind
+        // the dialog stand registered, the unreachable
+        // ones do not.
+        assert!(registry.contains_reachable("composer"));
+        assert!(!registry.contains_reachable("search"));
+        assert!(!registry.contains_reachable("gone"));
         assert_eq!(
             registry.next(Some("dialog-delete")).map(|e| e.id.as_str()),
             Some("dialog-cancel"),

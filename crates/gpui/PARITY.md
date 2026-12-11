@@ -6941,3 +6941,1481 @@ Main and staging are never touched. PR #624 stays draft.
   window; the keyboard selection wash geometry in a
   real window; and everything the earlier entries
   name.
+- Batch 29 photo editor lane (branch
+  `feat/gpui-photoeditor29`, base `b4c069a`): the
+  full-window photo editor stage before send, ported
+  from the egui editor and overlay with its geometry,
+  wording and file lifecycle. A staged photo tile (never
+  a GIF) opens the stage; the toolbar carries close and
+  title, the HD chip, undo, redo, rotate, Cancel and
+  Apply, and the tool row carries crop, pen, text and
+  sticker with their controls (aspect presets Free,
+  Original, 1:1, 4:3, 3:4, 16:9 and 9:16, the eight
+  colour swatches, pen and text sizes, the text draft
+  with Add, and the local sticker row with its empty
+  state). Crop drags answer the press zone (corner, edge,
+  move, new) under the aspect lock, elements turn and
+  composite with the image, undo and redo walk bounded
+  snapshots, and only Escape, the close control, Cancel
+  or Apply closes the stage. Apply writes the edited
+  JPEG into the pasted scratch dir and repoints the
+  staged item; an untouched edit keeps the staged file
+  byte for byte. The lane also wires clipboard image
+  paste into photo staging through the pasted-temp
+  lifecycle (unique names, discard on unstage, send and
+  account reset, startup sweep) and standard-quality
+  sending for photos without HD (long side capped at
+  1600 px, JPEG quality 80; HD, GIF, video and document
+  bytes stay verbatim). One dependency joins the crate:
+  `ab_glyph` 0.2, the same crate and major line the egui
+  app carries, for placed-text rasterization in the
+  composite. The independent critic returned BELUM and
+  the fix round closed its gaps: the stage paints
+  keyboard focus stops in painted order and traps Tab
+  on them (close, HD, undo, redo, rotate, Cancel, Apply,
+  tools, Delete, aspect presets, swatches, sizes, the
+  text draft as a text input carrying its value, Add and
+  sticker tiles), with the ring on the standing stop and
+  Enter and Space dispatching its click action; the
+  chrome heights are computed from the wrapped item
+  widths per locale instead of width thresholds, so at
+  the 320 pt minimum the toolbar actions wrap to two
+  rows and the text controls allocate four rows with Add
+  inside the stage; the stage cursor follows the egui
+  table per tool and zone (diagonal and axis resize,
+  grab and grabbing, crosshair, arrow in the letterbox);
+  a plain crop or selection click records no undo
+  snapshot and keeps redo, the snapshot landing on the
+  first real drag travel; staged reads and the
+  standard-quality transform run on the background
+  executor, the egui worker shape, with the tray resting
+  disabled while a send stands and a reset dropping the
+  in-flight album; element preview matches the composite
+  geometry (stickers paint their own aspect, long text
+  paints the whole centred line, both clipped to the
+  preview; the preview face is semibold system sans,
+  the egui stage's own, while the composite stamps
+  Roboto Bold, so a placed line's width is the preview
+  face's, not the composite's); and
+  the staged tray carries the HD chip on each editable
+  photo tile, flipping the same choice as the editor
+  chip. A second fix round closed the rest: the text
+  controls register their focus stops in painted order
+  (palette, sizes, draft field, Add), Tab landing on a
+  sticker tile scrolls the sideways row to it so the
+  ring never rests clipped away, and a fresh stage
+  starts that row at the first tile; the staged-send
+  worker checks metadata before reading and bounds the
+  read at the egui 512 MiB cap, refusing an empty,
+  oversized or non-file entry in the egui refusal's
+  words in the dispatch locale; a refused album's
+  caption returns ahead of a
+  caption typed during the send instead of dropping
+  either; only the tray Send control rests disabled
+  while a send stands, so the next album can stage
+  behind it; and a finished send refreshes and scrolls
+  only the chat captured at dispatch while it still
+  stands open. A third fix round closed the second
+  critic's gaps: the tray's edit surface, remove badge
+  and HD chip are sibling controls and keyboard focus
+  stops tabbing before the composer (Enter and Space
+  dispatch their clicks, the ring paints on the
+  standing stop and returns to the tile after the
+  editor), never a button inside a button; staged-send
+  and staging refusals speak the egui catalog wording
+  in English and Indonesian (empty, too large with the
+  limit, not a file, unreadable, still sending) and
+  the finish toast names every failed file with its
+  reason, a partial album stated as partial, where it
+  once named only the last failure in hardcoded
+  English; the chrome is the egui button and chip
+  anatomy (40 pt toolbar pills with the Quiet surface
+  fill and hairline, hover stepping every fill
+  including Apply, 28 pt tool and controls chips
+  transparent with the inset ring when unselected,
+  the Add button's 40 pt text row, the 10 pt gap
+  before the stage, the crop frame and selection
+  outline as a 1.5 pt stroke outside the rectangle,
+  and a selected swatch keeping its accent ring under
+  the focus ring); palette swatches announce as radio
+  buttons with their place in the set, sticker tiles
+  announce by file stem like the composer picker, and
+  disabled Undo and Redo carry their disabled state on
+  the a11y node as far as the pinned gpui-ce stamps
+  it, which has no aria_disabled builder yet, so
+  assistive technology is not told and that part is
+  not 1:1; the editor focus trap yields to a covering
+  call, dialog, update or crash layer instead of
+  composing editor-only stops under it; and the seams
+  are locked by tests (the painted focus-stop order
+  collected from a real render per tool, apply
+  repoint with thumbnail and old-temp discard, paste
+  staging and classification, the send worker's
+  refusals and standard-quality transform, the settle
+  seam naming every failure with the caption riding
+  once, and sticker placement compositing into the
+  edit). Gate once on the lane box (pet-joey-22339, resumed;
+the before capture ran on the critic's HEAD, then the
+fix diff transferred as patch gzip sha256 verified
+identical local and box, formatted files pulled back
+byte-identical): fmt clean, clippy `-p gpui-app
+--all-targets -D warnings` clean with and without
+`headless-shots`, 792 gpui-app tests passed (782 at
+the critic's HEAD, 10 net new; 2 ignored doc tests)
+and 793 with `headless-shots` (the painted-order
+render test joins; 1 ignored capture), and the
+capture run writing 124 PNG before and after, every
+report at `missing_tiles=0` in both. A fourth fix
+  round closed the round two critic's last gap: the
+  tray caption field, view-once toggle and Send
+  control are keyboard focus stops in painted order
+  after the tiles, not mouse-only paint. Landing on
+  the caption starts its edit and Enter in the
+  caption sends the album, the egui composer rule;
+  Enter and Space flip view-once and send; Send
+  rests disabled and leaves the stops while a send
+  stands, so no key dispatches a second send. The
+  three announce as a text input carrying its value
+  and hint, a toggle button under the egui
+  `attach.view_once` name, and a button, and their
+  painted words come from the catalog in English
+  and Indonesian (`attach.caption_hint`,
+  `view_once.label`, `common.send` with the album
+  count, `attach.sending`) where they once read
+  hardcoded English. The seams are locked by tests
+  (tray stop order and registry placement,
+  view-once and sending stops in both locales, and
+  the painted tray stop order collected from a real
+  render). Gate once on the lane box: clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 793 gpui-app
+  tests passed (792 at the critic's HEAD, 1 net
+  new; 2 ignored doc tests) and 795 with
+  `headless-shots` (the painted tray order test
+  joins; 1 ignored capture), fmt clean after the
+  rustfmt hunks were applied, and the capture run
+  writing 124 PNG with every report at
+  `missing_tiles=0`. A fifth fix round closed the
+  round three critic's last gap, the ring and caption
+  edit parking on stops that leave under them: Tab
+  from the caption ends its edit wherever it lands
+  but the caption stop itself, the composer included,
+  which is the landing a standing album send creates
+  (Send disabled and stopless, an album without
+  view-once), so the ring and the typing never stand
+  in two places and the next Enter answers the ring
+  instead of sending the caption behind it; and the
+  re-park check that already ran on removal now also
+  runs after staging and after a finished send, so a
+  ring on the view-once toggle lands on the first
+  tray stop when a second file stages into an album
+  or a refused file returns ahead of a staged one,
+  instead of naming the dead toggle and jumping Tab
+  out of the tray to the rail. The seams are locked
+  by tests (the caption landing and ring re-park
+  rules, and the three stop-set changes through a
+  headless shell, both headless tests failing on the
+  pre-fix code and passing after). Gate once on the
+  lane box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed (793 at
+  the critic's HEAD, 2 net new; 2 ignored doc tests)
+  and 799 with `headless-shots` (the two headless
+  shell tests join; 1 ignored capture); no paint code
+  changed, so no capture run this round. A sixth
+  fix round closed the round four critic's last gap,
+  the caption edit and its focused paint surviving
+  every non-Tab exit: one `end_caption_edit` helper
+  now ends the edit on Escape closing the
+  conversation (the ring lands on the chat list,
+  never a dead tray stop), on a chat switch, on the
+  tray clicks that park the ring elsewhere (edit,
+  remove, HD, view-once, a refused Send), on the
+  editor open (failed opens included), close and
+  apply, and on the same-class exits the enumeration
+  found (rail navigation, archive or delete closing
+  the pane, composer typing, send, attach, emoji and
+  mic, the attach overlay and in-chat search
+  opening). The chat switch also carries the egui
+  per-chat staging rule whole: staging records its
+  chat, switching or closing parks the album and
+  caption with that chat and restores the entering
+  chat's, a refused send return parks with its
+  captured chat when another chat stands open, and
+  the send backstop refuses and drops a stage that
+  belongs to another chat in the egui
+  `attach.different_chat_files` words, English and
+  Indonesian, instead of sending it into the open
+  conversation. The seams are locked by headless
+  shell tests, one per face (Escape close and
+  reopen, per-chat parking with the backstop and
+  refused-return parking, tray clicks with Enter
+  answering the ring, the editor round trip and
+  failed open), failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the four new tests are headless; 2 ignored doc
+  tests) and 803 with `headless-shots` (799 at the
+  critic's HEAD, 4 net new; 1 ignored capture); no
+  paint code changed, so no capture run this round.
+  A seventh fix round closed the round five critic's
+  last gap, the mouse exits and two parking edges:
+  a `leave_caption_edit` landing (edit and paint end,
+  a tray ring lands on the clicked surface's stop)
+  now runs on the drawer header open and close, the
+  chat search pill, both search fields, a filter
+  chip, and the reply and edit bars, and the
+  same-class enumeration closed the funnels behind
+  them (every chat-list click but a hover, a
+  conversation click, any drawer click including
+  its fields, any search-bar answer, every media
+  click but the caption field and Send, menu,
+  dialog, forward, camera, call, account and bug
+  openings, the emoji and sticker panel shortcuts,
+  composer mic and emoji toggles, reply and edit
+  cancels, a toast answer), with a paint invariant
+  in the registry rebuild so the focused caption
+  paint can never outlive its edit by a frame. A
+  refused return whose chat was deleted while the
+  send stood drops with its temps instead of
+  parking under the gone id, and parking merges
+  ahead of an album already parked for the chat,
+  caption included, instead of replacing and losing
+  it; an album with no living chat to park under
+  drops the same way. The seams are locked by
+  headless shell tests, one per face (the mouse
+  exits with their ring landings and a hover keeping
+  the edit, the deleted-chat drop with its temp,
+  the park merge), failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the three new tests are headless; 2 ignored doc
+  tests) and 806 with `headless-shots` (803 at the
+  critic's HEAD, 3 net new; 1 ignored capture); no
+  paint code changed, so no capture run this round.
+  An eighth fix round closed the round six
+  critic's last gap, the three exits the funnel
+  enumeration missed, and swept their classes
+  whole: the narrow back exit (single-pane Escape
+  and the back rail, one `back_to_chat_list`) ends
+  the caption edit and parks its ring on the chat
+  list while the album stands with its chat, and
+  the other direct panel doors (a join deep link,
+  the demo exit and the log-out landing on the
+  connect screen) leave the edit the same way; a
+  backend `ChatDeleted` for the open chat parks
+  the ring and any focus return captured over the
+  tray on the chat list as the album drops, a
+  foreign stage for the deleted chat drops with
+  it, and `LoggedOut` parks edit, paint and ring
+  on the rail ahead of the respawn reset; the
+  direct conversation clicks outside the funnels
+  (the recording bar's pause, cancel and send
+  discs, the pinned banner reveal, a reaction
+  pick and its expand, a message choice row) blur
+  the caption like every funnel click, and a
+  close re-parks a composer ring on the chat list
+  so a recording cancel on the way out cannot
+  strand it. Checked and left, with the native
+  reason: every other `mobile_page` and
+  `destination` assignment already ends the edit
+  or unpaints nothing (rail navigation, chat
+  activation, archive and bulk-archive closes,
+  the in-chat search and starred-message doors
+  back into the conversation, the FocusSearch
+  shortcut through the chat-list funnel); the
+  other backend events delete no chat, account or
+  album (a clear keeps the chat and its tray, a
+  disconnect or crash layer keeps the caption for
+  the reconnect, the connect-gate events fire
+  only unlinked where no tray stands); and every
+  other `on_click` in the crate dispatches an
+  action into a funnel the seventh round closed,
+  paints on a surface where no tray stands, or is
+  a composer-internal gesture whose edit event
+  ends the caption edit (the composer field click
+  itself stays UNVERIFIED below). The seams are
+  locked by headless shell tests, one per face
+  collecting every sub-face (the narrow exits,
+  the deletion ring, the direct clicks), failing
+  on the pre-fix code and passing after. Gate
+  once on the lane box: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795 gpui-app
+  tests passed (the critic's HEAD count; the
+  three new tests are headless; 2 ignored doc
+  tests) and 809 with `headless-shots` (806 at
+  the critic's HEAD, 3 net new; 1 ignored
+  capture); no paint code changed, so no capture
+  run this round. A ninth fix round closed the
+  round seven critic's last gap, the ring itself
+  (not the edit) dying on those same exits when it
+  stood on the composer or conversation stop
+  instead of a tray stop, and replaced the door
+  list with the invariant behind it: the exits
+  that unpaint the conversation (the narrow back,
+  the join deep link, a backend `ChatDeleted` for
+  the open chat, `LoggedOut`, the log-out confirm
+  and the demo exit landing on the connect
+  screen) park every conversation stop, tray,
+  composer and conversation, ring and captured
+  focus return alike, and a close through
+  `switch_staged_chat` (desktop, archive and
+  bulk-archive) parks the conversation ring and
+  return beside the composer. Behind the doors,
+  the registry rebuild now re-parks any ring or
+  focus return naming a stop the frame does not
+  register onto the active surface's live home,
+  so the conditionally registered stops the
+  registry then named are covered by the one rule
+  rather than by enumeration: the tray, composer and
+  conversation, the info drawer, the selection
+  bar, a left surface's panel, the rail over the
+  connect screen (whose home is its first painted
+  control, correcting the eighth round's rail
+  park over a screen that registers no rail), a
+  closed overlay's stop, and a settings or
+  connect row of a page that no longer paints.
+  The invariant stands down while a deferred
+  layer, the app gate or a setup prompt stands,
+  where a ring may rest under its layer or the
+  surface owns stops outside the registry, and
+  the editor, About and setup traps keep
+  resolving their own stranded rings. The eighth
+  round's sweep claim was accurate for the
+  caption edit and overbroad for the ring; this
+  round is the correction. The seams are locked
+  by headless shell tests, one collecting every
+  unpaint exit face and one collecting the
+  conditional stops, the live and resting rings
+  included, failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the two new tests are headless; 2 ignored doc
+  tests) and 811 with `headless-shots` (809 at
+  the critic's HEAD, 2 net new; 1 ignored
+  capture); no paint code changed, so no capture
+  run this round. A tenth fix round closed
+  the round eight critic's last gap, the registry
+  itself lying about the paint the invariant trusts:
+  portrait conversation and drawer pages painted
+  neither rail nor bottom bar yet registered the
+  full rail, so a bottom-bar ring stood invisible
+  in the conversation, Tab walked nine unpainted
+  stops, and a dead ring could home on the phantom
+  rail instead of the standing drawer; and the
+  gallery viewer, a body layer absent from the
+  deferred stack and the registry, had its live
+  ring read as dead and re-parked on the gallery
+  under it. The rail now registers only in the
+  modes that paint it, portrait keeping the bottom
+  bar on the panel page and no navigation stop on
+  the conversation or drawer page, so the
+  invariant homes a dead portrait ring on the
+  conversation or the drawer; the viewer registers
+  its own dialog-group stop while it stands painted
+  on the Media panel, trapping Tab on it like the
+  other modal overlays, and ring liveness reads
+  every registered stop rather than the
+  trap-filtered walk, so the return captured behind
+  the viewer stands until the close restores it.
+  The same paint audit closed the neighbouring
+  phantoms: no drawer stop behind the two-pane
+  Status placeholder, no stale settings rows or
+  staged tray stops behind a full-screen drawer,
+  and the panel stop stands on a single-pane
+  conversation page with no chat open, where the
+  page paints the panel. The ninth round's audit
+  claim is corrected above: it covered the stops
+  the registry named, not the rail and viewer the
+  registry misnamed. The seam is locked by one
+  headless shell test collecting the portrait
+  registry ids, the ring homes and the viewer
+  open and closed faces, failing on the pre-fix
+  code and passing after. Gate once on the lane
+  box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 812 with
+  `headless-shots` (811 before this round, 1 net
+  new; 1 ignored capture); no paint
+  code changed, so no capture run this round.
+  An eleventh fix round closed the round nine
+  critic's last gap, the converse of the tenth:
+  two painted surfaces the registry did not name.
+  The staged tray paints in the conversation
+  column beside every two-pane panel but the
+  Status share placeholder, and navigation keeps
+  the staged album and the open chat, yet its
+  stops registered only on Chats, so beside the
+  Media, Settings or Calls panel Tab could not
+  reach the painted Send, caption, view-once or
+  tile stops and the invariant re-parked a live
+  tray ring on the composer; and a single-pane
+  Status conversation page, which the in-chat
+  search shortcut reaches from any destination,
+  painted the conversation, composer and search
+  bar over an empty portrait registry that
+  cleared the ring and the focus return.
+  Registering what paints, not aligning the
+  paint away, is the native reading: the
+  conversation column beside a panel and on the
+  narrow page is the standing chat, so its
+  controls tab. One shared rule now answers
+  whether the column paints (two-pane beside
+  every panel but the Status placeholder, the
+  single-pane modes on the conversation page,
+  never behind the connect screen or a
+  full-screen drawer), and the conversation,
+  composer and tray stops all register exactly
+  while it holds. The tenth round's paint audit
+  is corrected above: it closed the stops the
+  registry misnamed, not yet every painted stop
+  it did not name. The seam is locked by one
+  headless shell test collecting the tray stops
+  and ring beside the Media, Settings, Calls,
+  Business and new-chat panels, the Status
+  portrait and single-pane conversation ids,
+  tray and ring, and the guards behind the
+  Status placeholder, the full-screen drawer,
+  the single-pane panel page and the connect
+  screen, failing on the pre-fix code and
+  passing after. Gate once on the lane box:
+  fmt clean after the rustfmt hunks were
+  applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed
+  (2 ignored doc tests), 813 with
+  `headless-shots` (812 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage
+  in a real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker,
+  sticker packs beyond the empty state, Windows and
+  macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray entry
+  is still interim anatomy; the 1:1 verdict belongs
+  to the independent critic on re-review.
+
+  A twelfth fix round closed the round ten
+  critic's last gap, the doors behind the
+  registry: the registry named exactly what
+  paints, but the shortcut doors still opened
+  invisible state behind the three guards it
+  honours. SearchChat set the in-chat query and
+  its typing target behind the two-pane Status
+  share placeholder, the connect screen and the
+  full-screen drawer; ChatInfo toggled the
+  drawer invisibly behind the placeholder and
+  the connect screen, to paint unasked on the
+  next destination; Attach, Emoji and Sticker
+  opened the composer popovers with no composer
+  painted, so a file staged into an invisible
+  tray and an emoji wrote an invisible composer,
+  behind the pairing screen included; and
+  FocusSearch, OpenSettings and every `go`
+  landing behind the full-screen drawer stood
+  their typing target in a panel field the
+  drawer page does not paint. The doors now
+  answer the same shared column-painted rule
+  the registry reads: conversation doors open
+  only while the column paints, the search and
+  info doors only where the page they land on
+  paints, and closing a standing drawer, attach
+  menu or picker stays allowed everywhere, so
+  an invisible state can always be dismissed.
+  Panel navigation and chat activation close a
+  full-screen drawer as they land, the settings
+  search landing included, and navigation or the
+  drawer page closes the picker where they stop
+  its composer painting; the other unpaint exits
+  were corrected in the thirteenth round below. The rest of the
+  shortcut table was audited against the same
+  guard in the same round: EditLastMessage arms
+  only beside a painted composer, and
+  ToggleArchive, TogglePin, ToggleMute,
+  MarkUnread and BlockChat act only while the
+  chat context paints, as the column or as the
+  drawer, whose own controls they then answer;
+  ProfileAbout, NewChat and NewGroup land
+  painted through the drawer-closing navigation
+  and mutate nothing behind a pairing gate;
+  NextChat and PrevChat remain the honest
+  exception, navigating into the painted
+  conversation with the drawer closed; voice
+  speed, push-to-talk finish and the call chords
+  act on audible or overlay state, not on an
+  unpainted surface. The same-class non-shortcut
+  doors ride the shared funnels: conversation
+  menu picks, the composer emoji event, attach
+  kind picks and their picker sends, reply and
+  edit arms, and the in-chat search field focus
+  all answer the same rule. The seam is locked
+  by one headless shell test collecting 52 faces
+  across the placeholder, connect, drawer and
+  panel-page guards, the painted landings, the
+  closing doors and the menu and composer doors,
+  failing on the pre-fix code and passing
+  after. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  814 with `headless-shots` (813 before this
+  round, 1 net new; 1 ignored capture); no paint
+  code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live
+  send on a real account (no QR scan), sticker
+  packs beyond the empty state, Windows and
+  macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A thirteenth fix round closed the round eleven
+  critic's last gap, standing state surviving the
+  exits that unpaint its surface: the twelfth
+  round guarded the opening doors, but a typing
+  target already standing survived the drawer
+  page opening over it and a group field target
+  survived the drawer closing, the emoji picker,
+  attach menu and in-chat typing survived the
+  back rail, the archive closes, a join deep link
+  and a backend chat deletion, close_conversation
+  closed the picker and search bar but not the
+  attach menu, and the chat-list and search-page
+  focus handlers, the composer send and the tray
+  send still acted behind the Status placeholder
+  or the drawer. One release rule now answers
+  every unpaint exit instead of each exit
+  remembering its own popover: the picker and
+  attach menu close wherever the conversation
+  column stops painting, the attach sub-picker
+  closes wherever neither the column nor the
+  gallery it forwards from paints, the channels
+  picker closes off its panel and sheet, and a
+  typing target whose surface unpainted clears
+  with the caption's focused paint, each target
+  naming its surface (a panel field its
+  destination panel, the in-chat query and staged
+  caption the column, a group field the drawer,
+  an overlay field its overlay). The rule runs at
+  the back rail, desktop close, both drawer
+  transitions and the info close, back and
+  subpage doors, the archive shortcut, row and
+  bulk archive closes, the join link, chat
+  deletion, navigation, the FocusSearch landing,
+  the log-out and demo-exit connect landings and
+  the LoggedOut landing, and as an invariant in
+  the registry rebuild, the dead-ring shape, so
+  an exit that unpaints a surface without
+  releasing its state releases it on that frame;
+  the app gate and setup prompt own the window
+  while they stand and nothing releases behind
+  them, and a deferred layer over a painted
+  surface unpaints nothing, so an edit resting
+  under a call or dialog stands. State beside a
+  painted surface stands: the picker over a
+  painted composer across NextChat and beside a
+  panel, panel and in-chat typing beside the
+  two-pane drawer, and the in-chat bar itself
+  across a panel visit with only its typing
+  released, the persistence the critic observed
+  and did not count. The handler doors answer
+  the same painted rule as their sibling arms:
+  the chat-list funnel only as the Chats panel,
+  the search-page focus only as the Search
+  panel, in-chat next and previous only beside
+  the column, the composer send, paste, mic
+  press and user edit only beside the column
+  (the send restoring its text as the standing
+  draft, finishing a recording then still
+  allowed everywhere and narrowed by the
+  twenty-fifth round below, closing the picker
+  still allowed everywhere), the tray
+  arms only beside their painted tray, a media
+  field focus only where the field paints, and
+  the group field focus and saves only beside
+  the painted drawer. The seam is locked by one
+  headless shell test collecting 32 faces across
+  the drawer transitions, the unpaint exits, the
+  handler doors, the rebuild invariant and the
+  painted guards, failing on the pre-fix code
+  with 25 defect faces false and 7 guards true
+  and passing after. Gate once on the lane box:
+  fmt clean after the rustfmt hunks were
+  applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed
+  (2 ignored doc tests), 815 with
+  `headless-shots` (814 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no
+  capture run this round. Still UNVERIFIED: the
+  stage in a real GPU window (pointer drags, the
+  painted cursor per zone, Tab order, click ring
+  and focus return with a screen reader and
+  IME), a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond the
+  empty state, Windows and macOS, and the native
+  screenshot pair; the stage-before-send preview
+  screen itself (doc_preview) remains unported,
+  so the tray entry is still interim anatomy;
+  the 1:1 verdict belongs to the independent
+  critic on re-review.
+
+  A fourteenth fix round closed the round twelve
+  critic's last gap, the handler funnels the
+  thirteenth round had not guarded still acting
+  where their surface does not paint, with one
+  paint guard per funnel instead of per arm, the
+  closing and dismissing arms answering anywhere
+  so standing state can always be dismissed. The
+  app gate covers the whole window, so every
+  funnel below also stands down behind it, the
+  lock funnel and the closing arms excepted.
+  That closing-arm claim was overbroad for the
+  arms that navigate instead of dismissing; the
+  fifteenth round below splits the two halves
+  and this table now names the split.
+  The complete funnel sweep, each event enum
+  against the surface its arms paint on:
+
+  | Funnel | Painted surface | Closing arms anywhere |
+  | --- | --- | --- |
+  | ChatListAction | Chats panel | SelectionClose |
+  | ConversationAction | conversation column | none |
+  | InfoAction | info drawer | Close; Back only beside the painted drawer |
+  | MediaAction gallery and viewer arms | Media panel, viewer standing for viewer arms | CloseItemMenu, ViewerClose, ClearSelection; CloseGallery only on the painted gallery |
+  | MediaAction tray arms | conversation column | none |
+  | MediaAction picker arms | emoji picker over the column, or channels picker beside its panel or sheet, never behind the gate | none |
+  | MediaAction Attach | attach menu over the column | CloseAttach |
+  | MediaAction overlay arms | standing overlay over the column or gallery, location arms also on the location panel, forward arms also beside the status overlay that opened the picker | CloseLocation, CloseContacts, ClosePoll, CloseEvent, CloseForward |
+  | MediaAction camera arms | camera capture standing | CameraCancel |
+  | MediaAction FocusField and ClearSearch | the field's own painted surface above | none |
+  | SearchAction panel arms | Search panel | CancelConfirm, CloseDateFilter, EndArchivedSelection; a drilled Back anywhere, a root Back only beside the panel |
+  | SearchAction in-chat arms | conversation column | CloseInChatSearch, ClearInChatSearch |
+  | BusinessAction | Business panel | a drilled or browse Back dismisses anywhere, a root Back only beside the panel |
+  | StatusAction | Status panel or its viewer and composer overlay | CloseViewer, CancelDelete, CloseComposer, CloseSheet, Escape |
+  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | CloseSheet; a drilled Back anywhere, a root Back only beside the panel |
+  | CommunitiesAction | Communities panel | CloseSheet; a drilled Back anywhere, the overview Back only beside the panel |
+  | CallsAction | Calls panel or the active-call stage | CloseSheet, DeclineCall, EndCall; a drilled Back anywhere, a root Back only beside the panel |
+  | NewChatAction | NewChat panel | CancelConfirm; a drilled Back anywhere, a root Back only beside the panel |
+  | SettingsAction | Settings, Theme or About panel, about-dialog arms beside the standing dialog too | CancelProfileEdit, CloseAboutDialog, CancelGradientStop, CancelAppLockSetup; a drilled Back anywhere, a root or door Back only beside the panel |
+  | ConnectAction screen arms | connect screen | CancelPasskeyPin, ClosePanel |
+  | ConnectAction account arms | account switcher, manage and add also on the connect screen | none |
+  | ConnectAction banner, update, crash and bug arms | panel banner, update dialog or toast phase, crash dialog, bug center | BannerDismiss, UpdateLater |
+  | EditorAction | photo editor stage standing | Cancel |
+  | LockAction | app gate standing | Cancel |
+  | DialogAction | dialog standing | Cancel |
+  | Menu, mute flyout, message choice, reaction and toast picks | the standing menu, flyout, choice sheet, reaction strip or picker, or toast | Escape and outside-click dismissal, unchanged |
+  | ComposerEvent | conversation column | recording finish and picker close, unchanged |
+  | ShortcutAction | the twelfth round's door rules, locked behind either gate purpose | unchanged |
+  | NavTarget pick | rail modes, or the portrait panel page bottom bar | none |
+  | LinkAction and notification clicks | external doors landing on a painted surface, waiting behind either gate purpose | unchanged |
+
+  The release rule grew the standing selections
+  and panel-bound sheets and menus: a bulk chat
+  selection releases wherever the Chats panel
+  stops painting instead of standing unpainted
+  on the Media panel and resurfacing on the
+  return, and the gallery selection, viewer and
+  item menu, the archived selection, the
+  communities and calls sheets and the status
+  create and kebab menus release off their
+  panels the same way. The seam is locked by
+  one headless shell test collecting 44 faces
+  across every funnel above, the painted guards
+  and the closing arms, failing on the pre-fix
+  code with 27 defect faces false and the
+  painted and closing guards true and passing
+  after; two older caption tests now stand
+  their picker and reaction surfaces painted
+  before clicking them, assertions unchanged.
+  Gate once on the lane box: fmt clean after
+  the rustfmt hunks were applied, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  816 with `headless-shots` (815 before this
+  round, 1 net new; 1 ignored capture); no
+  paint code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live
+  send of an edited or pasted photo through
+  the worker against a real linked account (no
+  QR scan), sticker packs beyond the empty
+  state, Windows and macOS, and the native
+  screenshot pair; the stage-before-send
+  preview screen itself (doc_preview) remains
+  unported, so the tray entry is still interim
+  anatomy; the 1:1 verdict belongs to the
+  independent critic on re-review.
+
+  A fifteenth fix round closed the round thirteen
+  critic's last gap, the closing arms that
+  navigate still acting where nothing paints and
+  three sibling predicates missing their surface.
+  Every Back and CloseGallery arm now splits into
+  its dismiss half, a drilled page stepping to
+  its parent or standing state closing anywhere,
+  and its navigation half, a root Back or
+  CloseGallery landing on Chats only beside its
+  painted panel with no gate standing and never
+  from the connect screen: search, business
+  (the browse landing included), settings (the
+  deep-door landing included), channels,
+  communities, new-chat, calls and the gallery,
+  with the Escape landing beside the painted
+  panel and the info Back, which steps only
+  beside its painted drawer, answering the same
+  rule. The channels branch of the picker
+  predicate names the gate like its composer
+  branch, and the picker and overlay typing
+  targets answer the painted predicate instead
+  of mere standing. Either gate purpose paints
+  the whole window, so either locks the
+  shortcuts, and a notification click or deep
+  link behind the folder gate raises or waits
+  exactly as behind the app gate; the backend
+  poll halt and the generic status notification
+  stay app-purpose, the folder gate being an
+  in-app surface over a live session. The
+  forward overlay stands and answers beside the
+  status overlay that opened it, in the release
+  rule and the media guard alike, like the
+  gallery; the other attach overlays keep the
+  column and gallery, the location arms their
+  panel. The seam is locked by one headless
+  shell test collecting 41 faces across the
+  navigation arms behind the gate, the connect
+  screen and the placeholder, the picker,
+  shortcuts and deep link behind the folder
+  gate, the status forward standing, picking
+  and sending, the info Back, and the painted
+  and dismiss guards, failing on the pre-fix
+  code with 22 defect faces false and the 19
+  painted and dismiss guards true and passing
+  after. Gate once on the lane box: fmt clean
+  after the rustfmt hunks were applied, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  817 with `headless-shots` (816 before this
+  round, 1 net new; 1 ignored capture); no paint
+  code changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor per
+  zone, Tab order, click ring and focus return
+  with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A sixteenth fix round closed the round fourteen
+  critic's last gap, the two navigation arms still
+  acting where their panel does not paint. The
+  channels sheet paints full-window but carries no
+  Back control, so its root Back no longer
+  navigates beside a sheet standing over another
+  destination; it answers only beside the painted
+  channels panel, like every sibling root Back,
+  and closing the sheet lands back on the
+  destination it rode over. The Escape landing
+  likewise answers only beside the painted panel:
+  from the single-pane or portrait conversation
+  page the press peels to the panel page through
+  the chat-list back exit, chat still open,
+  standing whatever destination the conversation
+  opened over instead of replacing it with Chats
+  in the same press. That sentence covered the
+  landing only: the drilled, browsing and
+  settings branches ahead of it still answered
+  the unpainted panel, as the seventeenth round
+  below records and closes. The seam is locked by one
+  headless shell test collecting 38 faces across
+  the channels root Back beside a sheet over nine
+  destinations and the conversation page, the
+  Escape peel over nine destinations and in
+  portrait, the sibling root arms beside the
+  sheet, and the painted, dismiss and landing
+  guards, failing on the pre-fix code with 21
+  defect faces false and the 17 guards true and
+  passing after. Gate once on the lane box: fmt
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed (2
+  ignored doc tests), 818 with `headless-shots`
+  (817 before this round, 1 net new; 1 ignored
+  capture); no paint code changed, so no capture
+  run this round. Still UNVERIFIED: the stage in
+  a real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME), a
+  live send of an edited or pasted photo through
+  the worker against a real linked account (no QR
+  scan), sticker packs beyond the empty state,
+  Windows and macOS, and the native screenshot
+  pair; the stage-before-send preview screen
+  itself (doc_preview) remains unported, so the
+  tray entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A seventeenth fix round closed the round
+  fifteen critic's last gap, Escape from the
+  single-pane or portrait conversation page
+  answering the unpainted panel behind it when
+  that panel stood drilled, browsing or in the
+  settings family. Every Escape branch now
+  answers only beside the surface it paints on:
+  the deep layer's drilled pages, panel sheets
+  and confirmation, the settings editors and
+  Back, the business browse and drilled page,
+  the gallery, the chat selection and the chat
+  search field all require their painted panel,
+  while the painted conversation layers keep
+  peeling ahead of the page in their standing
+  order, the deferred stack (sheet, picker,
+  attach menu), the status overlay, the in-chat
+  search, the recording, the message edit, the
+  reply and the drawer, and the album caption
+  edit ends with the page peel itself, the album
+  standing with its chat. That order sentence
+  covered the conversation page only: beside a
+  two-pane root module panel the in-chat search
+  was still skipped, as the eighteenth round
+  below records and closes. The press then peels
+  to the panel page through the chat-list back
+  exit, chat still open, the drilled, browsing
+  or settings page standing exactly as it stood
+  for the return, and the next press answers
+  that landed panel. The same branches answer
+  beside their painted panel in two-pane and on
+  the single-pane panel page, and the drilled
+  Back handler's dismiss half still answers
+  anywhere, so nothing is over-guarded. The
+  sixteenth round's settings-stands guard face
+  now locks the peel instead. The seam is locked
+  by one headless shell test collecting 41 faces
+  across the settings root, theme, about and
+  drilled pages, the settings body editors,
+  every drilled module page, the panel sheets
+  and confirmation, the business browse, the
+  status menu, the gallery viewer, the chat
+  selection and search field, the portrait page,
+  the painted layers peeling first, the album
+  caption, and the two-pane, panel-page and
+  drilled-Back guards, failing at `8cdbcf6` with 29 defect faces
+  false and the 12 painted-layer and panel
+  guards true, all passing with the fix. Gate once on
+  the lane box: fmt clean after the rustfmt
+  hunks were applied, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 819 with
+  `headless-shots` (818 before this round, 1
+  net new; 1 ignored capture); no paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  An eighteenth fix round closed the round
+  sixteen critic's last gap, Escape beside a
+  two-pane root module panel navigating to
+  Chats over the painted in-chat search bar
+  instead of peeling it. The deep layer's root
+  branches matched on the painted panel alone
+  and returned without peeling, preempting the
+  in-chat branch below them, and the new-chat
+  root navigated inside the deep layer itself.
+  Every deep branch now answers only while its
+  own layer stands and a branch that peels
+  nothing falls through, so beside the Channels
+  Followed, Communities Overview, Calls List
+  and NewChat Picker roots the press closes the
+  search bar and stands the panel, the next
+  press landing on Chats as before; the
+  new-chat root navigation belongs to that
+  landing alone. The drilled, sheet and
+  confirmation faces of the same panels still
+  peel their own layer ahead of the search bar,
+  the sibling root panels (search, business,
+  settings, media, chats, location, theme) keep
+  answering as they did, the status root still
+  lands over the share placeholder where the
+  search bar does not paint, the recording,
+  edit, reply, picker, attach menu and caption
+  exits beside the root panels are unchanged,
+  and the drawer now closes beside the new-chat
+  root as it already did beside the other roots,
+  so nothing beside a root panel is over-released
+  or over-guarded for the bar standing for the
+  open chat; a bar standing for another chat was
+  still answered there and beside the drawer, as
+  the nineteenth round below records and closes.
+  The header Back control stays
+  the panel's own explicit door and navigates
+  beside the standing search bar. The seam is
+  locked by one headless shell test collecting
+  45 faces across the four root panels and the
+  second-press landing, the sibling roots, the
+  status placeholder, every drilled, sheet and
+  confirmation face, the search bar's standing
+  place ahead of the drilled search, business
+  and settings pages and the gallery, selection
+  and chat search layers, the other conversation
+  layers beside the roots, the root landings,
+  the single-pane and portrait pages, and the
+  header Back doors, failing at `710fa74` with
+  the 6 defect faces false (the four root peels,
+  the second-press landing and the new-chat root
+  drawer close the same preemption hid) and the
+  39 guards true, passing with the fix. Gate
+  once on the lane box: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  820 with `headless-shots` (819 before this
+  round, 1 net new; 1 ignored capture); no
+  paint code changed, so no capture run this
+  round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A nineteenth fix round closed the round
+  seventeen critic's last gap, the in-chat peel
+  answering for a bar no frame paints. The bar
+  paints only while it stands for the open chat
+  beside the painted conversation column, but
+  the peel read only that the bar was open beside
+  that column, so a bar standing for another
+  chat ate the press ahead of the painted
+  surface: beside the Channels and NewChat roots
+  it stood the panel instead of landing on
+  Chats, and beside Chats with the drawer open
+  it stood the drawer instead of closing it. One
+  painted predicate now names the bar everywhere
+  it answers, the render's own rule shared by
+  the typing target, the Escape peel and the
+  search funnel's in-chat arms, so the focus arm
+  sets no typing target and the stepping arms
+  move and reveal no match while the bar paints
+  nowhere, closed bar included. No door found
+  today creates the mismatch, the bar opens only
+  for the open chat and switching, deleting,
+  archiving, bulk actions and account reset all
+  close or replace it, so this closes a
+  standing-state predicate defect, not a
+  door-reachable regression. The bar for the
+  open chat still peels ahead of the landing and
+  the drawer and answers its arms, a drilled
+  panel still steps ahead of the mismatched bar,
+  and closing or clearing that bar still answers
+  anywhere; the closing arms still blurred the
+  painted caption where no search surface
+  painted, clearing still released an unrelated
+  typing target, the opening door still ignored
+  the app gate, and Escape on the connect screen
+  still closed the conversation behind it, as
+  the twentieth round below records and closes.
+  One existing mouse-exit face now
+  opens the bar before clicking its field, the
+  state the click exists in. The seam is locked
+  by one headless shell test collecting 21 faces
+  across the five root landings, the drawer, the
+  recording beside a root, the single-pane and
+  portrait conversation pages, the focus and
+  stepping arms, and the painted-bar, drilled,
+  close and clear guards, failing at `26587a6`
+  with the 13 defect faces false (the five root
+  landings, the drawer close, the recording
+  beside a root, the two conversation-page peels
+  and the four focus and stepping arms) and the
+  8 guards true, passing with the fix. Gate once
+  on the lane box: fmt clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 821 with
+  `headless-shots` (820 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor per
+  zone, Tab order, click ring and focus return
+  with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A twentieth fix round closed the round
+  eighteen critic's last gap, the search closing
+  arms, the in-chat opening door and the connect
+  Escape answering where their surface does not
+  paint. The closing arms dismissed standing
+  state anywhere, which stands, but each also
+  ended the painted caption edit and re-parked
+  its ring beside Chats, where no search panel
+  or bar paints and some arms dismissed
+  nothing at all, and clearing a bar for
+  another chat released an unrelated chat
+  search typing target. The caption now leaves
+  only while the search panel or the in-chat
+  bar paints, closing and clearing release
+  only the in-chat typing target, and the
+  opening door names the app gate beside the
+  conversation column, so it stands no bar or
+  typing target behind the gate; beside the
+  lock screen and, with no chat open, behind
+  the gates and beside the connect screen it
+  still answered, as the twenty-first round
+  below records and closes. Escape with
+  the connect or lock screen standing and a
+  chat open holds instead of peeling the bar,
+  backing to the panel or closing the
+  conversation, its album parking included,
+  behind a screen that does not move; the
+  country picker still closes first, the same
+  press with no chat open answers as before,
+  the app gate still holds the press until it
+  releases and the peel answers after, and a
+  painted bar or panel still blurs the caption
+  on close, clear and the closing arms. No
+  door found today fires the closing arms off
+  their surface or opens the bar behind the
+  gate, so those faces close a standing-state
+  predicate defect; the connect Escape is
+  door-reachable through Linked devices. The
+  seam is locked by one headless shell test
+  collecting 23 faces across the six closing
+  arms beside Chats, Channels and the unpainted
+  panel, the mismatched close and clear, the
+  gated opening door, the connect and lock
+  Escape with a chat open on both pages, and
+  the painted close, clear, closing-arm and
+  opening guards, the no-chat connect and lock
+  presses, and the gate hold and release,
+  failing at `1ecb70d` with the 12 defect faces
+  false and the 11 guards true, passing with
+  the fix. Gate once on the lane box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  822 with `headless-shots` (821 before
+  this round, 1 net new; 1 ignored capture);
+  no paint code changed, so no capture run
+  this round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the stage-before-send
+  preview screen itself (doc_preview) remains
+  unported, so the tray entry is still interim
+  anatomy; the 1:1 verdict belongs to the
+  independent critic on re-review.
+
+  A twenty-first fix round closed the round
+  nineteen critic's last gap, the opening doors
+  answering where their surface does not paint.
+  The conversation column predicate excluded
+  the connect screen but not the lock screen,
+  so beside the lock destination the in-chat
+  door opened the bar over the painted caption
+  and a standing bar counted as painted, and
+  with no chat open the door's landing, and the
+  search and new-chat doors beside it, checked
+  only the live pairing gate, so they navigated
+  to Search or the picker behind the app and
+  folder gates and beside the connect and lock
+  screens. One whole-window rule now names both
+  screens for the column, panel and drawer
+  predicates, the focus registry, the nav pick
+  and the GIF tile, so nothing paints or
+  registers beside either, and one opening
+  guard holds the search, new-chat and no-chat
+  landing doors behind any standing gate or
+  whole-window screen, page state included,
+  while closing doors still answer anywhere
+  and those doors still land with no gate
+  standing; the remaining opening doors are
+  the next round's subject, not this one's. No door found today stands
+  the lock destination or fires these doors
+  behind a gate, so this closes a
+  standing-state predicate defect, not a
+  door-reachable regression. The seam is locked
+  by one headless shell test collecting 25
+  faces across the lock predicates, registry
+  and opening door, the no-chat landing behind
+  both gates and both screens, the search and
+  new-chat doors behind the gates and beside
+  both screens, the nav pick beside lock, and
+  the landing, predicate, registry, nav and
+  gate-release guards, failing at `c65b872`
+  with the 15 defect faces false and the 10
+  guards true, passing with the fix. Gate
+  once on the lane box: fmt clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  823 with `headless-shots` (822 before this
+  round, 1 net new; 1 ignored capture);
+  no paint code changed, so no capture run
+  this round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A twenty-second fix round closed the round
+  twenty critic's last gap, the opening guard
+  standing on only three doors. Navigation,
+  the shortcuts beside a whole-window screen,
+  chat activation, the drawer, the profile
+  doors and the panel and overlay doors still
+  answered behind a standing gate or beside
+  the connect or lock screen, a deep link
+  opened and marked read behind the gate
+  instead of parking, and three typing arms
+  counted an unpainted field as painted
+  behind the app gate. The same opening rule
+  now holds at every opening door the sweep
+  found: navigation through `go`, with the
+  painted landings that must answer from a
+  whole-window door (the connect Back, the
+  account switcher's own rows, the profile
+  editor it opens, a deep door's return)
+  calling the landing by name; the shortcut
+  gate locking beside the lock screen and
+  suppressing screen switches beside the
+  connect screen linked or not; chat
+  activation, the drawer opening, business
+  browse, the forward picker, the photo
+  editor and the camera (no capture thread
+  spawns for an unpainted dialog) as column
+  and panel doors; the about dialog, bug
+  center, account switcher, dialog and menu
+  as overlay doors that paint over Connect
+  and answer beside the linked screen but
+  stand down behind a gate or beside the
+  lock screen (the unlinked half of that
+  sentence was overbroad as shipped here and
+  is corrected by the twenty-third round
+  below);
+  a deep link parking whole in the held-link
+  slot behind a gate or screen for the drain
+  to retry, and a pending open or dial
+  parking the same way. The typing arms for
+  the bug search, the profile about dialog
+  and the editor text now name the gate (and
+  the lock screen, and for the editor the
+  whole-window screens), with the status,
+  channels, communities and calls overlay
+  arms naming the lock screen beside the
+  gate they already named. Closing doors
+  keep answering everywhere, and no door
+  found today fires behind a gate except the
+  shortcut, deep-link and notification
+  shapes named here, so this closes a
+  standing-state door defect with those
+  door-reachable faces, not a wider
+  regression. The seam is locked by one
+  headless shell test collecting 82
+  faces across navigation, shortcuts,
+  activation, parked links, the drawer,
+  profile, business, forward, bug, account,
+  dialog, menu, editor and camera doors and
+  the typing predicates, with the Connect
+  overlay, landing, closing and beside-Chats
+  guards, failing at `bec2c8f` with the
+  55 defect faces false and the
+  27 guards true, passing with the
+  fix. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc
+  tests), 824 with `headless-shots` (823
+  before this round, 1 net new; 1 ignored
+  capture). No paint
+  code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic
+  on re-review.
+
+  A twenty-third fix round closed the round
+  twenty-one critic's last gap, the overlay
+  guard over-guarding the live unlinked
+  connect screen. The overlay rule also named
+  the pairing gate, so while pairing held the
+  painted connect doors died: ManageProfiles
+  no longer opened the account switcher,
+  StartFresh no longer opened its confirm,
+  and the bug center, about dialog, dialog,
+  account switcher and menu doors refused
+  beside Connect, a door-reachable regression
+  the linked-only Connect guards never
+  probed. The overlay rule now names only a
+  standing gate and the lock screen, the
+  screens no overlay paints beside, while
+  the profile and settings landings out of
+  those overlays keep standing down before
+  linking at their own doors and in the
+  landing itself. The same sweep closed the
+  mutation-before-guard tail: the attach door
+  ends the caption edit only once its column
+  paints, so behind a gate, beside Lock or
+  beside Connect the edit stands whole and no
+  refusal toasts over the screen, its closing
+  arm and painted opening still answering;
+  the two shot doors insert no poll expansion
+  and stand no selection behind a gate or
+  beside a whole-window screen; the
+  toast-only shortcut arms (call end,
+  archive, block, mute, chat info and attach
+  with no chat open) stay silent beside the
+  linked connect screen and behind a gate
+  and still answer beside the painted panel,
+  an active call still answering beside
+  Connect where its stage paints; the voice
+  speed chord steps only where its note row
+  paints; and the communities typing arm
+  names its panel, whose sheet renders
+  inside it, while the channels sheet
+  overlay keeps counting as painted beside
+  Connect. The seam is locked by one
+  headless shell test collecting 45 faces
+  across the unlinked overlay doors and
+  landings, the attach, shot, toast and
+  voice doors and the typing arms, with the
+  linked, closing and beside-Chats guards,
+  failing at `d35c587` with the 25 defect
+  faces false and the 20 guards true (the
+  seven unlinked overlay faces true at
+  `bec2c8f`, the regression),
+  passing with the fix. Gate once on the
+  lane box: fmt clean after the one rustfmt
+  hunk was applied, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 825
+  with `headless-shots` (824 before this
+  round, 1 net new; 1 ignored capture). No paint code
+  changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a
+  live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and
+  the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the
+  tray entry is still interim anatomy; the
+  1:1 verdict belongs to the independent
+  critic on re-review.
+
+  A twenty-fourth fix round closed the round
+  twenty-two critic's last gap, the send doors
+  and the voice chord still answering beside
+  Connect and behind the gate. The
+  twenty-third round's toast sentence named
+  only the toast-only shortcut arms; the send
+  doors were outside that scope and still
+  toasted "Select a chat first" over the
+  whole-window screen. The SendPtt chord now
+  finishes a standing recording only beside
+  the painted bar, so beside Connect, linked
+  or not, the take and any caption edit beside
+  it stand whole, while the painted send disc
+  and the chord beside Chats still finish. The
+  sticker, local GIF, location and contacts
+  send doors stand down behind a gate or
+  beside a whole-window screen before any
+  refusal or dispatch, and their no-chat
+  refusal rides the same silent-behind-a-screen
+  toast as the drawer, confirm, mute, archive
+  and attach doors; the remaining no-chat
+  sites (poll, event, the staged tray and
+  start recording) ride that toast too, so no
+  "Select a chat first" site answers over a
+  screen that paints no chat. The forward send
+  stands down at its head the same way, its
+  picker and picks standing whole beside
+  Connect while a forward beside Chats still
+  sends. The staged send
+  stands down at its head the same way, so a
+  foreign or standing album keeps its files,
+  caption and edit whole for the screen to
+  lift instead of draining behind it with the
+  different-chat toast, while beside Chats the
+  foreign-stage backstop still drops and a
+  standing send still refuses. The seam is
+  locked by one headless shell test collecting
+  43 faces across the voice chord, the
+  four send doors, the staged tray and the
+  remaining no-chat sites, with the
+  beside-Chats guards, failing at `e8ab030`
+  with the 24 defect faces false and
+  the 19 guards true, passing with the
+  fix. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 826
+  with `headless-shots` (825 before this
+  round, 1 net new; 1 ignored capture). No
+  paint code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic
+  on re-review.
+
+  A twenty-fifth fix round closed the round
+  twenty-three critic's last gap, the direct
+  recording doors and the voice-speed pill still
+  answering beside Connect and behind the gate.
+  The send disc now finishes a standing
+  recording only beside its painted bar, so
+  beside Connect, beside Lock or behind a gate
+  the take and any caption edit beside it stand
+  whole, the SendPtt chord rule at the door
+  itself, while the painted disc beside Chats
+  still finishes and the five-minute cap keeps
+  watching behind a screen instead of stranding
+  the take. The pause disc, a mic release and
+  the lock gesture stand down the same way
+  before any pause, lock, press-stamp clear or
+  caption blur, through the composer event
+  arms as well as the doors, and still answer
+  beside Chats; cancelling a take stays a
+  closing door and answers beside Connect. The
+  speed pill mutates no rate map beside a
+  whole-window screen or behind a gate and
+  cycles beside Chats, the chord rule at the
+  pill door itself. The same sweep guards the
+  play disc and the waveform seek, which start
+  and refuse nothing beside Connect or behind
+  the gate and answer beside Chats, and a
+  fetched note parks its start behind a screen
+  instead of playing where its row paints
+  nowhere. The composer comment that finishing
+  a recording stays allowed everywhere is
+  reconciled to the painted bar in the same
+  commit. The seam is locked by one headless
+  shell test collecting 26 faces across
+  the finish, pause, release, lock, cancel,
+  speed, play and seek doors, with the
+  beside-Chats and closing guards, failing at
+  `9bd044b` with the 19 defect
+  faces false and the 7 guards true, passing with
+  the fix. Gate once on the lane box: fmt clean
+  after the one rustfmt hunk was applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 827
+  with `headless-shots` (826 before this
+  round, 1 net new; 1 ignored capture). No paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair;
+  the stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.

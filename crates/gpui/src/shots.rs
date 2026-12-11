@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 126 shots, the shell in both schemes on desktop
+//! report: 130 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,7 +62,7 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 39
+//! shell list in both schemes, 41
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen and
 //! the info drawer root, media sub-page and group root
@@ -1074,6 +1074,7 @@ mod driver {
     use crate::media::{self, MediaAction};
     use crate::model::{ChatKind, DemoModel, MessageKind, Sender};
     use crate::new_chat::{self, NewChatAction, NewChatState};
+    use crate::photo_editor::{self, EditorAction};
     use crate::platform::{ConnectState, UpdatePhase, UpdateState};
     use crate::primitives;
     use crate::search::{self, SearchAction, SearchState};
@@ -1136,10 +1137,12 @@ mod driver {
         AccountSwitcher,
         UpdateDialog,
         Location,
+        PhotoEditor,
+        PhotoEditorNarrow,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 39] = [
+        const ALL: [(Self, &'static str, f32); 41] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
@@ -1179,6 +1182,8 @@ mod driver {
             (Self::AccountSwitcher, "account-switcher", 440.0),
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
+            (Self::PhotoEditor, "photo-editor", 1440.0),
+            (Self::PhotoEditorNarrow, "photo-editor-narrow", 320.0),
         ];
 
         /// The surfaces the Indonesian pass repaints at
@@ -1413,6 +1418,7 @@ mod driver {
         phone_form: connect::PhoneForm,
         ceremony: connect::PasskeyCeremony,
         composer: Entity<ComposerView>,
+        photo_editor: photo_editor::PhotoEditor,
     }
 
     impl ShotView {
@@ -1885,6 +1891,24 @@ mod driver {
                 media_items.into_iter().map(|(_, item)| item).collect();
             let mut attach_state = media::AttachState::default();
             attach_state.open_first(&[]);
+            // The editor shot stands on the demo photo
+            // fixture with the egui QA seed: pen tool, one
+            // stroke and one text over the working image.
+            let photo_editor = {
+                let image = image::load_from_memory(crate::model::DEMO_PHOTO_PNG)
+                    .expect("the demo photo fixture decodes");
+                let mut editor =
+                    photo_editor::PhotoEditor::new(1, crate::model::ChatId(1), image, Vec::new());
+                editor.seed_tools_for_qa();
+                if kind == ShotKind::PhotoEditorNarrow {
+                    // The minimum-width framing stands on
+                    // the text tool, whose controls wrap
+                    // the most rows at 320 pt.
+                    editor.select_tool(photo_editor::EditorTool::Text);
+                    editor.text_draft = "whatNext".to_owned();
+                }
+                editor
+            };
             let composer = cx.new(ComposerView::new);
             composer.update(cx, |composer, cx| {
                 composer.set_scheme(scheme, cx);
@@ -1954,6 +1978,7 @@ mod driver {
                 },
                 ceremony: connect::PasskeyCeremony::default(),
                 composer,
+                photo_editor,
             }
         }
 
@@ -2289,6 +2314,7 @@ mod driver {
     fn ignore_new_chat(_: &mut ShotView, _: NewChatAction, _: &mut Context<ShotView>) {}
     fn ignore_search(_: &mut ShotView, _: SearchAction, _: &mut Context<ShotView>) {}
     fn ignore_media(_: &mut ShotView, _: MediaAction, _: &mut Context<ShotView>) {}
+    fn ignore_editor(_: &mut ShotView, _: EditorAction, _: &mut Context<ShotView>) {}
     fn ignore_business(_: &mut ShotView, _: BusinessAction, _: &mut Context<ShotView>) {}
     fn ignore_connect(_: &mut ShotView, _: ConnectAction, _: &mut Context<ShotView>) {}
     fn ignore_info(_: &mut ShotView, _: InfoAction, _: &mut Context<ShotView>) {}
@@ -2581,6 +2607,23 @@ mod driver {
                     };
                     media::render_location(&props, cx, ignore_media)
                 }
+                ShotKind::PhotoEditor | ShotKind::PhotoEditorNarrow => {
+                    let width =
+                        if self.kind == ShotKind::PhotoEditorNarrow { 320.0 } else { 1440.0 };
+                    let sticker_scroll = gpui::ScrollHandle::new();
+                    let props = photo_editor::EditorProps {
+                        theme,
+                        locale: self.locale,
+                        editor: &self.photo_editor,
+                        hd: true,
+                        text_focused: false,
+                        focused_stop: Some("photo-editor-close"),
+                        sticker_thumbs: &[],
+                        sticker_scroll: &sticker_scroll,
+                        window: (width, 900.0),
+                    };
+                    photo_editor::render(&props, cx, ignore_editor).into_any_element()
+                }
             };
             div()
                 .size_full()
@@ -2652,7 +2695,7 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 39
+    /// Select chats in both schemes, 41
     /// surfaces times 2 schemes, and 14 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2842,14 +2885,207 @@ mod driver {
         }
         Ok(reports)
     }
+    /// A probe entity that paints the editor once and
+    /// records the focus stops that paint registered,
+    /// so a test can lock the painted Tab order itself
+    /// instead of a hand-built stop list.
+    struct EditorProbe {
+        editor: photo_editor::PhotoEditor,
+        stops: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl Render for EditorProbe {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let sticker_scroll = gpui::ScrollHandle::new();
+            let props = photo_editor::EditorProps {
+                theme: Theme::for_scheme(Scheme::Dark),
+                locale: Locale::En,
+                editor: &self.editor,
+                hd: false,
+                text_focused: false,
+                focused_stop: Some("photo-editor-close"),
+                sticker_thumbs: &[],
+                sticker_scroll: &sticker_scroll,
+                window: (1440.0, 900.0),
+            };
+            fn ignore(_: &mut EditorProbe, _: EditorAction, _: &mut Context<EditorProbe>) {}
+            let (element, stops) =
+                photo_editor::collect_focus_stops(|| photo_editor::render(&props, cx, ignore));
+            *self.stops.lock().expect("probe stops") =
+                stops.into_iter().map(|stop| (stop.id, stop.label)).collect();
+            element
+        }
+    }
+
+    /// Paint `editor` in a headless window and answer
+    /// the focus stops the paint registered, in order.
+    pub(crate) fn editor_painted_focus_stops(
+        editor: photo_editor::PhotoEditor,
+    ) -> Vec<(String, String)> {
+        let stops = Arc::new(Mutex::new(Vec::new()));
+        let probe_stops = Arc::clone(&stops);
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::new(Mutex::new(SceneStats::default())),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
+        cx.update(shell::register);
+        let window = cx
+            .open_window(size(px(1440.0), px(900.0)), move |_, cx| {
+                cx.new(|_| EditorProbe { editor, stops: probe_stops })
+            })
+            .expect("probe window opens");
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+        cx.run_until_parked();
+        let painted = stops.lock().expect("probe stops").clone();
+        painted
+    }
+
+    /// A probe entity that paints the staged tray once
+    /// and records the focus stops that paint
+    /// registered, so a test can lock the painted Tab
+    /// order itself instead of a hand-built stop list.
+    struct TrayProbe {
+        items: Vec<media::StagedItem>,
+        sending: bool,
+        stops: Arc<Mutex<Vec<media::StagedFocusStop>>>,
+    }
+
+    impl Render for TrayProbe {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let props = media::StagedProps {
+                theme: Theme::for_scheme(Scheme::Dark),
+                locale: Locale::En,
+                items: &self.items,
+                caption: "",
+                sending: self.sending,
+                caption_focused: false,
+                focused_stop: None,
+            };
+            fn ignore(_: &mut TrayProbe, _: MediaAction, _: &mut Context<TrayProbe>) {}
+            let (element, stops) =
+                media::collect_staged_focus_stops(|| media::render_staged(&props, cx, ignore));
+            *self.stops.lock().expect("probe stops") = stops;
+            element
+        }
+    }
+
+    /// Paint the staged tray in a headless window and
+    /// answer the focus stops the paint registered, in
+    /// order.
+    pub(crate) fn tray_painted_focus_stops(
+        items: Vec<media::StagedItem>,
+        sending: bool,
+    ) -> Vec<media::StagedFocusStop> {
+        let stops = Arc::new(Mutex::new(Vec::new()));
+        let probe_stops = Arc::clone(&stops);
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::new(Mutex::new(SceneStats::default())),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
+        cx.update(shell::register);
+        let window = cx
+            .open_window(size(px(800.0), px(600.0)), move |_, cx| {
+                cx.new(|_| TrayProbe { items, sending, stops: probe_stops })
+            })
+            .expect("probe window opens");
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+        cx.run_until_parked();
+        let painted = stops.lock().expect("probe stops").clone();
+        painted
+    }
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::capture_core_shots;
+#[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
+use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
-    use super::capture_core_shots;
+    use super::{capture_core_shots, editor_painted_focus_stops, tray_painted_focus_stops};
+
+    /// The editor's painted focus stops in painted
+    /// order, collected from a real render per tool:
+    /// toolbar (disabled undo and redo absent), tools,
+    /// Delete for a selected element, then the active
+    /// tool's controls. A registration reorder in the
+    /// render fails here, not in a hand-built list.
+    #[test]
+    fn editor_painted_focus_stops_walk_in_painted_order() {
+        use crate::photo_editor::{EditorTool, PhotoEditor};
+        let bare = |stickers: Vec<(std::path::PathBuf, f32)>| {
+            PhotoEditor::new(
+                1,
+                crate::model::ChatId(1),
+                image::DynamicImage::new_rgb8(8, 8),
+                stickers,
+            )
+        };
+        let ids = |editor: PhotoEditor| {
+            editor_painted_focus_stops(editor).into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        let toolbar = [
+            "photo-editor-close",
+            "photo-editor-hd",
+            "photo-editor-rotate",
+            "photo-editor-cancel",
+            "photo-editor-apply",
+            "photo-editor-tool-0",
+            "photo-editor-tool-1",
+            "photo-editor-tool-2",
+            "photo-editor-tool-3",
+        ];
+        let mut crop: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        crop.extend((0..7).map(|index| format!("photo-editor-aspect-{index}")));
+        assert_eq!(ids(bare(Vec::new())), crop, "crop stops, undo and redo disabled absent");
+
+        let mut pen = bare(Vec::new());
+        pen.rotate();
+        pen.select_tool(EditorTool::Pen);
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.insert(2, "photo-editor-undo".to_owned());
+        want.extend((0..8).map(|index| format!("photo-editor-color-{index}")));
+        want.extend((0..3).map(|index| format!("photo-editor-pen-width-{index}")));
+        assert_eq!(ids(pen), want, "pen stops with undo standing");
+
+        let mut text = bare(Vec::new());
+        text.select_tool(EditorTool::Text);
+        text.text_draft = "hi".to_owned();
+        assert!(text.add_text());
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.insert(2, "photo-editor-undo".to_owned());
+        want.push("photo-editor-delete-element".to_owned());
+        want.extend((0..8).map(|index| format!("photo-editor-color-{index}")));
+        want.extend((0..3).map(|index| format!("photo-editor-text-size-{index}")));
+        want.push("photo-editor-text-draft".to_owned());
+        want.push("photo-editor-add-text".to_owned());
+        assert_eq!(ids(text), want, "text stops in painted order, field before Add");
+
+        let mut sticker = bare(vec![
+            (std::path::PathBuf::from("/packs/wave.png"), 1.0),
+            (std::path::PathBuf::from("/packs/nod.png"), 1.0),
+        ]);
+        sticker.select_tool(EditorTool::Sticker);
+        let stops = editor_painted_focus_stops(sticker);
+        let mut want: Vec<String> = toolbar.iter().map(|id| (*id).to_owned()).collect();
+        want.push("photo-editor-sticker-0".to_owned());
+        want.push("photo-editor-sticker-1".to_owned());
+        assert_eq!(
+            stops.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            want,
+            "sticker stops after the tools"
+        );
+        assert_eq!(stops[9].1, "wave", "tiles announce by file stem");
+        assert_eq!(stops[10].1, "nod");
+    }
 
     /// The parity shot run. Ignored by default because it
     /// writes files and needs system fonts; run it on the
@@ -2863,7 +3099,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 126);
+        assert_eq!(reports.len(), 130);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -2938,5 +3174,59 @@ mod capture_tests {
         }
         std::fs::write(out_dir.join("shots-report.txt"), lines.join("\n") + "\n")
             .expect("write shots report");
+    }
+
+    /// The staged tray's painted focus stops in painted
+    /// order, collected from a real render: tile
+    /// controls, then caption, view-once on a single
+    /// photo, and Send; an album drops view-once and a
+    /// standing send drops the disabled Sending stop.
+    /// The painted list equals the registry list, so a
+    /// registration reorder in the render fails here.
+    #[test]
+    fn tray_painted_focus_stops_walk_in_painted_order() {
+        use crate::i18n::Locale;
+        use crate::media::{staged_focus_stops, MediaAction, StagedItem, StagedKind};
+        let item = |id: u64, kind: StagedKind| StagedItem {
+            id,
+            name: format!("{id}.png"),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+            hd: false,
+        };
+        let single = vec![item(3, StagedKind::Photo)];
+        let painted = tray_painted_focus_stops(single.clone(), false);
+        assert_eq!(painted, staged_focus_stops(&single, Locale::En, false));
+        assert_eq!(
+            painted.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            [
+                "staged-edit-3",
+                "staged-remove-3",
+                "staged-hd-3",
+                "media-staged-caption",
+                "media-staged-view-once",
+                "media-staged-send",
+            ]
+        );
+        assert_eq!(painted[3].action, MediaAction::FocusField(crate::media::FieldId::Caption));
+        assert_eq!(painted[4].action, MediaAction::ToggleStagedViewOnce);
+        assert_eq!(painted[5].action, MediaAction::SendStaged);
+
+        let album = vec![item(3, StagedKind::Photo), item(4, StagedKind::Gif)];
+        let painted = tray_painted_focus_stops(album.clone(), false);
+        assert_eq!(painted, staged_focus_stops(&album, Locale::En, false));
+        assert!(
+            !painted.iter().any(|stop| stop.id == "media-staged-view-once"),
+            "an album paints no view-once stop"
+        );
+
+        let painted = tray_painted_focus_stops(single.clone(), true);
+        assert_eq!(painted, staged_focus_stops(&single, Locale::En, true));
+        assert!(
+            !painted.iter().any(|stop| stop.id == "media-staged-send"),
+            "disabled Sending paints no stop"
+        );
     }
 }

@@ -223,6 +223,10 @@ pub enum ComposerEvent {
     /// Files pasted from the clipboard, for attachment staging.
     /// The text was left untouched.
     PasteAttachments(Vec<PathBuf>),
+    /// Image bytes pasted from the clipboard, for photo
+    /// staging through the pasted-temp flow. The text was
+    /// left untouched.
+    PasteImage(Vec<u8>),
     /// Text, selection, or composition changed.
     /// `user_edit` is true only when the user changed
     /// the text (typing, paste, emoji, formatting,
@@ -346,17 +350,33 @@ impl Clipboard for GpuiClipboard<'_> {
 }
 
 /// Convert a platform clipboard item to the composer's payload.
-/// File paths win over text (a file copy also carries a text
-/// rendering of the paths, which must not land in the message).
-/// Image entries have no payload yet: image paste staging is
-/// UNVERIFIED and returns `None` rather than dropping silently
-/// into the text.
+/// File paths win over everything (a file copy also carries a
+/// text rendering of the paths, which must not land in the
+/// message), then image bytes win over text (a copied image
+/// often carries a text or HTML rendering beside its pixels,
+/// and the native paste stages the photo), then plain text.
+/// An image in a format the staged-photo flow cannot decode
+/// (SVG) is no payload at all, never a silent drop into text.
 pub fn payload_from_item(item: &ClipboardItem) -> Option<ClipboardPayload> {
     for entry in item.entries() {
         if let ClipboardEntry::ExternalPaths(paths) = entry {
             let files: Vec<PathBuf> = paths.0.iter().cloned().collect();
             if !files.is_empty() {
                 return Some(ClipboardPayload::Files(files));
+            }
+        }
+    }
+    for entry in item.entries() {
+        if let ClipboardEntry::Image(image) = entry {
+            let decodable = matches!(
+                image.format,
+                gpui::ImageFormat::Png
+                    | gpui::ImageFormat::Jpeg
+                    | gpui::ImageFormat::Gif
+                    | gpui::ImageFormat::Webp
+            );
+            if decodable && !image.bytes().is_empty() {
+                return Some(ClipboardPayload::Image(image.bytes().to_vec()));
             }
         }
     }
@@ -688,6 +708,10 @@ impl ComposerView {
             PasteOutcome::Inserted => self.after_edit(window, cx),
             PasteOutcome::Attachments(files) => {
                 cx.emit(ComposerEvent::PasteAttachments(files));
+                cx.notify();
+            }
+            PasteOutcome::Image(bytes) => {
+                cx.emit(ComposerEvent::PasteImage(bytes));
                 cx.notify();
             }
             PasteOutcome::Empty => {}
@@ -1990,5 +2014,15 @@ mod tests {
     fn clipboard_text_payload_round_trips() {
         let item = ClipboardItem::new_string("hello".to_owned());
         assert_eq!(payload_from_item(&item), Some(ClipboardPayload::Text("hello".to_owned())));
+    }
+
+    #[test]
+    fn clipboard_image_payload_stages_as_photo_bytes() {
+        let item: ClipboardItem =
+            gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![0x89, b'P', b'N', b'G']).into();
+        assert_eq!(
+            payload_from_item(&item),
+            Some(ClipboardPayload::Image(vec![0x89, b'P', b'N', b'G']))
+        );
     }
 }

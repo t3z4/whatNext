@@ -73,6 +73,9 @@ gpui_platform = { package = "gpui_ce_platform", version = "0.1" }
 # PlatformHeadlessRenderer trait names; already in the tree
 # through gpui-ce, pinned to the same major line.
 image = "0.25"
+# Placed-text rasterization in the photo editor composite,
+# the same crate and major line the egui app carries.
+ab_glyph = "0.2"
 # The presentation model and pure logic the egui app renders.
 # Default features only: the keyring credential backend stays
 # off until the GPUI binary owns account startup.

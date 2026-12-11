@@ -119,6 +119,11 @@ pub struct AccessibilityInfo {
 pub enum ClipboardPayload {
     Text(String),
     Files(Vec<PathBuf>),
+    /// Encoded image bytes from the clipboard (PNG, JPEG,
+    /// GIF or WebP as the platform hands them over): the
+    /// caller stages them as a photo, the egui paste-image
+    /// flow. The text is left untouched.
+    Image(Vec<u8>),
 }
 
 /// Result of pasting a payload into the composer.
@@ -128,6 +133,8 @@ pub enum PasteOutcome {
     Inserted,
     /// Files were handed back for attachment staging; text is untouched.
     Attachments(Vec<PathBuf>),
+    /// Image bytes were handed back for photo staging; text is untouched.
+    Image(Vec<u8>),
     /// Nothing usable was on the clipboard.
     Empty,
 }
@@ -691,6 +698,13 @@ impl ComposerState {
                     PasteOutcome::Empty
                 } else {
                     PasteOutcome::Attachments(files)
+                }
+            }
+            ClipboardPayload::Image(bytes) => {
+                if bytes.is_empty() {
+                    PasteOutcome::Empty
+                } else {
+                    PasteOutcome::Image(bytes)
                 }
             }
         }
@@ -1740,6 +1754,15 @@ mod tests {
         assert_eq!(composer.text(), "see this");
         assert_eq!(
             composer.paste_payload(ClipboardPayload::Text(String::new())),
+            PasteOutcome::Empty
+        );
+        assert_eq!(
+            composer.paste_payload(ClipboardPayload::Image(vec![1, 2, 3])),
+            PasteOutcome::Image(vec![1, 2, 3])
+        );
+        assert_eq!(composer.text(), "see this", "an image paste leaves the text");
+        assert_eq!(
+            composer.paste_payload(ClipboardPayload::Image(Vec::new())),
             PasteOutcome::Empty
         );
         assert_eq!(
