@@ -5325,3 +5325,45 @@ Main and staging are never touched. PR #624 stays draft.
     screen-reader operation in a real window; the
     seam tests prove the decisions and settlements
     only.
+  - Independent critic round eight (the connect text
+    target settle): a connect field keeps the keyboard
+    only while it paints, settled through
+    `connect_text_target_after` at every transition
+    that takes it off screen (a landed link, the
+    logout landing, the tiles landing or dispatching,
+    the passkey gate, confirmation and failure, a
+    pairing failure, a ban, a QR expiry, a worker
+    crash, the code expiry sweep, a finished ceremony
+    and a pair-mode switch), so typing and Enter never
+    edit or re-dispatch a form behind the chats, the
+    tiles or the passkey panel, while a reconnect over
+    the chats keeps a standing chat search; opening
+    the country picker clears the standing query and
+    lands the keyboard in its search, the egui
+    selector and combobox rules, and closing it by
+    toggle, Escape or a pick re-homes the keyboard and
+    its focus stop to the number field; a modal over
+    the connect screen (the crash dialog, the account
+    switcher, the bug center, the update dialog) or
+    the failed-start prompt replacing the form counts
+    as covering it, so no connect field, PIN included,
+    edits or dispatches behind the surface that owns
+    the keyboard. Critic gate on the same box
+    (folk-upstash-auth28, keen-catfish-56109, resumed;
+    patch gzip sha256 verified identical local and
+    box, shell.rs hash-identical after applying,
+    PARITY hunk excluded on the box, docs only): fmt
+    clean, clippy `--all-targets -D warnings` clean
+    for gpui-app in both configurations and for app,
+    673 gpui-app tests passed in both configurations
+    (666 before this round; 1 ignored capture with
+    the feature, 2 ignored doc tests), 1677 app
+    tests with 5 ignored, 275 core tests, 14 passkey
+    tests, and the capture wrote 112 PNG with
+    `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, and keyboard and screen-reader
+    operation in a real window, the picker focus
+    landing and modal keyboard ownership included;
+    the seam tests prove the decisions and
+    settlements only.

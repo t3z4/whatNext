@@ -574,6 +574,71 @@ fn settle_phone_form_on_link(form: &mut connect::PhoneForm) {
     form.picker_open = false;
 }
 
+/// Open or close the country picker, the egui selector
+/// rule: opening clears the standing search, so a query
+/// typed before an Escape, a toggle close or a failed
+/// dispatch never filters the reopened picker; the full
+/// roster stands behind the cleared query. Closing
+/// leaves the query standing for the next open to clear.
+/// Returns whether the picker now stands open, so the
+/// caller can land the keyboard in the search field,
+/// the egui combobox rule.
+fn toggle_country_picker(form: &mut connect::PhoneForm) -> bool {
+    form.picker_open = !form.picker_open;
+    if form.picker_open {
+        form.picker_query.clear();
+        form.countries = country_options("");
+    }
+    form.picker_open
+}
+
+/// The connect text target that may stand after a
+/// transition, pure for its tests: a connect field keeps
+/// the keyboard only while it paints. The phone number
+/// stands while the code form paints, the country search
+/// while the picker stands open over it, and a search
+/// whose picker closed under the standing form re-homes
+/// to the number field, the Escape and pick rule. The
+/// PIN stands only while its prompt paints on the
+/// passkey gate. Every other connect target retires to
+/// none, so typing and Enter never edit or dispatch a
+/// form the transition already took off screen; a target
+/// outside the connect screen is not this seam's to move.
+/// A covered form counts as off screen: a modal over the
+/// connect screen (the crash dialog, the account
+/// switcher, the bug center, the update dialog) or the
+/// failed-start prompt replacing the form owns the
+/// keyboard, so no connect field edits or dispatches
+/// behind it.
+fn connect_text_target_after(
+    target: TextTarget,
+    state: &platform::ConnectState,
+    form: &connect::PhoneForm,
+    on_connect: bool,
+    pin_shown: bool,
+    covered: bool,
+) -> TextTarget {
+    let form_shown = on_connect
+        && !covered
+        && state.passkey.is_none()
+        && state.pair_mode == platform::PairMode::Code
+        && !form.code_shown;
+    match target {
+        TextTarget::PhoneNumber if form_shown => TextTarget::PhoneNumber,
+        TextTarget::CountrySearch if form_shown && form.picker_open => TextTarget::CountrySearch,
+        TextTarget::CountrySearch if form_shown => TextTarget::PhoneNumber,
+        TextTarget::PasskeyPin
+            if on_connect && !covered && state.passkey.is_some() && pin_shown =>
+        {
+            TextTarget::PasskeyPin
+        }
+        TextTarget::PhoneNumber | TextTarget::CountrySearch | TextTarget::PasskeyPin => {
+            TextTarget::None
+        }
+        other => other,
+    }
+}
+
 /// The picker rows matching `query`, from the shared
 /// table, flags as regional-indicator pairs.
 fn country_options(query: &str) -> Vec<connect::CountryOption> {
@@ -3350,6 +3415,13 @@ impl Shell {
                     if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
+                    // The link took the connect form off
+                    // screen: its field releases the
+                    // keyboard instead of editing the
+                    // settled form behind the chats. A
+                    // reconnect over the chats keeps a
+                    // standing chat search.
+                    self.settle_connect_text_target();
                     roster_moved = true;
                 }
                 BackendEvent::Disconnected => {
@@ -3391,6 +3463,13 @@ impl Shell {
                         self.phone_form = phone_form_seed();
                         self.pair_code_at = None;
                         self.destination = Destination::Connect;
+                        // The landing is forced and the
+                        // form is fresh: no field from the
+                        // ended session, connect or chat,
+                        // keeps the keyboard over it, the
+                        // respawn reset's rule ahead of the
+                        // respawn itself.
+                        self.text_target = TextTarget::None;
                         let strings = self.connect_strings();
                         self.pending_notices.push(strings.status_logged_out.to_owned());
                         self.awaiting_respawn = self.respawn.is_some();
@@ -3400,6 +3479,10 @@ impl Shell {
                     if self.platform.connect.code_ready(code) {
                         self.pair_code_at = Some(Instant::now());
                         self.phone_form.code_shown = true;
+                        // The tiles own the panel now; a
+                        // form field still holding the
+                        // keyboard would edit behind them.
+                        self.settle_connect_text_target();
                     }
                 }
                 BackendEvent::PasskeyRequired { request_options_json } => {
@@ -3413,6 +3496,11 @@ impl Shell {
                     if self.platform.connect.passkey_required(request_options_json) {
                         self.destination = Destination::Connect;
                     }
+                    // The gate replaced the pairing flow:
+                    // a phone or picker field releases the
+                    // keyboard instead of editing behind
+                    // the passkey panel.
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
                     if skip_handoff_ux {
@@ -3437,6 +3525,10 @@ impl Shell {
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                    // The confirmation stage paints no PIN
+                    // field; its target retires with the
+                    // ceremony that asked for it.
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::PairingFailed(message) => {
                     // The wire refused the link attempt
@@ -3461,6 +3553,7 @@ impl Shell {
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::TemporaryBan { code } => {
                     // The ban ends any code on screen and
@@ -3479,6 +3572,7 @@ impl Shell {
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::AccountRestricted { kind, ends_at } => {
                     // The localized notice, the egui
@@ -3527,6 +3621,7 @@ impl Shell {
                         self.pair_code_at = None;
                         self.phone_form.code_shown = false;
                         self.destination = Destination::Connect;
+                        self.settle_connect_text_target();
                     }
                 }
                 BackendEvent::PasskeyFailed { message, continuation } => {
@@ -3538,6 +3633,7 @@ impl Shell {
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::WorkerCrashed { summary, restarted } => {
                     // The list banner names the terminal
@@ -3573,6 +3669,7 @@ impl Shell {
                     if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
@@ -14317,10 +14414,33 @@ impl Shell {
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
         self.platform.bugs.mark_opened();
         self.bug_open = true;
+        self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("bug-center".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
+    }
+
+    /// Settle the connect text target against what the
+    /// standing state paints, after a transition moved
+    /// the presentation or the destination: a field the
+    /// transition took off screen releases the keyboard
+    /// instead of editing invisibly, and a country
+    /// search whose picker closed re-homes to the number
+    /// field while the form stands.
+    fn settle_connect_text_target(&mut self) {
+        self.text_target = connect_text_target_after(
+            self.text_target,
+            &self.platform.connect,
+            &self.phone_form,
+            self.destination == Destination::Connect,
+            self.ceremony_slot.pin_prompt.is_some(),
+            self.crash.is_some()
+                || self.account_open
+                || self.bug_open
+                || self.update_dialog_open
+                || self.start_error.is_some(),
+        );
     }
 
     /// The pairing-code expiry sweep, the egui rule: a
@@ -14335,6 +14455,7 @@ impl Shell {
         }
         self.pair_code_at = None;
         self.phone_form.code_shown = false;
+        self.settle_connect_text_target();
         let strings = self.connect_strings();
         self.pending_notices.push(strings.code_expired.to_owned());
         true
@@ -14511,6 +14632,12 @@ impl Shell {
                 self.platform.connect.passkey_failed_stage(&failure.describe(), false);
             }
         }
+        if moved {
+            // A finished ceremony paints no PIN field;
+            // a prompt that just landed keeps a target
+            // already standing on it.
+            self.settle_connect_text_target();
+        }
         moved
     }
 
@@ -14659,6 +14786,7 @@ impl Shell {
         if !self.platform.connect.phase.is_linked() {
             self.destination = Destination::Connect;
         }
+        self.settle_connect_text_target();
     }
 
     /// Crash restart: respawn the current slot through
@@ -14811,13 +14939,35 @@ impl Shell {
             ConnectAction::SetPairMode(mode) => {
                 self.platform.connect.pair_mode = mode;
                 self.phone_form.picker_open = false;
+                // QR mode and the code tiles paint no
+                // form field, so a standing connect
+                // target retires; returning to the form
+                // re-homes a closed picker's search to
+                // the number field instead.
+                self.settle_connect_text_target();
                 // A payload stored while code mode stood
                 // paints as soon as QR mode returns.
                 let _ = self.sync_qr_payload();
                 cx.notify();
             }
             ConnectAction::ToggleCountryPicker => {
-                self.phone_form.picker_open = !self.phone_form.picker_open;
+                if toggle_country_picker(&mut self.phone_form) {
+                    // Opening lands the keyboard in the
+                    // search field, the egui combobox
+                    // rule, so typing filters at once.
+                    self.text_target = TextTarget::CountrySearch;
+                    self.focus_stop = Some("connect-country-search".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
+                } else {
+                    // Closing the picker under its search
+                    // re-homes the keyboard to the number
+                    // field, focus stop included, so Tab
+                    // never walks from a stop that left.
+                    self.settle_connect_text_target();
+                    if self.focus_stop.as_deref() == Some("connect-country-search") {
+                        self.focus_stop = Some("connect-phone".to_owned());
+                    }
+                }
                 cx.notify();
             }
             ConnectAction::FocusCountrySearch => {
@@ -14846,19 +14996,24 @@ impl Shell {
                 self.phone_form.picker_query.clear();
                 self.phone_form.countries = country_options("");
                 self.text_target = TextTarget::PhoneNumber;
+                self.focus_stop = Some("connect-phone".to_owned());
                 cx.notify();
             }
             ConnectAction::RequestPairCode => {
                 if self.phone_form.code_shown {
                     // A code is already coming or standing:
                     // the tiles own the panel, no second
-                    // dispatch, the egui shown latch.
+                    // dispatch, the egui shown latch. A
+                    // form target still standing retires
+                    // with the form the tiles replaced.
+                    self.settle_connect_text_target();
                     cx.notify();
                     return;
                 }
                 let national: String =
                     self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
                 if national.is_empty() {
+                    self.settle_connect_text_target();
                     let strings = self.connect_strings();
                     self.toast(ToastKind::Info, strings.enter_number_first, None, cx);
                     return;
@@ -14873,12 +15028,24 @@ impl Shell {
                         // The tiles own the panel now, so
                         // the country picker closes with
                         // the dispatch instead of standing
-                        // behind them into the link.
+                        // behind them into the link. The
+                        // field that dispatched, number or
+                        // picker search, releases the
+                        // keyboard with the form: typing
+                        // and Enter must not edit or
+                        // re-dispatch behind the tiles.
                         self.phone_form.code_shown = true;
                         self.phone_form.picker_open = false;
+                        self.settle_connect_text_target();
                         cx.notify();
                     }
                     Err(error) => {
+                        // The form still paints after a
+                        // refused dispatch, so a standing
+                        // field keeps the keyboard; the
+                        // settle only re-homes a search
+                        // whose picker no longer stands.
+                        self.settle_connect_text_target();
                         self.toast(ToastKind::Info, error.to_string(), None, cx);
                     }
                 }
@@ -15959,10 +16126,13 @@ impl Shell {
         ) == ConnectEscape::CloseCountryPicker
         {
             // The country picker closes before anything
-            // else on the connect screen moves.
+            // else on the connect screen moves, and its
+            // search re-homes to the number field while
+            // the form stands.
             self.phone_form.picker_open = false;
-            if self.text_target == TextTarget::CountrySearch {
-                self.text_target = TextTarget::PhoneNumber;
+            self.settle_connect_text_target();
+            if self.focus_stop.as_deref() == Some("connect-country-search") {
+                self.focus_stop = Some("connect-phone".to_owned());
             }
         } else if self.camera_capture.is_some() {
             self.camera_capture = None;
@@ -16909,6 +17079,7 @@ impl Shell {
         match platform::update_click(&self.platform.update.phase) {
             platform::UpdateClick::ShowDialog => {
                 self.update_dialog_open = true;
+                self.settle_connect_text_target();
                 cx.notify();
             }
             platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
@@ -17076,6 +17247,7 @@ impl Shell {
                             // dialog for the decision, the
                             // egui rule.
                             shell.update_dialog_open = true;
+                            shell.settle_connect_text_target();
                         }
                     }
                     Err(failure) => {
@@ -19459,6 +19631,7 @@ impl Shell {
             return;
         }
         self.account_open = true;
+        self.settle_connect_text_target();
         let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.clone());
         open_account_focus(&mut self.focus_stop, &mut self.focus_return, first);
     }
@@ -21615,6 +21788,219 @@ mod tests {
         assert!(!fresh.code_shown);
         assert!(fresh.national_number.is_empty());
         assert!(fresh.picker_query.is_empty());
+    }
+
+    #[test]
+    fn a_pair_code_dispatch_retires_the_connect_text_target() {
+        // Next dispatched from the open picker: the tiles
+        // own the panel and the picker closed with the
+        // dispatch, so neither the search nor the number
+        // field keeps the keyboard behind them.
+        let state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.picker_query = "indo".to_owned();
+        form.code_shown = true;
+        form.picker_open = false;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // A refused dispatch leaves the form painting: the
+        // number keeps the keyboard, and a search whose
+        // picker closed re-homes to it.
+        form.code_shown = false;
+        assert_eq!(
+            connect_text_target_after(TextTarget::PhoneNumber, &state, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &state, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        form.picker_open = true;
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &state, &form, true, false, false),
+            TextTarget::CountrySearch
+        );
+    }
+
+    #[test]
+    fn a_landed_link_retires_the_connect_target_and_keeps_the_chat_search() {
+        // The link settled the form and moved to the
+        // chats: typing must not land in the settled form
+        // or re-dispatch a pairing code over the session.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.code_shown = true;
+        settle_phone_form_on_link(&mut form);
+        state.linked();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber, TextTarget::PasskeyPin] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, false, false, false),
+                TextTarget::None
+            );
+        }
+        // A reconnect over the chats is not this seam's to
+        // move: the standing chat search keeps typing.
+        assert_eq!(
+            connect_text_target_after(TextTarget::ChatSearch, &state, &form, false, false, false),
+            TextTarget::ChatSearch
+        );
+    }
+
+    #[test]
+    fn the_logout_landing_retires_the_connect_text_target() {
+        // The landing reseeds the form in QR mode: no
+        // connect field paints, so no connect target
+        // stands over the fresh gate.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        state.logged_out();
+        let form = phone_form_seed();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber, TextTarget::PasskeyPin] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+    }
+
+    #[test]
+    fn switching_pair_mode_retires_or_rehomes_the_connect_text_target() {
+        let mut form = phone_form_seed();
+        // QR mode closes the picker and paints no form.
+        let qr = platform::ConnectState::default();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &qr, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // Back in code mode the form paints with the
+        // picker closed: the search re-homes to the
+        // number, the number stands.
+        let code = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &code, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        assert_eq!(
+            connect_text_target_after(TextTarget::PhoneNumber, &code, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        // Code mode over standing tiles paints no field.
+        form.code_shown = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &code, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+    }
+
+    #[test]
+    fn the_passkey_gate_retires_the_phone_form_text_target() {
+        // The gate replaced the code form mid-edit: the
+        // number and the picker search release the
+        // keyboard instead of editing behind the panel.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        assert!(state.passkey_required("{}".to_owned()));
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // The PIN stands only while its prompt paints;
+        // the confirmation stage paints no PIN field.
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, true, false),
+            TextTarget::PasskeyPin
+        );
+        assert!(state.passkey_assertion_accepted("123456".to_owned()));
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, false, false),
+            TextTarget::None
+        );
+    }
+
+    #[test]
+    fn opening_the_country_picker_clears_the_standing_query() {
+        // A query typed before the picker closed stands
+        // behind the form; reopening clears it and the
+        // full roster returns, the egui selector rule.
+        let mut form = phone_form_seed();
+        form.picker_query = "indonesia".to_owned();
+        form.countries = country_options(&form.picker_query);
+        assert_eq!(form.countries.len(), 1);
+        assert!(toggle_country_picker(&mut form));
+        assert!(form.picker_open);
+        assert!(form.picker_query.is_empty());
+        assert_eq!(form.countries.len(), country_options("").len());
+        // Closing keeps the typed query standing; the
+        // next open, not the close, is what clears it.
+        form.picker_query = "indo".to_owned();
+        form.countries = country_options(&form.picker_query);
+        assert!(!toggle_country_picker(&mut form));
+        assert!(!form.picker_open);
+        assert_eq!(form.picker_query, "indo");
+        assert!(toggle_country_picker(&mut form));
+        assert!(form.picker_open);
+        assert!(form.picker_query.is_empty());
+        assert_eq!(form.countries.len(), country_options("").len());
+    }
+
+    #[test]
+    fn a_modal_over_the_connect_screen_retires_its_text_target() {
+        // The crash dialog, account switcher, bug center
+        // or update dialog owns the keyboard while it
+        // stands, and the failed-start prompt replaces
+        // the form: no connect field keeps typing or
+        // Enter behind any of them, even while the form
+        // or the PIN prompt still paints underneath.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, true),
+                TextTarget::None
+            );
+        }
+        assert!(state.passkey_required("{}".to_owned()));
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, true, true),
+            TextTarget::None
+        );
+        // A target outside the connect screen is still
+        // not this seam's to move under a modal.
+        assert_eq!(
+            connect_text_target_after(TextTarget::ChatSearch, &state, &form, true, false, true),
+            TextTarget::ChatSearch
+        );
     }
 
     #[test]
