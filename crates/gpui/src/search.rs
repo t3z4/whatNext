@@ -694,6 +694,12 @@ pub struct Strings {
     pub remove_recent: &'static str,
     /// No catalog key yet: the date-filter chip's name.
     pub search_by_date: &'static str,
+    /// No catalog key yet: the date picker's previous
+    /// month disc's accessible name.
+    pub prev_month: &'static str,
+    /// No catalog key yet: the date picker's next month
+    /// disc's accessible name.
+    pub next_month: &'static str,
     /// No catalog key yet: archived selection bar verb.
     pub unarchive_selected: &'static str,
     /// No catalog key yet: select-mode entry on Archived.
@@ -742,6 +748,8 @@ impl Strings {
             recent_chats: pick(locale, "Recent chats", "Chat terbaru"),
             remove_recent: pick(locale, "Remove recent search", "Hapus pencarian terakhir"),
             search_by_date: pick(locale, "Search by date", "Cari berdasarkan tanggal"),
+            prev_month: pick(locale, "Previous month", "Bulan sebelumnya"),
+            next_month: pick(locale, "Next month", "Bulan berikutnya"),
             unarchive_selected: pick(locale, "Unarchive", "Buka arsip"),
             select: pick(locale, "Select", "Pilih"),
             remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
@@ -3543,34 +3551,6 @@ pub fn month_shape(year: i64, month: u32) -> (u32, u32) {
     (leading, days)
 }
 
-const MONTHS_EN: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const MONTHS_ID: [&str; 12] = [
-    "Januari",
-    "Februari",
-    "Maret",
-    "April",
-    "Mei",
-    "Juni",
-    "Juli",
-    "Agustus",
-    "September",
-    "Oktober",
-    "November",
-    "Desember",
-];
 const MONTHS_SHORT_EN: [&str; 12] =
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -3580,7 +3560,7 @@ pub fn date_label(day: i64, locale: Locale) -> String {
     let (year, month, date) = civil_from_days(day);
     let name = match locale {
         Locale::En => MONTHS_SHORT_EN[(month - 1) as usize],
-        Locale::Id => MONTHS_ID[(month - 1) as usize],
+        Locale::Id => i18n::month_name(locale, month),
     };
     format!("{date} {name} {year}")
 }
@@ -3605,10 +3585,7 @@ fn date_picker_overlay<T: 'static>(
     let colors = theme.colors;
     let (year, month) = state.date_shown;
     let (leading, days) = month_shape(year, month);
-    let month_name = match locale {
-        Locale::En => MONTHS_EN[(month - 1) as usize],
-        Locale::Id => MONTHS_ID[(month - 1) as usize],
-    };
+    let month_name = i18n::month_name(locale, month);
     let weekdays: [&str; 7] = match locale {
         Locale::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         Locale::Id => ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
@@ -3735,7 +3712,7 @@ fn date_picker_overlay<T: 'static>(
                     theme,
                     "search-date-prev",
                     Icon::ChevronLeft,
-                    "Previous month".to_owned(),
+                    strings.prev_month.to_owned(),
                     colors.text_secondary,
                     false,
                     SearchAction::DatePrevMonth,
@@ -3756,7 +3733,7 @@ fn date_picker_overlay<T: 'static>(
                         theme,
                         "search-date-next",
                         Icon::ChevronRight,
-                        "Next month".to_owned(),
+                        strings.next_month.to_owned(),
                         colors.text_secondary,
                         false,
                         SearchAction::DateNextMonth,
@@ -3769,7 +3746,7 @@ fn date_picker_overlay<T: 'static>(
                         theme,
                         "search-date-next",
                         Icon::ChevronRight,
-                        "Next month".to_owned(),
+                        strings.next_month.to_owned(),
                     )
                     .into_any_element()
                 }),
@@ -4455,6 +4432,10 @@ mod tests {
         assert_eq!(HitKind::Photo.icon(), Some(Icon::Image));
         assert_eq!(SearchFilter::Groups.chat_filter(), ChatFilter::Groups);
         assert_eq!(i18n::t(SearchFilter::Unread.label_key(), Locale::Id), "Belum dibaca");
+        assert_eq!(en.prev_month, "Previous month");
+        assert_eq!(id.prev_month, "Bulan sebelumnya");
+        assert_eq!(en.next_month, "Next month");
+        assert_eq!(id.next_month, "Bulan berikutnya");
     }
 
     #[test]

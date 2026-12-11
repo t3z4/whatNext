@@ -6698,7 +6698,19 @@ Main and staging are never touched. PR #624 stays draft.
   fmt clean, the 11 i18n tests passed, and the full 760
   gpui-app tests passed with 2 ignored doc tests; no
   clippy or capture rerun, the change is test pins and
-  comments only. Still UNVERIFIED: the Indonesian paint
+  comments only. A lane audit then re-measured the
+  catalog against the locale files (all 1482 egui keys
+  present, 1674 unique, no key in two tables, the 318
+  `label` sites all resolving) and found the search
+  date picker's month discs still carrying English-only
+  accessible names outside `Strings`, plus full month
+  names duplicated in local tables beside the catalog's
+  `time.month_*` keys. The discs now resolve through
+  paired `prev_month` and `next_month` fields (23
+  no-key fields in `search`), and the picker title and
+  the Indonesian date chip read `i18n::month_name`, the
+  local full-month tables deleted with identical
+  values. Still UNVERIFIED: the Indonesian paint
   in a real GPU window with a screen reader and IME, every
   catalogued key whose surface GPUI has not painted yet,
   and the struct-carried connect, business and voice
