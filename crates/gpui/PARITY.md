@@ -6861,6 +6861,61 @@ report at `missing_tiles=0` in both. A fourth fix
   tests) and 806 with `headless-shots` (803 at the
   critic's HEAD, 3 net new; 1 ignored capture); no
   paint code changed, so no capture run this round.
+  An eighth fix round closed the round six
+  critic's last gap, the three exits the funnel
+  enumeration missed, and swept their classes
+  whole: the narrow back exit (single-pane Escape
+  and the back rail, one `back_to_chat_list`) ends
+  the caption edit and parks its ring on the chat
+  list while the album stands with its chat, and
+  the other direct panel doors (a join deep link,
+  the demo exit and the log-out landing on the
+  connect screen) leave the edit the same way; a
+  backend `ChatDeleted` for the open chat parks
+  the ring and any focus return captured over the
+  tray on the chat list as the album drops, a
+  foreign stage for the deleted chat drops with
+  it, and `LoggedOut` parks edit, paint and ring
+  on the rail ahead of the respawn reset; the
+  direct conversation clicks outside the funnels
+  (the recording bar's pause, cancel and send
+  discs, the pinned banner reveal, a reaction
+  pick and its expand, a message choice row) blur
+  the caption like every funnel click, and a
+  close re-parks a composer ring on the chat list
+  so a recording cancel on the way out cannot
+  strand it. Checked and left, with the native
+  reason: every other `mobile_page` and
+  `destination` assignment already ends the edit
+  or unpaints nothing (rail navigation, chat
+  activation, archive and bulk-archive closes,
+  the in-chat search and starred-message doors
+  back into the conversation, the FocusSearch
+  shortcut through the chat-list funnel); the
+  other backend events delete no chat, account or
+  album (a clear keeps the chat and its tray, a
+  disconnect or crash layer keeps the caption for
+  the reconnect, the connect-gate events fire
+  only unlinked where no tray stands); and every
+  other `on_click` in the crate dispatches an
+  action into a funnel the seventh round closed,
+  paints on a surface where no tray stands, or is
+  a composer-internal gesture whose edit event
+  ends the caption edit (the composer field click
+  itself stays UNVERIFIED below). The seams are
+  locked by headless shell tests, one per face
+  collecting every sub-face (the narrow exits,
+  the deletion ring, the direct clicks), failing
+  on the pre-fix code and passing after. Gate
+  once on the lane box: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795 gpui-app
+  tests passed (the critic's HEAD count; the
+  three new tests are headless; 2 ignored doc
+  tests) and 809 with `headless-shots` (806 at
+  the critic's HEAD, 3 net new; 1 ignored
+  capture); no paint code changed, so no capture
+  run this round.
   Still
   UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted

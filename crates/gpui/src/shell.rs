@@ -415,6 +415,11 @@ fn staged_finish_touches_open_chat(open_chat: Option<ChatId>, captured: ChatId) 
     open_chat == Some(captured)
 }
 
+/// Whether a focus stop names a staged tray control.
+fn is_tray_stop(stop: &str) -> bool {
+    stop.starts_with("staged-") || stop.starts_with("media-staged-")
+}
+
 /// The caption edit after Tab lands on `landing`: only
 /// landing on the caption stop itself keeps the edit.
 /// Every other landing ends it, a tray stop and the
@@ -3590,6 +3595,10 @@ impl Shell {
     /// speaks instead of painting a reaction that never
     /// left.
     fn apply_reaction_pick(&mut self, id: MessageId, emoji: &str, cx: &mut Context<Self>) {
+        // A direct conversation click outside the
+        // funnel: the caption blurs like every funnel
+        // click blurs it.
+        self.leave_caption_edit("conversation");
         // A tombstone takes no reaction, whatever door
         // the pick came through.
         let message = self
@@ -4045,7 +4054,14 @@ impl Shell {
                         // ended session, connect or chat,
                         // keeps the keyboard over it, the
                         // respawn reset's rule ahead of the
-                        // respawn itself.
+                        // respawn itself. The tray unpaints
+                        // with the chats, so its edit, paint
+                        // and ring (a captured focus return
+                        // included) park on the rail instead
+                        // of naming a dead stop over the
+                        // connect screen until the respawn.
+                        self.leave_caption_edit("nav-chats");
+                        self.repark_tray_focus_return("nav-chats");
                         self.text_target = TextTarget::None;
                         let strings = self.connect_strings();
                         self.pending_notices.push(strings.status_logged_out.to_owned());
@@ -4360,11 +4376,17 @@ impl Shell {
                     roster_moved = true;
                     if Some(chat_id) == self.open_chat {
                         // The pane closes with the chat:
-                        // the caption edit ends and the
-                        // album drops with its chat, temps
+                        // the caption edit ends, the ring
+                        // parks on the chat list (and a
+                        // focus return captured over the
+                        // tray with it), and the album
+                        // drops with its chat, temps
                         // included, instead of standing
-                        // for the next chat to send.
-                        self.end_caption_edit();
+                        // for the next chat to send or
+                        // leaving the ring on a dead tray
+                        // stop whose Tab jumps to the rail.
+                        self.leave_caption_edit(chat_list::FOCUS_LIST);
+                        self.repark_tray_focus_return(chat_list::FOCUS_LIST);
                         for entry in self.staged.drain(..) {
                             photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
                         }
@@ -4374,6 +4396,21 @@ impl Shell {
                         self.platform.drawer_open = false;
                         self.mobile_page = MobilePage::Panel;
                         refresh_rows = true;
+                    }
+                    if Some(chat_id) != self.open_chat && self.staged_chat == Some(chat_id) {
+                        // A stage standing for the deleted
+                        // chat in another conversation (the
+                        // backstop's foreign shape) drops
+                        // with its chat instead of painting
+                        // on for a send the backstop must
+                        // refuse.
+                        self.leave_caption_edit("composer");
+                        self.repark_tray_focus_return("composer");
+                        for entry in self.staged.drain(..) {
+                            photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+                        }
+                        self.staged_caption.clear();
+                        self.staged_chat = None;
                     }
                     if let Some(parked) = self.staged_parked.remove(&chat_id) {
                         for entry in parked.staged {
@@ -5730,6 +5767,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// The narrow back exit (Escape or the back
+    /// rail) to the chat list: the conversation
+    /// stays open behind the panel, but the tray
+    /// unpaints, so the caption edit ends and its
+    /// ring lands on the chat list instead of
+    /// answering typing and Enter from the panel
+    /// page, the desktop close's rule one pane over.
+    /// The album stands with its chat for the return.
+    fn back_to_chat_list(&mut self) {
+        self.leave_caption_edit(chat_list::FOCUS_LIST);
+        self.mobile_page = MobilePage::Panel;
+        self.pending_focus = PendingFocus::Shell;
+    }
+
     fn close_conversation(&mut self, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.cancel_recording(cx);
@@ -6246,6 +6297,12 @@ impl Shell {
             }
             platform::LinkAction::JoinGroup { code } => {
                 self.raise_window(cx);
+                // The communities surface unpaints the
+                // tray: the caption edit ends and its
+                // ring lands on the rail, the rail
+                // navigation rule this direct door
+                // bypasses.
+                self.leave_caption_edit("nav-communities");
                 self.destination = Destination::Surface(Surface::Communities);
                 self.mobile_page = MobilePage::Panel;
                 self.communities_state.join_link = format!("https://chat.whatsapp.com/{code}");
@@ -7711,6 +7768,12 @@ impl Shell {
                     // dropped.
                     self.close_account_switcher();
                     self.platform.connect.logging_out();
+                    // The connect screen unpaints the
+                    // tray: its ring parks on the rail
+                    // instead of restoring from the
+                    // confirm dialog onto a dead stop.
+                    self.leave_caption_edit("nav-chats");
+                    self.repark_tray_focus_return("nav-chats");
                     self.destination = Destination::Connect;
                     cx.notify();
                 }
@@ -15417,12 +15480,19 @@ impl Shell {
     /// chip, the reply or edit bar).
     fn leave_caption_edit(&mut self, ring_home: &str) {
         self.end_caption_edit();
-        if self
-            .focus_stop
-            .as_deref()
-            .is_some_and(|stop| stop.starts_with("staged-") || stop.starts_with("media-staged-"))
-        {
+        if self.focus_stop.as_deref().is_some_and(is_tray_stop) {
             self.focus_stop = Some(ring_home.to_owned());
+        }
+    }
+
+    /// The tray itself is leaving (its chat deleted,
+    /// the account ended): a focus return captured by
+    /// a layer standing over the tray must not restore
+    /// a tray stop that no longer paints when the
+    /// layer closes, the dead-ring jump one layer up.
+    fn repark_tray_focus_return(&mut self, ring_home: &str) {
+        if self.focus_return.as_deref().is_some_and(is_tray_stop) {
+            self.focus_return = Some(ring_home.to_owned());
         }
     }
 
@@ -15491,10 +15561,15 @@ impl Shell {
         if let Some(chat_id) = next {
             self.restore_staged(chat_id);
         }
+        // A close parks a composer ring too: no
+        // composer paints on the panel page, so the
+        // ring would name a dead stop there (a
+        // recording cancel on the way out lands it
+        // on the composer first).
         if self
             .focus_stop
             .as_deref()
-            .is_some_and(|stop| stop.starts_with("staged-") || stop.starts_with("media-staged-"))
+            .is_some_and(|stop| is_tray_stop(stop) || (next.is_none() && stop == "composer"))
         {
             self.focus_stop = Some(ring_home.to_owned());
         }
@@ -17502,6 +17577,11 @@ impl Shell {
                 self.respawn_to(RespawnRequest::Slot(slot));
             }
             _ => {
+                // The connect screen unpaints the demo
+                // tray: its edit and ring park on the
+                // rail instead of standing behind it.
+                self.leave_caption_edit("nav-chats");
+                self.repark_tray_focus_return("nav-chats");
                 self.destination = Destination::Connect;
                 self.platform.connect = platform::ConnectState::default();
             }
@@ -18161,6 +18241,11 @@ impl Shell {
     }
 
     fn toggle_recording_pause(&mut self, cx: &mut Context<Self>) {
+        // The pause disc is a direct click outside the
+        // conversation funnel: a caption re-armed
+        // beside the recording bar blurs like every
+        // funnel click blurs it.
+        self.leave_caption_edit("composer");
         let Some(state) = &mut self.recording else { return };
         if !state.toggle_pause() {
             return;
@@ -18181,6 +18266,11 @@ impl Shell {
     /// Cancel: the capture drops, the peer state
     /// pauses, nothing sends.
     fn cancel_recording(&mut self, cx: &mut Context<Self>) {
+        // The cancel disc (and Escape over a take)
+        // blurs a caption re-armed beside the bar; a
+        // close on the way out re-parks the composer
+        // ring on the chat list in switch_staged_chat.
+        self.leave_caption_edit("composer");
         if let Some(state) = self.recording.take() {
             let _ = self.backend.set_recording(state.chat_id, false);
         }
@@ -18195,6 +18285,9 @@ impl Shell {
     /// out, exactly as a composing state ends before
     /// its message, the egui finish.
     fn finish_recording(&mut self, cx: &mut Context<Self>) {
+        // The send disc blurs a caption re-armed
+        // beside the bar, the funnel rule.
+        self.leave_caption_edit("composer");
         let Some(state) = self.recording.take() else { return };
         let Some(recorder) = self.recorder.take() else { return };
         self.recording_press_at = None;
@@ -19112,8 +19205,7 @@ impl Shell {
         } else if self.platform.mode.is_single_pane()
             && self.mobile_page == MobilePage::Conversation
         {
-            self.mobile_page = MobilePage::Panel;
-            self.pending_focus = PendingFocus::Shell;
+            self.back_to_chat_list();
         } else if self.open_chat.is_some() {
             self.close_conversation(cx);
             return;
@@ -21598,6 +21690,20 @@ impl Shell {
         )
     }
 
+    /// The pinned banner's reveal click, a direct
+    /// handler outside the conversation funnel: the
+    /// caption blurs like every funnel click blurs
+    /// it, then the pinned message scrolls into view.
+    fn reveal_pinned_message(&mut self, message_id: MessageId, cx: &mut Context<Self>) {
+        self.leave_caption_edit("conversation");
+        if let Some(row) = self.rows.iter().position(|row| {
+            matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
+        }) {
+            self.list_state.scroll_to_reveal_item(row);
+        }
+        cx.notify();
+    }
+
     /// The pinned banner under the conversation header:
     /// pin glyph, the newest pinned message's safe
     /// preview, and a count when more stand pinned. A
@@ -21658,12 +21764,7 @@ impl Shell {
                         ),
                 )
                 .on_click(cx.listener(move |shell, _event, _window, cx| {
-                    if let Some(row) = shell.rows.iter().position(|row| {
-                        matches!(row, ConversationRow::Message(message) if message.message.id == latest_id)
-                    }) {
-                        shell.list_state.scroll_to_reveal_item(row);
-                    }
-                    cx.notify();
+                    shell.reveal_pinned_message(latest_id, cx);
                 })),
         )
     }
@@ -22131,8 +22232,7 @@ impl Shell {
                                 .hover(move |style| style.bg(colors.bg_search.gpui()))
                                 .child("\u{2039}")
                                 .on_click(cx.listener(|shell, _event, _window, cx| {
-                                    shell.mobile_page = MobilePage::Panel;
-                                    shell.pending_focus = PendingFocus::Shell;
+                                    shell.back_to_chat_list();
                                     cx.notify();
                                 })),
                         ),
@@ -22200,6 +22300,7 @@ impl Shell {
                 .cursor_pointer()
                 .child(icons::element_resting(Icon::Plus, 16.0, colors.text_primary))
                 .on_click(cx.listener(move |shell, _event, _window, cx| {
+                    shell.leave_caption_edit("conversation");
                     shell.close_menu();
                     shell.reaction_picker = Some(id);
                     shell.picker_highlight = None;
@@ -22355,6 +22456,10 @@ impl Shell {
     /// eligibility moved dispatches nothing, the egui
     /// revalidation rule.
     fn on_msg_choice_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        // The choice rows are direct clicks: the
+        // caption blurs instead of re-arming beside
+        // the conversation the sheet returns to.
+        self.leave_caption_edit("conversation");
         let Some(choice) = self.msg_choice.take() else { return };
         self.choice_highlight = None;
         match choice {
@@ -26464,6 +26569,164 @@ mod tests {
                 "the standing album merges ahead of the parked one"
             );
             assert_eq!(parked.caption, "new\nold");
+        });
+    }
+
+    /// The narrow back exits end the caption edit:
+    /// single-pane Escape, the back rail and a join
+    /// deep link all unpaint the tray, so typing and
+    /// Enter answer the landing surface, never the
+    /// invisible caption, and the album stands with
+    /// its chat for the return.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn caption_edit_ends_on_narrow_back_and_join_link() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            shell.platform.mode = LayoutMode::SinglePane;
+            let ended = |shell: &Shell, ring: &str| {
+                shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+                    && shell.focus_stop.as_deref() == Some(ring)
+            };
+            let mut faces = Vec::new();
+            shell.mobile_page = MobilePage::Conversation;
+            arm_caption_edit(shell);
+            shell.escape(cx);
+            faces.push((
+                "escape",
+                shell.mobile_page == MobilePage::Panel
+                    && shell.open_chat == Some(chat)
+                    && shell.staged.len() == 1
+                    && ended(shell, chat_list::FOCUS_LIST),
+            ));
+            shell.mobile_page = MobilePage::Conversation;
+            arm_caption_edit(shell);
+            shell.back_to_chat_list();
+            faces.push((
+                "back rail",
+                shell.mobile_page == MobilePage::Panel && ended(shell, chat_list::FOCUS_LIST),
+            ));
+            arm_caption_edit(shell);
+            shell.apply_link_action(
+                platform::LinkAction::JoinGroup { code: "invite".to_owned() },
+                cx,
+            );
+            faces.push(("join link", ended(shell, "nav-communities")));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every narrow exit ends the edit: {faces:?}"
+            );
+        });
+    }
+
+    /// A backend chat deletion parks the ring: the
+    /// open chat's album drops and the ring (and a
+    /// focus return captured over the tray) lands
+    /// on the chat list instead of naming the dead
+    /// caption stop, and a foreign stage for the
+    /// deleted chat drops with it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn chat_deleted_parks_the_tray_ring() {
+        with_headless_shell(|shell, _cx| {
+            let (first, _) = two_chat_ids(shell);
+            let mut faces = Vec::new();
+            shell.open_chat = Some(first);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(first);
+            arm_caption_edit(shell);
+            shell.focus_return = Some("media-staged-caption".to_owned());
+            shell.backend.delete_chat(first).expect("the demo chat deletes");
+            shell.drain_backend_events();
+            faces.push((
+                "open chat",
+                shell.open_chat.is_none()
+                    && shell.staged.is_empty()
+                    && shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+                    && shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST)
+                    && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
+            ));
+            let chats = shell.model().visible_chats();
+            let (open, foreign) = (chats[0].id, chats[1].id);
+            shell.open_chat = Some(open);
+            shell.staged =
+                vec![staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png"))];
+            shell.staged_chat = Some(foreign);
+            arm_caption_edit(shell);
+            shell.backend.delete_chat(foreign).expect("the foreign chat deletes");
+            shell.drain_backend_events();
+            faces.push((
+                "foreign stage",
+                shell.staged.is_empty()
+                    && shell.staged_chat.is_none()
+                    && shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+                    && shell.focus_stop.as_deref() == Some("composer"),
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every deletion face parks the ring: {faces:?}"
+            );
+        });
+    }
+
+    /// The direct conversation clicks outside the
+    /// funnels blur the caption like every funnel
+    /// click: the recording bar's pause, cancel and
+    /// send discs, the pinned banner reveal, and a
+    /// reaction pick.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn direct_clicks_end_the_caption_edit() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            let ended = |shell: &Shell, ring: &str| {
+                shell.text_target != TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused != Some(media::FieldId::Caption)
+                    && shell.focus_stop.as_deref() == Some(ring)
+            };
+            let mut faces = Vec::new();
+            shell.recording = Some(RecordingState::locked(chat));
+            arm_caption_edit(shell);
+            shell.toggle_recording_pause(cx);
+            faces.push((
+                "pause disc",
+                ended(shell, "composer") && shell.recording.is_some_and(|state| state.paused),
+            ));
+            arm_caption_edit(shell);
+            shell.cancel_recording(cx);
+            faces.push(("cancel disc", ended(shell, "composer") && shell.recording.is_none()));
+            shell.recording = Some(RecordingState::locked(chat));
+            arm_caption_edit(shell);
+            shell.finish_recording(cx);
+            faces.push(("send disc", ended(shell, "composer")));
+            let message = shell
+                .model()
+                .messages_for(chat)
+                .first()
+                .map(|message| message.id)
+                .expect("the demo chat has a message");
+            arm_caption_edit(shell);
+            shell.reveal_pinned_message(message, cx);
+            faces.push(("pinned banner", ended(shell, "conversation")));
+            arm_caption_edit(shell);
+            shell.apply_reaction_pick(message, "\u{1f44d}", cx);
+            faces.push(("reaction pick", ended(shell, "conversation")));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every direct click ends the edit: {faces:?}"
+            );
         });
     }
 
