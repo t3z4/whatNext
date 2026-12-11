@@ -121,6 +121,14 @@ pub struct Chat {
     /// In the locked-chats folder: hidden from every
     /// ordinary list until the folder gate opens.
     pub locked: bool,
+    /// Blocked on the account: the wire `Blocklist` seed and
+    /// `BlockContact` writes own this, never shell-local state.
+    pub blocked: bool,
+    /// Disappearing-messages timer in seconds, 0 is off: the
+    /// roster row's `ephemeral_secs`, moved by
+    /// `SetDisappearingTimer` and its `DisappearingChanged`
+    /// echo.
+    pub disappearing_secs: u32,
     /// Minutes since the demo epoch; drives list ordering.
     pub last_activity: i64,
 }
@@ -142,6 +150,8 @@ impl Chat {
             muted: false,
             favorite: false,
             locked: false,
+            blocked: false,
+            disappearing_secs: 0,
             last_activity,
         }
     }
@@ -226,8 +236,35 @@ pub struct Message {
     /// once seen and `Delivered` before that.
     pub status: MessageStatus,
     pub starred: bool,
+    /// Pinned in the chat by someone, the wire
+    /// `LiveMessage.pinned` / core `Message.pinned`.
+    pub pinned: bool,
+    /// Deleted for everyone: the tombstone stands, the
+    /// body and media are gone, the core `deleted` flag.
+    pub deleted: bool,
     pub reply_to: Option<MessageId>,
-    pub reaction: Option<char>,
+    /// Quoted sender display name as the wire stated it
+    /// (`quoted_sender`); `None` when the quote names
+    /// nobody or there is no quote. Surfaces resolve the
+    /// loaded original first and fall back to this pair,
+    /// so a quote whose original left the window still
+    /// paints its real excerpt instead of a placeholder.
+    pub quoted_sender: Option<String>,
+    /// Quoted excerpt as the wire stated it
+    /// (`quoted_body`), filtered at the backend boundary:
+    /// a view-once or revoke payload in the quoted slot
+    /// carries no excerpt here, and the live adapter
+    /// drops the excerpt when the loaded original stands
+    /// deleted or view-once. A quote whose original was
+    /// deleted elsewhere and never loaded here can still
+    /// state its old excerpt, the egui fallback rule.
+    pub quoted_body: Option<String>,
+    /// (emoji, count) reaction summary, core
+    /// `Message.reactions` whole: every actor's standing
+    /// reaction counts here, not only mine.
+    pub reactions: Vec<(String, u32)>,
+    /// My own standing reaction, when I reacted.
+    pub my_reaction: Option<String>,
     /// Encoded media preview bytes the message itself
     /// carries: the wire thumbnail for an image (photo,
     /// video poster frame, or sticker still), document,
@@ -297,8 +334,13 @@ impl Message {
             sent_at,
             status: MessageStatus::Read,
             starred: false,
+            pinned: false,
+            deleted: false,
             reply_to: None,
-            reaction: None,
+            quoted_sender: None,
+            quoted_body: None,
+            reactions: Vec::new(),
+            my_reaction: None,
             media_bytes: None,
             view_once: false,
             view_once_opened: false,
@@ -344,6 +386,21 @@ impl Message {
     /// body alone would not describe the message.
     #[must_use]
     pub fn preview(&self) -> String {
+        if self.deleted {
+            return "This message was deleted".to_owned();
+        }
+        if self.view_once {
+            // Sealed media previews by kind alone: the
+            // caption is sealed content and never rides a
+            // chat-list row, a quote or a search snippet.
+            return match self.kind {
+                MessageKind::Image => "Photo".to_owned(),
+                MessageKind::Video => "Video".to_owned(),
+                MessageKind::Voice => "Voice message".to_owned(),
+                MessageKind::Document => "Document".to_owned(),
+                MessageKind::Text | MessageKind::Location => "View once".to_owned(),
+            };
+        }
         match self.kind {
             MessageKind::Text => self.body.clone(),
             MessageKind::Image => labelled("Photo", &self.body),
@@ -366,6 +423,78 @@ impl Message {
 #[must_use]
 pub fn voice_duration_label(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// How long a pin lasts, the wire `PinDuration` set the
+/// native pin sheet offers, in sheet order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinDuration {
+    Hours24,
+    Days7,
+    Days30,
+}
+
+/// The six quick reactions at the message menu's top, the
+/// native strip set the egui `QUICK_REACTIONS` carries.
+pub const QUICK_REACTIONS: [&str; 6] =
+    ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
+
+fn adjust_tally(out: &mut Vec<(String, u32)>, emoji: &str, delta: i64) {
+    if let Some(entry) = out.iter_mut().find(|(e, _)| e == emoji) {
+        entry.1 = (i64::from(entry.1) + delta).clamp(0, i64::from(u32::MAX)) as u32;
+    } else if delta > 0 {
+        out.push((emoji.to_owned(), delta as u32));
+    }
+    out.retain(|(_, n)| *n > 0);
+}
+
+/// My tap on a reaction against the standing tally, the
+/// core `rich::apply_my_reaction` rule: tapping my
+/// standing emoji clears it, tapping another moves my
+/// count. Returns the new tally and my new standing.
+#[must_use]
+pub fn apply_my_reaction(
+    reactions: &[(String, u32)],
+    current_mine: Option<&str>,
+    tapped: &str,
+) -> (Vec<(String, u32)>, Option<String>) {
+    let mut out: Vec<(String, u32)> = reactions.to_vec();
+    if current_mine == Some(tapped) {
+        adjust_tally(&mut out, tapped, -1);
+        return (out, None);
+    }
+    if let Some(old) = current_mine {
+        adjust_tally(&mut out, old, -1);
+    }
+    adjust_tally(&mut out, tapped, 1);
+    (out, Some(tapped.to_owned()))
+}
+
+/// One other actor's reaction change against the tally:
+/// their previous standing (when this session knows it)
+/// leaves, the new one (empty clears) joins. An actor
+/// whose previous standing is unknown only adds, which
+/// is the history-snapshot boundary the egui accounting
+/// shares: the snapshot tally already counts them, so a
+/// first-seen change from a known tally can over-count
+/// until the next upsert re-states it.
+#[must_use]
+pub fn apply_actor_reaction(
+    reactions: &[(String, u32)],
+    previous: Option<&str>,
+    next: &str,
+) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = reactions.to_vec();
+    if previous == Some(next) {
+        return out;
+    }
+    if let Some(old) = previous {
+        adjust_tally(&mut out, old, -1);
+    }
+    if !next.is_empty() {
+        adjust_tally(&mut out, next, 1);
+    }
+    out
 }
 
 fn labelled(label: &str, body: &str) -> String {
@@ -672,6 +801,13 @@ pub struct Channel {
     /// Follower-activity notifications muted (admins and
     /// owners only, the wire `follower_muted`).
     pub follower_muted: bool,
+    /// Favorite on the account: the roster chat row's
+    /// favorite flag, which `FavoritesSync` seeds and the
+    /// `ChatAction` favorite write moves, the egui rule.
+    pub favorite: bool,
+    /// Blocked on the account: the same `Blocklist` set the
+    /// contact rows read, keyed by the newsletter JID.
+    pub blocked: bool,
     /// The invite code (`whatsapp.com/channel/<code>`),
     /// when the server reports one; sharing copies the
     /// link built from it and invents none without it.
@@ -1267,6 +1403,7 @@ impl DemoModel {
         let mut starred =
             Message::outgoing(2, 1, "Rail 64, list 440, bubble radius 8.", at(3, 18, 35));
         starred.starred = true;
+        starred.pinned = true;
         let mut reacted = Message::incoming(
             3,
             1,
@@ -1274,7 +1411,8 @@ impl DemoModel {
             "And the pixel values stay exact.",
             at(3, 18, 37),
         );
-        reacted.reaction = Some('❤');
+        reacted.reactions = vec![("\u{2764}\u{fe0f}".to_owned(), 2), ("\u{1f44d}".to_owned(), 1)];
+        reacted.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
         let mut reply = Message::incoming(
             5,
             1,
@@ -1283,6 +1421,8 @@ impl DemoModel {
             at(3, 18, 40),
         );
         reply.reply_to = Some(MessageId(2));
+        reply.quoted_sender = Some("You".to_owned());
+        reply.quoted_body = Some("Rail 64, list 440, bubble radius 8.".to_owned());
 
         let messages = vec![
             Message::incoming(
@@ -1442,6 +1582,8 @@ impl DemoModel {
                 unread_count: 2,
                 muted: false,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: "GPUI spike: shell measurements are in.".to_owned(),
@@ -1458,6 +1600,8 @@ impl DemoModel {
                 unread_count: 0,
                 muted: true,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: "This week in Rust, issue 612.".to_owned(),
@@ -1869,6 +2013,26 @@ impl DemoModel {
         }
     }
 
+    pub fn set_blocked(&mut self, id: ChatId, blocked: bool) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.blocked = blocked;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_disappearing_secs(&mut self, id: ChatId, secs: u32) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.disappearing_secs = secs;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn toggle_muted(&mut self, id: ChatId) -> bool {
         match self.chat(id) {
             Some(chat) => self.set_muted(id, !chat.muted),
@@ -1977,11 +2141,52 @@ impl DemoModel {
     /// chat read, and unarchives it, matching native send behaviour.
     /// Blank bodies and unknown chats are rejected without side effects.
     pub fn send_message_to(&mut self, chat_id: ChatId, body: &str) -> Option<MessageId> {
+        self.send_reply_to(chat_id, body, None)
+    }
+
+    /// [`DemoModel::send_message_to`] carrying a reply
+    /// quote: the target must stand in the same chat (a
+    /// foreign quote never rides), and the echo stamps
+    /// the quote pair resolved at send time, so a target
+    /// deleted since the reply was armed quotes its
+    /// placeholder and a view-once target quotes its
+    /// kind label alone, never sealed content.
+    pub fn send_reply_to(
+        &mut self,
+        chat_id: ChatId,
+        body: &str,
+        reply_to: Option<MessageId>,
+    ) -> Option<MessageId> {
         let body = body.trim();
         if body.is_empty() {
             return None;
         }
-        self.send_typed_to(chat_id, MessageKind::Text, body, None, false)
+        let quote = match reply_to {
+            Some(target) => {
+                let original = self.message(target)?;
+                if original.chat_id != chat_id {
+                    return None;
+                }
+                Some((
+                    target,
+                    match &original.sender {
+                        Sender::Me => "You".to_owned(),
+                        Sender::Other(name) => name.clone(),
+                    },
+                    original.preview(),
+                ))
+            }
+            None => None,
+        };
+        let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
+        if let (Some((target, sender, excerpt)), Some(message)) =
+            (quote, self.messages.iter_mut().find(|m| m.id == id))
+        {
+            message.reply_to = Some(target);
+            message.quoted_sender = Some(sender);
+            message.quoted_body = Some(excerpt);
+        }
+        Some(id)
     }
 
     /// Appends an outgoing message of a named kind: the
@@ -2027,7 +2232,7 @@ impl DemoModel {
     /// View-once media refuses, in demo as on the wire.
     pub fn forward_message_to(&mut self, id: MessageId, target: ChatId) -> Option<MessageId> {
         let original = self.message(id)?;
-        if original.view_once || self.chat(target).is_none() {
+        if original.view_once || original.deleted || self.chat(target).is_none() {
             return None;
         }
         let (kind, body, bytes, secs, waveform, video) = (
@@ -2151,10 +2356,24 @@ impl DemoModel {
     /// `None`, the write the port's reaction vocabulary
     /// carries (the wire `React` command's empty emoji).
     /// Returns `false` for an unknown id.
-    pub fn set_reaction(&mut self, id: MessageId, reaction: Option<char>) -> bool {
+    pub fn set_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> bool {
         match self.messages.iter_mut().find(|m| m.id == id) {
             Some(message) => {
-                message.reaction = reaction;
+                // The tally moves with my standing, never
+                // beside it: clear, set and move all run
+                // through the one accounting.
+                let (tally, mine) = match reaction {
+                    Some(emoji) if message.my_reaction.as_deref() != Some(emoji) => {
+                        apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
+                    }
+                    Some(emoji) => (message.reactions.clone(), Some(emoji.to_owned())),
+                    None => match message.my_reaction.clone() {
+                        Some(old) => apply_my_reaction(&message.reactions, Some(&old), &old),
+                        None => (message.reactions.clone(), None),
+                    },
+                };
+                message.reactions = tally;
+                message.my_reaction = mine;
                 true
             }
             None => false,
@@ -2162,11 +2381,44 @@ impl DemoModel {
     }
 
     /// Sets a reaction, or clears it when the same one is chosen again.
-    pub fn toggle_reaction(&mut self, id: MessageId, reaction: char) -> bool {
-        match self.message(id) {
+    pub fn toggle_reaction(&mut self, id: MessageId, reaction: &str) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
             Some(message) => {
-                let next = if message.reaction == Some(reaction) { None } else { Some(reaction) };
-                self.set_reaction(id, next)
+                let (tally, mine) =
+                    apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), reaction);
+                message.reactions = tally;
+                message.my_reaction = mine;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Pins or unpins a message in its chat. Returns
+    /// `false` for an unknown id.
+    pub fn set_pinned(&mut self, id: MessageId, pinned: bool) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.pinned = pinned;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Deletes a message for everyone: the tombstone
+    /// stands with body, media and reactions gone, the
+    /// egui local apply. `false` for an unknown id.
+    pub fn delete_for_everyone(&mut self, id: MessageId) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.deleted = true;
+                message.body.clear();
+                message.media_bytes = None;
+                message.video_source = None;
+                message.reactions.clear();
+                message.my_reaction = None;
+                true
             }
             None => false,
         }
@@ -2567,6 +2819,9 @@ impl DemoModel {
             body: channel.last_post.clone(),
             sent_at: channel.last_activity,
             media_bytes: None,
+            // My reaction and its tally live in the demo
+            // backend's one channel record, folded in by
+            // its `channel_posts`; the model carries none.
             reactions: Vec::new(),
             my_reaction: None,
             poll: None,
@@ -2600,6 +2855,8 @@ impl DemoModel {
                 unread_count: 0,
                 muted: true,
                 follower_muted: false,
+                favorite: false,
+                blocked: false,
                 invite_code: None,
                 chat_id: None,
                 last_post: String::new(),
@@ -3208,10 +3465,23 @@ mod tests {
         let mut model = DemoModel::demo();
         assert!(model.toggle_starred(MessageId(1)));
         assert!(model.messages_for(ChatId(1))[0].starred);
-        assert!(model.toggle_reaction(MessageId(3), '❤')); // same: clears
-        assert_eq!(model.messages_for(ChatId(1))[2].reaction, None);
-        assert!(model.toggle_reaction(MessageId(3), '👍'));
-        assert_eq!(model.messages_for(ChatId(1))[2].reaction, Some('👍'));
+        // The demo tally stands at heart 2 (mine among
+        // them) and thumbs up 1: clearing mine leaves
+        // the other heart, picking thumbs up joins it.
+        assert!(model.toggle_reaction(MessageId(3), "\u{2764}\u{fe0f}"));
+        let cleared = &model.messages_for(ChatId(1))[2];
+        assert_eq!(cleared.my_reaction, None);
+        assert_eq!(
+            cleared.reactions,
+            vec![("\u{2764}\u{fe0f}".to_owned(), 1), ("\u{1f44d}".to_owned(), 1)]
+        );
+        assert!(model.toggle_reaction(MessageId(3), "\u{1f44d}"));
+        let picked = &model.messages_for(ChatId(1))[2];
+        assert_eq!(picked.my_reaction.as_deref(), Some("\u{1f44d}"));
+        assert_eq!(
+            picked.reactions,
+            vec![("\u{2764}\u{fe0f}".to_owned(), 1), ("\u{1f44d}".to_owned(), 2)]
+        );
         assert!(!model.toggle_starred(MessageId(99)));
 
         assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the walkthrough clip"));
@@ -3223,6 +3493,55 @@ mod tests {
         assert!(model.delete_message(MessageId(5)));
         assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
         assert!(!model.delete_message(MessageId(5)));
+    }
+
+    #[test]
+    fn reply_send_stamps_quote_and_refuses_foreign_target() {
+        let mut model = DemoModel::demo();
+        let id = model.send_reply_to(ChatId(1), "on it", Some(MessageId(3))).unwrap();
+        let sent = model.message(id).unwrap();
+        assert_eq!(sent.reply_to, Some(MessageId(3)));
+        assert_eq!(sent.quoted_sender.as_deref(), Some("Alya Prameswari"));
+        assert_eq!(sent.quoted_body.as_deref(), Some("And the pixel values stay exact."));
+        // A target in another chat never rides, and the
+        // refusal files nothing.
+        let before = model.messages_for(ChatId(1)).len();
+        assert_eq!(model.send_reply_to(ChatId(1), "wrong chat", Some(MessageId(6))), None);
+        assert_eq!(model.messages_for(ChatId(1)).len(), before);
+        assert_eq!(model.send_reply_to(ChatId(1), "gone", Some(MessageId(99))), None);
+    }
+
+    #[test]
+    fn reply_quote_never_leaks_sealed_or_deleted_content() {
+        let mut model = DemoModel::demo();
+        // A view-once photo quotes by kind label alone,
+        // its caption stays sealed.
+        if let Some(photo) = model.message_mut(MessageId(4)) {
+            photo.view_once = true;
+            photo.body = "sealed caption".to_owned();
+        }
+        let id = model.send_reply_to(ChatId(1), "saw it", Some(MessageId(4))).unwrap();
+        assert_eq!(model.message(id).unwrap().quoted_body.as_deref(), Some("Photo"));
+        // A target deleted for everyone quotes the
+        // placeholder, never the wiped body.
+        assert!(model.delete_for_everyone(MessageId(3)));
+        let id = model.send_reply_to(ChatId(1), "noted", Some(MessageId(3))).unwrap();
+        assert_eq!(
+            model.message(id).unwrap().quoted_body.as_deref(),
+            Some("This message was deleted")
+        );
+        let tombstone = model.message(MessageId(3)).unwrap();
+        assert!(tombstone.deleted && tombstone.body.is_empty() && tombstone.reactions.is_empty());
+    }
+
+    #[test]
+    fn actor_reaction_tally_moves_and_clears() {
+        let tally = vec![("\u{1f44d}".to_owned(), 2)];
+        let moved = apply_actor_reaction(&tally, Some("\u{1f44d}"), "\u{1f602}");
+        assert_eq!(moved, vec![("\u{1f44d}".to_owned(), 1), ("\u{1f602}".to_owned(), 1)]);
+        let cleared = apply_actor_reaction(&moved, Some("\u{1f602}"), "");
+        assert_eq!(cleared, vec![("\u{1f44d}".to_owned(), 1)]);
+        assert_eq!(apply_actor_reaction(&tally, Some("\u{1f44d}"), "\u{1f44d}"), tally);
     }
 
     #[test]

@@ -224,7 +224,14 @@ pub enum ComposerEvent {
     /// The text was left untouched.
     PasteAttachments(Vec<PathBuf>),
     /// Text, selection, or composition changed.
-    Changed,
+    /// `user_edit` is true only when the user changed
+    /// the text (typing, paste, emoji, formatting,
+    /// mention completion); a programmatic `set_text`
+    /// (chat switch draft restore, edit start) and a
+    /// bare selection move carry false, so the shell
+    /// never sends typing for text the user did not
+    /// just type, the egui `input_changed` rule.
+    Changed { user_edit: bool },
 }
 
 /// Which primary action the round button currently is.
@@ -438,11 +445,14 @@ impl ComposerView {
         self.state.text()
     }
 
-    /// Replace the draft outright (chat switch, draft restore).
+    /// Replace the draft outright (chat switch, draft
+    /// restore, edit start). Programmatic: the change
+    /// reports `user_edit: false` and never reads as
+    /// typing.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.state.set_text(text);
         self.reset_popups();
-        self.changed(cx);
+        self.changed_programmatic(cx);
     }
 
     pub fn set_enter_to_send(&mut self, enter_to_send: bool) {
@@ -595,7 +605,14 @@ impl ComposerView {
     // -- change plumbing -------------------------------------------------------
 
     fn changed(&mut self, cx: &mut Context<Self>) {
-        cx.emit(ComposerEvent::Changed);
+        cx.emit(ComposerEvent::Changed { user_edit: true });
+        cx.notify();
+    }
+
+    /// A change the user did not type: programmatic
+    /// text replacement or a bare selection move.
+    fn changed_programmatic(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::Changed { user_edit: false });
         cx.notify();
     }
 
@@ -611,7 +628,7 @@ impl ComposerView {
 
     fn after_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
-        self.changed(cx);
+        self.changed_programmatic(cx);
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1160,7 +1177,7 @@ impl EntityInputHandler for ComposerView {
         cx: &mut Context<Self>,
     ) {
         self.state.set_selected_text_range_utf16(range_utf16);
-        self.changed(cx);
+        self.changed_programmatic(cx);
     }
 
     fn text_length_utf16(

@@ -264,10 +264,8 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.mute_8_hours", "Mute for 8 hours"),
     ("conversation.mute_always", "Mute always"),
     ("notice.retry", "Retry"),
-    ("profile.add_favorite", "Add to favorites"),
     ("profile.channel_info", "Channel info"),
     ("profile.link_copied", "Invite link copied."),
-    ("profile.remove_favorite", "Remove from favorites"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -344,10 +342,8 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.mute_8_hours", "Bisukan selama 8 jam"),
     ("conversation.mute_always", "Bisukan selalu"),
     ("notice.retry", "Coba lagi"),
-    ("profile.add_favorite", "Tambah ke favorit"),
     ("profile.channel_info", "Info saluran"),
     ("profile.link_copied", "Tautan undangan disalin."),
-    ("profile.remove_favorite", "Hapus dari favorit"),
 ];
 
 // ----------------------------------------------------------------

@@ -82,9 +82,10 @@ core = { path = "../core" }
 # Foundation, AVFoundation) behind a safe API, the same
 # crate the egui dialog and the call camera open.
 camera = { path = "../camera" }
-# Received-video playback: the shared MP4 demuxer,
-# OpenH264 decode and worker player both shells present,
-# extracted from the egui app in batch 23.
+# Received-video playback and the raw call-video decoder
+# session: the shared MP4 demuxer, OpenH264 decode and
+# worker player both shells present, extracted from the
+# egui app in batch 23.
 video = { path = "../video" }
 # Composer spell checking: the shared Hunspell engine and
 # bundled English and Indonesian dictionaries, extracted

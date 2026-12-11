@@ -601,45 +601,6 @@ fn format_duration(seconds: u32) -> String {
     }
 }
 
-/// A raw Annex-B H.264 decoder for the call stage: the chat
-/// video player's decode session is shaped around demuxed
-/// files, so the stage keeps this small one of its own over
-/// the same vendored OpenH264.
-pub(crate) struct CallDecoder {
-    decoder: openh264::decoder::Decoder,
-}
-
-impl CallDecoder {
-    /// Opens a decoder, when the codec starts on this device.
-    pub(crate) fn new() -> Option<Self> {
-        openh264::decoder::Decoder::with_api_config(
-            openh264::OpenH264API::from_source(),
-            openh264::decoder::DecoderConfig::new(),
-        )
-        .ok()
-        .map(|decoder| Self { decoder })
-    }
-
-    /// Feeds one access unit; returns the frame it produced as
-    /// (RGBA pixels, width, height), when it produced one. A
-    /// unit the decoder cannot use yet (a stream's first
-    /// non-keyframe units, a damaged unit) produces nothing:
-    /// the stage keeps its last good frame and the next
-    /// keyframe resyncs.
-    pub(crate) fn decode(&mut self, au: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
-        use openh264::formats::YUVSource as _;
-        match self.decoder.decode(au) {
-            Ok(Some(yuv)) => {
-                let (width, height) = yuv.dimensions();
-                let mut rgba = vec![0u8; width * height * 4];
-                yuv.write_rgba8(&mut rgba);
-                Some((rgba, width as u32, height as u32))
-            }
-            _ => None,
-        }
-    }
-}
-
 /// Decoded call video held outside the (cloned-per-draw)
 /// [`CallUi`]: the decoder session and the uploaded textures
 /// for the stage and the local preview. This is the
@@ -647,8 +608,10 @@ impl CallDecoder {
 /// resets with each call.
 #[derive(Default)]
 pub(crate) struct CallMediaState {
-    /// The stage's decoder session.
-    pub decoder: Option<CallDecoder>,
+    /// The stage's decoder session: the shared raw
+    /// Annex-B session both shells present call video
+    /// through.
+    pub decoder: Option<video::RawAuDecoder>,
     /// The participant the current decoder session belongs
     /// to: a sender change restarts the session, because the
     /// new sender's stream starts from its own config.
@@ -1229,22 +1192,22 @@ impl App {
             self.calls.media.decoder_sender = sender.clone();
         }
         if self.calls.media.decoder.is_none() {
-            if !keyframe {
-                // A fresh session can only start from a
-                // keyframe; earlier units are undecodable.
-                return;
-            }
-            self.calls.media.decoder = CallDecoder::new();
+            self.calls.media.decoder = video::RawAuDecoder::new().ok();
         }
         let Some(decoder) = &mut self.calls.media.decoder else {
             return;
         };
-        if let Some((rgba, width, height)) = decoder.decode(data) {
-            let image =
-                egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+        // The session starts and resyncs only at a
+        // keyframe and drops damaged units whole: the
+        // stage keeps its last good frame meanwhile.
+        if let Some(frame) = decoder.decode_au(data, keyframe) {
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [frame.width as usize, frame.height as usize],
+                &frame.rgba,
+            );
             self.calls.media.stage_texture =
                 Some(ctx.load_texture("call_stage", image, egui::TextureOptions::LINEAR));
-            self.calls.media.stage_size = (width, height);
+            self.calls.media.stage_size = (frame.width, frame.height);
             if let Some(call) = &mut self.calls.active {
                 call.stage_sender = sender;
             }

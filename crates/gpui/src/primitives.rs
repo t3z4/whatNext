@@ -1134,6 +1134,24 @@ pub fn context_menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Div {
+    context_menu_with_header(theme, state, items, width, id_prefix, cx, on_pick, None)
+}
+
+/// A context menu with a header row standing above its
+/// rows inside the same surface: the message menu's
+/// quick-reaction strip rides here, so strip and rows
+/// share one anchored surface and one dismiss.
+#[allow(clippy::too_many_arguments)]
+pub fn context_menu_with_header<T: 'static>(
+    theme: Theme,
+    state: &ContextMenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    header: Option<Div>,
+) -> Div {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
@@ -1161,6 +1179,7 @@ pub fn context_menu<T: 'static>(
         .rounded(px(theme.radius.panel))
         .shadow_lg()
         .text_color(theme.colors.text_primary.gpui())
+        .when_some(header, |menu, header| menu.child(header))
         .children(rows)
 }
 

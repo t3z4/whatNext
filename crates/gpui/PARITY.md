@@ -4798,3 +4798,514 @@ Main and staging are never touched. PR #624 stays draft.
   button dispatch in a real GPU window with a
   screen reader and IME, and voice tap recovery
   against live media.
+- Batch 27 message-menu lane (branch
+  `feat/gpui-msgmenu27`, base `d69cd59`): the native
+  message menu ported from the egui reference in its
+  draw order (quick-reaction strip over Reply, React,
+  Copy text, Edit where the window allows, Forward,
+  Star or Unstar, Pin or Unpin, Report, Report to
+  admins where the group allows, Download for live
+  media, Delete last), with the channel subset, the
+  admin group delete, and the view-once exclusions
+  (no forward, no download) decided in the pure
+  `msgmenu` seam and pinned by seam tests per context.
+  Reply parks per chat, paints the bar over the
+  composer with the excerpt as the message stands
+  now, and sends quoted on the wire (`QuotedRef`
+  resolved at send time, exact-wire test); the bubble
+  quote falls back to the wire excerpt when the
+  original is not loaded; a view-once or revoked
+  quoted payload carries no excerpt across the backend
+  boundary, a loaded deleted or view-once original
+  states none in the adapter, and the bar and banner
+  paint the sealed-safe preview. A quote whose
+  original was deleted elsewhere and never loaded here
+  can still state its old wire excerpt, the egui
+  fallback rule. Reactions carry the core tally model
+  (`Vec<(String, u32)>` plus my standing emoji), the
+  strip and full picker settle through the same
+  toggle, actor updates move the tally without
+  double-counting my optimistic write, and the bubble
+  paints the native tally pill. Pin opens the egui
+  duration sheet (24 hours, 7 days, 30 days), unpin
+  dispatches directly, the banner reveals the newest
+  pinned message, and delete opens the egui forms
+  alert (for everyone where applicable, for me,
+  cancel) with eligibility revalidated at pick time.
+  Every write dispatches first and rolls back on wire
+  failure: reaction, pin, star and edit restore their
+  own field only, revoke restores the fields the
+  tombstone cleared, and delete-for-me files the
+  message and its meta back whole. Pending writes
+  queue per message in dispatch order with their own
+  snapshots, another actor's event never drops my
+  snapshot, and a superseded write hands its confirmed
+  value to the next queued write instead of clobbering
+  the newer standing. Forward from a
+  message sources the standing picker. The locale
+  tables stand at 609 of 609 key-identical (13 keys
+  with the lane, 4 more with the critic fix). Deviations from egui, named: Message info
+  is not carried (no receipts surface stands behind
+  it here, so the row would be a fake door); a
+  tombstone keeps only its delete forms; a reply
+  whose target left the chat refuses the send
+  instead of egui's silent unquoted send; channel
+  reactions take the one settlement route from the
+  conversation menu and the channels surface alike:
+  the shell sends every pick through
+  `set_message_reaction`, the live adapter delegates a
+  newsletter post to the channel settlement verb
+  `set_channel_reaction` keyed by (channel JID, server
+  ID), and the channels pills call that verb directly,
+  so one pending queue owns the rollback, one backend
+  tally feeds both surfaces, and no second mechanism
+  or shell-local map stands beside it (the integration
+  seam removed this lane's duplicate verb and the demo
+  model's second reaction map);
+  keep is not carried (egui's keep write is dead
+  code with no menu row); menu rows carry no icon
+  gutter glyphs. Gate once on the lane box
+  (folk-upstash-msgmenu27, kind-vervet-54406, created
+  for this lane after two stock boxes refused resume,
+  cloned at `d69cd59`, patch gzip sha256
+  `ff17579afa2368851e87e9fbb3dfec094c421fd3a95c444863b66b3c7bf95d06`
+  verified identical local and box before applying):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 605 tests passed
+  in both configurations (15 new lane tests; 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both), headless capture 92 shots including
+  the message menu and reply bar in both schemes.
+  The critic fix on this branch: a tombstone carries
+  no reaction strip and refuses reaction, pin and a
+  second revoke at the port, and a revoke closes the
+  picker, choice dialog, reply bar and menu naming
+  it; the menu paints and picks from its open-time
+  row snapshot anchored to the bubble point with flip
+  and clamp; keyboard highlight is one state across
+  menu rows, strip, picker grid, choice dialog and
+  the pinned banner, each carrying button or dialog
+  roles and labels; the lane's toasts and report
+  fallback resolve through i18n in both locales.
+  Gate once on the same lane box (folk-upstash-msgmenu27,
+  kind-vervet-54406, resumed, fix patch gzip sha256
+  `fa7408dd1521c98ca836a47b6096603ca0ad232000f6839347734ecfb2d04587`
+  verified identical local and box before applying):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 614 tests passed
+  in both configurations (605 before, 9 new; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), the backend quote-filter test green, and the
+  headless capture wrote its 92 shots plus report.
+  Still UNVERIFIED: every wire write against a real
+  linked account (no QR scan in this lane), the menu,
+  strip, picker, choice dialog, reply bar and banner
+  in a real GPU window, the channel reaction rollback
+  against a real linked account (the settlement queue
+  is integrated, its wire failure is not yet observed
+  live), the pinned
+  banner cycle against native (this banner reveals
+  the newest pin only), and the actor tally at the
+  snapshot boundary (an actor first seen after an
+  upsert snapshot can over-count until the next upsert
+  re-snapshots).
+
+- Batch 27 local-settlement lane (branch
+  `feat/gpui-localsettle27`, base `d69cd59`): the
+  shell-local fake settlements of the batch 27 surface
+  map (A6 and A7) replaced with wire settlement for
+  the items named below, egui patterns throughout.
+  Two A6 items remain open and are not claimed here:
+  cleared call peers stay session-local in the shell
+  because the contract carries no call-history
+  delete yet, and synced sticker favorites have no
+  picker tile yet (below). Block and unblock dispatch the
+  JID-generic `BlockContact` first, flip `Chat.blocked`
+  optimistically with no success toast, roll back on
+  `BlockFailed`, and seed wholesale from the connect
+  `Blocklist`; the backend reports the server list
+  back after a successful toggle, the fake's rule, so
+  the write settles. The set persists in the
+  encrypted archive's `store_meta` where an archive
+  stands (blocked JIDs are phone numbers and never
+  rest in the plaintext settings document, the egui
+  privacy rule; a plaintext copy from before the
+  archive stood behind it migrates in and is
+  scrubbed), so a relaunch paints the last confirmed
+  state before the seed lands. A seed confirms only
+  the queued writes it actually shows: a stale seed
+  fetched before a toggle landed neither settles nor
+  overwrites it. The blocked-contacts pages read the
+  set itself through the port, so a contact blocked
+  from the phone with no roster row lists and
+  unblocks, and a blocked channel never lists
+  there. The disappearing timer pick dispatches
+  `SetDisappearingTimer`, applies optimistically, rolls
+  back on `DisappearingTimerFailed`, and adopts remote
+  `DisappearingChanged` into the same field the roster
+  row seeds. Channel reaction dispatches
+  `ReactToChannelUpdate` on the post server id with
+  the egui tally accounting, refuses honestly while no
+  server id stands, and rolls back on
+  `ChannelReactionFailed`; follower mute dispatches
+  `SetChannelFollowerMuted` with its answer pair;
+  channel favorite rides the roster chat row favorite
+  `ChatAction` seeded by `FavoritesSync` and rolled
+  back on its `ChatActionFailed`; channel block rides
+  the same `BlockContact` and `Blocklist` as contacts.
+  Channel mute and the chat archive, mute, pin, lock
+  and read flags carry the same pending snapshot and
+  restore on their failure events instead of staying
+  flipped beside the notice. Every pending snapshot
+  is a per-key queue in dispatch order, so a toggle
+  back before the first write settles rolls back to
+  the right value in either failure order. No
+  shell-local set remains for any of these: the
+  shell reads the port snapshot and channel rows.
+  Sticker favorites split the egui way: the synced
+  filehash set is adopted from
+  `StickerFavoriteChanged`, persisted in the
+  encrypted archive beside the blocked set, and
+  exposed read-only through the port (the contract
+  carries no favorite write in either shell), while
+  device-local pack favorites persist in the slot
+  document, survive a relink, and never claim to
+  sync. The synced set paints no picker tile yet:
+  resolving a filehash to a sendable sticker needs
+  the archive sticker seam queued with batch 29, so
+  until then a favorite from the phone is adopted
+  and persisted but not shown. Outgoing typing
+  sends `SetTyping` only on an actual change
+  (composing while the draft is non-empty, paused on
+  send, clear and chat switch, the old chat paused
+  first), own presence sends `SetOwnPresence` from
+  the foreground state gated by the fetched `online`
+  privacy value with the egui no-withdrawal rule, and
+  the presence subscription holds exactly the open
+  direct chat, armed only once the command left.
+  Typing states only on a user edit: a programmatic
+  composer refill (draft restore, edit start, theme
+  change) and a bare selection move send nothing,
+  and the shell and adapter typing markers both die
+  with the link, crash included, so the first
+  keystroke after a reconnect sends again. Follower
+  mute flips optimistically where egui waits for the
+  answer; the settled result is the same. Own
+  presence is stricter than egui: an absent `online`
+  record never announces availability. The three
+  channel refusal strings this lane added carry
+  English and Indonesian wording in the shell.
+  Gate once on the lane box (folk-upstash-localsettle27,
+  proud-boxer-80526, created for this lane, cloned at
+  `d69cd59`, patch sha256
+  `00cf692d27ca27bace900d452c267ec37456d0db25c6ed0745b18a33dcc4dd8a`
+  verified identical local and box, dev packages
+  including dbus, fontconfig, cmake and xcb
+  installed): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 596 tests passed in both
+  configurations (6 new: block and timer dispatch,
+  seed and rollback; channel reaction, follower mute,
+  favorite and block settlement; typing, presence and
+  subscription change-only sends; sticker favorite
+  sync adoption; blocked and sticker sets surviving a
+  relaunch through the slot document; the demo port
+  settlements), box paused after. The independent
+  critic round then closed its gaps on the same
+  branch (programmatic typing, marker loss on
+  disconnect and crash, double-toggle rollback in
+  either order, archive and mute rollback, the
+  non-roster blocked list, encrypted account-set
+  persistence, the honest scope wording above) and
+  the gate re-ran on the same box: fmt clean, clippy
+  `-D warnings` clean in both configurations and
+  with the `archive` feature, 602 tests passed in
+  both configurations (6 more: programmatic typing
+  states nothing, double-toggle rollback, flag and
+  channel-mute rollback, crash and disconnect
+  marker loss, the non-roster blocked list,
+  encrypted persistence with local favorites
+  surviving a relink), clippy clean for the store
+  and backend crates the round touched, store tests
+  green, box paused after. Still UNVERIFIED:
+  every wire path here against a real linked account
+  (no QR scan in this lane), peers actually seeing
+  typing and presence from this client, the synced
+  sticker-favorite tiles painting in the picker
+  (queued with the batch 29 sticker fetch seam, not
+  part of this lane's landed scope), cleared call
+  peers syncing (no contract command exists), and
+  foreground
+  presence semantics on a real window, where window
+  activation stands in for the egui focused-and-visible
+  check.
+
+- Batch 27 call video lane (branch
+  `feat/gpui-callvideo27`, base `d69cd59`, critic fix
+  round on the lane head): remote call video no longer
+  drops at the adapter. The shared `crates/video` gains
+  `RawAuDecoder`, the raw Annex-B twin of the
+  demux-shaped `DecodeSession`: a fresh session decodes
+  only from a keyframe (the wire flag or an IDR unit in
+  the bytes), a damaged unit (no NAL units, a picture
+  past the 3840x2160 conversion bound, or the decoder
+  rejects it) drops whole and the session waits for the
+  next keyframe to resync, an empty keepalive breaks no
+  chain, a keyframe the decoder buffers without a
+  picture still starts the chain, and a keyframe with a
+  new SPS changes the frame measure, each frame stating
+  its own size. A unit the decoder accepts with its own
+  error concealment can still present a torn picture;
+  only rejected units are refused. The egui stage ports
+  onto the same session and its private decoder copy
+  leaves with its `openh264` dependency; the egui stage
+  inherits the resync rule, so after a damaged unit it
+  holds its last good frame until the next keyframe
+  instead of feeding inter units into a broken chain.
+  The port gains `CallRemoteAu`; the live adapter queues
+  one chain per sender (a keyframe supersedes only its
+  own sender's queued units, inter units keep their
+  reference chain) bounded at 90 units, 2 MiB per unit
+  and 8 MiB queued in total, and overflow drops the
+  sender's whole chain and marks it resync, so its inter
+  units drop until its next keyframe rather than the
+  decoder receiving a chain with a silent hole. The
+  shell owns one decoder session per sender in a capped
+  pool (roster plus the unnamed stage sender, pruned on
+  roster departure, remote camera off, stale expiry,
+  call end and account reset), so a group call's cameras
+  interleave without resetting each other; one drain
+  decodes every unit chain-whole but only each sender's
+  newest frame mints and lands on the stage or the named
+  participant's tile (one slot owns a frame, never two).
+  While remote video flows the backend poll stands at
+  33 ms, the egui per-event wake, instead of the idle
+  200 ms. A frame older than two seconds without a
+  successor expires back to the avatar with its camera
+  standing and its session, so a camera that stops
+  inside a group call never freezes on a tile. The group
+  stage paints an unnamed sender's stage frame above the
+  grid, the caption names the stage frame's sender, and
+  a departed stage sender's frame orphans into the same
+  retired queue every replaced, cleared (remote camera
+  off, preview off) and torn-down (call ended, ended
+  elsewhere, account reset) frame retires through,
+  deduplicated and capped at 32 held frames: a window
+  that stops rendering stops applying new frames at the
+  cap instead of accumulating one frame per presented
+  picture. A decoded frame is the honest proof of a
+  participant's camera standing (`video_on`, stage
+  holder, remote-on), and clearing or expiring frames
+  clears the standing. Headless shots stand for the 1:1
+  stage and the group grid painting decoded fixture
+  frames (`call-stage`, `call-group`, light and dark;
+  the capture asserts a polychrome frame sprite paints),
+  92 shots in total. Still honestly unavailable,
+  audited this lane and unchanged: participant mute
+  standings (the roster snapshot carries neither mute
+  nor camera; the mute mark never paints from the
+  wire), call history deletion (no backend command; the
+  clear stands locally for the session), and frame
+  orientation rotation (carried whole on the port, not
+  applied when painting, the egui stage's standing
+  limit). No call screen anatomy changed and no new
+  wording stands, so both locales paint the same stage.
+  Gate once on the lane box (folk-upstash-callvideo27,
+  vital-shad-98739, cloned at the pushed fix head):
+  `cargo fmt --all --check` clean, clippy
+  `--all-targets -D warnings` clean for `video`,
+  `gpui-app` with and without `headless-shots`, and
+  `app`; 27 `video` tests passed (24 before, 3 new:
+  rejected-slice resync, buffered-keyframe chain start,
+  frame-measure bound); 599 `gpui-app` tests passed in
+  both configurations (593 before, 6 new: caption and
+  departure orphan, stale expiry, per-sender supersede,
+  queue overflow resync, decoder-pool interleave,
+  retired-queue cap; 1 ignored capture with the
+  feature, 2 ignored doc tests in both); the full `app`
+  suite ran 1695 passed and 5 ignored with one
+  unrelated session-isolation failure that passed on
+  rerun; the headless capture wrote 92 shots with the
+  call stage painting 2 frame images and the group grid
+  3, no missing tiles. Still UNVERIFIED: a
+  live call's remote video against a real linked
+  account (no QR scan or call in this lane), the stage
+  and tile frames in a real GPU window, atlas eviction
+  across a long real call, orientation on a phone
+  peer's stream, and the stage frame's cover crop of a
+  portrait stream where the egui stage letterboxes.
+
+- Batch 27 info drawer i18n lane (branch
+  `feat/gpui-infodock-i18n27`, base `d69cd59`): the
+  right info drawer, the largest unlocalized surface
+  in the batch 27 audit, now paints through the core
+  catalog in both locales. `InfoDockProps` carries
+  the locale (the shell drawer hunk feeds
+  `self.locale`, the shots feed theirs), and every
+  painted literal in `info_dock.rs` resolves by key:
+  root titles per kind (direct, group, channel,
+  broadcast), every drill-in sub-page title inside
+  the dock (media, starred, notifications,
+  disappearing, encryption, chat lock, group
+  settings, invite link, add participant, member
+  requests, reported messages, never a popup), the
+  contact and group root rows, the business section
+  with its open/closed row and the week's hours
+  (weekday names and mode words localized at the
+  `business` seam, `text_in`/`open_status_in`/
+  `name_in`, the English wrappers unchanged for the
+  business surface), gallery tabs and empty states,
+  member rows and the label editor, and every
+  group-settings, invite, request and reported
+  string, empty, loading and failure states
+  included. Named strings go through `tf`
+  (block/unblock/report by name, member count, see
+  all, reported by). Accessible names ride the same
+  keys: the header close/back control, the action
+  circles, the icon-only member controls (search,
+  make/remove admin, remove by name), every row
+  (button, or switch carrying its on/off toggled state
+  on toggle rows) and every custom row and control
+  outside the row primitive (see-all, member rows and
+  the member-tag chip, gallery tabs with selected
+  state and place in the set, starred entries,
+  disappearing and permission radios with checked
+  state, the member search and label fields as search
+  and text inputs carrying value and placeholder,
+  group buttons, request approve/reject and
+  add-participant candidates named by who they act
+  on) carry role and aria label in the drawer
+  locale, through the `a11y` constructors. The shell-fed
+  drawer strings localize too: the starred sender
+  and member self row read the catalog "You", an
+  unnamed member the catalog "Unknown", and member
+  search matches the localized self name beside the
+  English one. The core tables grow 595 to 680
+  key-identical entries: 72 keys copied verbatim
+  from the egui locale catalogs and 13 authored
+  where egui carries no string (broadcast title,
+  business and reported loading lines, members,
+  group-settings, starred and no-contacts empty
+  states, the admin badge, and the encryption and
+  chat-lock prose), English keeping the drawer
+  paint word for word so the English anatomy and
+  shots do not move, Indonesian in WhatsApp's own
+  wording. Eight keys the calls, channels and
+  communities local tables carried now live only
+  in core (their lookups already resolve core
+  first, values identical), so no key stands in
+  two tables. Drawer anatomy is untouched: still
+  the 408 pt push column that wraps the
+  conversation narrower, sub-pages drilling inside
+  it. The headless capture grows 88 to 94 shots:
+  the drawer root, media sub-page and group root
+  repaint in Indonesian in both schemes at the
+  English framing, and the capture test asserts
+  their pixels differ from the English pair. A
+  seam test paints the drawer strings for every
+  main state (root titles per kind, all sub-page
+  titles, gallery tabs and empty states,
+  disappearing durations, the contact and group
+  root rows, named templates) in Indonesian
+  against English, and a second seam test pins the
+  switch on/off state and a labelled, self-auditing
+  node for every custom row and control. Gate once
+  on the lane box (folk-upstash-infodock27,
+  flexible-polecat-12890, created for this lane,
+  cloned at `d69cd59`, reused for the critic fix,
+  dev packages including dbus, cmake and xcb
+  installed): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 592 tests passed in both
+  configurations (the drawer-localization and a11y
+  seam tests new; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), the
+  94-shot capture green
+  with the Indonesian drawer pairs differing from
+  English, box paused after. Still UNVERIFIED:
+  Indonesian drawer paint in a real GPU window
+  against a linked account (no QR scan in this
+  lane), backend and caller error lines that feed
+  the drawer as data (business profile and
+  reported-messages failures arrive as strings and
+  paint verbatim in both locales), and the
+  business surface's own hours paint, which still
+  calls the English wrappers until its locale lane
+  lands.
+
+- Batch 27 integration gate (the four lanes above
+  merged over batch 26 `e41748a`, message menu then
+  local settlement then call video then info drawer
+  i18n). The merged seams needed two fixes before
+  the gate stood: the message-menu lane's stub
+  channel reaction arms stood unreachable past the
+  settlement lane's real ones and went, and the
+  conversation menu pick now settles by channel JID
+  through the one pending queue, so a post opened
+  from the chat list reacts before the channels
+  roster ever listed it. Gate once on the worker box
+  (well-shrew-21724, resumed warm, tree transferred
+  as a binary patch from the box base with the gzip
+  sha256 verified identical local and box before
+  applying): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 637 gpui-app tests passed in
+  both configurations (590 at batch 26, 47 net new:
+  the message menu 24, local settlement 12, call
+  video 9, the info drawer 2, one moved test
+  re-added under its own name; 1 ignored capture
+  with the feature, 2 ignored doc tests in both),
+  27 video tests, 1696 app tests passed with 5
+  ignored on the pre-seam-fix tree (the seam fix
+  touches gpui alone, outside the app package), the
+  capture run writing 102 PNG (76 English, 26
+  Indonesian, every report at `missing_tiles=0`),
+  and `cargo check -p gpui-app --target
+  x86_64-pc-windows-gnu` clean with the mingw
+  linker and C++ compiler. Still UNVERIFIED:
+  everything the four lane entries above name, none
+  of it re-proven by this gate, which proves the
+  seams and the paint layout only.
+- Batch 28 settings wire, critic round two (lane
+  `feat/gpui-settings-wire28`, batch 27 `gpui`
+  `422bbba` merged in, union resolution keeping both
+  sides of the three conflicted files): Escape from
+  a drilled settings page now dispatches the header
+  Back action itself instead of applying it to the
+  state alone, so the standing field edit ends (a
+  dictionary edit on Chats cannot keep swallowing
+  typing on the root page), landing back on the root
+  refocuses its search field with its typing target,
+  a door drilled past its page walks parents before
+  exiting, and Back out of a standing setup prompt
+  abandons it with the entry wiped. The app lock
+  setup prompt traps Tab on its own stops alone, the
+  egui code prompt modal: the composed registry
+  holds only the prompt controls and the header back
+  stop in the dialog group, a ring stranded outside
+  resolves into the trap, Enter and Space dispatch
+  the stop under the ring, and the password field
+  keeps typing whole beside the modal keys. Focus
+  landing on a drilled or door page names the header
+  back stop the page registers, never an unpainted
+  panel stop, and a ring naming a stop the painted
+  page no longer registers resolves to that page's
+  first stop. Three seam tests drive the dispatch
+  paths: the Escape to Back chain with its field
+  edit end and root landing, the setup trap walk
+  with its key dispatch, and the landing stop
+  against the composed registry. Gate on the lane
+  box (busy-heron-62096, resumed, tree transferred
+  as a binary patch from the batch 26 base with the
+  gzip sha256 verified identical local and box
+  before applying): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 663 gpui-app tests passed in
+  both configurations (660 from the union of the
+  two lanes, 3 new; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), 27 video
+  tests, 1687 app tests passed with 5 ignored.
+  Still UNVERIFIED: the trap, the landing ring and
+  the Escape path in a real GPU window with a screen
+  reader and IME, and everything the batch 27 and
+  batch 28 entries above name.
