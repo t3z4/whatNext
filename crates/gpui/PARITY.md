@@ -7186,3 +7186,96 @@ Main and staging are never touched. PR #624 stays draft.
   paint in a real GPU window with a screen reader and
   IME, live QR pairing, Windows and macOS, and the
   runtime values of the two pinned format templates.
+  A ninth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built by an iterator, container or thread
+  form the guard did not recognise (an `encode_utf8`
+  into a buffer, a slice `concat`, an `iter::once`
+  chain, a `cycle` and `take`, a `step_by`, an
+  `enumerate` and `filter_map`, an `array::from_fn`,
+  a `VecDeque` pop, a `split_off` and a scoped
+  thread) named a calls-only key through the central
+  lookup and passed both guards in a real file, six
+  more forms folded to the wrong key, a key literal
+  in a workspace crate reached the central lookup
+  through a runtime variable with no enumeration at
+  all, and the manifest pin checked a path
+  dependency's name but not its target, while no
+  paint was wrong. Closed here with no paint change.
+  The guard now folds iterator adapters exact where
+  the count or predicate is static (take, skip,
+  step, cycle, chain, once, repeat, enumerate pairs,
+  filter, filter_map, take_while, skip_while,
+  intersperse, flatten, partition and unzip), folds
+  container and thread forms exact (slice and vector
+  concat, append, insert and remove, dedup, rotate,
+  swap_remove, retain, insert_str, split_at,
+  split_off, VecDeque ends, an `encode_utf8` buffer
+  and a thread scope or spawn through its join), and
+  applies a static format spec (precision, width,
+  alignment and debug) instead of folding the raw
+  value, so the trim chain, filter, skip and take,
+  insert and remove, append and format precision
+  forms fold to the key they build. A key-shaped
+  literal in the seven path dependencies now stands
+  enumerated against the central catalog, the table
+  the shell lookup searches with the key core's
+  error text returns: 105 such literals, the eleven
+  central keys among them, and filenames, domains
+  and test data allowlisted by exact count per file,
+  so one more site naming one fails; none of the
+  seven is a proc-macro crate, none declares a build
+  script, the one build script on disk declares a
+  cfg name and generates nothing, and none exports
+  a macro. The manifest pin now pins each path
+  dependency's target exact in every dependency
+  table, rejects a workspace dependency, a renamed
+  package outside the standing renames, a registry
+  and any unpinned spec key, and reads the root
+  manifest, where no patch or replace table stands
+  and the workspace dependencies stand pinned to
+  the three registry crates already named, with no
+  path or git definition to inherit. The enumeration
+  now counts 2752 statically named lookup keys,
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals: the exact fold drops duplicate copies
+  the old widening counted in channels and search
+  and enumerates fifteen distinct keys it missed,
+  measured as the whole change in the enumerated
+  key list against the eighth round, with no
+  distinct key lost. The two explicit scopes stand:
+  a `format!` key with a runtime hole joins the
+  pinned template inventory with its runtime value
+  unverified, and a genuinely runtime key is asserted
+  only where its literal is named, in some table, by
+  the dotted inventory, not against the table its
+  lookup searches. Gate once on the lane box
+  (delicate-goat-60139, patch gzip sha256 verified
+  identical local and box before applying, formatted
+  file sha256-identical back, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 767 gpui-app tests passed in both
+  configurations (1 ignored capture with the feature,
+  2 ignored doc tests in both). The thirty-five round nine forms
+  in the guard regression probes name the calls-only
+  key through the central lookup and are captured or
+  fail closed in the new guard, and the ten core
+  forms planted in `info_dock.rs` on the box, with
+  one core error-text key renamed to that key, fail
+  the new guards, the workspace guard naming it and
+  the literal guard failing closed, where the same forms
+  passed both guards in the critic's execution; a
+  path dependency spelled to another directory and
+  a workspace dependency planted in the real
+  manifest fail the manifest pin, with every planted
+  file restored sha256-identical. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, the
+  runtime values of the two pinned format templates,
+  and a real member, patched or path-elsewhere crate
+  compiling against this manifest, which the
+  synthetic manifest probes and the planted spelling
+  stand in for.
