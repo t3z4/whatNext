@@ -1438,13 +1438,31 @@ pub struct AccountSlotInfo {
     pub label: String,
 }
 
-/// Whether two ids name the same slot: identity folds
-/// case with the namespace, so a `GPUI-2` folder and a
-/// `gpui-2` registry line are one account, never two
-/// switcher rows over one store.
+/// Whether this platform's default file system treats
+/// two slot ids that differ only in letter case as the
+/// same folder, the egui `CASE_INSENSITIVE_SLOT_FS`
+/// rule. Windows and macOS do, so there `GPUI-2` and
+/// `gpui-2` are one stored session, never two; on
+/// Linux they are two folders and stay two slots.
+const CASE_INSENSITIVE_SLOT_FS: bool = cfg!(any(windows, target_os = "macos"));
+
+/// Whether two ids name the same slot on this platform
+/// (see [`CASE_INSENSITIVE_SLOT_FS`]): on a folding
+/// file system a `GPUI-2` folder and a `gpui-2`
+/// registry line are one account, never two switcher
+/// rows over one store; on Linux the two spellings are
+/// two stores and neither may stand for the other.
 #[must_use]
 pub fn same_gpui_slot(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
+    same_gpui_slot_on(a, b, CASE_INSENSITIVE_SLOT_FS)
+}
+
+fn same_gpui_slot_on(a: &str, b: &str, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
 }
 
 /// Whether `id` names a slot this binary owns: its first
@@ -1453,9 +1471,12 @@ pub fn same_gpui_slot(a: &str, b: &str) -> bool {
 /// `account-<n>`) share the data directory and the
 /// registry, but never this binary's roster: opening one
 /// here could run two binaries on one session store.
-/// Case folds, the egui `is_gpui_slot_id` rule: Windows
-/// and macOS fold folder names, where `GPUI-2` is the
-/// same folder as `gpui-2`.
+/// The namespace itself folds case on every platform,
+/// the egui `is_gpui_slot_id` rule, so a `GPUI-2`
+/// folder is this binary's slot to list and never the
+/// egui binary's; whether it is the same slot as
+/// `gpui-2` is [`same_gpui_slot`]'s platform question,
+/// not this one's.
 #[must_use]
 pub fn is_gpui_slot(id: &str) -> bool {
     let lower = id.to_ascii_lowercase();
@@ -1475,9 +1496,10 @@ pub fn next_gpui_slot(taken: &[String]) -> String {
     let mut n = 2;
     loop {
         let candidate = format!("gpui-{n}");
-        // Case folds with the namespace: a taken `GPUI-2`
-        // folder is `gpui-2` on a folding file system, so
-        // minting it would pair inside that store.
+        // On a folding file system a taken `GPUI-2`
+        // folder is `gpui-2`, so minting it would pair
+        // inside that store; on Linux the two folders
+        // are distinct and the mint may name its own.
         if !taken.iter().any(|id| same_gpui_slot(id, &candidate)) {
             return candidate;
         }
@@ -1584,10 +1606,12 @@ pub fn discover_gpui_slots(
         }
     }
     // One row per store: a disk folder and a registry
-    // line that fold to the same slot merge, and the
-    // folder's own casing stands as the id, so a switch
-    // respawns into the store that actually stands
-    // instead of minting a case twin beside it.
+    // line that name the same slot on this platform
+    // merge, and the folder's own casing stands as the
+    // id, so a switch respawns into the store that
+    // actually stands instead of minting a case twin
+    // beside it. On Linux a `GPUI-2` folder and a
+    // `gpui-2` line are two stores and keep two rows.
     for id in &on_disk {
         match slots.iter_mut().find(|slot| same_gpui_slot(&slot.id, id)) {
             Some(slot) => slot.id.clone_from(id),
@@ -1602,6 +1626,11 @@ pub fn discover_gpui_slots(
         (!same_gpui_slot(&a.id, "gpui"))
             .cmp(&!same_gpui_slot(&b.id, "gpui"))
             .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+            // Case twins on a case-sensitive file system
+            // tie on the folded key; the exact spelling
+            // breaks the tie so the roster order never
+            // follows directory read order.
+            .then_with(|| a.id.cmp(&b.id))
     });
     slots
 }
@@ -7916,11 +7945,24 @@ mod tests {
         assert!(!is_gpui_slot("account-2"));
         assert!(!is_gpui_slot("gpui-"));
         assert!(!is_gpui_slot("gpui-x"));
-        // Case folds, the egui rule: a folding file
-        // system reads these as the same folders.
+        // The namespace folds case on every platform,
+        // the egui `is_gpui_slot_id` rule, so these are
+        // this binary's slots wherever they stand.
         assert!(is_gpui_slot("GPUI"));
         assert!(is_gpui_slot("Gpui-2"));
-        assert_eq!(next_gpui_slot(&["GPUI-2".to_owned()]), "gpui-3");
+        // Slot identity is the platform question, the
+        // egui `same_slot_id_on` rule: a folding file
+        // system reads the case twins as one folder, a
+        // case-sensitive one keeps two stores.
+        assert!(same_gpui_slot_on("GPUI-2", "gpui-2", true));
+        assert!(!same_gpui_slot_on("GPUI-2", "gpui-2", false));
+        assert!(same_gpui_slot_on("gpui-2", "gpui-2", false));
+        assert_eq!(same_gpui_slot("GPUI-2", "gpui-2"), CASE_INSENSITIVE_SLOT_FS);
+        // The mint follows the same rule: a taken
+        // `GPUI-2` blocks `gpui-2` only where the file
+        // system folds them into one folder.
+        let minted = next_gpui_slot(&["GPUI-2".to_owned()]);
+        assert_eq!(minted, if CASE_INSENSITIVE_SLOT_FS { "gpui-3" } else { "gpui-2" });
         assert_eq!(next_gpui_slot(&["gpui".to_owned()]), "gpui-2");
         assert_eq!(
             next_gpui_slot(&["gpui".to_owned(), "gpui-2".to_owned(), "gpui-4".to_owned()]),
@@ -8054,13 +8096,15 @@ mod tests {
     }
 
     #[test]
-    fn slot_identity_folds_case_across_registry_disk_and_current() {
-        // A `GPUI-2` folder holding the store and a
-        // `gpui-2` registry line naming it are one
-        // account: one switcher row, the folder casing
-        // standing as the id, the registry label kept,
-        // and the running slot under either casing
-        // never listed twice.
+    fn slot_identity_follows_the_platform_file_system() {
+        // The egui `same_slot_id` rule across registry,
+        // disk and current: on a folding file system a
+        // `GPUI-2` folder and a `gpui-2` registry line
+        // are one account, one switcher row under the
+        // folder casing with the registry label kept;
+        // on a case-sensitive one the twins are two
+        // stores, two rows with their own labels, and
+        // neither label nor key check may merge them.
         let dir = std::env::temp_dir().join(format!("gpui-slots-fold-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for slot in ["GPUI", "GPUI-2"] {
@@ -8073,28 +8117,48 @@ mod tests {
             "gpui-2\tWork\nGPUI-2\tDupe\ngpui\tMain\n",
         )
         .unwrap();
-        // The registry parse folds its own duplicates.
         let parsed = parse_gpui_registry("gpui-2\tWork\nGPUI-2\tDupe\n");
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].label, "Work");
         let slots = discover_gpui_slots(&dir, Some("gpui-2"));
         let ids: Vec<&str> = slots.iter().map(|slot| slot.id.as_str()).collect();
-        assert_eq!(ids, ["GPUI", "GPUI-2"], "one row per store, first slot first");
-        assert_eq!(slots[0].label, "Main");
-        assert_eq!(slots[1].label, "Work");
-        // Taken folds too: the mint skips the folded
-        // roster whole.
+        let labels: Vec<&str> = slots.iter().map(|slot| slot.label.as_str()).collect();
+        if CASE_INSENSITIVE_SLOT_FS {
+            assert_eq!(parsed.len(), 1, "the registry parse folds its duplicates");
+            assert_eq!(parsed[0].label, "Work");
+            assert_eq!(ids, ["GPUI", "GPUI-2"], "one row per store, first slot first");
+            assert_eq!(labels, ["Main", "Work"]);
+        } else {
+            assert_eq!(parsed.len(), 2, "case twins keep both registry lines");
+            assert_eq!(ids, ["GPUI", "GPUI-2", "gpui-2"], "two twin stores, two rows");
+            assert_eq!(labels, ["", "Dupe", "Work"], "no label crosses to the twin");
+        }
+        // Taken names every standing spelling, so the
+        // mint skips the roster whole either way.
         assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-3");
-        // Recording and clearing a label fold onto the
-        // standing line instead of adding a case twin.
+        // Recording and clearing a label land on the
+        // slot's own line: folded onto the standing
+        // line where the file system folds, appended
+        // beside the twin's line where it does not.
         let recorded = record_registry_label("GPUI-2\tOld\ndefault\tEgui\n", "gpui-2", "Work");
-        assert_eq!(recorded, "gpui-2\tWork\ndefault\tEgui\n");
-        assert_eq!(clear_registry_label(&recorded, "GPUI-2"), "default\tEgui\n");
-        // The slot's own folder under the other casing
-        // is not another database on the shared key:
-        // with the first slot gone, nothing else stands.
+        if CASE_INSENSITIVE_SLOT_FS {
+            assert_eq!(recorded, "gpui-2\tWork\ndefault\tEgui\n");
+            assert_eq!(clear_registry_label(&recorded, "GPUI-2"), "default\tEgui\n");
+        } else {
+            assert_eq!(recorded, "GPUI-2\tOld\ndefault\tEgui\ngpui-2\tWork\n");
+            assert_eq!(
+                clear_registry_label(&recorded, "GPUI-2"),
+                "default\tEgui\ngpui-2\tWork\n",
+                "clearing the twin leaves this slot's label standing"
+            );
+        }
+        // The shared-key check follows the same rule:
+        // with the first slot gone, the `GPUI-2` store
+        // is this slot's own folder on a folding file
+        // system, and another database standing on the
+        // key where the twins are distinct, so a start
+        // fresh of `gpui-2` never moves the key away
+        // from the twin store.
         std::fs::remove_dir_all(dir.join("accounts").join("GPUI")).unwrap();
-        assert!(!other_database_stands(&dir, "gpui-2"));
+        assert_eq!(other_database_stands(&dir, "gpui-2"), !CASE_INSENSITIVE_SLOT_FS);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

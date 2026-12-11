@@ -563,6 +563,17 @@ fn phone_form_seed() -> connect::PhoneForm {
     }
 }
 
+/// The phone form as a landed link leaves it: the
+/// code tiles retire and the country picker closes,
+/// so no picker stands invisible behind the chats
+/// painting open on a later connect landing. The
+/// typed number and country stand; only the pairing
+/// surfaces settle.
+fn settle_phone_form_on_link(form: &mut connect::PhoneForm) {
+    form.code_shown = false;
+    form.picker_open = false;
+}
+
 /// The picker rows matching `query`, from the shared
 /// table, flags as regional-indicator pairs.
 fn country_options(query: &str) -> Vec<connect::CountryOption> {
@@ -737,11 +748,17 @@ fn manage_profiles(account_open: bool) -> ManageProfiles {
 /// kind, with the end day named in the reader's locale
 /// when the server reported one (today and yesterday in
 /// words, else the full date), and no claim about the
-/// end when it did not.
+/// end when it did not. `ends_at` is the server's unix
+/// instant; `now_minutes` is the model's wall-clock
+/// grid, already local, so today reads straight off
+/// it and no zone offset is applied to now a second
+/// time. Feeding the grid back through a unix-shaped
+/// value would shift today by the offset and name a
+/// tomorrow end as today east of UTC.
 fn restriction_notice(
     kind: AccountRestrictionKind,
     ends_at: Option<i64>,
-    now_unix: i64,
+    now_minutes: i64,
     locale: Locale,
     utc_offset_seconds: impl Fn(i64) -> i64,
 ) -> String {
@@ -765,7 +782,8 @@ fn restriction_notice(
                 calls::local_day(unix, offset_minutes)
             };
             let day = local_day(ends_at);
-            let date = match day - local_day(now_unix) {
+            let today = now_minutes.div_euclid(24 * 60);
+            let date = match day - today {
                 0 => i18n::t("time.today", locale).to_owned(),
                 -1 => i18n::t("time.yesterday", locale).to_owned(),
                 _ => {
@@ -3321,7 +3339,7 @@ impl Shell {
                     self.start_error = None;
                     let _ = self.close_crash_dialog();
                     self.pair_code_at = None;
-                    self.phone_form.code_shown = false;
+                    settle_phone_form_on_link(&mut self.phone_form);
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.return_account = None;
@@ -3363,6 +3381,15 @@ impl Shell {
                         desktop::discard_link_inbox(&desktop::gpui_slot_dir());
                         self.deep_link_queue.clear();
                         self.platform.on_logout();
+                        // The connect landing paints a
+                        // fresh form, never the ended
+                        // session's: a picker or code
+                        // latch left standing behind the
+                        // linked chats would otherwise
+                        // paint open here before the
+                        // respawn reset reseeds it.
+                        self.phone_form = phone_form_seed();
+                        self.pair_code_at = None;
                         self.destination = Destination::Connect;
                         let strings = self.connect_strings();
                         self.pending_notices.push(strings.status_logged_out.to_owned());
@@ -3460,10 +3487,16 @@ impl Shell {
                     // silently, because the server word
                     // never reaches the send path as an
                     // error.
+                    // Now on the model's wall grid, the
+                    // same local minutes every day label
+                    // reads; the snapshot unix value is
+                    // that grid in seconds, not a unix
+                    // instant, and would take the zone
+                    // offset a second time inside.
                     let notice = restriction_notice(
                         kind,
                         ends_at,
-                        self.snapshot_now_unix(),
+                        self.model().now_minutes(),
                         self.locale,
                         crate::live::local_utc_offset_seconds,
                     );
@@ -14837,7 +14870,12 @@ impl Shell {
                         // code that is actually coming, so
                         // the waiting tiles paint and a
                         // failed dispatch strands nothing.
+                        // The tiles own the panel now, so
+                        // the country picker closes with
+                        // the dispatch instead of standing
+                        // behind them into the link.
                         self.phone_form.code_shown = true;
+                        self.phone_form.picker_open = false;
                         cx.notify();
                     }
                     Err(error) => {
@@ -21250,9 +21288,12 @@ mod tests {
 
     #[test]
     fn restriction_notice_speaks_the_catalog_in_both_locales() {
-        // 14 November 2026, 12:00 UTC; now a week before.
+        // 14 November 2026, 12:00 UTC; now a week
+        // before, on the model's wall grid in minutes
+        // at offset zero, the value the call site
+        // feeds from `now_minutes`.
         let ends = 1_794_657_600;
-        let now = ends - 7 * 86_400;
+        let now = (ends - 7 * 86_400) / 60;
         assert_eq!(
             restriction_notice(
                 AccountRestrictionKind::ReachoutTimelock,
@@ -21281,21 +21322,27 @@ mod tests {
         );
         assert!(restriction_notice(
             AccountRestrictionKind::ReachoutTimelock,
-            Some(now),
+            Some(now * 60),
             now,
             Locale::Id,
             |_| 0
         )
         .contains("Hari ini"));
         // The day grid is the reader's local one, the
-        // egui Makassar boundary: at UTC+8 an end at
+        // egui Makassar boundary, fed exactly as
+        // production feeds it: the live adapter maps
+        // the unix now onto wall minutes with the
+        // offset folded in once, and the call site
+        // hands those minutes over. At UTC+8 an end at
         // 17:30 UTC is 01:30 the next local day, so
         // from 10:00 UTC that day it names tomorrow's
-        // date, and a day later it reads Hari ini, then
+        // date, never Hari ini from a second offset,
+        // and a day later it reads Hari ini, then
         // Kemarin, never the UTC day.
         let makassar = |_: i64| 8 * 3600;
+        let wall_minutes = |unix: i64| (unix + 8 * 3600) / 60;
         let ends = 1_794_657_600 + 5 * 3600 + 1800; // 14 Nov 2026, 17:30 UTC
-        let morning = 1_794_657_600 - 2 * 3600; // 14 Nov, 10:00 UTC, 18:00 local
+        let morning = wall_minutes(1_794_657_600 - 2 * 3600); // 14 Nov, 18:00 local
         let notice = restriction_notice(
             AccountRestrictionKind::ReachoutTimelock,
             Some(ends),
@@ -21304,7 +21351,7 @@ mod tests {
             makassar,
         );
         assert!(notice.contains("15 November 2026"), "{notice}");
-        let next_morning = morning + 86_400; // 15 Nov local
+        let next_morning = morning + 24 * 60; // 15 Nov local
         assert!(restriction_notice(
             AccountRestrictionKind::ReachoutTimelock,
             Some(ends),
@@ -21316,7 +21363,7 @@ mod tests {
         assert!(restriction_notice(
             AccountRestrictionKind::ReachoutTimelock,
             Some(ends),
-            next_morning + 86_400,
+            next_morning + 24 * 60,
             Locale::Id,
             makassar,
         )
@@ -21513,16 +21560,61 @@ mod tests {
         assert_eq!(switch_decision(Some("gpui"), "gpui-2", &registered), SwitchDecision::Respawn);
         assert_eq!(switch_decision(Some("gpui"), "default", &registered), SwitchDecision::Refused);
         assert_eq!(switch_decision(None, "gpui-9", &registered), SwitchDecision::Refused);
-        // Identity folds case: the running `GPUI-2`
-        // folder is the registered `gpui-2` row, so
-        // picking it is already-current, never a
-        // respawn over the running store; and a
-        // folded target still finds its registration.
-        assert_eq!(
-            switch_decision(Some("GPUI-2"), "gpui-2", &registered),
-            SwitchDecision::AlreadyCurrent
-        );
-        assert_eq!(switch_decision(Some("gpui"), "GPUI-2", &registered), SwitchDecision::Respawn);
+        // Identity follows the platform file system,
+        // the egui `same_slot_id` rule: where folder
+        // names fold, the running `GPUI-2` folder is
+        // the registered `gpui-2` row, so picking it
+        // is already-current, never a respawn over the
+        // running store, and a folded target still
+        // finds its registration; where they do not,
+        // the twins are two slots, so picking the
+        // other twin respawns into its own store and
+        // an unregistered twin spelling is refused.
+        if cfg!(any(windows, target_os = "macos")) {
+            assert_eq!(
+                switch_decision(Some("GPUI-2"), "gpui-2", &registered),
+                SwitchDecision::AlreadyCurrent
+            );
+            assert_eq!(
+                switch_decision(Some("gpui"), "GPUI-2", &registered),
+                SwitchDecision::Respawn
+            );
+        } else {
+            assert_eq!(
+                switch_decision(Some("GPUI-2"), "gpui-2", &registered),
+                SwitchDecision::Respawn
+            );
+            assert_eq!(
+                switch_decision(Some("gpui"), "GPUI-2", &registered),
+                SwitchDecision::Refused
+            );
+        }
+    }
+
+    #[test]
+    fn a_landed_link_and_a_logout_landing_leave_no_stale_picker() {
+        // The picker stood open behind the code tiles
+        // when the link landed: settling retires the
+        // tiles and closes the picker, so the chats
+        // never hide it and a later connect landing
+        // never paints it open. The typed number and
+        // country are the user's and stand.
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.code_shown = true;
+        form.national_number = "81234567890".to_owned();
+        settle_phone_form_on_link(&mut form);
+        assert!(!form.picker_open);
+        assert!(!form.code_shown);
+        assert_eq!(form.national_number, "81234567890");
+        // The logout landing reseeds from this seed:
+        // picker closed, no code latch, no typed
+        // number carried over from the ended session.
+        let fresh = phone_form_seed();
+        assert!(!fresh.picker_open);
+        assert!(!fresh.code_shown);
+        assert!(fresh.national_number.is_empty());
+        assert!(fresh.picker_query.is_empty());
     }
 
     #[test]

@@ -5243,7 +5243,9 @@ Main and staging are never touched. PR #624 stays draft.
     next day at UTC+8 and reads Hari ini then Kemarin
     on the local boundary, the egui `fmt_day_in_zone`
     rule; slot identity folds case everywhere it is
-    judged through `backend::same_gpui_slot` (registry
+    judged through `backend::same_gpui_slot`
+    (corrected in round seven below: the fold is the
+    platform file system's, not every platform's) (registry
     parse, record and clear, taken, discover merging
     a `GPUI-2` folder with its `gpui-2` registry line
     into one switcher row under the folder casing,
@@ -5277,3 +5279,49 @@ Main and staging are never touched. PR #624 stays draft.
     proves and for which no guard pattern stands
     elsewhere in the shell menus to copy; the seam
     tests prove the decisions and settlements only.
+
+  - Independent critic round seven (the double-offset,
+    platform-identity and stale-picker fix): the
+    restriction notice takes now on the model's
+    wall-clock grid in minutes, the value the call
+    site feeds from `now_minutes`, so the zone offset
+    folded into that grid by the live adapter is
+    never applied a second time and a Makassar end
+    at 17:30 UTC names 15 November from that morning,
+    then Hari ini and Kemarin on the local boundary;
+    `backend::same_gpui_slot` follows the egui
+    `same_slot_id` rule through
+    `CASE_INSENSITIVE_SLOT_FS`, folding case only on
+    Windows and macOS, while `is_gpui_slot` keeps
+    folding the namespace on every platform, so on
+    Linux a `GPUI-2` folder and a `gpui-2` folder
+    stay two stores with two switcher rows, two
+    registry labels, a switch to the twin that
+    respawns instead of reading already-current, and
+    a start fresh whose shared-key check still sees
+    the twin store standing; a pairing-code dispatch
+    closes the country picker with the tiles, a
+    landed link settles the phone form through
+    `settle_phone_form_on_link`, and the logout
+    landing reseeds the form, so no picker paints
+    open on the connect screen after linking and
+    logging out. Critic gate on the same box (patch
+    gzip sha256 verified identical local and box,
+    formatted files hash-identical, PARITY hunk
+    excluded on the box, docs only): fmt clean,
+    clippy `--all-targets -D warnings` clean for
+    gpui-app in both configurations and for app,
+    666 gpui-app tests passed in both configurations
+    (665 before this round; 1 ignored capture with
+    the feature, 2 ignored doc tests), 1677 app
+    tests with 5 ignored, 275 core tests, 14
+    passkey tests, and the capture wrote 112
+    PNG with `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, the folding branch of slot
+    identity on a Windows or macOS file system (the
+    gate box is Linux; both modes are unit-tested
+    through `same_gpui_slot_on`), and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the decisions and settlements
+    only.
