@@ -6665,11 +6665,23 @@ Main and staging are never touched. PR #624 stays draft.
   catalog key yet (28 in `new_chat`, 21 in `search`)
   keep their paired local wording, and the stale notes
   say so. The value guard grew with it: two keys per
-  completed group pinned verbatim in both locales, two
-  keys per module table pinned the same way, and a
+  completed group pinned with the locale files' wording
+  in both locales, every pinned key one the completion
+  itself copied in, two keys per module table pinned to
+  that table's own wording (not every module key came
+  from the locale files; `calls.clear_history` and
+  `channels.post_hint` are GPUI-only), and a
   field-to-key mapping test in each rewired module, so a
   swapped mapping or a one-sided value edit fails a test
-  instead of painting. Gate once on the critic box
+  instead of painting. A re-critic round then caught the
+  guard as first written pinning keys the completion had
+  not copied (the GPUI-only `about_page.auto_check_caption`
+  and `common.you`, plus pre-existing `common.cancel` and
+  seven more catalogued before the lane) under that claim;
+  the pins now name only completion-copied keys, the
+  `common` pair replaced by an `attach` pair, still 24
+  pins over 12 groups, each verified against the locale
+  files and the pre-lane catalog. Gate once on the critic box
   (heroic-guppy-05228, resumed at `eba9ea3`, patch gzip
   sha256 verified identical local and box before
   applying, paused after): fmt clean, clippy
@@ -6680,8 +6692,14 @@ Main and staging are never touched. PR #624 stays draft.
   both). No capture rerun: no shot or value changed, the
   rewired fields resolve to the same strings the copies
   carried, verified verbatim field by field before the
-  move. Still UNVERIFIED: the Indonesian paint in a real
-  GPU window with a screen reader and IME, every
+  move. Gate for the pin correction once on the same box
+  (heroic-guppy-05228, resumed, patch gzip sha256 verified
+  identical local and box before applying, paused after):
+  fmt clean, the 11 i18n tests passed, and the full 760
+  gpui-app tests passed with 2 ignored doc tests; no
+  clippy or capture rerun, the change is test pins and
+  comments only. Still UNVERIFIED: the Indonesian paint
+  in a real GPU window with a screen reader and IME, every
   catalogued key whose surface GPUI has not painted yet,
   and the struct-carried connect, business and voice
   strings, which this lane catalogued by key but did not

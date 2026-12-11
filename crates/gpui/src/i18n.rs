@@ -3153,20 +3153,22 @@ mod tests {
     #[test]
     fn completed_groups_resolve_in_both_locales() {
         // Two keys per group the completion copied in,
-        // with the locale files' wording in both locales:
-        // a missing entry would paint the English fallback
-        // (or the raw key) on an Indonesian surface, and a
-        // value edited on one side only would drift from
-        // the catalogs. The editor keys stand for surfaces
-        // GPUI has not painted yet; the catalog carries
-        // them ahead of the paint.
+        // every key here one that entered the catalog with
+        // that completion, pinned with the locale files'
+        // wording in both locales: a missing entry would
+        // paint the English fallback (or the raw key) on an
+        // Indonesian surface, and a value edited on one
+        // side only would drift from the catalogs. Keys the
+        // catalog already carried, and GPUI-only keys with
+        // no locale-file wording to pin against, stay out.
+        // The editor keys stand for surfaces GPUI has not
+        // painted yet; the catalog carries them ahead of
+        // the paint.
         for (key, en, id) in [
-            ("about_page.check_updates", "Check for updates", "Periksa pembaruan"),
-            (
-                "about_page.auto_check_caption",
-                "Check for a new version once a day on launch",
-                "Periksa versi baru sekali sehari saat dibuka",
-            ),
+            ("about_page.dialog_title_checking", "Checking for updates", "Memeriksa pembaruan"),
+            ("about_page.dialog_current_version", "Current version", "Versi saat ini"),
+            ("attach.camera_take_photo", "Take photo", "Ambil foto"),
+            ("attach.drop_hint", "Drop files to send", "Lepaskan file untuk mengirim"),
             ("bug_center.empty", "No errors yet", "Belum ada error"),
             ("bug_center.area_calls", "Calls", "Panggilan"),
             ("business.hours", "Opening hours", "Jam buka"),
@@ -3178,25 +3180,23 @@ mod tests {
                 "Kode penautan itu kedaluwarsa. Minta yang baru.",
             ),
             ("conversation.editing_message", "Editing message", "Mengedit pesan"),
-            ("conversation.blocked_note", "You blocked this contact", "Anda memblokir kontak ini"),
+            ("conversation.select_messages", "Select messages", "Pilih pesan"),
             ("editor.title", "Edit photo", "Edit foto"),
             ("editor.apply", "Apply", "Terapkan"),
             ("empty.chats_invite", "Invite friends", "Undang teman"),
             ("empty.channels_title", "Your channels", "Saluran Anda"),
             ("nav.bug_center", "Bug center", "Pusat bug"),
-            ("nav.archived", "Archived", "Diarsipkan"),
-            ("notice.retry", "Retry", "Coba lagi"),
-            ("notice.clearing_chat", "Clearing chat…", "Membersihkan chat…"),
-            ("profile.link_copied", "Invite link copied.", "Tautan undangan disalin."),
-            ("profile.about", "About", "Tentang"),
+            ("nav.update", "Update", "Perbarui"),
+            ("notice.creating_poll", "Creating poll…", "Membuat jajak pendapat…"),
+            ("notice.group_created", "Group created.", "Grup dibuat."),
+            ("profile.add_to_list", "Add to list", "Tambah ke daftar"),
+            ("profile.community", "Community", "Komunitas"),
             ("voice.record_label", "Voice message", "Pesan suara"),
             (
                 "voice.decode_failed",
                 "That voice note could not be decoded.",
                 "Pesan suara tersebut tidak dapat didekode.",
             ),
-            ("common.you", "You", "Anda"),
-            ("common.cancel", "Cancel", "Batal"),
         ] {
             assert_eq!(t(key, Locale::En), en, "{key}");
             assert_eq!(t(key, Locale::Id), id, "{key}");
@@ -3209,7 +3209,11 @@ mod tests {
         // these pins hold what they say, two keys per
         // table in both locales, so a value swapped or
         // left in English on the Indonesian side fails
-        // here instead of painting.
+        // here instead of painting. The wording pinned is
+        // each table's own: not every module key came from
+        // the egui locale files (`calls.clear_history` and
+        // `channels.post_hint` are GPUI-only), so these
+        // pins claim no locale-file provenance.
         fn check(resolve: fn(&str, Locale) -> &str, rows: &[(&str, &str, &str)]) {
             for (key, en, id) in rows {
                 assert_eq!(resolve(key, Locale::En), *en, "{key}");
