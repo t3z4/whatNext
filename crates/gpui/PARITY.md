@@ -7953,3 +7953,69 @@ report at `missing_tiles=0` in both. A fourth fix
   tray entry is still interim anatomy; the
   1:1 verdict belongs to the independent
   critic on re-review.
+
+  A twenty-fourth fix round closed the round
+  twenty-two critic's last gap, the send doors
+  and the voice chord still answering beside
+  Connect and behind the gate. The
+  twenty-third round's toast sentence named
+  only the toast-only shortcut arms; the send
+  doors were outside that scope and still
+  toasted "Select a chat first" over the
+  whole-window screen. The SendPtt chord now
+  finishes a standing recording only beside
+  the painted bar, so beside Connect, linked
+  or not, the take and any caption edit beside
+  it stand whole, while the painted send disc
+  and the chord beside Chats still finish. The
+  sticker, local GIF, location and contacts
+  send doors stand down behind a gate or
+  beside a whole-window screen before any
+  refusal or dispatch, and their no-chat
+  refusal rides the same silent-behind-a-screen
+  toast as the drawer, confirm, mute, archive
+  and attach doors; the remaining no-chat
+  sites (poll, event, the staged tray and
+  start recording) ride that toast too, so no
+  "Select a chat first" site answers over a
+  screen that paints no chat. The forward send
+  stands down at its head the same way, its
+  picker and picks standing whole beside
+  Connect while a forward beside Chats still
+  sends. The staged send
+  stands down at its head the same way, so a
+  foreign or standing album keeps its files,
+  caption and edit whole for the screen to
+  lift instead of draining behind it with the
+  different-chat toast, while beside Chats the
+  foreign-stage backstop still drops and a
+  standing send still refuses. The seam is
+  locked by one headless shell test collecting
+  43 faces across the voice chord, the
+  four send doors, the staged tray and the
+  remaining no-chat sites, with the
+  beside-Chats guards, failing at `e8ab030`
+  with the 24 defect faces false and
+  the 19 guards true, passing with the
+  fix. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests
+  passed (2 ignored doc tests), 826
+  with `headless-shots` (825 before this
+  round, 1 net new; 1 ignored capture). No
+  paint code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic
+  on re-review.

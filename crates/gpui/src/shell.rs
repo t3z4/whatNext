@@ -16214,7 +16214,7 @@ impl Shell {
                         }
                     }
                 } else {
-                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                    self.toast_select_chat_first(cx);
                 }
             }
             MediaAction::EventToggleExtraGuests => {
@@ -16282,7 +16282,7 @@ impl Shell {
                         }
                     }
                 } else {
-                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                    self.toast_select_chat_first(cx);
                 }
             }
             MediaAction::FocusField(field) => {
@@ -16855,6 +16855,16 @@ impl Shell {
     /// file that cannot be read or sent returns to the
     /// tray with its refusal named, sent files leave.
     fn send_staged(&mut self, cx: &mut Context<Self>) {
+        // Behind a gate or beside a whole-window
+        // screen the tray paints nowhere: the album,
+        // its caption and its edit stand whole for
+        // the screen to lift, and the foreign-stage
+        // backstop below answers only beside the
+        // painted conversation.
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         if self.staged.is_empty() {
             cx.notify();
             return;
@@ -16882,7 +16892,7 @@ impl Shell {
             return;
         }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         if self.staged_sending {
@@ -17472,8 +17482,12 @@ impl Shell {
     /// sticker send's conversion, then rides the port's
     /// media send as a sticker.
     fn send_sticker(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         // A pick whose file left the standing scan (the
@@ -18015,8 +18029,12 @@ impl Shell {
     /// it as a video with gif playback, never a remote
     /// catalogue reference.
     fn send_local_gif(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         if !self.gif_files.contains_key(&id) {
@@ -18271,12 +18289,16 @@ impl Shell {
     }
 
     fn send_location(&mut self, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         if let Some(error) = self.location_state.validation_error() {
             self.toast(ToastKind::Info, error, None, cx);
             return;
         }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         let (Some(latitude), Some(longitude)) =
@@ -18304,8 +18326,12 @@ impl Shell {
     /// native multi-pick settlement; a card the port
     /// refuses stays picked with its refusal named.
     fn send_contacts(&mut self, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         let contacts = self.backend.contacts();
@@ -18362,6 +18388,10 @@ impl Shell {
     /// chat through the port, one wire command per
     /// pair, then close and clear the gallery selection.
     fn send_forward(&mut self, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         if !self.forward_state.can_send() {
             cx.notify();
             return;
@@ -19472,7 +19502,7 @@ impl Shell {
             return;
         }
         let Some(chat_id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         match voice::Recorder::start() {
@@ -20190,8 +20220,11 @@ impl Shell {
             ShortcutAction::SendPtt => {
                 // Consumed whether or not a recording
                 // stands; an active recording finishes,
-                // the egui chord.
-                if self.recording.is_some() {
+                // the egui chord, beside the painted
+                // bar only: beside a whole-window
+                // screen the take and any caption edit
+                // beside it stand whole.
+                if self.recording.is_some() && !self.opening_blocked() {
                     self.finish_recording(cx);
                 }
             }
@@ -32864,6 +32897,309 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "overlay doors answer on the unlinked connect screen: {faces:?}"
+            );
+        });
+    }
+
+    /// The send doors and the voice chord stand down
+    /// beside a whole-window screen and behind a
+    /// gate, where their bar, tray and picker paint
+    /// nowhere, and keep answering beside the painted
+    /// conversation: no recording finishes, no album
+    /// drains and no refusal toasts over the screen.
+    #[test]
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn send_doors_stand_down_beside_whole_window_screens() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.mode = ShellMode::Live;
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.media_overlay = None;
+                shell.recording = None;
+                shell.recorder = None;
+                shell.staged = vec![staged_entry(
+                    3,
+                    "a.png",
+                    media::StagedKind::Photo,
+                    PathBuf::from("a.png"),
+                )];
+                shell.staged_chat = Some(other);
+                shell.staged_caption = "album".to_owned();
+                shell.staged_sending = false;
+                shell.location_state = media::LocationState::default();
+                shell.location_state.latitude = Some(-1.2);
+                shell.location_state.longitude = Some(116.8);
+                shell.contact_state.selected.clear();
+                shell.forward_state = media::ForwardState::default();
+                shell.poll_draft = media::PollDraft {
+                    question: "Lunch?".to_owned(),
+                    options: vec!["Yes".to_owned(), "No".to_owned()],
+                    allow_multiple: false,
+                };
+                shell.event_draft = media::EventDraft {
+                    name: "Meet".to_owned(),
+                    start_date: "2026-12-12".to_owned(),
+                    start_time: "09:00".to_owned(),
+                    ..media::EventDraft::default()
+                };
+                shell.platform.connect.linked();
+                shell.toasts.dismiss();
+                arm_caption_edit(shell);
+            };
+            let caption_stands = |shell: &Shell| {
+                shell.text_target == TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused == Some(media::FieldId::Caption)
+            };
+            let album_stands = |shell: &Shell| {
+                shell.staged.len() == 1
+                    && shell.staged_caption == "album"
+                    && caption_stands(shell)
+                    && shell.toasts.current().is_none()
+            };
+            let chats = Destination::Chats;
+            let connect = Destination::Connect;
+            let lock = Destination::Surface(Surface::Lock);
+
+            // The voice chord finishes nothing beside a
+            // whole-window screen or behind the gate,
+            // linked or not, and finishes beside Chats.
+            for (name, destination, gate, unlinked) in [
+                ("send ptt beside connect stands", connect, false, false),
+                ("send ptt beside unlinked connect stands", connect, false, true),
+                ("send ptt beside lock stands", lock, false, false),
+                ("send ptt behind gate stands", chats, true, false),
+            ] {
+                reset(shell, destination);
+                if gate {
+                    shell.gate = Some(GateState::new(GatePurpose::App));
+                }
+                if unlinked {
+                    shell.platform.connect = platform::ConnectState::default();
+                }
+                shell.recording = Some(RecordingState::locked(chat));
+                shell.shortcut(ShortcutAction::SendPtt, cx);
+                faces.push((name, shell.recording.is_some() && caption_stands(shell)));
+            }
+            reset(shell, chats);
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.shortcut(ShortcutAction::SendPtt, cx);
+            faces.push((
+                "send ptt beside chats finishes",
+                shell.recording.is_none() && !caption_stands(shell),
+            ));
+
+            // The four send doors refuse silently with
+            // no chat beside a screen or behind the
+            // gate, and toast beside the painted panel.
+            for (name, destination, gate) in [
+                ("beside connect", connect, false),
+                ("beside lock", lock, false),
+                ("behind gate", chats, true),
+            ] {
+                for door in ["sticker", "gif", "location", "contacts"] {
+                    reset(shell, destination);
+                    if gate {
+                        shell.gate = Some(GateState::new(GatePurpose::App));
+                    }
+                    shell.open_chat = None;
+                    match door {
+                        "sticker" => shell.send_sticker(9, cx),
+                        "gif" => shell.send_local_gif(9, cx),
+                        "location" => shell.send_location(cx),
+                        _ => shell.send_contacts(cx),
+                    }
+                    faces.push((
+                        match (door, name) {
+                            ("sticker", "beside connect") => "sticker beside connect silent",
+                            ("sticker", "beside lock") => "sticker beside lock silent",
+                            ("sticker", _) => "sticker behind gate silent",
+                            ("gif", "beside connect") => "gif beside connect silent",
+                            ("gif", "beside lock") => "gif beside lock silent",
+                            ("gif", _) => "gif behind gate silent",
+                            ("location", "beside connect") => "location beside connect silent",
+                            ("location", "beside lock") => "location beside lock silent",
+                            ("location", _) => "location behind gate silent",
+                            (_, "beside connect") => "contacts beside connect silent",
+                            (_, "beside lock") => "contacts beside lock silent",
+                            _ => "contacts behind gate silent",
+                        },
+                        shell.toasts.current().is_none(),
+                    ));
+                }
+            }
+            for door in ["sticker", "gif", "location", "contacts"] {
+                reset(shell, chats);
+                shell.open_chat = None;
+                match door {
+                    "sticker" => shell.send_sticker(9, cx),
+                    "gif" => shell.send_local_gif(9, cx),
+                    "location" => shell.send_location(cx),
+                    _ => shell.send_contacts(cx),
+                }
+                faces.push((
+                    match door {
+                        "sticker" => "sticker beside chats toasts",
+                        "gif" => "gif beside chats toasts",
+                        "location" => "location beside chats toasts",
+                        _ => "contacts beside chats toasts",
+                    },
+                    shell.toasts.current().is_some(),
+                ));
+            }
+
+            // With a chat open the same doors dispatch
+            // nothing beside Connect: no refusal for a
+            // gone file, no pin sent, no validation
+            // toast, and each still answers beside
+            // Chats.
+            reset(shell, connect);
+            shell.send_sticker(9, cx);
+            faces.push(("sticker gone beside connect silent", shell.toasts.current().is_none()));
+            reset(shell, chats);
+            shell.send_sticker(9, cx);
+            faces.push(("sticker gone beside chats toasts", shell.toasts.current().is_some()));
+            reset(shell, connect);
+            shell.send_local_gif(9, cx);
+            faces.push(("gif gone beside connect silent", shell.toasts.current().is_none()));
+            reset(shell, chats);
+            shell.send_local_gif(9, cx);
+            faces.push(("gif gone beside chats toasts", shell.toasts.current().is_some()));
+            reset(shell, connect);
+            shell.media_overlay = Some(MediaOverlay::Location);
+            shell.send_location(cx);
+            faces.push((
+                "location beside connect stands",
+                shell.location_state.latitude.is_some()
+                    && shell.media_overlay == Some(MediaOverlay::Location)
+                    && shell.toasts.current().is_none(),
+            ));
+            reset(shell, chats);
+            shell.media_overlay = Some(MediaOverlay::Location);
+            shell.send_location(cx);
+            faces.push((
+                "location beside chats sends",
+                shell.location_state.latitude.is_none() && shell.media_overlay.is_none(),
+            ));
+            reset(shell, connect);
+            shell.location_state.latitude = None;
+            shell.send_location(cx);
+            faces
+                .push(("location invalid beside connect silent", shell.toasts.current().is_none()));
+            reset(shell, chats);
+            shell.location_state.latitude = None;
+            shell.send_location(cx);
+            faces.push(("location invalid beside chats toasts", shell.toasts.current().is_some()));
+
+            // A foreign or standing album drains and
+            // dispatches nothing beside a screen or
+            // behind the gate; beside Chats the
+            // backstop still drops the foreign stage
+            // and a standing send still refuses.
+            for (name, destination, gate) in [
+                ("staged foreign beside connect stands", connect, false),
+                ("staged foreign beside lock stands", lock, false),
+                ("staged foreign behind gate stands", chats, true),
+            ] {
+                reset(shell, destination);
+                if gate {
+                    shell.gate = Some(GateState::new(GatePurpose::App));
+                }
+                shell.send_staged(cx);
+                faces.push((name, album_stands(shell) && shell.staged_chat == Some(other)));
+            }
+            reset(shell, connect);
+            shell.open_chat = None;
+            shell.send_staged(cx);
+            faces.push(("staged no chat beside connect stands", album_stands(shell)));
+            reset(shell, connect);
+            shell.staged_chat = Some(chat);
+            shell.send_staged(cx);
+            faces.push((
+                "staged own beside connect stands",
+                album_stands(shell) && !shell.staged_sending,
+            ));
+            reset(shell, chats);
+            shell.send_staged(cx);
+            faces.push((
+                "staged foreign beside chats drops",
+                shell.staged.is_empty()
+                    && shell.staged_caption.is_empty()
+                    && shell.toasts.current().is_some(),
+            ));
+            reset(shell, chats);
+            shell.staged_chat = Some(chat);
+            shell.staged_sending = true;
+            shell.send_staged(cx);
+            faces.push((
+                "staged sending beside chats refuses",
+                shell.staged.len() == 1 && shell.toasts.current().is_some(),
+            ));
+
+            // The remaining no-chat sites stay silent
+            // beside Connect through their funnels,
+            // and poll and event still send beside
+            // Chats.
+            reset(shell, connect);
+            shell.open_chat = None;
+            shell.media_overlay = Some(MediaOverlay::Poll);
+            shell.on_media_action(MediaAction::SendPoll, cx);
+            faces.push(("poll beside connect silent", shell.toasts.current().is_none()));
+            reset(shell, chats);
+            shell.media_overlay = Some(MediaOverlay::Poll);
+            shell.on_media_action(MediaAction::SendPoll, cx);
+            faces.push((
+                "poll beside chats sends",
+                shell.poll_draft.question.is_empty() && shell.media_overlay.is_none(),
+            ));
+            reset(shell, connect);
+            shell.open_chat = None;
+            shell.media_overlay = Some(MediaOverlay::Event);
+            shell.on_media_action(MediaAction::CreateEvent, cx);
+            faces.push(("event beside connect silent", shell.toasts.current().is_none()));
+            reset(shell, chats);
+            shell.media_overlay = Some(MediaOverlay::Event);
+            shell.on_media_action(MediaAction::CreateEvent, cx);
+            faces.push((
+                "event beside chats sends",
+                shell.event_draft.name.is_empty() && shell.media_overlay.is_none(),
+            ));
+            reset(shell, connect);
+            shell.forward_state = media::ForwardState::new(vec![media::MediaId(9)]);
+            shell.forward_state.picked = vec![other];
+            shell.media_overlay = Some(MediaOverlay::Forward);
+            shell.send_forward(cx);
+            faces.push((
+                "forward beside connect stands",
+                shell.forward_state.picked == vec![other]
+                    && shell.media_overlay == Some(MediaOverlay::Forward),
+            ));
+            reset(shell, chats);
+            shell.forward_state = media::ForwardState::new(vec![media::MediaId(9)]);
+            shell.forward_state.picked = vec![other];
+            shell.media_overlay = Some(MediaOverlay::Forward);
+            shell.send_forward(cx);
+            faces.push((
+                "forward beside chats sends",
+                shell.forward_state.picked.is_empty() && shell.media_overlay.is_none(),
+            ));
+            reset(shell, connect);
+            shell.open_chat = None;
+            shell.start_recording(cx);
+            faces.push((
+                "start recording beside connect silent",
+                shell.recording.is_none() && shell.toasts.current().is_none(),
+            ));
+
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "send doors stand down beside whole-window screens: {faces:?}"
             );
         });
     }
