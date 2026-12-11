@@ -1390,6 +1390,7 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
                         .child(rich_text::element_sized(
                             theme,
                             ("conversation-quote-rich-text", id.0 as usize),
+                            id.0,
                             &quote.preview,
                             &quote.mention_spans,
                             theme.type_scale.caption,
@@ -1447,6 +1448,10 @@ fn text_body<T: 'static>(
     div().child(rich_text::element(
         theme,
         ("conversation-rich-text", id.0 as usize),
+        // The message id scopes the keyboard link
+        // selection, so identical text in another
+        // message never shares it.
+        id.0,
         message.display_text(),
         &message.mention_spans,
         move |index, app| {

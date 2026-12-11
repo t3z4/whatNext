@@ -12,14 +12,17 @@
 //! the WA Web format regexes (`WAWebBoldFormatRegex` and kin,
 //! read in the local bundle) require the neighbour outside a
 //! marker to be a line edge, whitespace, or a punctuation or
-//! symbol character, so `a_b_c`, `snake_case`, `2*3*4`, and
-//! a marker glued to CJK or Arabic letters stay literal,
-//! while `_` itself is punctuation and bounds an adjacent
-//! format. Link starts keep the wider boundary below, so a
-//! link glued to CJK or Arabic text still linkifies. An
-//! opener never hugs a space, and
-//! a closer candidate that runs into a word ends the search
-//! instead of pairing with a distant marker, so adjacent
+//! symbol character, read off the neighbour's Unicode
+//! general category, so `a_b_c`, `snake_case`, `2*3*4`, a
+//! marker glued to CJK or Arabic letters, and a marker
+//! standing after a combining mark or a format character
+//! (a virama, a nukta, a variation selector, a soft
+//! hyphen) stay literal, while `_` itself is punctuation
+//! and bounds an adjacent format. Link starts keep the
+//! wider boundary below, so a link glued to CJK or Arabic
+//! text still linkifies. An opener never hugs a space,
+//! and a closer candidate that runs into a word ends the
+//! search instead of pairing with a distant marker, so adjacent
 //! formats (`*bold*_italic_`) each paint their own run.
 //! Formats nest the way WhatsApp nests them: `*_text_*` is
 //! bold and italic at once, a link or mention inside a bold
@@ -35,7 +38,9 @@
 //! mutator matches only its mentions map. Links follow WA
 //! Web's linkify: http(s) and mailto schemes (IP, userinfo
 //! and single-label hosts included for explicit schemes),
-//! `www.` and bare domains on a real TLD, email addresses,
+//! `www.` and bare domains on a real TLD (the full IANA
+//! generic list vendored below, assigned country codes,
+//! punycode and unicode IDN names), email addresses,
 //! and a `+` international number as `tel:`, with trailing
 //! sentence punctuation, format markers, quotes and
 //! unmatched closing brackets left outside. Bare domains
@@ -43,16 +48,27 @@
 //! shape, and the shell's external allowlist still decides
 //! what may open. Copy paths keep reading the raw body.
 //!
-//! The parse is linear in the body length, because the body
-//! is sender-controlled and previews parse on the chat-list
-//! path: a link attempt validates its authority before it
-//! scans any path, the authority scan itself is capped
-//! (a host or address fits in 512 characters with room
-//! for userinfo), and a link only starts after whitespace,
-//! an opening bracket or quote, a format marker, or a
-//! non-ASCII boundary, a marker whose closer search reaches
-//! the line end is not searched again in that run, and the
-//! bracket trim is one backward pass. Parses are cached per
+//! The parse is linear in the body length with a small
+//! constant, because the body is sender-controlled and
+//! previews parse on the chat-list path: a link attempt
+//! validates its authority before it scans any path, the
+//! authority scan itself is capped (a host or address
+//! fits in 512 characters with room for userinfo) and a
+//! failed scan over a long run records the span it
+//! proved, walking the run once from the right to find
+//! the first later start that could still succeed, so
+//! starts inside that span never rescan it (alternating
+//! a boundary-script letter with an ASCII letter
+//! otherwise starts an authority scan every two
+//! characters, segmented into runs just under the cap
+//! included, linear with a freeze-sized constant), a
+//! link only starts
+//! after whitespace, an opening bracket or quote, a
+//! format marker, or a non-ASCII boundary, a marker whose
+//! closer search reaches the line end is not searched
+//! again in that run, and the bracket trim is one
+//! backward pass. The cap's semantic cost stands: an
+//! authority past 512 characters does not linkify. Parses are cached per
 //! body and mention ranges under an entry and a byte bound
 //! with least-recently-used eviction, so a bubble repainting
 //! every frame does not reparse and a working set larger
@@ -78,10 +94,14 @@
 //! Every block carrying links is a keyboard stop: Tab and
 //! the arrow keys move between its links, Enter opens the
 //! selected one, and the selection stands across repaints
-//! with the selected link as the stop's label. A quote
-//! card paints its links as plain text in one truncated
-//! line from its first block with content, because the
-//! card itself is the tap target and a dead link stop
+//! scoped to its message and block, painting a focus wash
+//! on the selected link once the keyboard has engaged the
+//! block and naming it as the stop's label. A quote card
+//! paints its links as plain text in one truncated line
+//! from its first block with content (blank and
+//! whitespace-only lines and empty list items stand
+//! aside, trailing blank lines earn no ellipsis), because
+//! the card itself is the tap target and a dead link stop
 //! would trap keyboard and assistive users.
 //! A link click hit-tests the laid-out block text and
 //! reports the link's index in body order; the shell
@@ -540,40 +560,37 @@ fn is_marker(c: char) -> bool {
 }
 
 /// Whether a neighbour character bounds a marker: the WA
-/// Web format regex class (whitespace, punctuation and
-/// symbols, `_` included) approximated with the
-/// categories std carries. Letters and digits in any
-/// script bind the marker, so a marker glued to CJK or
-/// Arabic text stays literal exactly as WA Web paints
-/// it, and `*bold*_italic_` stands adjacent because `_`
-/// bounds the bold closer. Combining marks and format
-/// characters bind too (a ZWJ or a combining accent is
-/// part of the grapheme it stands in, not punctuation),
-/// which std's alphanumeric test alone would let through.
+/// Web format regex class, whitespace, punctuation and
+/// symbols (`_` included, it is connector punctuation),
+/// read off the character's Unicode general category
+/// instead of a hand-kept range list. Letters and digits
+/// in any script bind the marker, so a marker glued to
+/// CJK or Arabic text stays literal exactly as WA Web
+/// paints it, and `*bold*_italic_` stands adjacent
+/// because `_` bounds the bold closer. Marks bind too,
+/// every one of them: a combining accent, a Devanagari
+/// virama or nukta, a Tamil pulli, a variation selector
+/// is part of the grapheme it stands in, not
+/// punctuation. Format characters (ZWJ, soft hyphen,
+/// Mongolian vowel separators) and controls bind the
+/// same way, because none of them is whitespace,
+/// punctuation or a symbol.
 fn boundary_neighbour(c: char) -> bool {
-    !c.is_alphanumeric()
-        && !c.is_control()
-        && !matches!(
-            c,
-            '\u{0300}'..='\u{036f}'
-                | '\u{0483}'..='\u{0489}'
-                | '\u{0591}'..='\u{05bd}'
-                | '\u{0610}'..='\u{061a}'
-                | '\u{064b}'..='\u{065f}'
-                | '\u{0670}'
-                | '\u{06d6}'..='\u{06dc}'
-                | '\u{0e31}'
-                | '\u{0e34}'..='\u{0e3a}'
-                | '\u{0e47}'..='\u{0e4e}'
-                | '\u{1ab0}'..='\u{1aff}'
-                | '\u{1dc0}'..='\u{1dff}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{20d0}'..='\u{20ff}'
-                | '\u{fe00}'..='\u{fe0f}'
-                | '\u{fe20}'..='\u{fe2f}'
-                | '\u{feff}'
+    use unicode_general_category::{get_general_category, GeneralCategory};
+    c.is_whitespace()
+        || matches!(
+            get_general_category(c),
+            GeneralCategory::ConnectorPunctuation
+                | GeneralCategory::DashPunctuation
+                | GeneralCategory::OpenPunctuation
+                | GeneralCategory::ClosePunctuation
+                | GeneralCategory::InitialPunctuation
+                | GeneralCategory::FinalPunctuation
+                | GeneralCategory::OtherPunctuation
+                | GeneralCategory::MathSymbol
+                | GeneralCategory::CurrencySymbol
+                | GeneralCategory::ModifierSymbol
+                | GeneralCategory::OtherSymbol
         )
 }
 
@@ -609,6 +626,15 @@ fn parse_run(
     // again. This is what keeps a line of unclosed openers
     // linear instead of quadratic.
     let mut dead = [false; 4];
+    // Atom index before which a link start is already
+    // known to fail: a failed authority scan records
+    // the span it proved, so the next start inside
+    // that span does not rescan it. Without this,
+    // alternating a boundary-script letter with an
+    // ASCII letter starts an authority scan every two
+    // characters, linear in the body with a
+    // freeze-sized constant on the preview path.
+    let mut link_dead_until = 0usize;
     while i < atoms.len() {
         if let Atom::Mono(text) = &atoms[i] {
             flush(out, &mut cur, base);
@@ -621,7 +647,7 @@ fn parse_run(
             i = next;
             continue;
         }
-        if let Some(next) = try_link(atoms, i, base, out, &mut cur) {
+        if let Some(next) = try_link(atoms, i, base, out, &mut cur, &mut link_dead_until) {
             i = next;
             continue;
         }
@@ -789,11 +815,21 @@ fn try_link(
     base: Style,
     out: &mut Vec<Segment>,
     cur: &mut String,
+    link_dead_until: &mut usize,
 ) -> Option<usize> {
     let c = atoms[i].ch()?;
     let startable =
         c.is_ascii_alphanumeric() || c == '+' || (c.is_alphabetic() && !boundary_script(c));
     if !startable {
+        return None;
+    }
+    // Inside a span a failed authority scan already
+    // proved, this start fails the same way without
+    // rescanning (see `record_link_dead_span`). A
+    // phone number is the exception: it can end well
+    // inside a longer authority run (`+1234567.` glued
+    // to a long token), so `+` always gets its attempt.
+    if i < *link_dead_until && c != '+' {
         return None;
     }
     if i > 0 {
@@ -811,7 +847,7 @@ fn try_link(
             Some(_) => return None,
         }
     }
-    let (len, href) = link_at(atoms, i)?;
+    let (len, href) = link_at(atoms, i, link_dead_until)?;
     flush(out, cur, base);
     out.push(Segment {
         text: atoms_text(&atoms[i..i + len]),
@@ -826,32 +862,35 @@ fn try_link(
 /// before any path is scanned, so a failed attempt costs
 /// only its authority segment, and the trailing trim is
 /// one backward pass with bracket counts taken once.
-fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
+fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<(usize, String)> {
     if atom_char(atoms, start) == Some('+') {
         return phone_at(atoms, start);
     }
-    let head: String = (0..8)
-        .filter_map(|index| atom_char(atoms, start + index))
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let (kind, authority_start) = if head.starts_with("https://") {
+    // The scheme head compares in place, no allocation:
+    // a crafted body starts this attempt every two
+    // characters, and a heap string per attempt was part
+    // of the freeze constant.
+    let head_is = |head: &str| {
+        head.chars().enumerate().all(|(index, want)| {
+            atom_char(atoms, start + index).is_some_and(|got| got.eq_ignore_ascii_case(&want))
+        })
+    };
+    let (kind, authority_start) = if head_is("https://") {
         (LinkKind::Scheme, start + 8)
-    } else if head.starts_with("http://") {
+    } else if head_is("http://") {
         (LinkKind::Scheme, start + 7)
-    } else if head.starts_with("mailto:") {
+    } else if head_is("mailto:") {
         (LinkKind::Mailto, start + 7)
     } else {
         (LinkKind::Bare, start)
     };
-    // The authority scan is capped: a host is at most 253
-    // characters and an address 254, so 512 leaves room
-    // for userinfo and a port while keeping a failed
-    // attempt bounded. Without the cap, a link attempt
-    // starting after a CJK or Arabic letter (itself an
-    // authority character) rescans the whole token at
-    // every internal start, which is quadratic on a
-    // crafted body like `"漢a@b."` repeated.
-    const MAX_AUTHORITY_CHARS: usize = 512;
+    // The authority scan is capped (see
+    // `MAX_AUTHORITY_CHARS`): without the cap, a link
+    // attempt starting after a CJK or Arabic letter
+    // (itself an authority character) rescans the
+    // whole token at every internal start, which is
+    // quadratic on a crafted body like `"漢a@b."`
+    // repeated.
     let is_authority_char = |c: char| {
         c.is_alphanumeric()
             || matches!(c, '-' | '.' | '_' | '~' | '%' | '+' | ':' | '@' | '[' | ']')
@@ -866,8 +905,18 @@ fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
     if authority_end - authority_start >= MAX_AUTHORITY_CHARS
         && atom_char(atoms, authority_end).is_some_and(is_authority_char)
     {
+        // The failed scan walks to the end of its
+        // authority run once and records the span it
+        // proved, so later starts inside it do not
+        // rescan it (see `record_link_dead_span`).
+        let mut run_end = authority_end;
+        while atom_char(atoms, run_end).is_some_and(is_authority_char) {
+            run_end += 1;
+        }
+        record_link_dead_span(atoms, start, run_end, link_dead_until);
         return None;
     }
+    let scan_end = authority_end;
     // Sentence punctuation glued to the authority is not
     // part of it: `example.com.` and `example.com:` link
     // the domain and leave the punctuation standing. A
@@ -887,16 +936,23 @@ fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
     if authority_end == authority_start {
         return None;
     }
-    let authority: Vec<char> =
-        (authority_start..authority_end).filter_map(|index| atom_char(atoms, index)).collect();
+    // The authority validates out of a stack buffer, no
+    // allocation per attempt: a heap vector per attempt
+    // was part of the freeze constant on crafted runs.
+    let mut authority_buffer = ['\0'; MAX_AUTHORITY_CHARS];
+    for (slot, index) in (authority_start..authority_end).enumerate() {
+        authority_buffer[slot] = atom_char(atoms, index).unwrap_or_default();
+    }
+    let authority = &authority_buffer[..authority_end - authority_start];
     let email = match kind {
-        LinkKind::Mailto => valid_email(&authority),
-        LinkKind::Scheme => valid_authority(&authority, true, true),
-        LinkKind::Bare if authority.contains(&'@') => valid_email(&authority),
-        LinkKind::Bare => valid_authority(&authority, false, false),
+        LinkKind::Mailto => valid_email(authority),
+        LinkKind::Scheme => valid_authority(authority, true, true),
+        LinkKind::Bare if authority.contains(&'@') => valid_email(authority),
+        LinkKind::Bare => valid_authority(authority, false, false),
     };
     let is_email = kind == LinkKind::Mailto || (kind == LinkKind::Bare && authority.contains(&'@'));
     if !email {
+        record_link_dead_span(atoms, start, scan_end, link_dead_until);
         return None;
     }
     // A path, query or fragment may follow a domain; a
@@ -928,6 +984,313 @@ fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
         LinkKind::Bare => format!("https://{token}"),
     };
     Some((end - start, href))
+}
+
+/// The authority scan cap: a host is at most 253
+/// characters and an address 254, so 512 leaves room
+/// for userinfo and a port while keeping a failed
+/// attempt bounded. The semantic cost stands: an
+/// authority past 512 characters (userinfo, label and
+/// subdomain chains included) does not linkify,
+/// however WA would paint it.
+const MAX_AUTHORITY_CHARS: usize = 512;
+
+/// Records how far into a failed authority run later
+/// link starts are already proved to fail, so
+/// `try_link` skips them without rescanning. The cap
+/// alone is not enough: alternating a boundary-script
+/// letter with an ASCII letter starts a link attempt
+/// every two characters, and segmenting that shape
+/// into runs just under the cap (a space every 500
+/// characters) keeps every attempt scanning its whole
+/// suffix, linear in the body with a freeze-sized
+/// constant on the preview path. So a failed attempt
+/// over a long run walks the run once from the right,
+/// maintaining exactly whether each suffix authority
+/// would validate as a bare domain or an email (the
+/// same rules `valid_authority` and `valid_email`
+/// apply: labels, TLD or IPv4, one port colon, one
+/// `@`, local-part shape), and records the first
+/// later start that could still succeed: a scheme
+/// head (its authority stands past the slashes, so it
+/// always gets its attempt), a `mailto:` whose
+/// address validates, or a bare suffix that
+/// validates inside the cap. Every start before it
+/// fails identically and is skipped; a valid domain,
+/// address or scheme standing at the end of a long
+/// token still linkifies. Each run is walked once
+/// per failure that reaches it, and the walk ends at
+/// a start that then succeeds or fails on its own
+/// run, so the whole parse stays linear with a small
+/// constant. Short runs skip the walk: their attempts
+/// are already bounded by the threshold.
+fn record_link_dead_span(
+    atoms: &[Atom],
+    start: usize,
+    scan_end: usize,
+    link_dead_until: &mut usize,
+) {
+    const WALK_THRESHOLD: usize = 48;
+    if scan_end - start <= WALK_THRESHOLD {
+        return;
+    }
+    // A bare or `mailto:` candidate can only succeed
+    // inside the authority cap, so the suffix walk
+    // covers only the run's last cap characters; a
+    // scheme head earlier in the run is the one start
+    // that can still succeed from further back, and it
+    // is scanned for directly.
+    let window = scan_end.saturating_sub(MAX_AUTHORITY_CHARS + 8).max(start);
+    for pos in start + 1..window {
+        let Some(c) = atom_char(atoms, pos) else { continue };
+        if !c.eq_ignore_ascii_case(&'h') {
+            continue;
+        }
+        let boundary = match atom_char(atoms, pos - 1) {
+            None => true,
+            Some(prev) => {
+                prev.is_whitespace()
+                    || matches!(
+                        prev,
+                        '(' | '[' | '{' | '"' | '\'' | '\u{2018}' | '\u{201c}' | '\u{00ab}'
+                    )
+                    || is_marker(prev)
+                    || boundary_script(prev)
+                    || (!prev.is_ascii() && !prev.is_alphanumeric())
+            }
+        };
+        let head_is = |head: &str| {
+            head.chars().enumerate().all(|(index, want)| {
+                atom_char(atoms, pos + index).is_some_and(|got| got.eq_ignore_ascii_case(&want))
+            })
+        };
+        if boundary && (head_is("https://") || head_is("http://")) {
+            *link_dead_until = (*link_dead_until).max(pos);
+            return;
+        }
+    }
+    let chars: Vec<char> =
+        (window..scan_end).map(|index| atom_char(atoms, index).unwrap_or_default()).collect();
+    // The effective authority end, trailing sentence
+    // punctuation trimmed the way `link_at` trims it;
+    // every suffix candidate shares this end.
+    let mut end = scan_end;
+    while end > window && matches!(atom_char(atoms, end - 1), Some('.' | '-' | ':' | '~' | '_')) {
+        if atom_char(atoms, end - 1) == Some('.')
+            && matches!(atom_char(atoms, end), Some('/' | '?' | '#'))
+        {
+            break;
+        }
+        end -= 1;
+    }
+    let end = end - window;
+    if end == 0 {
+        *link_dead_until = (*link_dead_until).max(scan_end);
+        return;
+    }
+    // Whether the suffix starting at each position
+    // validates as a bare domain or as an email.
+    let mut domain_valid = vec![false; chars.len() + 1];
+    let mut email_valid = vec![false; chars.len() + 1];
+    // Right-to-left state over the suffix. `name_end`
+    // is where the host name ends (the port colon, or
+    // the authority end, a root dot standing aside);
+    // the label counters describe the name labels
+    // already walked, the current leftmost label
+    // included.
+    let last_label_tld = |name_end: usize| {
+        if name_end == 0 {
+            return false;
+        }
+        let mut seg_start = name_end;
+        while seg_start > 0 && chars[seg_start - 1] != '.' {
+            seg_start -= 1;
+        }
+        is_tld(&chars[seg_start..name_end])
+    };
+    let mut at_count = 0usize;
+    let mut at_pos = 0usize;
+    let mut host_valid = false;
+    let mut host_has_dot = false;
+    let mut local_bad = 0usize;
+    let mut local_double_dot = false;
+    let mut colon_count = 0usize;
+    let mut port_valid = false;
+    let mut name_end = if chars[end - 1] == '.' { end - 1 } else { end };
+    let mut name_tld = last_label_tld(name_end);
+    let mut dots = 0usize;
+    let mut suffix_dots = 0usize;
+    let mut bad_chars = 0usize;
+    let mut completed_empty = false;
+    let mut completed_long = false;
+    let mut completed_hyphen = false;
+    let mut completed_ip_ok = true;
+    let mut cur_len = 0usize;
+    let mut cur_digit = true;
+    let mut cur_value = 0u32;
+    let mut cur_place = 1u32;
+    let mut cur_last = if name_end > 0 { chars[name_end - 1] } else { '\0' };
+    for s in (0..end).rev() {
+        let c = chars[s];
+        if c == '.' {
+            suffix_dots += 1;
+        }
+        if at_count >= 1 {
+            // The local part of the one `@` already
+            // walked, growing leftwards.
+            if c == '@' {
+                at_count += 1;
+            } else {
+                if !(c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-')) {
+                    local_bad += 1;
+                }
+                if c == '.' && s + 1 < end && chars[s + 1] == '.' {
+                    local_double_dot = true;
+                }
+            }
+            email_valid[s] = at_count == 1
+                && local_bad == 0
+                && !local_double_dot
+                && c != '.'
+                && chars[at_pos - 1] != '.'
+                && host_valid
+                && host_has_dot;
+            continue;
+        }
+        if c == '@' {
+            at_count = 1;
+            at_pos = s;
+            host_valid = domain_valid[s + 1];
+            host_has_dot = suffix_dots > 0;
+            continue;
+        }
+        if c == ':' {
+            colon_count += 1;
+            if colon_count == 1 {
+                port_valid = valid_port(&chars[s + 1..end]);
+                name_end = if s > 0 && chars[s - 1] == '.' { s - 1 } else { s };
+                name_tld = last_label_tld(name_end);
+                dots = 0;
+                bad_chars = 0;
+                completed_empty = false;
+                completed_long = false;
+                completed_hyphen = false;
+                completed_ip_ok = true;
+                cur_len = 0;
+                cur_digit = true;
+                cur_value = 0;
+                cur_place = 1;
+                cur_last = if name_end > 0 { chars[name_end - 1] } else { '\0' };
+            }
+            continue;
+        }
+        if colon_count >= 2 || s >= name_end {
+            // A second colon stands in the name, or this
+            // is the root dot standing aside: no suffix
+            // starting here validates, and the label
+            // state already describes the name to the
+            // left of the port colon.
+            continue;
+        }
+        if c == '.' {
+            // The label to the right of this dot stands
+            // complete.
+            if cur_len == 0 {
+                completed_empty = true;
+            }
+            if cur_len > 63 {
+                completed_long = true;
+            }
+            if cur_len > 0 && (chars[s + 1] == '-' || cur_last == '-') {
+                completed_hyphen = true;
+            }
+            if !(cur_digit
+                && cur_len > 0
+                && cur_value <= 255
+                && !(cur_len > 1 && chars[s + 1] == '0'))
+            {
+                completed_ip_ok = false;
+            }
+            dots += 1;
+            cur_len = 0;
+            cur_digit = true;
+            cur_value = 0;
+            cur_place = 1;
+            cur_last = if s > 0 { chars[s - 1] } else { '\0' };
+        } else {
+            cur_len += 1;
+            if let Some(digit) = c.to_digit(10) {
+                cur_value = cur_value.saturating_add(digit * cur_place).min(256);
+                cur_place = cur_place.saturating_mul(10);
+            } else {
+                cur_digit = false;
+            }
+            if !(c.is_alphanumeric() || c == '-') {
+                bad_chars += 1;
+            }
+        }
+        let ip_valid = dots == 3
+            && completed_ip_ok
+            && cur_digit
+            && cur_len > 0
+            && cur_value <= 255
+            && !(cur_len > 1 && c == '0');
+        domain_valid[s] = (colon_count == 0 || port_valid)
+            && bad_chars == 0
+            && !completed_empty
+            && !completed_long
+            && !completed_hyphen
+            && (1..=63).contains(&cur_len)
+            && c != '-'
+            && cur_last != '-'
+            && (ip_valid || (dots >= 1 && name_tld));
+    }
+    // The first later start that could still succeed
+    // bounds the dead span; starts before it are
+    // proved failures. A `+` phone start is exempt in
+    // `try_link` itself and needs no bound here.
+    for s in 0..end {
+        if window + s <= start {
+            continue;
+        }
+        let c = chars[s];
+        let startable = c.is_ascii_alphanumeric() || (c.is_alphabetic() && !boundary_script(c));
+        if !startable {
+            continue;
+        }
+        let prev =
+            if s > 0 { chars[s - 1] } else { atom_char(atoms, window - 1).unwrap_or_default() };
+        let boundary = prev.is_whitespace()
+            || matches!(prev, '(' | '[' | '{' | '"' | '\'' | '\u{2018}' | '\u{201c}' | '\u{00ab}')
+            || is_marker(prev)
+            || boundary_script(prev)
+            || (!prev.is_ascii() && !prev.is_alphanumeric());
+        if !boundary {
+            continue;
+        }
+        let head_is = |head: &str| {
+            head.chars().enumerate().all(|(index, want)| {
+                atom_char(atoms, window + s + index)
+                    .is_some_and(|got| got.eq_ignore_ascii_case(&want))
+            })
+        };
+        if head_is("https://") || head_is("http://") {
+            *link_dead_until = (*link_dead_until).max(window + s);
+            return;
+        }
+        // The cap bounds the authority, so a `mailto:`
+        // candidate measures from past its head.
+        let could_succeed = if head_is("mailto:") {
+            s + 7 < end && scan_end - (window + s + 7) <= MAX_AUTHORITY_CHARS && email_valid[s + 7]
+        } else {
+            scan_end - (window + s) <= MAX_AUTHORITY_CHARS && (domain_valid[s] || email_valid[s])
+        };
+        if could_succeed {
+            *link_dead_until = (*link_dead_until).max(window + s);
+            return;
+        }
+    }
+    *link_dead_until = (*link_dead_until).max(scan_end);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1126,8 +1489,7 @@ fn valid_authority(authority: &[char], allow_userinfo: bool, allow_single_label:
     if !labels.iter().all(|label| valid_label(label)) {
         return false;
     }
-    let tld: String = labels[labels.len() - 1].iter().collect::<String>().to_lowercase();
-    is_tld(&tld)
+    is_tld(labels[labels.len() - 1])
 }
 
 fn valid_port_suffix(suffix: &[char]) -> bool {
@@ -1170,434 +1532,161 @@ fn valid_email(authority: &[char]) -> bool {
 
 /// Whether a final label is a real TLD: an assigned
 /// two-letter country code (a made-up pair like `zz` is
-/// not), a punycode label, a unicode IDN TLD, or one of
-/// the common generic names below. The full IANA list WA
-/// Web ships is not vendored here, so an exotic generic
-/// TLD outside the set does not linkify.
+/// not), a punycode label, a unicode IDN TLD, or a
+/// generic name from the vendored list below. The label
+/// compares in place out of a stack buffer, no
+/// allocation per link attempt.
+fn is_tld(label: &[char]) -> bool {
+    if label.len() == 2 && label.iter().all(char::is_ascii_alphabetic) {
+        let code = [label[0].to_ascii_lowercase() as u8, label[1].to_ascii_lowercase() as u8];
+        let Ok(code) = std::str::from_utf8(&code) else { return false };
+        return tld_list_contains(CC_TLDS, code);
+    }
+    if label.len() > 4
+        && label[..4].iter().zip("xn--".chars()).all(|(got, want)| got.eq_ignore_ascii_case(&want))
+    {
+        return true;
+    }
+    if label.iter().any(|c| !c.is_ascii()) {
+        return label.len() >= 2 && label.iter().all(|c| c.is_alphabetic());
+    }
+    if label.len() > 63 || !label.iter().all(char::is_ascii_alphabetic) {
+        return false;
+    }
+    let mut buffer = [0u8; 63];
+    for (slot, c) in label.iter().enumerate() {
+        buffer[slot] = c.to_ascii_lowercase() as u8;
+    }
+    let Ok(tld) = std::str::from_utf8(&buffer[..label.len()]) else { return false };
+    tld_list_contains(GENERIC_TLDS, tld)
+}
+
+/// Binary search over a sorted, space-separated TLD
+/// list, so a vendored list of a thousand names costs
+/// the same lookup as a dozen and stays one compact
+/// string instead of a thousand array entries.
+fn tld_list_contains(list: &str, tld: &str) -> bool {
+    let bytes = list.as_bytes();
+    let (mut lo, mut hi) = (0usize, bytes.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let mut start = mid;
+        while start > 0 && bytes[start - 1] != b' ' {
+            start -= 1;
+        }
+        let mut end = start;
+        while end < bytes.len() && bytes[end] != b' ' {
+            end += 1;
+        }
+        match tld.cmp(&list[start..end]) {
+            std::cmp::Ordering::Equal => return true,
+            std::cmp::Ordering::Less => hi = start,
+            std::cmp::Ordering::Greater => lo = end + 1,
+        }
+    }
+    false
+}
+
 const CC_TLDS: &str = "ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw";
 
-fn is_tld(tld: &str) -> bool {
-    if tld.len() == 2 && tld.is_ascii() {
-        return CC_TLDS.split(' ').any(|code| code == tld);
-    }
-    if tld.starts_with("xn--") {
-        return tld.len() > 4;
-    }
-    if !tld.is_ascii() {
-        return tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic);
-    }
-    matches!(
-        tld,
-        "com"
-            | "net"
-            | "org"
-            | "edu"
-            | "gov"
-            | "mil"
-            | "int"
-            | "info"
-            | "biz"
-            | "name"
-            | "pro"
-            | "io"
-            | "co"
-            | "me"
-            | "tv"
-            | "cc"
-            | "app"
-            | "dev"
-            | "site"
-            | "online"
-            | "tech"
-            | "store"
-            | "blog"
-            | "news"
-            | "art"
-            | "audio"
-            | "auto"
-            | "bank"
-            | "bar"
-            | "bio"
-            | "book"
-            | "boutique"
-            | "build"
-            | "business"
-            | "cafe"
-            | "camera"
-            | "camp"
-            | "cards"
-            | "care"
-            | "cash"
-            | "casino"
-            | "catering"
-            | "center"
-            | "chat"
-            | "church"
-            | "city"
-            | "claims"
-            | "cleaning"
-            | "clinic"
-            | "clothing"
-            | "cloud"
-            | "club"
-            | "coach"
-            | "codes"
-            | "coffee"
-            | "college"
-            | "community"
-            | "company"
-            | "computer"
-            | "condos"
-            | "construction"
-            | "consulting"
-            | "contact"
-            | "contractors"
-            | "cooking"
-            | "cool"
-            | "country"
-            | "coupons"
-            | "courses"
-            | "credit"
-            | "cruises"
-            | "dance"
-            | "date"
-            | "dating"
-            | "deals"
-            | "degree"
-            | "delivery"
-            | "democrat"
-            | "dental"
-            | "dentist"
-            | "design"
-            | "diamonds"
-            | "digital"
-            | "direct"
-            | "directory"
-            | "discount"
-            | "doctor"
-            | "dog"
-            | "domains"
-            | "download"
-            | "earth"
-            | "education"
-            | "email"
-            | "energy"
-            | "engineer"
-            | "engineering"
-            | "enterprises"
-            | "equipment"
-            | "estate"
-            | "events"
-            | "exchange"
-            | "expert"
-            | "exposed"
-            | "express"
-            | "fail"
-            | "faith"
-            | "family"
-            | "fans"
-            | "farm"
-            | "fashion"
-            | "feedback"
-            | "finance"
-            | "financial"
-            | "fish"
-            | "fishing"
-            | "fit"
-            | "fitness"
-            | "flights"
-            | "florist"
-            | "flowers"
-            | "football"
-            | "forsale"
-            | "forum"
-            | "foundation"
-            | "fun"
-            | "fund"
-            | "furniture"
-            | "futbol"
-            | "fyi"
-            | "gallery"
-            | "game"
-            | "games"
-            | "garden"
-            | "gay"
-            | "gifts"
-            | "gives"
-            | "glass"
-            | "global"
-            | "gmbh"
-            | "gold"
-            | "golf"
-            | "graphics"
-            | "gratis"
-            | "green"
-            | "gripe"
-            | "group"
-            | "guide"
-            | "guitars"
-            | "guru"
-            | "hair"
-            | "haus"
-            | "health"
-            | "healthcare"
-            | "help"
-            | "hiphop"
-            | "hockey"
-            | "holdings"
-            | "holiday"
-            | "homes"
-            | "horse"
-            | "hospital"
-            | "host"
-            | "hosting"
-            | "house"
-            | "how"
-            | "icu"
-            | "immo"
-            | "immobilien"
-            | "industries"
-            | "ink"
-            | "institute"
-            | "insure"
-            | "international"
-            | "investments"
-            | "jewelry"
-            | "jobs"
-            | "kaufen"
-            | "kim"
-            | "kitchen"
-            | "land"
-            | "lawyer"
-            | "lease"
-            | "legal"
-            | "lgbt"
-            | "life"
-            | "lighting"
-            | "limited"
-            | "limo"
-            | "live"
-            | "living"
-            | "llc"
-            | "loan"
-            | "loans"
-            | "lol"
-            | "love"
-            | "ltd"
-            | "luxe"
-            | "luxury"
-            | "maison"
-            | "management"
-            | "market"
-            | "marketing"
-            | "markets"
-            | "mba"
-            | "media"
-            | "memorial"
-            | "men"
-            | "menu"
-            | "mobi"
-            | "moda"
-            | "moe"
-            | "mom"
-            | "money"
-            | "monster"
-            | "mortgage"
-            | "motorcycles"
-            | "movie"
-            | "nagoya"
-            | "navy"
-            | "network"
-            | "ninja"
-            | "now"
-            | "observer"
-            | "okinawa"
-            | "one"
-            | "organic"
-            | "page"
-            | "partners"
-            | "parts"
-            | "party"
-            | "pet"
-            | "pharmacy"
-            | "photo"
-            | "photography"
-            | "photos"
-            | "physio"
-            | "pics"
-            | "pictures"
-            | "pink"
-            | "pizza"
-            | "place"
-            | "plumbing"
-            | "plus"
-            | "poker"
-            | "porn"
-            | "press"
-            | "productions"
-            | "promo"
-            | "properties"
-            | "property"
-            | "protection"
-            | "pub"
-            | "qpon"
-            | "quebec"
-            | "racing"
-            | "radio"
-            | "recipes"
-            | "red"
-            | "rehab"
-            | "reise"
-            | "reisen"
-            | "rent"
-            | "rentals"
-            | "repair"
-            | "report"
-            | "republican"
-            | "restaurant"
-            | "review"
-            | "reviews"
-            | "rip"
-            | "rocks"
-            | "rodeo"
-            | "rugby"
-            | "run"
-            | "sale"
-            | "salon"
-            | "sarl"
-            | "school"
-            | "schule"
-            | "science"
-            | "security"
-            | "select"
-            | "services"
-            | "sex"
-            | "sexy"
-            | "shoes"
-            | "shopping"
-            | "show"
-            | "singles"
-            | "ski"
-            | "soccer"
-            | "social"
-            | "software"
-            | "solar"
-            | "solutions"
-            | "soy"
-            | "space"
-            | "storage"
-            | "stream"
-            | "studio"
-            | "study"
-            | "style"
-            | "sucks"
-            | "supplies"
-            | "supply"
-            | "support"
-            | "surf"
-            | "surgery"
-            | "systems"
-            | "tattoo"
-            | "tax"
-            | "taxi"
-            | "team"
-            | "technology"
-            | "tel"
-            | "tennis"
-            | "theater"
-            | "theatre"
-            | "tickets"
-            | "tienda"
-            | "tips"
-            | "tires"
-            | "today"
-            | "tokyo"
-            | "tools"
-            | "top"
-            | "tours"
-            | "town"
-            | "toys"
-            | "trade"
-            | "training"
-            | "travel"
-            | "tube"
-            | "university"
-            | "uno"
-            | "vacations"
-            | "vegas"
-            | "ventures"
-            | "vet"
-            | "video"
-            | "villas"
-            | "vin"
-            | "vip"
-            | "vision"
-            | "vodka"
-            | "vote"
-            | "voting"
-            | "voyage"
-            | "watch"
-            | "webcam"
-            | "website"
-            | "wedding"
-            | "wiki"
-            | "win"
-            | "wine"
-            | "work"
-            | "works"
-            | "world"
-            | "wtf"
-            | "xyz"
-            | "yoga"
-            | "zone"
-            | "academy"
-            | "agency"
-            | "amsterdam"
-            | "apartments"
-            | "army"
-            | "associates"
-            | "attorney"
-            | "auction"
-            | "author"
-            | "band"
-            | "bargains"
-            | "basketball"
-            | "beer"
-            | "berlin"
-            | "best"
-            | "bid"
-            | "bike"
-            | "bingo"
-            | "black"
-            | "blue"
-            | "boats"
-            | "boston"
-            | "builders"
-            | "buzz"
-            | "cab"
-            | "capital"
-            | "car"
-            | "careers"
-            | "cars"
-            | "casa"
-            | "ceo"
-            | "charity"
-            | "cheap"
-            | "christmas"
-            | "click"
-            | "cologne"
-            | "inc"
-            | "law"
-            | "llp"
-            | "aero"
-            | "asia"
-            | "cat"
-            | "coop"
-            | "link"
-            | "museum"
-            | "xxx"
-    )
-}
+/// Every generic TLD in the IANA root zone list
+/// (`tlds-alpha-by-domain.txt`, version 2026121000,
+/// read 11 December 2026), ASCII names only: the
+/// two-letter country codes stay in `CC_TLDS` above,
+/// unchanged, and punycode IDN names pass by their
+/// `xn--` shape instead of standing here. Twelve names
+/// the root zone does not delegate stand in the list
+/// with the rest, because senders type them as domains
+/// and linkify lists in the wild carry them: `betting`,
+/// `books`, `gaming`, `home`, `hotel`, `lab`,
+/// `library`, `research`, `server`, `singer`,
+/// `sports` and `streaming`. Refreshing the list is
+/// replacing this string from a newer IANA file and
+/// re-adding those twelve; the count and the sorted
+/// order are pinned by test.
+const GENERIC_TLDS: &str = concat!(
+    "aaa aarp abb abbott abbvie abc able abogado abudhabi academy accenture accountant ",
+    "accountants aco actor ads adult aeg aero aetna afl africa agakhan agency aig airbus ",
+    "airforce airtel akdn alibaba alipay allfinanz allstate ally alsace alstom amazon ",
+    "americanexpress americanfamily amex amfam amica amsterdam analytics android anquan anz ",
+    "aol apartments app apple aquarelle arab aramco archi army arpa art arte asda asia ",
+    "associates athleta attorney auction audi audible audio auspost author auto autos aws axa ",
+    "azure baby baidu banamex band bank bar barcelona barclaycard barclays barefoot bargains ",
+    "baseball basketball bauhaus bayern bbc bbt bbva bcg bcn beats beauty beer berlin best ",
+    "bestbuy bet betting bharti bible bid bike bing bingo bio biz black blackfriday ",
+    "blockbuster blog bloomberg blue bms bmw bnpparibas boats boehringer bofa bom bond boo ",
+    "book booking books bosch bostik boston bot boutique box bradesco bridgestone broadway ",
+    "broker brother brussels build builders business buy buzz bzh cab cafe cal call ",
+    "calvinklein cam camera camp canon capetown capital capitalone car caravan cards care ",
+    "career careers cars casa case cash casino cat catering catholic cba cbn cbre center ceo ",
+    "cern cfa cfd chanel channel charity chase chat cheap chintai christmas chrome church ",
+    "cipriani circle cisco citadel citi citic city claims cleaning click clinic clinique ",
+    "clothing cloud club clubmed coach codes coffee college cologne com commbank community ",
+    "company compare computer comsec condos construction consulting contact contractors ",
+    "cooking cool coop corsica country coupon coupons courses cpa credit creditcard ",
+    "creditunion cricket crown crs cruise cruises cuisinella cymru cyou dad dance data date ",
+    "dating datsun day dclk dds deal dealer deals degree delivery dell deloitte delta ",
+    "democrat dental dentist desi design dev dhl diamonds diet digital direct directory ",
+    "discount discover dish diy docs doctor dog domains dot download drive dtv dubai dunlop ",
+    "dupont durban dvag dvr earth eat eco edeka edu education email emerck energy engineer ",
+    "engineering enterprises epson equipment ericsson erni esq estate eurovision eus events ",
+    "exchange expert exposed express extraspace fage fail fairwinds faith family fan fans ",
+    "farm farmers fashion fast fedex feedback ferrari ferrero fidelity fido film final ",
+    "finance financial fire firestone firmdale fish fishing fit fitness flickr flights flir ",
+    "florist flowers fly foo food football ford forex forsale forum foundation fox free ",
+    "fresenius frl frogans frontier ftr fujitsu fun fund furniture futbol fyi gal gallery ",
+    "gallo gallup game games gaming gap garden gay gbiz gdn gea gent genting george ggee gift ",
+    "gifts gives giving glass gle global globo gmail gmbh gmo gmx godaddy gold goldpoint golf ",
+    "goodyear goog google gop got gov grainger graphics gratis green gripe grocery group ",
+    "gucci guge guide guitars guru hair hamburg hangout haus hbo hdfc hdfcbank health ",
+    "healthcare help here hermes hiphop hisamitsu hitachi hiv hkt hockey holdings holiday ",
+    "home homedepot homegoods homes homesense honda horse hospital host hosting hot hotel ",
+    "hotels hotmail house how hsbc hughes hyatt hyundai ibm icbc ice icu ieee ifm ikano ",
+    "imamat imdb immo immobilien inc industries infiniti info ing ink institute insurance ",
+    "insure int international intuit investments ipiranga irish ismaili ist istanbul itau itv ",
+    "jaguar java jcb jeep jetzt jewelry jio jll jmp jnj jobs joburg jot joy jpmorgan jprs ",
+    "juegos kaufen kddi kerryhotels kerryproperties kfh kia kids kim kindle kitchen kiwi ",
+    "koeln komatsu kosher kpmg kpn krd kred kuokgroup kyoto lab lacaixa lamborghini lamer ",
+    "land landrover lanxess lasalle lat latino latrobe law lawyer lds lease leclerc lefrak ",
+    "legal lego lexus lgbt library lidl life lifeinsurance lifestyle lighting like lilly ",
+    "limited limo lincoln link live living llc llp loan loans locker locus lol london lotte ",
+    "lotto love lpl lplfinancial ltd ltda lundbeck luxe luxury madrid maif maison makeup man ",
+    "management mango map market marketing markets marriott marshalls mattel mba mckinsey med ",
+    "media meet melbourne meme memorial men menu merck merckmsd miami microsoft mil mini mint ",
+    "mit mitsubishi mlb mls mma mobi mobile moda moe moi mom monash money monster mormon ",
+    "mortgage moscow moto motorcycles mov movie msd mtn mtr museum music nab nagoya name navy ",
+    "nba nec net netbank netflix network neustar new news next nextdirect nexus nfl ngo nhk ",
+    "nico nike nikon ninja nissan nissay nokia norton now nowruz nowtv nra nrw ntt nyc obi ",
+    "observer office okinawa olayan olayangroup ollo omega one ong onl online ooo open oracle ",
+    "orange org organic origins osaka otsuka ott ovh page panasonic paris pars partners parts ",
+    "party pay pccw pet pfizer pharmacy phd philips phone photo photography photos physio ",
+    "pics pictet pictures pid pin ping pink pioneer pizza place play playstation plumbing ",
+    "plus pnc pohl poker politie porn post praxi press prime pro prod productions prof ",
+    "progressive promo properties property protection pru prudential pub pwc qpon quebec ",
+    "quest racing radio read realestate realtor realty recipes red redumbrella rehab reise ",
+    "reisen reit reliance ren rent rentals repair report republican research rest restaurant ",
+    "review reviews rexroth rich richardli ricoh ril rio rip rocks rodeo rogers room rsvp ",
+    "rugby ruhr run rwe ryukyu saarland safe safety sakura sale salon samsclub samsung ",
+    "sandvik sandvikcoromant sanofi sap sarl sas save saxo sbi sbs scb schaeffler schmidt ",
+    "scholarships school schule schwarz science scot search seat secure security seek select ",
+    "sener server services seven sew sex sexy sfr shangrila sharp shell shia shiksha shoes ",
+    "shop shopping shouji show silk sina singer singles site ski skin sky skype sling smart ",
+    "smile sncf soccer social softbank software sohu solar solutions song sony soy spa space ",
+    "sport sports spot srl stada staples star statebank statefarm stc stcgroup stockholm ",
+    "storage store stream streaming studio study style sucks supplies supply support surf ",
+    "surgery suzuki swatch swiss sydney systems tab taipei talk taobao target tatamotors ",
+    "tatar tattoo tax taxi tci tdk team tech technology tel temasek tennis teva thd theater ",
+    "theatre tiaa tickets tienda tips tires tirol tjmaxx tjx tkmaxx tmall today tokyo tools ",
+    "top toray toshiba total tours town toyota toys trade trading training travel travelers ",
+    "travelersinsurance trust trv tube tui tunes tushu tvs ubank ubs unicom university uno ",
+    "uol ups vacations vana vanguard vegas ventures verisign versicherung vet viajes video ",
+    "vig viking villas vin vip virgin visa vision viva vivo vlaanderen vodka volvo vote ",
+    "voting voto voyage wales walmart walter wang wanggou watch watches weather ",
+    "weatherchannel web webcam weber website wed wedding weibo weir whoswho wien wiki ",
+    "williamhill win windows wine winners wme woodside work works world wow wtc wtf xbox ",
+    "xerox xin xxx xyz yachts yahoo yamaxun yandex yodobashi yoga yokohama you youtube yun ",
+    "zappos zara zero zip zone zuerich",
+);
 
 /// The platform monospace family. GPUI does not resolve the
 /// generic `monospace` name, so the run names the family
@@ -1614,7 +1703,9 @@ const MONO_FAMILY: &str = "DejaVu Sans Mono";
 /// a bold italic link is bold, italic, inked and underlined
 /// at once. Inline code takes the bubble surface overlay
 /// ground and deemphasized ink; monospace takes neither.
-fn highlight(theme: Theme, style: Style) -> HighlightStyle {
+/// The keyboard-selected link additionally wears the
+/// focus wash below.
+fn highlight(theme: Theme, style: Style, selected: bool) -> HighlightStyle {
     let colors = theme.colors;
     let mut highlight = HighlightStyle::default();
     if style.has(Style::BOLD) {
@@ -1662,6 +1753,21 @@ fn highlight(theme: Theme, style: Style) -> HighlightStyle {
             wavy: false,
         });
     }
+    if selected && style.has(Style::LINK) {
+        // The keyboard-selected link paints, not just
+        // announces: a focus-ring wash behind the run and
+        // a thicker underline, so a sighted keyboard user
+        // sees which link Enter opens. Neither shifts
+        // layout, and the wash stands over any code
+        // ground the run carries.
+        let wash = Color::with_alpha(colors.focus_ring.hex, 72);
+        highlight.background_color = Some(gpui::rgb_to_hsla(wash.gpui()));
+        highlight.underline = Some(UnderlineStyle {
+            color: Some(gpui::rgb_to_hsla(colors.focus_ring.gpui())),
+            thickness: px(2.0),
+            wavy: false,
+        });
+    }
     highlight
 }
 
@@ -1694,6 +1800,7 @@ impl RichOptions {
 pub(crate) fn element(
     theme: Theme,
     id: impl Into<ElementId>,
+    scope: u64,
     body: &str,
     spans: &[MentionSpan],
     on_link: impl Fn(usize, &mut App) + 'static,
@@ -1701,6 +1808,7 @@ pub(crate) fn element(
     element_sized(
         theme,
         id,
+        scope,
         body,
         spans,
         theme.type_scale.body,
@@ -1710,30 +1818,45 @@ pub(crate) fn element(
     )
 }
 
-/// Whether a block paints anything: a list item always
-/// carries its marker, a text or quote block needs a
-/// non-empty run.
+/// Whether a block paints anything worth a line: some
+/// run carries a non-whitespace character. An empty
+/// list item paints only its bullet and a whitespace
+/// text block only spaces, so neither counts as the
+/// content a single-line surface previews.
 fn block_has_content(block: &Block) -> bool {
-    matches!(block, Block::Item { .. })
-        || block.segments().iter().any(|segment| !segment.text.is_empty())
+    block.segments().iter().any(|segment| segment.text.chars().any(|c| !c.is_whitespace()))
 }
 
 /// The first block a single-line surface paints: the
-/// first with content, or the first block when none has.
-fn first_painted_block(blocks: &[Block]) -> usize {
-    blocks.iter().position(block_has_content).unwrap_or(0)
+/// first with content, or none when every block is
+/// blank, so an all-blank body paints no bullet, no
+/// spaces and no ellipsis.
+fn first_painted_block(blocks: &[Block]) -> Option<usize> {
+    blocks.iter().position(block_has_content)
 }
 
 /// The byte range one line of `text` paints: leading
-/// blank lines stand aside (a text block joins its lines,
-/// so a body opening on a newline holds it inside the
-/// first block), and the line ends at the next newline.
-/// The flag says whether content stands below the line.
+/// blank and whitespace-only lines stand aside (a text
+/// block joins its lines, so a body opening on a blank
+/// line holds it inside the first block), the line's
+/// own leading whitespace stands aside with them, and
+/// the line ends at the next newline. The flag says
+/// whether content, not just blank lines, stands below
+/// the line, so trailing blank lines earn no ellipsis.
 fn single_line_range(text: &str) -> (usize, usize, bool) {
-    let start = text.len() - text.trim_start_matches('\n').len();
-    match text[start..].find('\n') {
-        Some(newline) => (start, start + newline, true),
-        None => (start, text.len(), false),
+    let mut line_start = 0;
+    loop {
+        let line_end =
+            text[line_start..].find('\n').map_or(text.len(), |newline| line_start + newline);
+        let line = &text[line_start..line_end];
+        if let Some(first) = line.find(|c: char| !c.is_whitespace()) {
+            let below = text[line_end..].chars().any(|c| !c.is_whitespace());
+            return (line_start + first, line_end, below);
+        }
+        if line_end == text.len() {
+            return (text.len(), text.len(), false);
+        }
+        line_start = line_end + 1;
     }
 }
 
@@ -1743,6 +1866,7 @@ fn single_line_range(text: &str) -> (usize, usize, bool) {
 pub(crate) fn element_sized(
     theme: Theme,
     id: impl Into<ElementId>,
+    scope: u64,
     body: &str,
     spans: &[MentionSpan],
     size: f32,
@@ -1755,11 +1879,17 @@ pub(crate) fn element_sized(
     let mut link_index = 0usize;
     let mut root = div().id(id).flex().flex_col();
     // A single-line surface paints the first block that
-    // carries anything, so a body opening on a blank line
-    // previews its text instead of a lone ellipsis, and
-    // the ellipsis stands only when content follows it.
+    // carries anything, so a body opening on a blank
+    // line, a whitespace-only line or an empty list item
+    // previews its text instead of spaces, a lone bullet
+    // or a lone ellipsis, and the ellipsis stands only
+    // when content follows it. An all-blank body paints
+    // no block at all.
     let (first_block, block_count) = if options.single_line {
-        (first_painted_block(&parsed.blocks), 1)
+        match first_painted_block(&parsed.blocks) {
+            Some(first) => (first, 1),
+            None => (parsed.blocks.len(), 0),
+        }
     } else {
         (0, parsed.blocks.len())
     };
@@ -1772,12 +1902,13 @@ pub(crate) fn element_sized(
         }
         let clipped =
             options.single_line && parsed.blocks[first_block + 1..].iter().any(block_has_content);
-        let paint = BlockPaint { theme, size, leading, first_link: link_index, options, clipped };
+        let paint =
+            BlockPaint { theme, size, leading, scope, first_link: link_index, options, clipped };
         let (child, links_here) = block_element(paint, block_index, block, Rc::clone(&on_link));
         link_index += links_here;
         root = root.child(child);
     }
-    if parsed.blocks.is_empty() {
+    if parsed.blocks.is_empty() || block_count == 0 {
         root = root.child(
             div().text_size(px(size)).line_height(px(leading)).child(SharedString::from("")),
         );
@@ -1785,41 +1916,75 @@ pub(crate) fn element_sized(
     root
 }
 
+/// One block's keyboard link selection. The scope is
+/// the message the block belongs to, handed in by the
+/// caller, so an identical-text block in another
+/// message never reads this selection; block index and
+/// first link index place it inside that message, and
+/// the text verifies the entry still describes the
+/// block it paints (an edit drops it back to the first
+/// link). `engaged` stands once the keyboard has moved
+/// the selection in this block: only then does the
+/// selection paint, so a bubble at rest carries no
+/// wash on its first link.
+struct LinkSelection {
+    scope: u64,
+    block: usize,
+    first_link: usize,
+    text: String,
+    selected: usize,
+    engaged: bool,
+}
+
 thread_local! {
-    /// Keyboard link selection per painted block, keyed by
-    /// a hash of the block text and its first link index
-    /// and verified against the text. The element tree is
-    /// rebuilt every render, so selection held in a render
-    /// closure would reset to the first link whenever the
-    /// app repainted between Tab and Enter. Bounded: the
-    /// oldest entries fall out past the cap.
-    static LINK_SELECTION: RefCell<Vec<(u64, String, usize)>> = const { RefCell::new(Vec::new()) };
+    /// Keyboard link selection per painted block. The
+    /// element tree is rebuilt every render, so selection
+    /// held in a render closure would reset to the first
+    /// link whenever the app repainted between Tab and
+    /// Enter. Bounded: the oldest entries fall out past
+    /// the cap.
+    static LINK_SELECTION: RefCell<Vec<LinkSelection>> = const { RefCell::new(Vec::new()) };
 }
 
-fn link_selection_key(text: &str, first_link: usize) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    first_link.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn link_selection(text: &str, first_link: usize) -> usize {
-    let key = link_selection_key(text, first_link);
+fn link_selection(scope: u64, block: usize, first_link: usize, text: &str) -> (usize, bool) {
     LINK_SELECTION.with(|store| {
         store
             .borrow()
             .iter()
-            .find(|(stored_key, stored_text, _)| *stored_key == key && stored_text == text)
-            .map_or(0, |(_, _, selected)| *selected)
+            .find(|entry| {
+                entry.scope == scope
+                    && entry.block == block
+                    && entry.first_link == first_link
+                    && entry.text == text
+            })
+            .map_or((0, false), |entry| (entry.selected, entry.engaged))
     })
 }
 
-fn set_link_selection(text: &str, first_link: usize, selected: usize) {
-    let key = link_selection_key(text, first_link);
+fn set_link_selection(
+    scope: u64,
+    block: usize,
+    first_link: usize,
+    text: &str,
+    selected: usize,
+    engaged: bool,
+) {
     LINK_SELECTION.with(|store| {
         let mut store = store.borrow_mut();
-        store.retain(|(stored_key, stored_text, _)| !(*stored_key == key && stored_text == text));
-        store.push((key, text.to_owned(), selected));
+        store.retain(|entry| {
+            !(entry.scope == scope
+                && entry.block == block
+                && entry.first_link == first_link
+                && entry.text == text)
+        });
+        store.push(LinkSelection {
+            scope,
+            block,
+            first_link,
+            text: text.to_owned(),
+            selected,
+            engaged,
+        });
         if store.len() > 32 {
             let excess = store.len() - 32;
             store.drain(..excess);
@@ -1834,6 +1999,9 @@ struct BlockPaint {
     theme: Theme,
     size: f32,
     leading: f32,
+    /// The message this block belongs to, the keyboard
+    /// link selection's scope.
+    scope: u64,
     first_link: usize,
     options: RichOptions,
     /// More blocks stand below a single-line surface, so
@@ -1848,23 +2016,39 @@ fn block_element(
     block: &Block,
     on_link: LinkHandler,
 ) -> (Stateful<Div>, usize) {
-    let BlockPaint { theme, size, leading, first_link, options, clipped } = paint;
+    let BlockPaint { theme, size, leading, scope, first_link, options, clipped } = paint;
     let segments = block.segments();
     let mut text = String::new();
+    for segment in segments {
+        text.push_str(&segment.text);
+    }
+    // The keyboard selection paints on its link run once
+    // the keyboard has engaged this block, so the wash
+    // and the aria label name the same link.
+    let link_count = segments.iter().filter(|segment| segment.href.is_some()).count();
+    let (stored_selected, engaged) = link_selection(scope, block_index, first_link, &text);
+    let selected_link = if options.interactive_links && engaged && link_count > 0 {
+        Some(stored_selected.min(link_count - 1))
+    } else {
+        None
+    };
     let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
     let mut mono_ranges: Vec<(Range<usize>, SharedString)> = Vec::new();
     let mut link_ranges: Vec<Range<usize>> = Vec::new();
     let mut link_labels: Vec<&str> = Vec::new();
+    let mut offset = 0usize;
+    let mut link_ordinal = 0usize;
     for segment in segments {
-        let range = text.len()..text.len() + segment.text.len();
-        text.push_str(&segment.text);
+        let range = offset..offset + segment.text.len();
+        offset = range.end;
         let style = if options.interactive_links {
             segment.style
         } else {
             segment.style.without(Style::LINK)
         };
+        let selected = segment.href.is_some() && selected_link == Some(link_ordinal);
         if style != Style::default() && !range.is_empty() {
-            highlights.push((range.clone(), highlight(theme, style)));
+            highlights.push((range.clone(), highlight(theme, style, selected)));
             if style.has(Style::MONO) || style.has(Style::CODE) {
                 mono_ranges.push((range.clone(), SharedString::from(MONO_FAMILY)));
             }
@@ -1872,16 +2056,19 @@ fn block_element(
         if segment.href.is_some() {
             link_ranges.push(range);
             link_labels.push(&segment.text);
+            link_ordinal += 1;
         }
     }
     if options.single_line {
-        // One line means one line: leading blank lines
-        // stand aside, the line cuts at the next newline
-        // (a joined text block or a multiline monospace
-        // run), and a single ellipsis carries whatever
-        // stood below instead of appending past it.
+        // One line means one line: leading blank and
+        // whitespace-only lines stand aside, the line
+        // cuts at the next newline (a joined text block
+        // or a multiline monospace run), and a single
+        // ellipsis carries whatever content stood below
+        // instead of appending past it; trailing blank
+        // lines carry nothing and earn no ellipsis.
         let (start, end, cut) = single_line_range(&text);
-        if start > 0 || cut {
+        if start > 0 || end < text.len() {
             text = text[start..end].to_owned();
             let shift = |range: &mut Range<usize>| {
                 range.start = range.start.saturating_sub(start).min(end - start);
@@ -1936,13 +2123,14 @@ fn block_element(
             }
         });
         let key_link = Rc::clone(&on_link);
-        let selected = link_selection(&text, first_link).min(links_here - 1);
+        let selected = stored_selected.min(links_here - 1);
         let aria_label = link_labels.get(selected).copied().unwrap_or_default().to_owned();
         body_div = body_div.role(Role::Link).aria_label(aria_label).tab_index(0).on_key_down(
             move |event: &KeyDownEvent, window, app| {
                 let key = event.keystroke.key.as_str();
                 let shift = event.keystroke.modifiers.shift;
-                let current = link_selection(&text, first_link).min(links_here - 1);
+                let current =
+                    link_selection(scope, block_index, first_link, &text).0.min(links_here - 1);
                 match key {
                     "enter" => {
                         app.stop_propagation();
@@ -1950,25 +2138,71 @@ fn block_element(
                     }
                     "tab" if !shift => {
                         if current + 1 < links_here {
-                            set_link_selection(&text, first_link, current + 1);
+                            set_link_selection(
+                                scope,
+                                block_index,
+                                first_link,
+                                &text,
+                                current + 1,
+                                true,
+                            );
                             app.stop_propagation();
                             window.refresh();
                         } else {
                             // Tab past the last link leaves
-                            // the block for the next stop.
-                            set_link_selection(&text, first_link, 0);
+                            // the block for the next stop, and
+                            // the painted selection stands
+                            // down with it.
+                            set_link_selection(scope, block_index, first_link, &text, 0, false);
                         }
                     }
                     "tab" | "left" => {
-                        if current > 0 {
-                            set_link_selection(&text, first_link, current - 1);
+                        if key == "left" && current == 0 {
+                            // The arrow engages the
+                            // selection where it stands, so
+                            // the wash paints the first link
+                            // instead of leaving Enter's
+                            // target unshown.
+                            set_link_selection(scope, block_index, first_link, &text, 0, true);
                             app.stop_propagation();
                             window.refresh();
+                        } else if current > 0 {
+                            set_link_selection(
+                                scope,
+                                block_index,
+                                first_link,
+                                &text,
+                                current - 1,
+                                true,
+                            );
+                            app.stop_propagation();
+                            window.refresh();
+                        } else if key == "tab" {
+                            // Shift+Tab before the first link
+                            // leaves the block the other way.
+                            set_link_selection(scope, block_index, first_link, &text, 0, false);
                         }
                     }
                     "right" => {
-                        if current + 1 < links_here {
-                            set_link_selection(&text, first_link, current + 1);
+                        if current + 1 >= links_here {
+                            set_link_selection(
+                                scope,
+                                block_index,
+                                first_link,
+                                &text,
+                                current,
+                                true,
+                            );
+                            window.refresh();
+                        } else if current + 1 < links_here {
+                            set_link_selection(
+                                scope,
+                                block_index,
+                                first_link,
+                                &text,
+                                current + 1,
+                                true,
+                            );
                             window.refresh();
                         }
                         app.stop_propagation();
@@ -2403,6 +2637,61 @@ mod tests {
             assert!(links(&body).is_empty());
             assert_eq!(plain_text(&body, &[]), body);
         }
+        // Alternating a boundary-script letter with an
+        // ASCII letter at maximal message size: every
+        // second character starts a link attempt whose
+        // authority runs to the cap. The dead span a
+        // capped scan records keeps this linear with a
+        // small constant instead of a 512-character scan
+        // per start; the box probe records the timings.
+        for body in
+            ["\u{627}a".repeat(32_768), "\u{d55c}a".repeat(32_768), "\u{6f22}a".repeat(32_768)]
+        {
+            assert!(links(&body).is_empty());
+            assert_eq!(plain_text(&body, &[]), body);
+        }
+        // A valid domain standing at the end of a long
+        // authority run still linkifies, and so do a
+        // phone number ending inside the run and a
+        // mailto whose own authority fits the cap.
+        let tail_domain = format!("{}\u{627}example.com", "\u{627}a".repeat(400));
+        let tail_links = links(&tail_domain);
+        assert_eq!(tail_links.len(), 1);
+        assert!(tail_links[0].ends_with("example.com"), "{tail_links:?}");
+        let tail_phone = format!("{}\u{627}+1234567.{}", "\u{627}a".repeat(400), "b".repeat(600));
+        assert_eq!(links(&tail_phone), vec!["tel:+1234567"]);
+        let mailto =
+            format!("{}\u{627}mailto:{}@example.com", "\u{627}a".repeat(400), "a".repeat(500));
+        assert_eq!(links(&mailto).len(), 1);
+        // The same alternating shape segmented into
+        // runs just under the authority cap, and an
+        // underscore run ending on a real TLD: every
+        // start's suffix fails, so the dead span a
+        // failed scan records must cover the whole run
+        // instead of letting each start rescan it (the
+        // segmented shape measured 197 ms at 64k
+        // characters before the suffix walk).
+        for body in [
+            format!("{} ", "\u{627}a".repeat(250)).repeat(128),
+            format!("{} ", "\u{d55c}a".repeat(250)).repeat(128),
+            format!("{}.com ", "\u{627}a_".repeat(170)).repeat(128),
+            format!("{} ", "\u{627}a".repeat(257)).repeat(128),
+        ] {
+            assert!(links(&body).is_empty());
+            assert_eq!(plain_text(&body, &[]).len(), body.len());
+        }
+        // A valid suffix standing after a long failed
+        // run still linkifies on its own: the dead span
+        // stops at the first start that could succeed,
+        // for a domain, an address, a scheme, an IP and
+        // a port alike.
+        let tail = |suffix: &str| format!("{}\u{627}{suffix}", "\u{627}a_".repeat(100));
+        assert_eq!(links(&tail("example.com")), vec!["https://example.com"]);
+        assert_eq!(links(&tail("example.com:8080/x")), vec!["https://example.com:8080/x"]);
+        assert_eq!(links(&tail("192.168.1.1/x")), vec!["https://192.168.1.1/x"]);
+        assert_eq!(links(&tail("https://example.com/x")), vec!["https://example.com/x"]);
+        let mail = format!("{}\u{627}alex@example.com", "\u{627}a..b".repeat(60));
+        assert_eq!(links(&mail), vec!["mailto:alex@example.com"]);
         // A fence flood still completes: monospace runs
         // form across the spaces and the text shrinks.
         let fences = "``` ".repeat(8_000);
@@ -2425,6 +2714,30 @@ mod tests {
         assert!(styled("e\u{301}*bold* end").is_empty());
         assert!(styled("a\u{200d}*bold*").is_empty());
         assert_eq!(styled("\u{1f600}*bold*\u{1f600}"), vec![("bold".to_owned(), Style::BOLD)]);
+        // Every mark class binds, not a range subset:
+        // Devanagari nukta and virama, Bengali nukta,
+        // Tamil pulli, an Arabic mark and a supplementary
+        // variation selector, plus the format characters
+        // soft hyphen and Mongolian vowel separator.
+        for neighbour in [
+            '\u{93c}',
+            '\u{94d}',
+            '\u{9bc}',
+            '\u{bcd}',
+            '\u{6df}',
+            '\u{e0100}',
+            '\u{ad}',
+            '\u{180b}',
+        ] {
+            let body = format!("a{neighbour}*bold* end");
+            assert!(styled(&body).is_empty(), "U+{:04X} binds", neighbour as u32);
+            let body = format!("*bold*{neighbour} end");
+            assert!(styled(&body).is_empty(), "U+{:04X} binds after", neighbour as u32);
+        }
+        // Punctuation and symbols still bound, the WA
+        // neighbour class itself.
+        assert_eq!(styled("\u{b7}*bold*\u{b7}"), vec![("bold".to_owned(), Style::BOLD)]);
+        assert_eq!(styled("\u{a9}*bold*\u{a9}"), vec![("bold".to_owned(), Style::BOLD)]);
     }
 
     #[test]
@@ -2445,6 +2758,73 @@ mod tests {
         assert_eq!(links("example.com./path"), vec!["https://example.com./path"]);
         // A sentence dot still stands outside the link.
         assert_eq!(links("see example.com. Next"), vec!["https://example.com"]);
+        // The vendored generic list is the full IANA
+        // root zone, not a common subset: the round 3
+        // critic's names, brand names and the list's
+        // own edges all linkify, email form included,
+        // and made-up names still do not.
+        for tld in [
+            "shop",
+            "free",
+            "bet",
+            "play",
+            "beauty",
+            "insurance",
+            "realestate",
+            "sport",
+            "sports",
+            "sbs",
+            "cfd",
+            "bond",
+            "quest",
+            "makeup",
+            "skin",
+            "dad",
+            "kids",
+            "baby",
+            "betting",
+            "gaming",
+            "streaming",
+            "music",
+            "server",
+            "film",
+            "singer",
+            "actor",
+            "books",
+            "library",
+            "phd",
+            "research",
+            "lab",
+            "spa",
+            "home",
+            "hotel",
+            "hotels",
+            "adult",
+            "google",
+            "apple",
+            "bmw",
+            "aaa",
+            "zuerich",
+            "arpa",
+        ] {
+            assert_eq!(links(&format!("example.{tld}")).len(), 1, "example.{tld}");
+            assert_eq!(links(&format!("alex@example.{tld}")).len(), 1, "alex@example.{tld}");
+        }
+        for body in ["example.zz", "example.qq", "example.notatld", "report.pdf"] {
+            assert!(links(body).is_empty(), "{body}");
+        }
+        // The list itself stands sorted at its pinned
+        // count, so the binary search over it is sound
+        // and a refresh that drops or duplicates a name
+        // fails here first.
+        let generic: Vec<&str> = GENERIC_TLDS.split(' ').collect();
+        assert_eq!(generic.len(), 1048);
+        assert!(generic.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(tld_list_contains(GENERIC_TLDS, "aaa"));
+        assert!(tld_list_contains(GENERIC_TLDS, "zuerich"));
+        assert!(!tld_list_contains(GENERIC_TLDS, "aa"));
+        assert!(!tld_list_contains(GENERIC_TLDS, "zuericha"));
+        assert!(!tld_list_contains(GENERIC_TLDS, "comx"));
     }
 
     #[test]
@@ -2452,24 +2832,65 @@ mod tests {
         // A blank line before a list item is its own
         // empty block and stands aside.
         let parsed = parse_body("\n- item", &[]);
-        assert_eq!(first_painted_block(&parsed.blocks), 1);
+        assert_eq!(first_painted_block(&parsed.blocks), Some(1));
         let parsed = parse_body("- item\nsecond", &[]);
-        assert_eq!(first_painted_block(&parsed.blocks), 0);
+        assert_eq!(first_painted_block(&parsed.blocks), Some(0));
+        // An empty list item paints only its bullet, so
+        // it stands aside for the text below it, and an
+        // all-blank body paints no block at all.
+        let parsed = parse_body("- \nhello", &[]);
+        assert_eq!(first_painted_block(&parsed.blocks), Some(1));
+        let parsed = parse_body("1. \nhello", &[]);
+        assert_eq!(first_painted_block(&parsed.blocks), Some(1));
+        let parsed = parse_body("- \n   \n", &[]);
+        assert_eq!(first_painted_block(&parsed.blocks), None);
         // A blank line before text joins the text block,
         // so the line range skips it instead.
         assert_eq!(single_line_range("\nhello world"), (1, 12, false));
         assert_eq!(single_line_range("\n\nhello\nworld"), (2, 7, true));
         assert_eq!(single_line_range("hello\nworld"), (0, 5, true));
         assert_eq!(single_line_range("hello"), (0, 5, false));
+        // A whitespace-only or NBSP first line stands
+        // aside whole, spaces and ellipsis alike, and
+        // the painted line sheds its own leading spaces.
+        assert_eq!(single_line_range("   \nhello"), (4, 9, false));
+        assert_eq!(single_line_range("\u{a0}\nhello"), (3, 8, false));
+        assert_eq!(single_line_range("  hello"), (2, 7, false));
+        // Trailing blank lines carry nothing below, so
+        // they earn no ellipsis; content below still does.
+        assert_eq!(single_line_range("hello\n\n\n"), (0, 5, false));
+        assert_eq!(single_line_range("hello\n   \n"), (0, 5, false));
+        assert_eq!(single_line_range("hello\n\nworld"), (0, 5, true));
+        assert_eq!(single_line_range("   \n  \n"), (7, 7, false));
     }
 
     #[test]
     fn keyboard_link_selection_survives_a_repaint() {
-        set_link_selection("a example.com b example.org", 0, 1);
-        assert_eq!(link_selection("a example.com b example.org", 0), 1);
-        assert_eq!(link_selection("a example.com b example.org", 2), 0);
-        set_link_selection("a example.com b example.org", 0, 0);
-        assert_eq!(link_selection("a example.com b example.org", 0), 0);
+        set_link_selection(41, 0, 0, "a example.com b example.org", 1, true);
+        assert_eq!(link_selection(41, 0, 0, "a example.com b example.org"), (1, true));
+        // The same block text in another message, another
+        // block of the same message, or at another first
+        // link reads no selection from this entry.
+        assert_eq!(link_selection(42, 0, 0, "a example.com b example.org"), (0, false));
+        assert_eq!(link_selection(41, 1, 0, "a example.com b example.org"), (0, false));
+        assert_eq!(link_selection(41, 0, 2, "a example.com b example.org"), (0, false));
+        // An edited block text drops the entry too.
+        assert_eq!(link_selection(41, 0, 0, "a example.com b example.net"), (0, false));
+        set_link_selection(41, 0, 0, "a example.com b example.org", 0, false);
+        assert_eq!(link_selection(41, 0, 0, "a example.com b example.org"), (0, false));
+        // The engaged selection paints: a wash behind
+        // the run and a thicker underline than a resting
+        // link, in both schemes.
+        for theme in [Theme::dark(), Theme::light()] {
+            let resting = highlight(theme, Style::LINK, false);
+            let selected = highlight(theme, Style::LINK, true);
+            assert!(resting.background_color.is_none());
+            assert!(selected.background_color.is_some());
+            assert_ne!(
+                resting.underline.map(|underline| underline.thickness),
+                selected.underline.map(|underline| underline.thickness)
+            );
+        }
     }
 
     #[test]

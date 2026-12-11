@@ -6628,20 +6628,35 @@ Main and staging are never touched. PR #624 stays draft.
   once, a link or mention inside a bold run keeps the
   bold, code content never nests, and format content
   never holds its own marker, so `*hello *world*
-  again*` bolds only `world`). The parse is linear
-  in the sender-controlled body: a link attempt
-  validates its authority before scanning any path,
-  the authority scan is capped at 512 characters (a
-  boundary-script letter is itself an authority
-  character, so an uncapped failed scan repeated at
-  every internal start of a crafted token), and a link
-  only starts after whitespace, an opening bracket or
-  quote, a format marker, or a non-ASCII boundary, a
-  marker whose closer search reaches the line end is
-  not searched again in that run, and the bracket trim
-  is one backward pass, so the chat-list preview path
-  cannot freeze on a crafted latest message. Mentions
-  paint only from metadata at their exact occurrence:
+  again*` bolds only `world`). The marker neighbour
+  class (whitespace, punctuation and symbols) reads off
+  the neighbour's Unicode general category, so every
+  combining mark and format character binds a marker,
+  Indic virama and nukta, Tamil pulli, supplementary
+  variation selectors, soft hyphen and Mongolian vowel
+  separators included. The parse is linear in the
+  sender-controlled body with a small constant: a link
+  attempt validates its authority before scanning any
+  path, the authority scan is capped at 512 characters
+  and a failed scan over a long run records the span
+  it proved, walking the run once from the right to
+  the first later start that could still succeed, so
+  starts inside it never rescan it (alternating a
+  boundary-script letter with an ASCII letter otherwise
+  starts an authority scan every two characters,
+  segmented into runs just under the cap included,
+  linear with a freeze-sized constant on the preview
+  path; a valid domain, address or scheme at the end
+  of a long token still linkifies),
+  and a link only starts after whitespace, an opening
+  bracket or quote, a format marker, or a non-ASCII
+  boundary, a marker whose closer search reaches the
+  line end is not searched again in that run, and the
+  bracket trim is one backward pass. The cap's semantic
+  cost stands: an authority past 512 characters
+  (userinfo, label and subdomain chains included) does
+  not linkify. Mentions paint only from metadata at
+  their exact occurrence:
   the live backend substitutes each mentioned JID's
   whole `@<user>` token (saved contact, roster name,
   `@+number` for an unnamed phone JID, a masked span
@@ -6655,9 +6670,13 @@ Main and staging are never touched. PR #624 stays draft.
   Links follow WA Web linkify: http(s) schemes with IP,
   userinfo, bracketed IPv6 and single-label hosts,
   mailto with its query, `www.` and bare domains on a
-  real TLD (assigned country codes only, long generic
-  names, unicode labels), email addresses, and `+`
-  international numbers, parenthesised group included,
+  real TLD (the full IANA generic list vendored in the
+  module, `tlds-alpha-by-domain.txt` version
+  2026121000 read 11 December 2026, plus twelve
+  undelegated names senders type as domains; assigned
+  country codes only, punycode and unicode IDN labels),
+  email addresses, and `+` international numbers,
+  parenthesised group included,
   as `tel:`; bare domains gain `https://`, trailing
   sentence punctuation, format markers, quotes and
   unmatched closing brackets stay outside, and a
@@ -6686,11 +6705,18 @@ Main and staging are never touched. PR #624 stays draft.
   stop with the link role: Tab, Shift+Tab and the
   arrow keys move between its links, Enter opens
   the selected one, and the selection stands across
-  repaints as the stop's label. A quote card paints
+  repaints scoped to its message and block, painting a
+  focus wash and a thicker underline on the selected
+  link once the keyboard has engaged the block and
+  naming it as the stop's label. A quote card paints
   one truncated line from its first block with
-  content, with an ellipsis, and its links as plain
-  text, because the card itself is the tap target; a quoted
-  photo, video, voice note or location keeps its kind
+  content (blank and whitespace-only lines and empty
+  list items stand aside, trailing blank lines earn no
+  ellipsis, an all-blank body paints nothing), with an
+  ellipsis only when content stands below, and its
+  links as plain text, because the card itself is the
+  tap target; a quoted photo, video, voice note or
+  location keeps its kind
   label and a quoted document its file name ahead of
   the rich caption, in the reader's locale. Document
   tiles paint the file name from `document_name` with
@@ -6717,8 +6743,19 @@ Main and staging are never touched. PR #624 stays draft.
   the bracket-dot tail in 0.16 ms against 58 ms; the
   round 2 critic's boundary-script token, a CJK letter
   plus `a@b.` repeated 16000 times, fell from 2.48 s
-  to 25 ms once the authority scan was capped, scaling
-  linearly): fmt clean,
+  to 25 ms once the authority scan was capped; the
+  round 3 critic's alternating boundary letter plus
+  ASCII letter at 65536 characters fell from 373 ms
+  (Arabic), 459 ms (Korean) and 83 ms (CJK) to 3.5 ms,
+  4.5 ms and 1.3 ms once a failed scan recorded its
+  dead span, cold `plain_text` preview included and
+  15 distinct cold Arabic previews at 69 ms total;
+  the same shape segmented into runs just under the
+  cap measured 197 ms (Arabic) and 238 ms (Korean)
+  against a first dead-span cut and fell to 8.1 ms
+  and 10.2 ms once the walk covered validation
+  failures too, with the valid-link control at
+  5.5 ms): fmt clean,
   clippy `-p gpui-app --all-targets -D warnings` clean
   with and without `headless-shots`, 778 gpui-app
   tests passed in both configurations (1 ignored
@@ -6736,6 +6773,6 @@ Main and staging are never touched. PR #624 stays draft.
   link tap hit testing, keyboard link selection, the
   allowlist open, RTL bar and gutter geometry, and
   the inline-code pill radius and padding in a real
-  window; exotic generic TLDs outside the vendored
-  common set do not linkify; and everything the
-  earlier entries name.
+  window; the keyboard selection wash geometry in a
+  real window; and everything the earlier entries
+  name.

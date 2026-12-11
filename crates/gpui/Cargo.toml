@@ -140,6 +140,12 @@ open = "5"
 # WHATNEXT_LOG, else the persisted advanced_debug choice.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Unicode general categories for the rich text marker
+# boundary class (whitespace, punctuation and symbols
+# bound a WhatsApp format marker; marks and format
+# characters bind it), already in the tree through
+# gpui-ce, pinned to the same major line.
+unicode-general-category = "1"
 cpal = "0.18"
 ogg = "0.9"
 opus = "0.4.0"
