@@ -1774,7 +1774,7 @@ mod driver {
             // the settled pane rule instead of the
             // unknown-width fallback (batch 8 critic).
             Conversation::new(self.theme, chat, rows, list_state)
-                .with_pane_width(1000.0)
+                .with_pane_size(1000.0, 900.0)
                 .render(cx, ignore_conversation)
                 .into_any_element()
         }

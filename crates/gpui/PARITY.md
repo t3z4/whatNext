@@ -4616,3 +4616,52 @@ Main and staging are never touched. PR #624 stays draft.
   IME, row and segment keyboard focus in a real GPU
   window with a screen reader, and the doodle grid
   on a real 4K pane.
+  Third critic round (independent, verdict not yet;
+  this entry corrects the second round where it
+  overclaimed): voice prefetch reports whether a
+  fetch actually dispatched, and the shell marks
+  fetching only then, so a failed, landed, loading
+  or demo no-op never strands the tap. The
+  link-preview handover latches only on
+  `SyncCompleted`, including before `Connected`; a
+  privacy state, a timer adoption and a link-preview
+  adoption are not sync evidence, and adoption sets
+  the marker without sending back. The dictionary
+  editor carries no element tab stop, activation
+  hands keyboard focus to the shell root, and its
+  keys reach the sync even if the field took focus;
+  spell seeding reads the whole session name
+  directory (sender push names, group and community
+  members, saved contacts, certified names, own
+  profile) beside chat titles, and a persist failure
+  after assignment still pushes the words to the
+  checker without normalizing the typed text or
+  toasting per keystroke. Settings rows, person
+  rows, the dictionary field and one stop per
+  segmented group register in the shell focus
+  registry in painted order with focus rings; Enter
+  and Space dispatch the stop, segment arrows move
+  selection from the group stop, and a row click
+  returns focus to the shell root so Escape and
+  shortcuts keep working. Doodle origins derive
+  from the pane width and window height bounds and
+  refuse non-finite sizes, replacing the 8K cover
+  grid. An autostart
+  persist failure after assignment keeps the OS
+  entry on the assigned value; only a dispatch
+  refused before assignment rolls it back. Partial
+  settle is proven through the real dispatch failing
+  mid-sequence, and theme and wallpaper rollback
+  assert whole. Gate on the lane box
+  (busy-heron-62096, patch gzip sha256 verified
+  identical local and box, formatted tree pulled
+  back hash-identical): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 612 gpui-app
+  tests passed in both configurations (607 before,
+  5 new), capture 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED: the
+  handover against a real linked account, editor
+  and row focus in a real GPU window with a screen
+  reader and IME, and the doodle grid on a real
+  pane.

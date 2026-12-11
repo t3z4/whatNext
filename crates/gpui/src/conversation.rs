@@ -63,7 +63,7 @@ use crate::voice::VoiceSpeed;
 /// Stream side margin at desktop widths: the egui stream clamps
 /// 5.5 percent of the pane into 14..=72, which lands near here on a
 /// full conversation pane. The shell feeds the real pane width
-/// through [`Conversation::with_pane_width`]; this constant is
+/// through [`Conversation::with_pane_size`]; this constant is
 /// only the unknown-width fallback.
 const STREAM_MARGIN: f32 = 63.0;
 
@@ -548,6 +548,11 @@ pub struct Conversation<'a> {
     /// Paint the WhatsApp doodle tile behind the
     /// stream (Settings > Chats, on by default).
     pub chat_doodle: bool,
+    /// The pane bounds the doodle grid covers, the
+    /// actual painted size the caller measured; zero
+    /// or non-finite covers nothing.
+    pub pane_width: f32,
+    pub pane_height: f32,
     /// Chat font size step in points (14, 16 or 18);
     /// message body text scales from the 16 default.
     pub font_size_points: u32,
@@ -575,6 +580,8 @@ impl<'a> Conversation<'a> {
             wallpaper_photo: None,
             gif_frame: None,
             chat_doodle: true,
+            pane_width: 0.0,
+            pane_height: 0.0,
             font_size_points: 16,
         }
     }
@@ -587,11 +594,15 @@ impl<'a> Conversation<'a> {
         self
     }
 
-    /// The same pane at a known width, so the stream margin
-    /// follows the egui clamp instead of the desktop fallback.
+    /// The same pane at a known size, so the stream
+    /// margin follows the egui clamp instead of the
+    /// desktop fallback and the doodle grid covers
+    /// exactly the painted bounds.
     #[must_use]
-    pub fn with_pane_width(mut self, pane_width: f32) -> Self {
+    pub fn with_pane_size(mut self, pane_width: f32, pane_height: f32) -> Self {
         self.stream_margin = stream_margin_for_width(pane_width);
+        self.pane_width = pane_width;
+        self.pane_height = pane_height;
         self
     }
 
@@ -630,7 +641,7 @@ impl<'a> Conversation<'a> {
                     .flex()
                     .flex_col()
                     .when(self.chat_doodle && self.wallpaper_photo.is_none(), |pane| {
-                        pane.child(doodle_layer(theme))
+                        pane.child(doodle_layer(theme, self.pane_width, self.pane_height))
                     })
                     .when_some(self.wallpaper_photo.clone(), |pane, source| {
                         crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
@@ -721,15 +732,29 @@ fn doodle_source(dark: bool) -> Option<ImageSource> {
 /// The tile origins covering a `width` by `height`
 /// pane at natural tile size, anchored top-left and
 /// stepping until the bottom-right is covered, the
-/// egui `tile_origins` rule. Degenerate sizes cover
-/// nothing.
+/// egui `tile_origins` rule. Degenerate or
+/// non-finite sizes cover nothing, and a grid past
+/// the ui-kit tile cap covers nothing rather than
+/// stalling the frame.
 #[must_use]
 pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<(f32, f32)> {
-    if width <= 0.0 || height <= 0.0 || tile_w <= 0.0 || tile_h <= 0.0 {
+    if !width.is_finite()
+        || !height.is_finite()
+        || !tile_w.is_finite()
+        || !tile_h.is_finite()
+        || width <= 0.0
+        || height <= 0.0
+        || tile_w <= 0.0
+        || tile_h <= 0.0
+    {
         return Vec::new();
     }
-    let columns = (width / tile_w).ceil() as usize;
-    let rows = (height / tile_h).ceil() as usize;
+    let columns = (width / tile_w).ceil();
+    let rows = (height / tile_h).ceil();
+    if !columns.is_finite() || !rows.is_finite() || columns * rows > 10_000.0 {
+        return Vec::new();
+    }
+    let (columns, rows) = (columns as usize, rows as usize);
     let mut origins = Vec::with_capacity(columns * rows);
     for row in 0..rows {
         for col in 0..columns {
@@ -739,22 +764,16 @@ pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<
     origins
 }
 
-/// The widest pane the doodle grid covers: an 8K
-/// window whole, so no pane this shell can open
-/// shows an empty strip past the last tile. The
-/// layer clips the rest.
-const DOODLE_COVER_W: f32 = 7680.0;
-const DOODLE_COVER_H: f32 = 4320.0;
-
 /// The doodle tiled at natural size behind the
-/// stream, columns and rows derived from the cover
-/// bounds, clipped by the layer itself.
-fn doodle_layer(theme: Theme) -> Div {
+/// stream, columns and rows derived from the pane
+/// bounds the caller measured, clipped by the layer
+/// itself, the egui rect rule.
+fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
     let dark = theme.scheme == crate::theme::Scheme::Dark;
     let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
     let mut layer = div().absolute().inset_0().overflow_hidden();
     if let Some(source) = doodle_source(dark) {
-        for (x, y) in doodle_origins(DOODLE_COVER_W, DOODLE_COVER_H, tile_w, tile_h) {
+        for (x, y) in doodle_origins(width, height, tile_w, tile_h) {
             layer = layer.child(
                 img(source.clone()).absolute().left(px(x)).top(px(y)).w(px(tile_w)).h(px(tile_h)),
             );
@@ -2634,5 +2653,13 @@ mod tests {
         assert!(y + 981.0 >= 2160.0);
         assert!(doodle_origins(0.0, 2160.0, 540.0, 981.0).is_empty());
         assert_eq!(doodle_origins(100.0, 100.0, 540.0, 981.0), vec![(0.0, 0.0)]);
+        // A small pane paints a small grid, never the
+        // 8K cover grid.
+        assert_eq!(doodle_origins(1000.0, 900.0, 540.0, 981.0).len(), 2);
+        // Non-finite bounds or tiles cover nothing.
+        assert!(doodle_origins(f32::NAN, 900.0, 540.0, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, f32::INFINITY, 540.0, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, 900.0, f32::NAN, 981.0).is_empty());
+        assert!(doodle_origins(1000.0, 900.0, 540.0, f32::INFINITY).is_empty());
     }
 }

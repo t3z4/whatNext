@@ -583,6 +583,14 @@ fn member_rows(rows: Vec<(String, String, bool, Option<String>)>) -> Vec<Communi
         .collect()
 }
 
+/// Whether a label is just a formatted phone number
+/// standing in for an unresolved name.
+fn is_phone_label(label: &str) -> bool {
+    let digits = label.chars().filter(char::is_ascii_digit).count();
+    digits >= 7
+        && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'))
+}
+
 /// The label for one person the wire named by address:
 /// a roster name or a backend-carried name wins, else
 /// the formatted number for a phone address (the
@@ -1209,6 +1217,12 @@ pub struct LiveBackend {
     /// whole on each report. The status audience base
     /// set and the picker's saved half.
     saved_contacts: BTreeMap<String, String>,
+    /// The session name directory, the egui
+    /// `session.names`: sender push names, direct-chat
+    /// titles, and group and community member names by
+    /// JID, learned as events land. Spell seeding and
+    /// mention resolution read it whole.
+    names: BTreeMap<String, String>,
     /// A saved contact's other address forms, each
     /// naming its canonical JID, so an audience list
     /// recorded in either form resolves to the person.
@@ -1313,12 +1327,15 @@ pub struct LiveBackend {
     /// retries on a later poll instead of stranding
     /// the choice for the session.
     link_previews_synced: Option<bool>,
-    /// App-state sync evidence this session (the first
-    /// privacy state or account adoption after
-    /// Connected). The link-preview handover is an
-    /// app-state patch and cannot land before it, the
-    /// egui linked-and-synced gate.
-    link_previews_sync_ready: bool,
+    /// The first sync completed this session, latched
+    /// only by `SyncCompleted` (which the library can
+    /// deliver before `Connected`, so the latch stands
+    /// across the connect and across reconnects). The
+    /// link-preview handover is an app-state patch and
+    /// cannot land before it, the egui
+    /// linked-and-synced gate. A privacy state or an
+    /// account adoption is not sync evidence.
+    link_previews_synced_once: bool,
     /// The storage roots the Storage and data page
     /// measures, when the host attached them
     /// (`with_storage_roots`). `None` keeps the page
@@ -1327,6 +1344,11 @@ pub struct LiveBackend {
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
     privacy: BTreeMap<String, String>,
+    /// Test seam: sends left before `send` starts
+    /// refusing, so a dispatch can fail mid-sequence
+    /// the way a dying channel does.
+    #[cfg(test)]
+    fail_sends_after: std::cell::Cell<Option<usize>>,
     /// Confirmed privacy exception lists by wire
     /// category, adopted from `PrivacyState`'s
     /// `{category}_exceptions` keys.
@@ -1390,6 +1412,7 @@ impl LiveBackend {
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             saved_contacts: BTreeMap::new(),
+            names: BTreeMap::new(),
             contact_alt_forms: HashMap::new(),
             status_audience: None,
             status_privacy_asked: false,
@@ -1425,10 +1448,12 @@ impl LiveBackend {
             pending_own_profile: None,
             settings_file: None,
             link_previews_synced: None,
-            link_previews_sync_ready: false,
+            link_previews_synced_once: false,
             storage_roots: None,
             qr: None,
             privacy: BTreeMap::new(),
+            #[cfg(test)]
+            fail_sends_after: std::cell::Cell::new(None),
             privacy_exceptions: BTreeMap::new(),
             search: None,
         }
@@ -1611,6 +1636,13 @@ impl LiveBackend {
     }
 
     fn send(&self, command: WireCommand) -> BackendResult<()> {
+        #[cfg(test)]
+        if let Some(remaining) = self.fail_sends_after.get() {
+            if remaining == 0 {
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+            self.fail_sends_after.set(Some(remaining - 1));
+        }
         self.commands
             .send(command)
             .map_err(|_| BackendError::Unavailable("backend worker is gone".to_owned()))
@@ -1647,14 +1679,15 @@ impl LiveBackend {
     }
 
     /// Hand the standing link-preview choice to the
-    /// session once app-state sync has reported in
-    /// and the value differs from the last handover
-    /// that left. Before sync the marker stays unset
-    /// and nothing is attempted, so the first poll
-    /// after sync hands the current value over.
+    /// session once it is linked and the first sync
+    /// has completed, and the value differs from the
+    /// last handover that left. Before that the marker
+    /// stays unset and nothing is attempted, so the
+    /// first poll after `SyncCompleted` hands the
+    /// current value over.
     fn handover_link_previews(&mut self) {
         if self.connected
-            && self.link_previews_sync_ready
+            && self.link_previews_synced_once
             && self.link_previews_synced != Some(self.settings.link_previews)
             && self
                 .send(WireCommand::SetLinkPreviews { enabled: self.settings.link_previews })
@@ -1664,13 +1697,25 @@ impl LiveBackend {
         }
     }
 
-    /// Record app-state sync evidence (a privacy
-    /// state or an account adoption landed) and run
-    /// the deferred link-preview handover.
-    fn note_app_state_sync(&mut self) {
-        if self.connected {
-            self.link_previews_sync_ready = true;
-            self.handover_link_previews();
+    /// Latch the first completed sync and run the
+    /// deferred link-preview handover. The one latch:
+    /// `SyncCompleted` alone proves bootstrap finished,
+    /// and it can land before `Connected`, so the
+    /// latch sets whether or not the link stands yet
+    /// and the handover itself gates on the link.
+    fn note_sync_completed(&mut self) {
+        self.link_previews_synced_once = true;
+        self.handover_link_previews();
+    }
+
+    /// Learn one directory name, the egui rule: empty
+    /// and unresolved-identifier labels (a raw number
+    /// or masked LID standing in for a name) never
+    /// enter the directory.
+    fn learn_name(&mut self, jid: &str, name: &str) {
+        let name = name.trim();
+        if !name.is_empty() && !name.contains('\u{2022}') && !is_phone_label(name) {
+            self.names.insert(jid.to_owned(), name.to_owned());
         }
     }
 
@@ -1717,13 +1762,14 @@ impl LiveBackend {
                 // first sync still runs, and attempting
                 // it here would lose it for the session.
                 self.link_previews_synced = None;
-                self.link_previews_sync_ready = false;
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
                 self.connected = false;
                 self.link_previews_synced = None;
-                self.link_previews_sync_ready = false;
+                // The session ended; the next account
+                // earns its own first sync.
+                self.link_previews_synced_once = false;
                 self.connected_at = None;
                 self.account = None;
                 self.logout_requested = false;
@@ -1734,7 +1780,6 @@ impl LiveBackend {
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
                 self.link_previews_synced = None;
-                self.link_previews_sync_ready = false;
                 self.connected_at = None;
                 self.last_error = Some(reason);
                 self.fail_pending_own_profile(
@@ -1745,7 +1790,6 @@ impl LiveBackend {
             WireEvent::Crashed { summary, restarted } => {
                 self.connected = false;
                 self.link_previews_synced = None;
-                self.link_previews_sync_ready = false;
                 self.connected_at = None;
                 self.last_error = Some(summary);
                 if !restarted {
@@ -1796,6 +1840,12 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatRenamed { chat_jid, title, .. } => {
+                // A direct chat's title is the contact's
+                // name and joins the directory; a channel
+                // or group title is not a person.
+                if chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid") {
+                    self.learn_name(&chat_jid, &title);
+                }
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.name = title;
                     let snapshot = entry.chat.clone();
@@ -1882,19 +1932,20 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::LinkPreviewsChanged { enabled } => {
-                // An adoption is app-state sync evidence
-                // for the deferred handover below.
                 // Another device changed the account
                 // preference; adopt and persist it, the
-                // egui adoption. No command goes back:
-                // the sync already carries the value.
+                // egui adoption. The marker takes the
+                // adopted value and no command goes back:
+                // the sync already carries the value, and
+                // an adoption is not sync-completion
+                // evidence for the deferred handover.
+                self.link_previews_synced = Some(enabled);
                 if self.settings.link_previews != enabled {
                     self.settings.link_previews = enabled;
                     let _ = self.persist_local_settings();
                     let snapshot = self.settings.clone();
                     self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 }
-                self.note_app_state_sync();
             }
             WireEvent::DefaultDisappearingTimerChanged { duration_secs } => {
                 if core::model::EPHEMERAL_OPTIONS.contains(&duration_secs)
@@ -1905,7 +1956,6 @@ impl LiveBackend {
                     let snapshot = self.settings.clone();
                     self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 }
-                self.note_app_state_sync();
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
@@ -2253,6 +2303,7 @@ impl LiveBackend {
                     for alt in &contact.alt_jids {
                         self.contact_alt_forms.insert(alt.clone(), contact.jid.clone());
                     }
+                    self.learn_name(&contact.jid, &contact.name);
                     self.saved_contacts.insert(contact.jid, contact.name);
                 }
                 self.pending.push(PortEvent::StatusAudienceChanged);
@@ -2673,6 +2724,9 @@ impl LiveBackend {
                 }
             }
             WireEvent::CommunityLinkedParticipants { community_jid, members } => {
+                for (jid, name, _admin, _label) in &members {
+                    self.learn_name(jid, name);
+                }
                 self.community_members.insert(community_jid.clone(), member_rows(members));
                 if let Some(snapshot) = self.community_snapshot(&community_jid) {
                     self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -2690,6 +2744,9 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
+                for (jid, name, _admin, _label) in &members {
+                    self.learn_name(jid, name);
+                }
                 self.group_members.insert(chat_jid.clone(), member_rows(members));
                 self.group_own_admin.insert(chat_jid.clone(), own_admin);
                 self.group_own_label.insert(chat_jid.clone(), own_label);
@@ -3451,9 +3508,17 @@ impl LiveBackend {
                     });
                 }
             }
+            WireEvent::SenderNamed { sender_jid, name } => {
+                self.learn_name(&sender_jid, &name);
+            }
+            WireEvent::SyncCompleted => {
+                self.note_sync_completed();
+            }
             WireEvent::PrivacyState(state) => {
+                // A privacy state is not bootstrap
+                // evidence; only SyncCompleted latches
+                // the link-preview handover gate.
                 self.apply_privacy(state);
-                self.note_app_state_sync();
             }
             WireEvent::PhotoBytes { chat_jid, message_id, bytes } => {
                 if chat_jid == STATUS_BROADCAST_JID {
@@ -6588,21 +6653,23 @@ impl BackendPort for LiveBackend {
         }
     }
 
-    fn prefetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
+    fn prefetch_voice(&mut self, id: MessageId) -> BackendResult<bool> {
         self.poll();
         let Some(key) = self.ids().message_wire.get(&id).cloned() else {
-            return Ok(());
+            return Ok(false);
         };
         // Auto-download asks once per note: idle only,
         // never view-once, and a failed or landed note
         // waits for the user's tap instead of retrying
-        // on every row refresh.
+        // on every row refresh. Only a dispatched fetch
+        // reports true, so the shell fetching mark
+        // never strands over a no-op.
         let voice_ref = {
             let Some(meta) = self.message_meta.get_mut(&key) else {
-                return Ok(());
+                return Ok(false);
             };
             if !meta.is_voice || meta.view_once || meta.voice_fetch != PhotoFetch::Idle {
-                return Ok(());
+                return Ok(false);
             }
             meta.voice_fetch = PhotoFetch::Loading;
             meta.voice_ref.clone()
@@ -6614,15 +6681,34 @@ impl BackendPort for LiveBackend {
             }
             return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
         }
-        Ok(())
+        Ok(true)
     }
 
     fn spell_names(&self) -> Vec<String> {
-        // The live name directory, the egui session
-        // names: saved contacts and certified names,
-        // beside the chat titles the shell adds.
-        let mut names: Vec<String> = self.saved_contacts.values().cloned().collect();
+        // The live name directory whole, the egui
+        // session names beside the chat titles the
+        // shell adds: learned sender, member and
+        // direct-chat names, saved contacts, certified
+        // names, group and community member rows, the
+        // senders standing on filed messages, and the
+        // own profile name.
+        let mut names: Vec<String> = self.names.values().cloned().collect();
+        names.extend(self.saved_contacts.values().cloned());
         names.extend(self.verified_names.values().flatten().cloned());
+        for members in self.group_members.values().chain(self.community_members.values()) {
+            names.extend(members.iter().map(|member| member.label.clone()));
+        }
+        for message in self.messages.values() {
+            if let Sender::Other(name) = &message.sender {
+                names.push(name.clone());
+            }
+        }
+        if !self.settings.profile_name.is_empty() {
+            names.push(self.settings.profile_name.clone());
+        }
+        names.retain(|name| {
+            !name.trim().is_empty() && !name.contains('\u{2022}') && !is_phone_label(name)
+        });
         names.sort();
         names.dedup();
         names
@@ -9348,12 +9434,13 @@ impl BackendPort for LiveBackend {
                 sent.timer = true;
             }
             if settings.link_previews != live.settings.link_previews
-                && live.link_previews_sync_ready
+                && live.link_previews_synced_once
             {
-                // Before app-state sync the patch cannot
-                // land; the marker stays behind the new
-                // value and the handover sends it once
-                // sync reports in, the egui rule.
+                // Before the first completed sync the
+                // patch cannot land; the marker stays
+                // behind the new value and the handover
+                // sends it once sync completes, the egui
+                // rule.
                 live.send(WireCommand::SetLinkPreviews { enabled: settings.link_previews })?;
                 sent.link_previews = true;
                 live.link_previews_synced = Some(settings.link_previews);
@@ -13802,14 +13889,15 @@ mod tests {
 
         // Session start alone sends nothing: the
         // persisted preview choice hands over only
-        // once app-state sync reports in (the first
-        // privacy state), the egui gate.
+        // once the first sync completes, the egui
+        // linked-and-synced gate. A privacy state is
+        // not that evidence.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         assert!(cmd_rx.try_recv().is_err(), "no handover before sync");
         live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
-        // The status-privacy ask rides the same state,
-        // ahead of the handover it unlocks.
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
+        assert!(cmd_rx.try_recv().is_err(), "privacy state is not sync evidence");
+        live.apply_wire_event(WireEvent::SyncCompleted);
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
         let mut changed = live.settings();
         changed.link_previews = true;
@@ -13833,17 +13921,18 @@ mod tests {
         assert_eq!(doc["advanced_cache_scale"], 200);
 
         // Remote sync adopts both account values and
-        // persists them; the adoption is sync evidence,
-        // so the handover marker follows the adopted
-        // value once and then stands.
+        // persists them; the marker takes the adopted
+        // value and nothing sends back, the egui
+        // adoption.
         live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: false });
         live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged {
             duration_secs: 7_776_000,
         });
         assert!(!live.settings().link_previews);
         assert_eq!(live.settings().default_ephemeral_secs, 7_776_000);
-        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
-        assert!(cmd_rx.try_recv().is_err(), "the marker stands after one handover");
+        assert!(cmd_rx.try_recv().is_err(), "adoption sends nothing back");
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "the marker stands on the adopted value");
         let doc: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(doc["link_previews"], false);
@@ -13872,7 +13961,7 @@ mod tests {
         // receipts, profile last.
         let (mut live, cmd_rx) = manual();
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
-        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        live.apply_wire_event(WireEvent::SyncCompleted);
         while cmd_rx.try_recv().is_ok() {}
         let mut changed = live.settings();
         changed.default_ephemeral_secs = 86_400;
@@ -13909,6 +13998,38 @@ mod tests {
         assert_eq!(standing.default_ephemeral_secs, 604_800);
         assert!(standing.read_receipts, "unsent receipts never revert or advance");
         assert!(standing.link_previews);
+
+        // The same settle through the real dispatch:
+        // the channel dies after the timer and preview
+        // patches leave, before last seen. Exactly the
+        // sent fields stand; privacy, profile and the
+        // local doodle row keep the standing values.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        while cmd_rx.try_recv().is_ok() {}
+        live.fail_sends_after.set(Some(2));
+        let mut changed = live.settings();
+        changed.default_ephemeral_secs = 86_400;
+        changed.link_previews = false;
+        changed.last_seen_privacy = Privacy::Nobody;
+        changed.read_receipts = false;
+        changed.profile_name = "Rifan T".to_owned();
+        changed.chat_doodle = false;
+        assert!(live.update_settings(changed).is_err(), "the third dispatch refuses");
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 86_400 })
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(cmd_rx.try_recv().is_err(), "nothing past the refusal left");
+        let standing = live.settings();
+        assert_eq!(standing.default_ephemeral_secs, 86_400, "sent timer stands");
+        assert!(!standing.link_previews, "sent previews stand");
+        assert_ne!(standing.last_seen_privacy, Privacy::Nobody, "unsent last seen stands");
+        assert!(standing.read_receipts, "unsent receipts stand");
+        assert_ne!(standing.profile_name, "Rifan T", "unsent profile stands");
+        assert!(standing.chat_doodle, "local rows never assigned on a refused write");
     }
 
     #[test]
@@ -13944,18 +14065,100 @@ mod tests {
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.poll();
         assert!(cmd_rx.try_recv().is_err(), "connected alone is not synced");
-        // The first adoption is sync evidence and the
-        // standing value hands over.
+        // Neither a privacy state nor an account
+        // adoption is bootstrap evidence.
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        while cmd_rx.try_recv().is_ok() {}
         live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged { duration_secs: 0 });
+        live.poll();
+        assert!(cmd_rx.try_recv().is_err(), "adoption is not sync evidence");
+        // SyncCompleted alone latches, and the standing
+        // value hands over.
+        live.apply_wire_event(WireEvent::SyncCompleted);
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
         live.poll();
         assert!(cmd_rx.try_recv().is_err(), "marker set, no resend");
-        // A new session re-arms the handover.
+        // A reconnect re-arms the marker; the sync
+        // latch stands, so the handover leaves on the
+        // first poll after the link returns.
         live.apply_wire_event(WireEvent::ConnectionLost { reason: "gone".to_owned() });
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
-        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
-        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
+        live.poll();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+
+        // SyncCompleted before Connected still latches:
+        // the library can deliver it first, and the
+        // connect must not clear it.
+        let (mut live, cmd_rx) = manual();
+        let mut changed = live.settings();
+        changed.link_previews = false;
+        live.update_settings(changed).unwrap();
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(cmd_rx.try_recv().is_err(), "synced but not linked yet");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+
+        // Adoption before sync: the marker takes the
+        // adopted value, nothing sends back, and the
+        // later SyncCompleted does not re-send it.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: false });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        live.poll();
+        assert!(!live.settings().link_previews);
+        assert!(cmd_rx.try_recv().is_err(), "adopted value never sends back");
+    }
+
+    #[test]
+    fn spell_names_cover_the_session_directory() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        // Sender push name, group member, saved
+        // contact, own profile: the egui session names
+        // beside the chat titles the shell adds.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: "10000000002@s.whatsapp.net".to_owned(),
+            name: "Bima Pushname".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![(
+                "10000000003@s.whatsapp.net".to_owned(),
+                "Citra Member".to_owned(),
+                false,
+                None,
+            )],
+            own_admin: false,
+            own_label: None,
+        });
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: "10000000004@s.whatsapp.net".to_owned(),
+                name: "Dewi Saved".to_owned(),
+                alt_jids: Vec::new(),
+            }],
+        });
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan Owner".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        // Unresolved labels never enter the directory.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: "10000000005@s.whatsapp.net".to_owned(),
+            name: "+62 851-9651-9731".to_owned(),
+        });
+        let names = live.spell_names();
+        for expected in
+            ["Sarah Miller", "Bima Pushname", "Citra Member", "Dewi Saved", "Rifan Owner"]
+        {
+            assert!(names.iter().any(|name| name == expected), "{expected} in {names:?}");
+        }
+        assert!(!names.iter().any(|name| name.contains("851")), "phone labels stay out: {names:?}");
     }
 
     #[test]
@@ -13968,16 +14171,16 @@ mod tests {
             1_700_000_760,
         )));
         let note = live.messages(chat_id).unwrap().pop().unwrap().id;
-        live.prefetch_voice(note).unwrap();
+        assert!(live.prefetch_voice(note).unwrap(), "idle dispatch reports true");
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
-        live.prefetch_voice(note).unwrap();
+        assert!(!live.prefetch_voice(note).unwrap(), "loading is a no-op");
         assert!(cmd_rx.try_recv().is_err(), "loading prefetches once");
         live.apply_wire_event(WireEvent::VoiceFetchFailed {
             chat_jid: DM.to_owned(),
             message_id: "v1".to_owned(),
             message: "gone".to_owned(),
         });
-        live.prefetch_voice(note).unwrap();
+        assert!(!live.prefetch_voice(note).unwrap(), "failed is a no-op, tap stays live");
         assert!(cmd_rx.try_recv().is_err(), "failed prefetch never retries itself");
         // The user's tap retries the failed note.
         live.fetch_voice(note).unwrap();
@@ -13987,8 +14190,9 @@ mod tests {
             message_id: "v1".to_owned(),
             bytes: vec![1, 2, 3],
         });
-        live.prefetch_voice(note).unwrap();
+        assert!(!live.prefetch_voice(note).unwrap(), "landed is a no-op");
         assert!(cmd_rx.try_recv().is_err(), "landed notes never prefetch again");
+        assert!(!live.prefetch_voice(MessageId(999_999)).unwrap(), "unknown note is a no-op");
     }
     #[test]
     fn own_profile_photo_and_about_land_in_settings() {

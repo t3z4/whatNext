@@ -1633,6 +1633,11 @@ pub struct Shell {
     /// from the persisted words joined with commas,
     /// the egui `spell_personal_text`.
     spell_personal_text: String,
+    /// A dictionary persist failure already toasted
+    /// for this editing run, so per-keystroke retries
+    /// do not spam the same notice; a landed write
+    /// clears it.
+    spell_persist_error_shown: bool,
     /// The own-profile editor's draft and save standing,
     /// seeded from the backend settings on open and
     /// settled only by the backend's answer.
@@ -1830,6 +1835,10 @@ pub struct Shell {
     bug_expanded: Option<usize>,
     focus_registry: FocusRegistry,
     focus_stop: Option<String>,
+    /// Settings rows, segment groups, person rows and
+    /// fields the last settings render painted, in
+    /// order: the registry's settings stops.
+    settings_focus_stops: Vec<settings_deep::SettingsFocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Group settings drafts, seeded from the open
@@ -2098,6 +2107,7 @@ impl Shell {
             settings_state,
             settings_search: String::new(),
             spell_personal_text,
+            spell_persist_error_shown: false,
             profile_editor: settings_deep::ProfileEditorState::default(),
             gradient_editor: None,
             storage_report: None,
@@ -2185,6 +2195,7 @@ impl Shell {
             bug_expanded: None,
             focus_registry: FocusRegistry::new(),
             focus_stop: Some("nav-chats".to_owned()),
+            settings_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             group_subject_draft: String::new(),
@@ -3670,15 +3681,16 @@ impl Shell {
         if self.settings_state.download_audio != settings_deep::AutoDownload::Never {
             let held = &self.voice_bytes;
             let fetching = &self.voice_fetching;
-            for id in conversation::shown_voice_ids(&rows, |id| {
+            let candidates = conversation::shown_voice_ids(&rows, |id| {
                 held.contains_key(&id) || fetching.contains(&id)
-            }) {
-                // The adapter's per-message mark asks
-                // once: a failed or landed note never
-                // prefetches again on a row refresh.
-                if self.backend.prefetch_voice(id).is_ok() {
-                    self.voice_fetching.insert(id);
-                }
+            });
+            // The adapter's per-message mark asks once:
+            // a failed or landed note never prefetches
+            // again on a row refresh, and only a fetch
+            // that actually dispatched marks fetching,
+            // so the tap on a failed note stays live.
+            for id in voice_prefetch_marks(candidates, |id| self.backend.prefetch_voice(id)) {
+                self.voice_fetching.insert(id);
             }
         }
         // Stamp the voice playback standing onto the
@@ -4284,8 +4296,11 @@ impl Shell {
     /// Applies a start-at-login flip, the egui contract:
     /// write the OS entry first and persist the setting
     /// only on success, so the stored value never claims
-    /// autostart the OS does not hold. A failed save rolls
-    /// the OS entry back; if the rollback itself fails the
+    /// autostart the OS does not hold. A dispatch refused
+    /// before assignment rolls the OS entry back; a
+    /// persist failure after assignment keeps the OS
+    /// entry on the assigned value paint and backend
+    /// already stand on. If the rollback itself fails the
     /// switch keeps the flipped value, which is the state
     /// the OS entry is actually in, and the notice says
     /// so. Demo flips the switch only: no real entry is
@@ -4308,7 +4323,25 @@ impl Shell {
         self.settings_state.autostart = next;
         match self.sync_settings(cx) {
             Ok(()) => cx.notify(),
+            Err(error) if autostart_assigned(self.backend.settings().autostart, next) => {
+                // The value assigned and only the
+                // document persist failed: paint and
+                // backend already stand on the new value,
+                // so the OS entry keeps it too. Rolling
+                // the OS back here would strand all three
+                // apart, and the reseed would repaint the
+                // assigned value over a reverted entry.
+                let text = i18n::tf(
+                    "notifications.autostart_save_failed",
+                    self.locale,
+                    &[("error", &error.to_string())],
+                );
+                self.toast(ToastKind::Info, text, None, cx);
+            }
             Err(error) => {
+                // Dispatch refused before assignment:
+                // the backend still stands on the previous
+                // value, so the OS entry rolls back to it.
                 let rollback = if live { desktop::sync_autostart(previous) } else { Ok(()) };
                 match rollback {
                     Ok(()) => {
@@ -5854,8 +5887,14 @@ impl Shell {
     /// egui editor rule: comma or whitespace
     /// separated, stored sorted and deduplicated, the
     /// live checker following at once through the
-    /// composer. A refused write reseeds the field
-    /// from the standing words and says so.
+    /// composer. The typed text is never normalized
+    /// under the user's fingers. A persist failure
+    /// after assignment still pushes the words to the
+    /// checker (they stand in the backend settings,
+    /// only the document write failed) and toasts
+    /// once per failure run, not per keystroke; a
+    /// refused write keeps the typed text for the
+    /// next keystroke's retry and toasts the same way.
     fn sync_spell_personal(&mut self, cx: &mut Context<Self>) {
         if self.text_target != TextTarget::SpellPersonal {
             return;
@@ -5865,19 +5904,22 @@ impl Shell {
         if settings.spell_personal == words {
             return;
         }
-        settings.spell_personal = words;
-        match self.backend.update_settings(settings) {
-            Ok(()) => {
-                self.drain_backend_events();
-                let spell_check = self.settings_state.spell_check;
-                let replace = self.settings_state.replace_emoticons;
-                let personal = self.backend.settings().spell_personal;
-                self.composer.update(cx, |composer, _cx| {
-                    composer.set_chat_settings(replace, spell_check, &personal);
-                });
-            }
-            Err(error) => {
-                self.spell_personal_text = self.backend.settings().spell_personal.join(", ");
+        settings.spell_personal = words.clone();
+        let result = self.backend.update_settings(settings);
+        let assigned = self.backend.settings().spell_personal == words;
+        let (push_checker, toast_error, error_shown) =
+            spell_sync_settlement(assigned, result.is_err(), self.spell_persist_error_shown);
+        self.spell_persist_error_shown = error_shown;
+        if push_checker {
+            self.drain_backend_events();
+            let spell_check = self.settings_state.spell_check;
+            let replace = self.settings_state.replace_emoticons;
+            self.composer.update(cx, |composer, _cx| {
+                composer.set_chat_settings(replace, spell_check, &words);
+            });
+        }
+        if toast_error {
+            if let Err(error) = result {
                 self.toast(ToastKind::Info, error.to_string(), None, cx);
             }
         }
@@ -6771,6 +6813,19 @@ impl Shell {
     }
 
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        // A row click must not strand keyboard focus on
+        // the row element: the shell root holds it, so
+        // Escape, shortcuts and the registry walk keep
+        // working after any settings tap.
+        self.pending_focus = PendingFocus::Shell;
+        // Tapping any other row ends a dictionary edit:
+        // its keys must not keep landing in the field
+        // from another page.
+        if action != SettingsAction::EditSpellPersonal
+            && self.text_target == TextTarget::SpellPersonal
+        {
+            self.text_target = TextTarget::None;
+        }
         if self.on_lock_settings_action(action, cx) {
             return;
         }
@@ -7112,6 +7167,8 @@ impl Shell {
         }
         if action == SettingsAction::EditSpellPersonal {
             self.text_target = TextTarget::SpellPersonal;
+            self.focus_stop = Some("settings-chats-spell-personal".to_owned());
+            self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
         }
@@ -14339,7 +14396,30 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
+        // The dictionary editor owns its keys even if
+        // the field element took focus on the tap that
+        // opened it: typing, Backspace and Enter must
+        // reach sync_spell_personal, never die on the
+        // focus guard below.
+        if self.text_target == TextTarget::SpellPersonal {
+            self.text_target_key(event, cx);
+            return;
+        }
         if window.focused(cx) != Some(self.focus_handle.clone()) {
+            // Escape still leaves settings when a row
+            // element holds focus after a click.
+            if event.keystroke.key.as_str() == "escape"
+                && self.dialog.is_none()
+                && self.menu.is_none()
+                && matches!(
+                    self.destination,
+                    Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+                )
+            {
+                self.pending_focus = PendingFocus::Shell;
+                self.escape(cx);
+                cx.stop_propagation();
+            }
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -14516,34 +14596,36 @@ impl Shell {
         }
 
         if self.text_target != TextTarget::None {
-            match key {
-                "enter" => {
-                    self.text_target_enter(cx);
+            self.text_target_key(event, cx);
+            return;
+        }
+
+        // A settings stop the registry walked to:
+        // Enter and Space dispatch its action, and a
+        // segment group's arrows move selection while
+        // the stop (and its ring on the selected
+        // segment) stays put.
+        if matches!(
+            self.destination,
+            Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+        ) {
+            if let Some(stop) = self
+                .focus_stop
+                .as_deref()
+                .and_then(|id| self.settings_focus_stops.iter().find(|stop| stop.id == id))
+                .cloned()
+            {
+                let action = if matches!(key, "enter" | "space") {
+                    Some(stop.action)
+                } else {
+                    stop.arrow_action(key)
+                };
+                if let Some(action) = action {
+                    self.on_settings_action(action, cx);
                     cx.stop_propagation();
-                }
-                "backspace" => {
-                    self.edit_text_target(|text| {
-                        text.pop();
-                    });
-                    self.sync_spell_personal(cx);
-                    cx.notify();
-                    cx.stop_propagation();
-                }
-                "escape" => self.escape(cx),
-                "tab" => self.walk_focus(event.keystroke.modifiers.shift, cx),
-                _ => {
-                    if let Some(text) = event.keystroke.key_char.as_deref() {
-                        if !text.chars().any(char::is_control) {
-                            let text = text.to_owned();
-                            self.edit_text_target(|target| target.push_str(&text));
-                            self.sync_spell_personal(cx);
-                            cx.notify();
-                            cx.stop_propagation();
-                        }
-                    }
+                    return;
                 }
             }
-            return;
         }
 
         // Tab walks the accessibility focus registry; the
@@ -14559,6 +14641,62 @@ impl Shell {
         }
     }
 
+    /// One key for the painted field being edited:
+    /// Enter submits, Backspace and typing edit (the
+    /// dictionary syncs per keystroke), Escape peels,
+    /// Tab walks the registry.
+    fn text_target_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.text_target == TextTarget::SpellPersonal {
+            let outcome = apply_spell_editor_key(
+                &mut self.spell_personal_text,
+                event.keystroke.key.as_str(),
+                event.keystroke.key_char.as_deref(),
+            );
+            match outcome {
+                SpellEditorKey::Edited => {
+                    self.sync_spell_personal(cx);
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+                SpellEditorKey::Submit => {
+                    self.text_target_enter(cx);
+                    cx.stop_propagation();
+                }
+                SpellEditorKey::Escape => self.escape(cx),
+                SpellEditorKey::Tab => self.walk_focus(event.keystroke.modifiers.shift, cx),
+                SpellEditorKey::None => {}
+            }
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "enter" => {
+                self.text_target_enter(cx);
+                cx.stop_propagation();
+            }
+            "backspace" => {
+                self.edit_text_target(|text| {
+                    text.pop();
+                });
+                self.sync_spell_personal(cx);
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "escape" => self.escape(cx),
+            "tab" => self.walk_focus(event.keystroke.modifiers.shift, cx),
+            _ => {
+                if let Some(text) = event.keystroke.key_char.as_deref() {
+                    if !text.chars().any(char::is_control) {
+                        let text = text.to_owned();
+                        self.edit_text_target(|target| target.push_str(&text));
+                        self.sync_spell_personal(cx);
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                }
+            }
+        }
+    }
+
     fn walk_focus(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let current = self.focus_stop.as_deref();
         let next = if backwards {
@@ -14570,6 +14708,13 @@ impl Shell {
             let id = entry.id.clone();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+            // Tabbing onto the dictionary field edits
+            // it; tabbing away ends the edit.
+            if id == "settings-chats-spell-personal" {
+                self.text_target = TextTarget::SpellPersonal;
+            } else if self.text_target == TextTarget::SpellPersonal {
+                self.text_target = TextTarget::None;
+            }
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -15413,6 +15558,7 @@ impl Shell {
         props.gradient_editor = self.gradient_editor.as_ref();
         props.spell_personal_text = &self.spell_personal_text;
         props.spell_personal_focused = self.text_target == TextTarget::SpellPersonal;
+        props.focused_stop = self.focus_stop.as_deref();
         props.wallpaper_photo_standing = settings.wallpaper_photo.is_some()
             && self.settings_state.wallpaper == settings_deep::WallpaperChoice::Photo;
         props.wallpaper_photo = settings.wallpaper_photo.as_deref();
@@ -15473,11 +15619,13 @@ impl Shell {
             self.platform.update.phase,
             platform::UpdatePhase::Available | platform::UpdatePhase::Ready
         );
-        match page {
+        let (element, stops) = settings_deep::collect_focus_stops(|| match page {
             Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
                 .into_any_element(),
             None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
-        }
+        });
+        self.settings_focus_stops = stops;
+        element
     }
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
@@ -15816,7 +15964,7 @@ impl Shell {
         let mut theme = theme;
         theme.colors.bg_chat = self.settings_state.wallpaper.ground(theme);
         let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone())
-            .with_pane_width(self.conversation_pane_width());
+            .with_pane_size(self.conversation_pane_width(), self.platform.window.height);
         if self.settings_state.wallpaper == settings_deep::WallpaperChoice::Photo {
             pane.wallpaper_photo = self
                 .model()
@@ -16742,7 +16890,7 @@ impl Shell {
     /// composer, then whichever overlay traps traversal.
     fn rebuild_focus_registry(&mut self) {
         let mut registry = FocusRegistry::new();
-        for entry in focus_entries(
+        let mut entries = focus_entries(
             self.destination,
             self.platform.mode,
             self.mobile_page,
@@ -16758,7 +16906,20 @@ impl Shell {
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
-        ) {
+        );
+        // Settings rows are the stops, not one panel
+        // stop, while the panel paints and the last
+        // render collected them.
+        let settings_painted = matches!(
+            self.destination,
+            Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+        ) && (self.platform.mode == LayoutMode::TwoPane
+            || self.mobile_page == MobilePage::Panel);
+        if settings_painted && !self.settings_focus_stops.is_empty() {
+            entries.retain(|entry| entry.id != "settings-panel");
+            entries.extend(settings_focus_entries(&self.settings_focus_stops));
+        }
+        for entry in entries {
             let _ = registry.register(entry);
         }
         self.focus_registry = registry;
@@ -17094,6 +17255,76 @@ fn auto_download_choice(choice: crate::model::MediaAutoDownload) -> settings_dee
     }
 }
 
+/// Which prefetched notes mark fetching: only the
+/// ones whose fetch actually dispatched (`Ok(true)`).
+/// A no-op prefetch (failed, landed, loading, demo)
+/// marks nothing, so `begin_voice` never refuses the
+/// tap over a fetch that never left.
+fn voice_prefetch_marks(
+    candidates: Vec<MessageId>,
+    mut prefetch: impl FnMut(MessageId) -> Result<bool, BackendError>,
+) -> Vec<MessageId> {
+    candidates.into_iter().filter(|id| matches!(prefetch(*id), Ok(true))).collect()
+}
+
+/// What one dictionary-editor key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpellEditorKey {
+    /// Text changed; sync the dictionary.
+    Edited,
+    /// Enter ends the edit.
+    Submit,
+    /// Escape peels.
+    Escape,
+    /// Tab walks the registry.
+    Tab,
+    /// Nothing.
+    None,
+}
+
+/// Apply one key to the dictionary editor's text as
+/// typed, never normalizing it: Backspace pops,
+/// printable text appends, Enter submits.
+fn apply_spell_editor_key(text: &mut String, key: &str, key_char: Option<&str>) -> SpellEditorKey {
+    match key {
+        "enter" => SpellEditorKey::Submit,
+        "backspace" => {
+            text.pop();
+            SpellEditorKey::Edited
+        }
+        "escape" => SpellEditorKey::Escape,
+        "tab" => SpellEditorKey::Tab,
+        _ => match key_char {
+            Some(chars) if !chars.chars().any(char::is_control) => {
+                text.push_str(chars);
+                SpellEditorKey::Edited
+            }
+            _ => SpellEditorKey::None,
+        },
+    }
+}
+
+/// The dictionary sync settlement: push the words to
+/// the checker whenever they assigned (a persist
+/// failure after assignment included), toast a
+/// failure once per run, and report the new
+/// error-shown latch.
+fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bool, bool, bool) {
+    if !failed {
+        return (assigned, false, false);
+    }
+    (assigned, !error_shown, true)
+}
+
+/// Whether a failed autostart sync still assigned
+/// the new value (persist failed after assignment)
+/// rather than refusing before it (dispatch failed,
+/// backend still on the previous value). Only the
+/// refused case rolls the OS entry back.
+fn autostart_assigned(backend_value: bool, next: bool) -> bool {
+    backend_value == next
+}
+
 /// The paint state a refused settings write falls
 /// back to: every model-backed row reseeded from the
 /// standing settings, the page and the rows with no
@@ -17305,6 +17536,25 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
         .iter()
         .find(|item| item.target == NavTarget::Destination(destination))
         .map(|item| item.id)
+}
+
+/// Focus stops for one frame, in registry order, scoped to
+/// what the layout actually paints: the rail (or the portrait
+/// bottom bar, never both), the standing panel, the
+/// conversation and composer only while a chat stands open on
+/// screen, the drawer, then the open overlay. A dialog stop
+/// traps traversal inside the registry itself. Stops for
+/// surfaces the frame does not paint would let Tab walk
+/// Registry entries for the settings stops one
+/// render painted, in painted order.
+fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<FocusEntry> {
+    stops
+        .iter()
+        .enumerate()
+        .map(|(order, stop)| {
+            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Settings, order as i32)
+        })
+        .collect()
 }
 
 /// Focus stops for one frame, in registry order, scoped to
@@ -17732,6 +17982,9 @@ mod tests {
         // autoplay on, downloads allowed, English.
         let mut standing = DemoModel::demo();
         standing.settings.chat_doodle = true;
+        standing.settings.theme = crate::model::Theme::Dark;
+        standing.settings.theme_system = false;
+        standing.settings.chat_wallpaper = "default".to_owned();
         standing.settings.font_size_points = 16;
         standing.settings.animated_autoplay = true;
         standing.settings.language = Some(Locale::En);
@@ -17761,6 +18014,129 @@ mod tests {
         assert_eq!(reseeded.show_notifications, standing.settings.notifications_enabled);
         assert_eq!(reseeded.disable_link_previews, !standing.settings.link_previews);
         assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
+        assert_eq!(reseeded.theme_choice, ThemeChoice::Dark, "theme rolls back whole");
+        assert_eq!(
+            reseeded.wallpaper,
+            settings_deep::WallpaperChoice::Default,
+            "wallpaper rolls back whole"
+        );
+    }
+
+    #[test]
+    fn settings_stops_walk_the_registry_and_arrows_move_segments() {
+        let stops = vec![
+            settings_deep::SettingsFocusStop {
+                id: "settings-chats-theme".to_owned(),
+                label: "Theme".to_owned(),
+                action: SettingsAction::OpenPage(SettingsPage::ThemePicker),
+                segment: None,
+            },
+            settings_deep::SettingsFocusStop {
+                id: "settings-download-audio".to_owned(),
+                label: "Voice messages".to_owned(),
+                action: SettingsAction::SetAutoDownload {
+                    kind: settings_deep::MediaKind::Audio,
+                    choice: settings_deep::AutoDownload::Wifi,
+                },
+                segment: Some(settings_deep::SegmentFocus {
+                    actions: vec![
+                        SettingsAction::SetAutoDownload {
+                            kind: settings_deep::MediaKind::Audio,
+                            choice: settings_deep::AutoDownload::Never,
+                        },
+                        SettingsAction::SetAutoDownload {
+                            kind: settings_deep::MediaKind::Audio,
+                            choice: settings_deep::AutoDownload::Wifi,
+                        },
+                        SettingsAction::SetAutoDownload {
+                            kind: settings_deep::MediaKind::Audio,
+                            choice: settings_deep::AutoDownload::WifiAndMobile,
+                        },
+                    ],
+                    selected: 1,
+                }),
+            },
+            settings_deep::SettingsFocusStop {
+                id: "settings-blocked-0".to_owned(),
+                label: "Promo: Unblock".to_owned(),
+                action: SettingsAction::UnblockContact(0),
+                segment: None,
+            },
+        ];
+        let mut registry = FocusRegistry::new();
+        for entry in settings_focus_entries(&stops) {
+            registry.register(entry).expect("valid settings stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["settings-chats-theme", "settings-download-audio", "settings-blocked-0"],
+            "rows walk in painted order, one stop per segment group"
+        );
+        assert_eq!(
+            registry.next(Some("settings-chats-theme")).map(|e| e.id.as_str()),
+            Some("settings-download-audio")
+        );
+        // Arrows dispatch the neighbouring segment and
+        // wrap; plain rows have no arrow action.
+        assert_eq!(
+            stops[1].arrow_action("right"),
+            Some(SettingsAction::SetAutoDownload {
+                kind: settings_deep::MediaKind::Audio,
+                choice: settings_deep::AutoDownload::WifiAndMobile,
+            })
+        );
+        assert_eq!(
+            stops[1].arrow_action("left"),
+            Some(SettingsAction::SetAutoDownload {
+                kind: settings_deep::MediaKind::Audio,
+                choice: settings_deep::AutoDownload::Never,
+            })
+        );
+        assert_eq!(stops[0].arrow_action("right"), None);
+        assert_eq!(stops[1].arrow_action("tab"), None);
+    }
+
+    #[test]
+    fn voice_prefetch_marks_only_dispatched_fetches() {
+        // Failed, landed and demo no-ops mark nothing,
+        // so a refresh after a failure leaves the tap
+        // live instead of stranding fetching forever.
+        let marks = voice_prefetch_marks(
+            vec![MessageId(1), MessageId(2), MessageId(3), MessageId(4)],
+            |id| match id {
+                MessageId(1) => Ok(true),
+                MessageId(2) => Ok(false),
+                MessageId(3) => Err(BackendError::Unavailable("gone".to_owned())),
+                _ => Ok(false),
+            },
+        );
+        assert_eq!(marks, [MessageId(1)]);
+    }
+
+    #[test]
+    fn spell_editor_keys_type_backspace_and_submit() {
+        let mut text = "whatNext, zap".to_owned();
+        assert_eq!(apply_spell_editor_key(&mut text, "r", Some("r")), SpellEditorKey::Edited);
+        assert_eq!(text, "whatNext, zapr", "typed text is never normalized");
+        assert_eq!(apply_spell_editor_key(&mut text, "backspace", None), SpellEditorKey::Edited);
+        assert_eq!(text, "whatNext, zap");
+        assert_eq!(apply_spell_editor_key(&mut text, "enter", None), SpellEditorKey::Submit);
+        assert_eq!(apply_spell_editor_key(&mut text, "escape", None), SpellEditorKey::Escape);
+        assert_eq!(apply_spell_editor_key(&mut text, "tab", None), SpellEditorKey::Tab);
+        // Persist failed after assignment: checker still
+        // pushes, toast once per failure run.
+        assert_eq!(spell_sync_settlement(true, true, false), (true, true, true));
+        assert_eq!(spell_sync_settlement(true, true, true), (true, false, true));
+        assert_eq!(spell_sync_settlement(false, true, false), (false, true, true));
+        assert_eq!(spell_sync_settlement(true, false, true), (true, false, false));
+    }
+
+    #[test]
+    fn autostart_rollback_only_when_dispatch_refused() {
+        assert!(autostart_assigned(true, true), "persist failed after assignment");
+        assert!(!autostart_assigned(false, true), "dispatch refused, backend stands previous");
+        assert!(autostart_assigned(false, false));
+        assert!(!autostart_assigned(true, false));
     }
 
     #[test]

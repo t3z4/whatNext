@@ -96,6 +96,77 @@ pub fn label(key: &'static str, fallback: &'static str, locale: Locale) -> &'sta
     i18n::try_t(key, locale).unwrap_or(fallback)
 }
 
+/// One keyboard focus stop a settings page paints: a
+/// row, a person row, the dictionary field, or one
+/// stop for a whole segmented group. The shell focus
+/// registry walks these in painted order; Enter and
+/// Space dispatch `action`, and a segment group's
+/// arrow keys dispatch the neighbouring segment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsFocusStop {
+    /// Stable stop id, the element's own id key.
+    pub id: String,
+    /// Accessible name for the registry.
+    pub label: String,
+    /// What Enter and Space dispatch.
+    pub action: SettingsAction,
+    /// Segment group facts, when this stop is one.
+    pub segment: Option<SegmentFocus>,
+}
+
+/// A segmented group's keyboard facts: every
+/// segment's action in painted order and which one
+/// stands selected. The group is one Tab stop; the
+/// arrows move selection and the ring follows the
+/// selected segment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SegmentFocus {
+    /// Each segment's action, painted order.
+    pub actions: Vec<SettingsAction>,
+    /// The selected segment's index.
+    pub selected: usize,
+}
+
+impl SettingsFocusStop {
+    /// The action an arrow key dispatches from this
+    /// stop, wrapping at both ends; `None` for a plain
+    /// row or a non-arrow key.
+    #[must_use]
+    pub fn arrow_action(&self, key: &str) -> Option<SettingsAction> {
+        let segment = self.segment.as_ref()?;
+        let target = segment_arrow_target(key, segment.selected, segment.actions.len())?;
+        segment.actions.get(target).copied()
+    }
+}
+
+thread_local! {
+    /// Stops the page under construction painted, in
+    /// order, while the shell collects them. Rendering
+    /// is single-threaded per window; the collector
+    /// stands only for the one render call.
+    static FOCUS_STOPS: std::cell::RefCell<Option<Vec<SettingsFocusStop>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run one settings render collecting the focus stops
+/// it paints, in painted order, deduplicated by id.
+pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<SettingsFocusStop>) {
+    FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    let rendered = render();
+    let stops = FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (rendered, stops)
+}
+
+fn register_focus_stop(stop: SettingsFocusStop) {
+    FOCUS_STOPS.with(|cell| {
+        if let Some(stops) = cell.borrow_mut().as_mut() {
+            if !stops.iter().any(|standing| standing.id == stop.id) {
+                stops.push(stop);
+            }
+        }
+    });
+}
+
 // ----------------------------------------------------------------
 // Pages
 // ----------------------------------------------------------------
@@ -2330,6 +2401,11 @@ pub struct SettingsDeepProps<'a> {
     pub spell_personal_text: &'a str,
     /// The dictionary field holds keyboard focus.
     pub spell_personal_focused: bool,
+    /// The shell focus registry's standing stop id,
+    /// when it names a row, segment group, person row
+    /// or field on this page: that control paints its
+    /// focus ring. `None` paints none.
+    pub focused_stop: Option<&'a str>,
 }
 
 impl<'a> SettingsDeepProps<'a> {
@@ -2365,6 +2441,7 @@ impl<'a> SettingsDeepProps<'a> {
             pin_masked: "",
             spell_personal_text: "",
             spell_personal_focused: false,
+            focused_stop: None,
         }
     }
 }
@@ -4750,6 +4827,14 @@ fn spell_personal_editor<T: 'static>(
     let colors = theme.colors;
     let text = props.spell_personal_text;
     let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
+    register_focus_stop(SettingsFocusStop {
+        id: "settings-chats-spell-personal".to_owned(),
+        label: label("chats_page.spell_personal", "Personal dictionary", props.locale).to_string(),
+        action: SettingsAction::EditSpellPersonal,
+        segment: None,
+    });
+    let focused =
+        props.spell_personal_focused || props.focused_stop == Some("settings-chats-spell-personal");
     let shown = if text.is_empty() { hint.to_string() } else { text.to_string() };
     let field = a11y::text_input(
         label("chats_page.spell_personal", "Personal dictionary", props.locale).to_string(),
@@ -4773,9 +4858,7 @@ fn spell_personal_editor<T: 'static>(
             .py(px(theme.spacing.s2))
             .rounded(px(theme.radius.small))
             .bg(colors.bg_search.gpui())
-            .when(props.spell_personal_focused, |field| {
-                field.border_1().border_color(colors.accent.gpui())
-            })
+            .when(focused, |field| field.border_1().border_color(colors.accent.gpui()))
             .text_size(px(theme.type_scale.body))
             .text_color(
                 if text.is_empty() { colors.text_faint } else { colors.text_primary }.gpui(),
@@ -4783,7 +4866,6 @@ fn spell_personal_editor<T: 'static>(
             .cursor_pointer()
             .child(shown),
     )
-    .tab_index(0)
     .on_click(cx.listener(move |this, _event, _window, cx| {
         on_action(this, SettingsAction::EditSpellPersonal, cx);
     }))
@@ -6492,6 +6574,16 @@ enum RowId {
     Indexed(&'static str, usize),
 }
 
+impl RowId {
+    /// The registry stop id for this row.
+    fn key(self) -> String {
+        match self {
+            Self::Named(name) => name.to_owned(),
+            Self::Indexed(name, index) => format!("{name}-{index}"),
+        }
+    }
+}
+
 impl From<&'static str> for RowId {
     fn from(id: &'static str) -> Self {
         Self::Named(id)
@@ -6552,6 +6644,13 @@ fn row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let node = row_a11y(&title, &subtitle, &trailing);
+    register_focus_stop(SettingsFocusStop {
+        id: id.key(),
+        label: title.clone(),
+        action,
+        segment: None,
+    });
+    let focused = props.focused_stop == Some(id.key().as_str());
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
     let mut el = div()
         .min_h(px(ROW_MIN_H))
@@ -6561,6 +6660,11 @@ fn row<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()));
     if let Some(mark) = mark {
         el = el.child(icon_seat(theme, mark));
@@ -6600,7 +6704,6 @@ fn row<T: 'static>(
         RowId::Indexed(name, index) => el.id((name, index)),
     };
     node.apply(el)
-        .tab_index(0)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
         }))
@@ -6716,8 +6819,11 @@ fn danger_row<T: 'static>(
     )
 }
 
-/// Person row (blocked, locked): avatar disc, name and
-/// subtitle, one quiet action label at the right edge.
+/// Person row (blocked, locked, storage): avatar
+/// disc, name and subtitle, one quiet action label
+/// at the right edge. A button like every other
+/// settings row: role, registry stop, focus ring,
+/// Enter and Space activation.
 #[allow(clippy::too_many_arguments)]
 fn person_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -6729,34 +6835,59 @@ fn person_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    div()
-        .id(id)
-        .min_h(px(ROW_MIN_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s1_5))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(crate::avatar::element(
-            theme,
-            person.name,
-            crate::avatar::AvatarKind::Person,
-            None,
-            40.0,
-        ))
-        .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
-        .child(
-            div()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .child(action_label),
-        )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
+    let key = RowId::Indexed(id.0, id.1).key();
+    register_focus_stop(SettingsFocusStop {
+        id: key.clone(),
+        label: format!("{}: {}", person.name, action_label),
+        action,
+        segment: None,
+    });
+    let focused = props.focused_stop == Some(key.as_str());
+    let mut node = a11y::button(format!("{}: {}", person.name, action_label));
+    if !person.subtitle.is_empty() {
+        node = node.with_description(person.subtitle.to_owned());
+    }
+    node.apply(
+        div()
+            .id(id)
+            .min_h(px(ROW_MIN_H))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s1_5))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .cursor_pointer()
+            .when(focused, |el| {
+                el.bg(theme.colors.bg_search.gpui())
+                    .border_1()
+                    .border_color(theme.colors.focus_ring.gpui())
+            })
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .child(crate::avatar::element(
+                theme,
+                person.name,
+                crate::avatar::AvatarKind::Person,
+                None,
+                40.0,
+            ))
+            .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
+            .child(
+                div()
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(action_label),
+            ),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, action, cx);
+    }))
+    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+        if row_key_activates(event.keystroke.key.as_str()) {
+            cx.stop_propagation();
             on_action(this, action, cx);
-        }))
-        .into_any_element()
+        }
+    }))
+    .into_any_element()
 }
 
 /// A choice group: label with the standing value read out at
@@ -6777,6 +6908,16 @@ fn segmented<T: 'static>(
     let group_label = label;
     let actions: Vec<SettingsAction> = options.iter().map(|(_, _, action)| *action).collect();
     let count = options.len();
+    let selected_index = options.iter().position(|(_, selected, _)| *selected).unwrap_or(0);
+    // One registry stop for the whole radio group;
+    // the arrows move selection from there.
+    register_focus_stop(SettingsFocusStop {
+        id: id_prefix.to_owned(),
+        label: group_label.to_owned(),
+        action: actions.get(selected_index).copied().unwrap_or(SettingsAction::Back),
+        segment: Some(SegmentFocus { actions: actions.clone(), selected: selected_index }),
+    });
+    let group_focused = props.focused_stop == Some(id_prefix);
     let segments: Vec<AnyElement> = options
         .iter()
         .enumerate()
@@ -6792,6 +6933,9 @@ fn segmented<T: 'static>(
                     .h(px(32.0))
                     .rounded(px(theme.radius.micro))
                     .when(selected, |segment| segment.bg(theme.colors.chip_active.gpui()))
+                    .when(selected && group_focused, |segment| {
+                        segment.border_1().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
@@ -6805,7 +6949,6 @@ fn segmented<T: 'static>(
                     .cursor_pointer()
                     .child(div().overflow_hidden().truncate().child(*label)),
             )
-            .tab_index(0)
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action, cx);
             }))
@@ -7230,6 +7373,36 @@ mod tests {
         assert_eq!(segment_arrow_target("left", 0, 3), Some(2));
         assert_eq!(segment_arrow_target("down", 0, 3), Some(1));
         assert_eq!(segment_arrow_target("enter", 0, 3), None);
+        // The collector dedups by id and keeps painted
+        // order; a segment stop arrows from its
+        // selected segment.
+        let stop = |id: &str| SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action: SettingsAction::Back,
+            segment: None,
+        };
+        let ((), stops) = collect_focus_stops(|| {
+            register_focus_stop(stop("a"));
+            register_focus_stop(stop("b"));
+            register_focus_stop(stop("a"));
+        });
+        assert_eq!(stops.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        let group = SettingsFocusStop {
+            id: "group".to_owned(),
+            label: "Group".to_owned(),
+            action: SettingsAction::Back,
+            segment: Some(SegmentFocus {
+                actions: vec![
+                    SettingsAction::Back,
+                    SettingsAction::ClearSearch,
+                    SettingsAction::EditSpellPersonal,
+                ],
+                selected: 2,
+            }),
+        };
+        assert_eq!(group.arrow_action("right"), Some(SettingsAction::Back), "wraps");
+        assert_eq!(group.arrow_action("left"), Some(SettingsAction::ClearSearch));
     }
 
     #[test]
