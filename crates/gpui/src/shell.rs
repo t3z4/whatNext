@@ -5591,20 +5591,33 @@ impl Shell {
 
     /// Whether the emoji picker paints: over a painted
     /// composer, or the channels picker beside its
-    /// panel or full-window sheet.
+    /// panel or full-window sheet, never behind the
+    /// gate either branch stands under.
     fn picker_painted(&self) -> bool {
         (self.emoji_open && self.conversation_painted())
             || (self.channels_emoji_open
+                && self.gate.is_none()
                 && (self.panel_is(Destination::Surface(Surface::Channels))
                     || self.channels_state.sheet != channels::Sheet::None))
     }
 
+    /// Whether the status overlay that can open the
+    /// forward picker paints: its full-window viewer
+    /// or composer, never behind the gate.
+    fn status_overlay_painted(&self) -> bool {
+        self.gate.is_none() && self.status_state.overlay_open()
+    }
+
     /// Whether one attach overlay paints: standing
     /// over a painted column or the gallery it
-    /// forwards from, never behind the placeholder.
+    /// forwards from, the forward picker also beside
+    /// the status overlay that opened it, never
+    /// behind the placeholder or the gate.
     fn media_overlay_painted(&self, overlay: MediaOverlay) -> bool {
         self.media_overlay == Some(overlay)
-            && (self.conversation_painted() || self.gallery_painted())
+            && (self.conversation_painted()
+                || self.gallery_painted()
+                || (overlay == MediaOverlay::Forward && self.status_overlay_painted()))
     }
 
     /// Whether the status surface paints: its panel
@@ -5672,13 +5685,16 @@ impl Shell {
             TextTarget::GallerySearch => {
                 panel && self.destination == Destination::Surface(Surface::Media)
             }
-            TextTarget::PickerSearch => self.emoji_open || self.channels_emoji_open,
+            TextTarget::PickerSearch => self.picker_painted(),
             TextTarget::Business(_) => {
                 (panel && self.destination == Destination::Business) || self.drawer_painted()
             }
             TextTarget::BugSearch => self.bug_open,
-            TextTarget::LocationSearch => self.media_overlay == Some(MediaOverlay::Location),
-            TextTarget::ContactSearch => self.media_overlay == Some(MediaOverlay::Contacts),
+            TextTarget::LocationSearch => {
+                self.media_overlay_painted(MediaOverlay::Location)
+                    || self.panel_is(Destination::Surface(Surface::Location))
+            }
+            TextTarget::ContactSearch => self.media_overlay_painted(MediaOverlay::Contacts),
             TextTarget::Status(_) => {
                 self.status_state.overlay_open()
                     || (panel && self.destination == Destination::Surface(Surface::Status))
@@ -5723,14 +5739,15 @@ impl Shell {
             media::FieldId::GallerySearch => {
                 self.panel_painted() && self.destination == Destination::Surface(Surface::Media)
             }
-            media::FieldId::PickerSearch => self.emoji_open || self.channels_emoji_open,
+            media::FieldId::PickerSearch => self.picker_painted(),
             media::FieldId::LocationSearch | media::FieldId::LocationName => {
-                self.media_overlay == Some(MediaOverlay::Location)
+                self.media_overlay_painted(MediaOverlay::Location)
+                    || self.panel_is(Destination::Surface(Surface::Location))
             }
-            media::FieldId::ContactSearch => self.media_overlay == Some(MediaOverlay::Contacts),
-            media::FieldId::ForwardSearch => self.media_overlay == Some(MediaOverlay::Forward),
+            media::FieldId::ContactSearch => self.media_overlay_painted(MediaOverlay::Contacts),
+            media::FieldId::ForwardSearch => self.media_overlay_painted(MediaOverlay::Forward),
             media::FieldId::PollQuestion | media::FieldId::PollOption(_) => {
-                self.media_overlay == Some(MediaOverlay::Poll)
+                self.media_overlay_painted(MediaOverlay::Poll)
             }
             media::FieldId::EventName
             | media::FieldId::EventDescription
@@ -5739,7 +5756,7 @@ impl Shell {
             | media::FieldId::EventEndDate
             | media::FieldId::EventEndTime
             | media::FieldId::EventLocation
-            | media::FieldId::EventLink => self.media_overlay == Some(MediaOverlay::Event),
+            | media::FieldId::EventLink => self.media_overlay_painted(MediaOverlay::Event),
         }
     }
 
@@ -5774,7 +5791,9 @@ impl Shell {
             }
             let gallery_painted =
                 self.panel_painted() && self.destination == Destination::Surface(Surface::Media);
-            if self.media_overlay.is_some() && !gallery_painted {
+            let forward_beside_status =
+                self.media_overlay == Some(MediaOverlay::Forward) && self.status_overlay_painted();
+            if self.media_overlay.is_some() && !gallery_painted && !forward_beside_status {
                 self.media_overlay = None;
                 released = true;
             }
@@ -6585,7 +6604,7 @@ impl Shell {
 
     /// Applies clicked notification popups: raise the
     /// window and open the chat the popup named. Behind
-    /// the app gate the window raises and nothing opens:
+    /// either gate the window raises and nothing opens:
     /// the gate is the way in, and a click must not mark
     /// a chat read behind it. A chat that no longer stands
     /// raises the window only.
@@ -6593,7 +6612,7 @@ impl Shell {
         let clicks: Vec<u64> = self.notification_clicks.try_iter().collect();
         for chat_id in clicks {
             self.raise_window(cx);
-            if self.app_locked() {
+            if self.gate.is_some() {
                 continue;
             }
             let id = ChatId(u32::try_from(chat_id).unwrap_or(u32::MAX));
@@ -6619,9 +6638,9 @@ impl Shell {
     /// frame. Every raw string is validated here: an
     /// invalid link ends in one notice, a demo link in the
     /// demo notice, and a valid link is held until the
-    /// session links and the app gate lifts, raising the
+    /// session links and the gate lifts, raising the
     /// window either way so a clicked link visibly lands.
-    /// Behind the app gate nothing applies, the
+    /// Behind either gate nothing applies, the
     /// notification-click rule.
     fn drain_deep_links(&mut self, cx: &mut Context<Self>, collect: bool) {
         if !cfg!(test) {
@@ -6636,7 +6655,7 @@ impl Shell {
         if self.deep_link_queue.is_empty() && !self.platform.pending_link.is_held() {
             return;
         }
-        if self.app_locked() {
+        if self.gate.is_some() {
             // Raise so a fresh click visibly lands on the
             // gate; validation, notices and applying all
             // wait for the unlock, the notification-click
@@ -8856,9 +8875,12 @@ impl Shell {
 
     fn on_info_action(&mut self, action: InfoAction, cx: &mut Context<Self>) {
         // Info arms answer only beside the painted
-        // drawer; Close and Back dismiss standing
-        // state and answer anywhere.
-        if !matches!(action, InfoAction::Close | InfoAction::Back) && !self.drawer_painted() {
+        // drawer; Close dismisses standing state and
+        // answers anywhere, and Back steps to the
+        // drawer root only beside that painted
+        // drawer, never behind the gate or the
+        // placeholder.
+        if !matches!(action, InfoAction::Close) && !self.drawer_painted() {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
@@ -9551,7 +9573,8 @@ impl Shell {
         if !matches!(
             self.destination,
             Destination::Surface(Surface::Theme | Surface::About | Surface::Location)
-        ) {
+        ) || !self.panel_painted()
+        {
             return false;
         }
         // The settings panel must not reopen standing on
@@ -10338,7 +10361,9 @@ impl Shell {
         // settings-family panel, the about-dialog
         // arms beside their standing dialog too; the
         // closing and cancelling arms dismiss
-        // standing state and answer anywhere.
+        // standing state anywhere, and a root or
+        // door Back navigates only beside the
+        // painted panel.
         let settings_closing = matches!(
             action,
             SettingsAction::Back
@@ -10428,7 +10453,15 @@ impl Shell {
         // real surface or transition for them.
         match action {
             SettingsAction::Back if self.settings_state.page.parent().is_none() => {
-                self.go(Destination::Chats, cx);
+                // The root Back navigates, so it answers
+                // only beside the painted settings
+                // panel; a drilled Back above is the
+                // dismiss half and steps anywhere.
+                if self.settings_painted() {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
                 return;
             }
             SettingsAction::Back if self.settings_state.page == SettingsPage::Profile => {
@@ -10968,10 +11001,17 @@ impl Shell {
     /// browsing (their module parent is the tools list,
     /// which is the own business, not this one).
     fn close_business_browse(&mut self, cx: &mut Context<Self>) {
+        // The browse state dismisses anywhere; the
+        // landing on Chats and its dock is navigation
+        // and answers only beside the painted
+        // business panel.
+        let painted = self.panel_is(Destination::Business);
         self.business_browse_chat = None;
         self.business_state.page = business::BusinessPage::Tools;
-        self.go(Destination::Chats, cx);
-        self.platform.drawer_open = self.open_chat.is_some();
+        if painted {
+            self.go(Destination::Chats, cx);
+            self.platform.drawer_open = self.open_chat.is_some();
+        }
         self.release_unpainted_standing_state();
         cx.notify();
     }
@@ -11336,8 +11376,9 @@ impl Shell {
 
     fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted business panel; the
-        // closing arms dismiss standing state and
-        // answer anywhere.
+        // closing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         if !matches!(action, BusinessAction::Back) && !(self.panel_is(Destination::Business)) {
             self.release_unpainted_standing_state();
             cx.notify();
@@ -11355,7 +11396,11 @@ impl Shell {
                 return;
             }
             BusinessAction::Back if self.business_state.page.parent().is_none() => {
-                self.go(Destination::Chats, cx);
+                if self.panel_is(Destination::Business) {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
                 return;
             }
             BusinessAction::FocusField(field) => {
@@ -13070,8 +13115,9 @@ impl Shell {
 
     fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted channels panel or sheet; the
-        // closing arms dismiss standing state and
-        // answer anywhere.
+        // closing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         if !matches!(action, ChannelsAction::Back | ChannelsAction::CloseSheet)
             && !(self.channels_painted())
         {
@@ -13124,7 +13170,17 @@ impl Shell {
             return;
         }
         match action {
-            ChannelsAction::Back => self.go(Destination::Chats, cx),
+            ChannelsAction::Back => {
+                if self.panel_is(Destination::Surface(Surface::Channels))
+                    || (self.gate.is_none()
+                        && self.destination != Destination::Connect
+                        && self.channels_state.sheet != channels::Sheet::None)
+                {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
+            }
             ChannelsAction::Follow(id) => {
                 let followed = id.parse::<u32>().ok().is_some_and(|raw| {
                     self.backend.set_channel_following(ChannelId(raw), true).is_ok()
@@ -13596,8 +13652,9 @@ impl Shell {
 
     fn on_communities_action(&mut self, action: CommunitiesAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted communities panel; the
-        // closing arms dismiss standing state and
-        // answer anywhere.
+        // closing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         if !matches!(action, CommunitiesAction::Back | CommunitiesAction::CloseSheet)
             && !(self.panel_is(Destination::Surface(Surface::Communities)))
         {
@@ -13615,7 +13672,11 @@ impl Shell {
         if action == CommunitiesAction::Back
             && self.communities_state.page == communities::Page::Overview
         {
-            self.go(Destination::Chats, cx);
+            if self.panel_is(Destination::Surface(Surface::Communities)) {
+                self.go(Destination::Chats, cx);
+            } else {
+                cx.notify();
+            }
             return;
         }
         if let CommunitiesAction::OpenHome(id) = &action {
@@ -13968,8 +14029,9 @@ impl Shell {
 
     fn on_new_chat_action(&mut self, action: NewChatAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted new-chat panel; the
-        // closing arms dismiss standing state and
-        // answer anywhere.
+        // closing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         if !matches!(action, NewChatAction::Back | NewChatAction::CancelConfirm)
             && !(self.panel_is(Destination::NewChat))
         {
@@ -13997,7 +14059,13 @@ impl Shell {
             return;
         }
         match action {
-            NewChatAction::Back => self.go(Destination::Chats, cx),
+            NewChatAction::Back => {
+                if self.panel_is(Destination::NewChat) {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
+            }
             NewChatAction::OpenChat(id) => self.activate_chat(id, cx),
             NewChatAction::OpenMessage { chat_id, message_id } => {
                 self.jump_to_message(chat_id, message_id, cx)
@@ -14383,8 +14451,9 @@ impl Shell {
         // Search panel arms answer only as the
         // Search panel and in-chat arms only beside
         // the painted column; the closing and
-        // clearing arms dismiss standing state and
-        // answer anywhere.
+        // clearing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         let search_closing = matches!(
             action,
             SearchAction::Back
@@ -14460,7 +14529,13 @@ impl Shell {
             return;
         }
         match action {
-            SearchAction::Back => self.go(Destination::Chats, cx),
+            SearchAction::Back => {
+                if self.panel_is(Destination::Surface(Surface::Search)) {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
+            }
             SearchAction::OpenChat(id) => self.activate_chat(id, cx),
             SearchAction::OpenMessage { chat_id, message_id } => {
                 self.jump_to_message(chat_id, message_id, cx)
@@ -15045,8 +15120,9 @@ impl Shell {
 
     fn on_calls_action(&mut self, action: CallsAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted calls panel or call stage; the
-        // closing arms dismiss standing state and
-        // answer anywhere.
+        // closing arms dismiss standing state
+        // anywhere, and a root Back navigates only
+        // beside the painted panel.
         if !matches!(
             action,
             CallsAction::Back
@@ -15080,7 +15156,13 @@ impl Shell {
             return;
         }
         match action {
-            CallsAction::Back => self.go(Destination::Chats, cx),
+            CallsAction::Back => {
+                if self.panel_is(Destination::Surface(Surface::Calls)) {
+                    self.go(Destination::Chats, cx);
+                } else {
+                    cx.notify();
+                }
+            }
             CallsAction::OpenChat(peer_id) => match parse_chat_id(&peer_id) {
                 Some(chat_id) if self.model().chat(chat_id).is_some() => {
                     self.activate_chat(chat_id, cx)
@@ -15393,14 +15475,17 @@ impl Shell {
         // pick beside its painted menu, and each
         // overlay arm beside its standing overlay over
         // a painted column or gallery (the location
-        // arms also on the location panel). The
-        // closing arms dismiss standing state and
-        // answer anywhere. A field focus stands only
+        // arms also on the location panel, the
+        // forward arms also beside the status
+        // overlay that opened the picker). The
+        // closing arms dismiss standing state
+        // anywhere; CloseGallery navigates, so it
+        // answers only on the painted gallery. A
+        // field focus stands only
         // where the field paints, overlay fields
         // beside their painted overlay.
         let media_painted = match &action {
-            MediaAction::CloseGallery
-            | MediaAction::CloseItemMenu
+            MediaAction::CloseItemMenu
             | MediaAction::ViewerClose
             | MediaAction::CloseAttach
             | MediaAction::CameraCancel
@@ -15410,7 +15495,8 @@ impl Shell {
             | MediaAction::CloseEvent
             | MediaAction::CloseForward
             | MediaAction::ClearSelection => true,
-            MediaAction::SelectTab(_)
+            MediaAction::CloseGallery
+            | MediaAction::SelectTab(_)
             | MediaAction::OpenItem(_)
             | MediaAction::ToggleSelect(_)
             | MediaAction::EnterSelection
@@ -19760,7 +19846,9 @@ impl Shell {
     fn shortcut_gate(&self) -> ShortcutGate {
         ShortcutGate {
             modal_open: matches!(self.dialog, Some(DialogKind::Confirm { .. })),
-            locked: self.app_locked(),
+            // Either gate purpose paints the whole
+            // window, so either locks the shortcuts.
+            locked: self.gate.is_some(),
             shortcuts_dialog_open: matches!(self.dialog, Some(DialogKind::Shortcuts)),
             connect_gate: self.destination == Destination::Connect
                 && self.platform.connect.gate_holds(),
@@ -19948,9 +20036,11 @@ impl Shell {
             let strings = new_chat::Strings::for_locale(self.locale);
             if self.new_chat_state.apply(&NewChatAction::Back, &strings) {
                 true
-            } else {
+            } else if self.panel_is(Destination::NewChat) {
                 self.go(Destination::Chats, cx);
                 return true;
+            } else {
+                false
             }
         } else if self.search_state.confirm.is_some()
             && self.destination == Destination::Surface(Surface::Search)
@@ -20091,6 +20181,15 @@ impl Shell {
             cx.notify();
             return;
         }
+        if self.gate.is_some() {
+            // The gate paints the whole window: the
+            // deferred dismissals above answered, and
+            // no body layer behind it drills or
+            // navigates. The shortcut door is locked
+            // the same way.
+            cx.notify();
+            return;
+        }
         if let Some(editor) = self.gradient_editor.take() {
             self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
             if self.text_target == TextTarget::GradientStop {
@@ -20210,6 +20309,8 @@ impl Shell {
             return;
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
+            && self.destination != Destination::Connect
+            && (self.panel_painted() || self.conversation_painted())
         {
             self.go(Destination::Chats, cx);
             return;
@@ -29548,6 +29649,313 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "handler funnels answer only beside their painted surface: {faces:?}"
+            );
+        });
+    }
+
+    /// A closing arm splits in two: the dismiss half
+    /// (a drilled page stepping to its parent, a sheet
+    /// or overlay closing) answers anywhere, and the
+    /// navigation half (a root Back or CloseGallery
+    /// landing on Chats) answers only beside its
+    /// painted panel, never behind a gate, the
+    /// connect screen or the Status placeholder. The
+    /// channels picker and the shortcuts stand down
+    /// behind either gate purpose, a deep link waits
+    /// behind the folder gate, the info Back steps
+    /// only beside its painted drawer, and the
+    /// forward overlay stands and answers beside the
+    /// status overlay that opened it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn closing_arms_navigate_only_beside_their_painted_panel() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.drawer_subpage = InfoSubpage::Root;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.forward_state = media::ForwardState::default();
+                shell.text_target = TextTarget::None;
+                shell.media_focused = None;
+                shell.chat_selection = None;
+                shell.gallery_state.clear_selection();
+                shell.gallery_state.menu_for = None;
+                shell.gallery_state.close_viewer();
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.end_archived_selection();
+                shell.search_state.in_chat.close();
+                shell.status_state.viewer = None;
+                shell.status_state.composer = None;
+                shell.business_state.page = business::BusinessPage::Tools;
+                shell.business_browse_chat = None;
+                shell.channels_state.page = channels::ChannelsPage::Followed;
+                shell.channels_state.sheet = channels::Sheet::None;
+                shell.channels_state.create.name.clear();
+                shell.communities_state.page = communities::Page::Overview;
+                shell.communities_state.sheet = communities::Sheet::None;
+                shell.calls_state.page = calls::CallsPage::List;
+                shell.calls_state.sheet = calls::Sheet::None;
+                shell.new_chat_state.page = new_chat::NewChatPage::Picker;
+                shell.settings_state.page = SettingsPage::Root;
+                shell.deep_link_queue.clear();
+                shell.gate = None;
+                shell.close_menu();
+            };
+            let chats = Destination::Chats;
+            let status = Destination::Surface(Surface::Status);
+            let app_gate = |shell: &mut Shell| {
+                shell.gate = Some(GateState::new(GatePurpose::App));
+            };
+            // Root navigation behind the gate, the
+            // connect screen and the placeholder.
+            reset(shell, Destination::Surface(Surface::Media));
+            app_gate(shell);
+            shell.on_media_action(MediaAction::CloseGallery, cx);
+            faces.push((
+                "close gallery behind app gate",
+                shell.destination == Destination::Surface(Surface::Media),
+            ));
+            reset(shell, Destination::Connect);
+            shell.on_media_action(MediaAction::CloseGallery, cx);
+            faces.push(("close gallery from connect", shell.destination == Destination::Connect));
+            reset(shell, Destination::Surface(Surface::Media));
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.on_media_action(MediaAction::CloseGallery, cx);
+            faces.push((
+                "close gallery behind folder gate",
+                shell.destination == Destination::Surface(Surface::Media),
+            ));
+            reset(shell, Destination::Surface(Surface::Search));
+            app_gate(shell);
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push((
+                "search back behind gate",
+                shell.destination == Destination::Surface(Surface::Search),
+            ));
+            reset(shell, Destination::Connect);
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push(("search back from connect", shell.destination == Destination::Connect));
+            reset(shell, Destination::Business);
+            app_gate(shell);
+            shell.on_business_action(BusinessAction::Back, cx);
+            faces.push(("business back behind gate", shell.destination == Destination::Business));
+            reset(shell, status);
+            shell.on_business_action(BusinessAction::Back, cx);
+            faces.push(("business back behind placeholder", shell.destination == status));
+            reset(shell, Destination::Surface(Surface::Settings));
+            app_gate(shell);
+            shell.on_settings_action(SettingsAction::Back, cx);
+            faces.push((
+                "settings back behind gate",
+                shell.destination == Destination::Surface(Surface::Settings),
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            app_gate(shell);
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "channels back behind gate",
+                shell.destination == Destination::Surface(Surface::Channels),
+            ));
+            reset(shell, Destination::Surface(Surface::Communities));
+            app_gate(shell);
+            shell.on_communities_action(CommunitiesAction::Back, cx);
+            faces.push((
+                "communities back behind gate",
+                shell.destination == Destination::Surface(Surface::Communities),
+            ));
+            reset(shell, Destination::NewChat);
+            app_gate(shell);
+            shell.on_new_chat_action(NewChatAction::Back, cx);
+            faces.push(("new chat back behind gate", shell.destination == Destination::NewChat));
+            reset(shell, Destination::Surface(Surface::Calls));
+            app_gate(shell);
+            shell.on_calls_action(CallsAction::Back, cx);
+            faces.push((
+                "calls back behind gate",
+                shell.destination == Destination::Surface(Surface::Calls),
+            ));
+            // The channels picker behind the gate.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.sheet = channels::Sheet::RowMenu("1".to_owned());
+            shell.channels_emoji_open = true;
+            app_gate(shell);
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            faces.push((
+                "channels pick behind gate",
+                shell.channels_state.create.name.is_empty() && shell.channels_emoji_open,
+            ));
+            // Shortcuts and a deep link behind the
+            // folder gate.
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.shortcut(ShortcutAction::OpenSettings, cx);
+            faces.push(("open settings behind folder gate", shell.destination == chats));
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.shortcut(ShortcutAction::NextChat, cx);
+            faces.push(("next chat behind folder gate", shell.open_chat == Some(chat)));
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.shortcut(ShortcutAction::NewChat, cx);
+            faces.push(("new chat shortcut behind folder gate", shell.destination == chats));
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.queue_deep_link("whatNext://join/AbCdEfGh12345678".to_owned());
+            shell.drain_deep_links(cx, false);
+            faces.push(("deep link waits behind folder gate", shell.deep_link_queue.len() == 1));
+            // The status forward overlay stands and
+            // answers beside its opener.
+            reset(shell, status);
+            shell.status_state.viewer = Some(status::ViewerState::default());
+            shell.on_status_action(StatusAction::Forward { id: "1".to_owned() }, cx);
+            shell.rebuild_focus_registry();
+            faces.push((
+                "status forward stands after rebuild",
+                shell.media_overlay == Some(MediaOverlay::Forward),
+            ));
+            shell.on_media_action(MediaAction::ToggleForwardTarget(other), cx);
+            faces.push(("status forward target picks", shell.forward_state.picked == vec![other]));
+            let before = shell.model().messages_for(other).len();
+            shell.on_media_action(MediaAction::SendForward, cx);
+            faces.push((
+                "status forward sends",
+                shell.model().messages_for(other).len() == before + 1
+                    && shell.media_overlay.is_none(),
+            ));
+            // The info Back behind the gate and the
+            // placeholder.
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            shell.drawer_subpage = InfoSubpage::GroupSettings;
+            app_gate(shell);
+            shell.on_info_action(InfoAction::Back, cx);
+            faces.push((
+                "info back behind gate",
+                shell.drawer_subpage == InfoSubpage::GroupSettings,
+            ));
+            reset(shell, status);
+            shell.platform.drawer_open = true;
+            shell.drawer_subpage = InfoSubpage::GroupSettings;
+            shell.on_info_action(InfoAction::Back, cx);
+            faces.push((
+                "info back behind placeholder",
+                shell.drawer_subpage == InfoSubpage::GroupSettings,
+            ));
+            // Painted guards: the same root arms
+            // navigate beside their panel.
+            reset(shell, Destination::Surface(Surface::Media));
+            shell.on_media_action(MediaAction::CloseGallery, cx);
+            faces.push(("close gallery painted", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Search));
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push(("search back painted", shell.destination == chats));
+            reset(shell, Destination::Business);
+            shell.on_business_action(BusinessAction::Back, cx);
+            faces.push(("business back painted", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Settings));
+            shell.on_settings_action(SettingsAction::Back, cx);
+            faces.push(("settings back painted", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push(("channels back painted", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Communities));
+            shell.on_communities_action(CommunitiesAction::Back, cx);
+            faces.push(("communities back painted", shell.destination == chats));
+            reset(shell, Destination::NewChat);
+            shell.on_new_chat_action(NewChatAction::Back, cx);
+            faces.push(("new chat back painted", shell.destination == chats));
+            reset(shell, Destination::Surface(Surface::Calls));
+            shell.on_calls_action(CallsAction::Back, cx);
+            faces.push(("calls back painted", shell.destination == chats));
+            // Dismiss halves answer anywhere.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            app_gate(shell);
+            shell.on_channels_action(ChannelsAction::Back, cx);
+            faces.push((
+                "channels drilled back behind gate",
+                shell.channels_state.page == channels::ChannelsPage::Followed
+                    && shell.destination == Destination::Surface(Surface::Channels),
+            ));
+            reset(shell, Destination::Business);
+            shell.business_state.page = business::BusinessPage::Catalog;
+            app_gate(shell);
+            shell.on_business_action(BusinessAction::Back, cx);
+            faces.push((
+                "business drilled back behind gate",
+                shell.business_state.page == business::BusinessPage::Tools
+                    && shell.destination == Destination::Business,
+            ));
+            reset(shell, Destination::Surface(Surface::Settings));
+            shell.settings_state.page = SettingsPage::Privacy;
+            app_gate(shell);
+            shell.on_settings_action(SettingsAction::Back, cx);
+            faces.push((
+                "settings drilled back behind gate",
+                shell.settings_state.page == SettingsPage::Root
+                    && shell.destination == Destination::Surface(Surface::Settings),
+            ));
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            app_gate(shell);
+            shell.on_info_action(InfoAction::Close, cx);
+            faces.push(("info close behind gate", !shell.platform.drawer_open));
+            reset(shell, chats);
+            shell.media_overlay = Some(MediaOverlay::Poll);
+            app_gate(shell);
+            shell.on_media_action(MediaAction::ClosePoll, cx);
+            faces.push(("close poll behind gate", shell.media_overlay.is_none()));
+            reset(shell, Destination::Surface(Surface::Communities));
+            shell.communities_state.sheet = communities::Sheet::JoinLink;
+            app_gate(shell);
+            shell.on_communities_action(CommunitiesAction::CloseSheet, cx);
+            faces.push((
+                "communities close sheet behind gate",
+                shell.communities_state.sheet == communities::Sheet::None,
+            ));
+            reset(shell, status);
+            shell.status_state.composer = Some(status::ComposerState::default());
+            app_gate(shell);
+            shell.on_status_action(StatusAction::CloseComposer, cx);
+            faces
+                .push(("status close composer behind gate", shell.status_state.composer.is_none()));
+            // Painted picker, shortcut, drawer and
+            // column forward guards.
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.channels_state.sheet = channels::Sheet::RowMenu("1".to_owned());
+            shell.channels_emoji_open = true;
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            faces.push((
+                "channels pick beside sheet",
+                shell.channels_state.create.name == "x" && !shell.channels_emoji_open,
+            ));
+            reset(shell, chats);
+            shell.shortcut(ShortcutAction::OpenSettings, cx);
+            faces.push((
+                "open settings shortcut painted",
+                shell.destination == Destination::Surface(Surface::Settings),
+            ));
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            shell.drawer_subpage = InfoSubpage::GroupSettings;
+            shell.on_info_action(InfoAction::Back, cx);
+            faces.push(("info back painted drawer", shell.drawer_subpage == InfoSubpage::Root));
+            reset(shell, chats);
+            shell.media_overlay = Some(MediaOverlay::Forward);
+            shell.on_media_action(MediaAction::ToggleForwardTarget(other), cx);
+            faces.push(("forward target over column", shell.forward_state.picked == vec![other]));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "closing arms navigate only beside their painted panel: {faces:?}"
             );
         });
     }

@@ -7252,6 +7252,10 @@ report at `missing_tiles=0` in both. A fourth fix
   app gate covers the whole window, so every
   funnel below also stands down behind it, the
   lock funnel and the closing arms excepted.
+  That closing-arm claim was overbroad for the
+  arms that navigate instead of dismissing; the
+  fifteenth round below splits the two halves
+  and this table now names the split.
   The complete funnel sweep, each event enum
   against the surface its arms paint on:
 
@@ -7259,23 +7263,23 @@ report at `missing_tiles=0` in both. A fourth fix
   | --- | --- | --- |
   | ChatListAction | Chats panel | SelectionClose |
   | ConversationAction | conversation column | none |
-  | InfoAction | info drawer | Close, Back |
-  | MediaAction gallery and viewer arms | Media panel, viewer standing for viewer arms | CloseGallery, CloseItemMenu, ViewerClose, ClearSelection |
+  | InfoAction | info drawer | Close; Back only beside the painted drawer |
+  | MediaAction gallery and viewer arms | Media panel, viewer standing for viewer arms | CloseItemMenu, ViewerClose, ClearSelection; CloseGallery only on the painted gallery |
   | MediaAction tray arms | conversation column | none |
-  | MediaAction picker arms | emoji picker over the column, or channels picker beside its panel or sheet | none |
+  | MediaAction picker arms | emoji picker over the column, or channels picker beside its panel or sheet, never behind the gate | none |
   | MediaAction Attach | attach menu over the column | CloseAttach |
-  | MediaAction overlay arms | standing overlay over the column or gallery, location arms also on the location panel | CloseLocation, CloseContacts, ClosePoll, CloseEvent, CloseForward |
+  | MediaAction overlay arms | standing overlay over the column or gallery, location arms also on the location panel, forward arms also beside the status overlay that opened the picker | CloseLocation, CloseContacts, ClosePoll, CloseEvent, CloseForward |
   | MediaAction camera arms | camera capture standing | CameraCancel |
   | MediaAction FocusField and ClearSearch | the field's own painted surface above | none |
-  | SearchAction panel arms | Search panel | Back, CancelConfirm, CloseDateFilter, EndArchivedSelection |
+  | SearchAction panel arms | Search panel | CancelConfirm, CloseDateFilter, EndArchivedSelection; a drilled Back anywhere, a root Back only beside the panel |
   | SearchAction in-chat arms | conversation column | CloseInChatSearch, ClearInChatSearch |
-  | BusinessAction | Business panel | Back |
+  | BusinessAction | Business panel | a drilled or browse Back dismisses anywhere, a root Back only beside the panel |
   | StatusAction | Status panel or its viewer and composer overlay | CloseViewer, CancelDelete, CloseComposer, CloseSheet, Escape |
-  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | Back, CloseSheet |
-  | CommunitiesAction | Communities panel | Back, CloseSheet |
-  | CallsAction | Calls panel or the active-call stage | Back, CloseSheet, DeclineCall, EndCall |
-  | NewChatAction | NewChat panel | Back, CancelConfirm |
-  | SettingsAction | Settings, Theme or About panel, about-dialog arms beside the standing dialog too | Back, CancelProfileEdit, CloseAboutDialog, CancelGradientStop, CancelAppLockSetup |
+  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | CloseSheet; a drilled Back anywhere, a root Back only beside the panel or painted sheet |
+  | CommunitiesAction | Communities panel | CloseSheet; a drilled Back anywhere, the overview Back only beside the panel |
+  | CallsAction | Calls panel or the active-call stage | CloseSheet, DeclineCall, EndCall; a drilled Back anywhere, a root Back only beside the panel |
+  | NewChatAction | NewChat panel | CancelConfirm; a drilled Back anywhere, a root Back only beside the panel |
+  | SettingsAction | Settings, Theme or About panel, about-dialog arms beside the standing dialog too | CancelProfileEdit, CloseAboutDialog, CancelGradientStop, CancelAppLockSetup; a drilled Back anywhere, a root or door Back only beside the panel |
   | ConnectAction screen arms | connect screen | CancelPasskeyPin, ClosePanel |
   | ConnectAction account arms | account switcher, manage and add also on the connect screen | none |
   | ConnectAction banner, update, crash and bug arms | panel banner, update dialog or toast phase, crash dialog, bug center | BannerDismiss, UpdateLater |
@@ -7284,9 +7288,9 @@ report at `missing_tiles=0` in both. A fourth fix
   | DialogAction | dialog standing | Cancel |
   | Menu, mute flyout, message choice, reaction and toast picks | the standing menu, flyout, choice sheet, reaction strip or picker, or toast | Escape and outside-click dismissal, unchanged |
   | ComposerEvent | conversation column | recording finish and picker close, unchanged |
-  | ShortcutAction | the twelfth round's door rules | unchanged |
+  | ShortcutAction | the twelfth round's door rules, locked behind either gate purpose | unchanged |
   | NavTarget pick | rail modes, or the portrait panel page bottom bar | none |
-  | LinkAction and notification clicks | external doors landing on a painted surface | unchanged |
+  | LinkAction and notification clicks | external doors landing on a painted surface, waiting behind either gate purpose | unchanged |
 
   The release rule grew the standing selections
   and panel-bound sheets and menus: a bulk chat
@@ -7327,3 +7331,69 @@ report at `missing_tiles=0` in both. A fourth fix
   unported, so the tray entry is still interim
   anatomy; the 1:1 verdict belongs to the
   independent critic on re-review.
+
+  A fifteenth fix round closed the round thirteen
+  critic's last gap, the closing arms that
+  navigate still acting where nothing paints and
+  three sibling predicates missing their surface.
+  Every Back and CloseGallery arm now splits into
+  its dismiss half, a drilled page stepping to
+  its parent or standing state closing anywhere,
+  and its navigation half, a root Back or
+  CloseGallery landing on Chats only beside its
+  painted panel with no gate standing and never
+  from the connect screen: search, business
+  (the browse landing included), settings (the
+  deep-door landing included), channels beside
+  its panel or painted sheet, communities,
+  new-chat, calls and the gallery, with the
+  Escape landing and the info Back, which steps
+  only beside its painted drawer, answering the
+  same rule. The channels branch of the picker
+  predicate names the gate like its composer
+  branch, and the picker and overlay typing
+  targets answer the painted predicate instead
+  of mere standing. Either gate purpose paints
+  the whole window, so either locks the
+  shortcuts, and a notification click or deep
+  link behind the folder gate raises or waits
+  exactly as behind the app gate; the backend
+  poll halt and the generic status notification
+  stay app-purpose, the folder gate being an
+  in-app surface over a live session. The
+  forward overlay stands and answers beside the
+  status overlay that opened it, in the release
+  rule and the media guard alike, like the
+  gallery; the other attach overlays keep the
+  column and gallery, the location arms their
+  panel. The seam is locked by one headless
+  shell test collecting 41 faces across the
+  navigation arms behind the gate, the connect
+  screen and the placeholder, the picker,
+  shortcuts and deep link behind the folder
+  gate, the status forward standing, picking
+  and sending, the info Back, and the painted
+  and dismiss guards, failing on the pre-fix
+  code with 22 defect faces false and the 19
+  painted and dismiss guards true and passing
+  after. Gate once on the lane box: fmt clean
+  after the rustfmt hunks were applied, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  817 with `headless-shots` (816 before this
+  round, 1 net new; 1 ignored capture); no paint
+  code changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor per
+  zone, Tab order, click ring and focus return
+  with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
