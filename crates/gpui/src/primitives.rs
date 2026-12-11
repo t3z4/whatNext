@@ -30,9 +30,13 @@
 //! registered first); the toast surface wears the popup fill,
 //! UNVERIFIED against a native snackbar capture.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, Div, ScrollHandle, Stateful};
+use gpui::{
+    canvas, div, prelude::*, px, Bounds, Context, Div, MouseButton, Pixels, ScrollHandle, Stateful,
+};
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
@@ -1271,16 +1275,18 @@ fn menu_row<T: 'static>(
 /// frame padding, rows edge to edge, width clamped to
 /// [`MENU_MIN_W`]..=[`MENU_MAX_W`]. The caller anchors it and
 /// owns dismissal (Escape/outside click through [`MenuState`]).
+#[allow(clippy::too_many_arguments)]
 pub fn menu<T: 'static>(
     theme: Theme,
     state: &MenuState,
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
-) -> Div {
-    menu_full(theme, state, items, width, id_prefix, cx, on_pick, None)
+) -> Stateful<Div> {
+    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, None)
 }
 
 /// [`menu`] reporting row hovers, so the pointer washes
@@ -1293,11 +1299,12 @@ pub fn menu_with_hover<T: 'static>(
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
-) -> Div {
-    menu_full(theme, state, items, width, id_prefix, cx, on_pick, Some(on_hover))
+) -> Stateful<Div> {
+    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, Some(on_hover))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1307,10 +1314,11 @@ fn menu_full<T: 'static>(
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: Option<PickHandler<T>>,
-) -> Div {
+) -> Stateful<Div> {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
@@ -1328,7 +1336,8 @@ fn menu_full<T: 'static>(
             )
         })
         .collect();
-    surface(theme)
+    a11y::menu(label.to_owned())
+        .apply(surface(theme).id(id_prefix))
         .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
         .py(px(theme.layout.menu_pad_y))
         .flex()
@@ -1339,16 +1348,18 @@ fn menu_full<T: 'static>(
 /// A context menu surface: the measured context fill, 9 pt
 /// vertical padding, 41 pt rows. Same state and handler contract
 /// as [`menu`].
+#[allow(clippy::too_many_arguments)]
 pub fn context_menu<T: 'static>(
     theme: Theme,
     state: &ContextMenuState,
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Stateful<Div> {
-    context_menu_with_header(theme, state, items, width, id_prefix, cx, on_pick, None)
+    context_menu_with_header(theme, state, items, width, id_prefix, label, cx, on_pick, None)
 }
 
 /// A context menu with a header row standing above its
@@ -1362,11 +1373,14 @@ pub fn context_menu_with_header<T: 'static>(
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     header: Option<Div>,
 ) -> Stateful<Div> {
-    context_menu_full(theme, state, items, width, 520.0, None, id_prefix, cx, on_pick, None, header)
+    context_menu_full(
+        theme, state, items, width, 520.0, None, id_prefix, label, cx, on_pick, None, header,
+    )
 }
 
 /// [`context_menu`] reporting row hovers, for a menu
@@ -1379,6 +1393,7 @@ pub fn context_menu_with_hover<T: 'static>(
     items: &[MenuItem],
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
@@ -1391,6 +1406,7 @@ pub fn context_menu_with_hover<T: 'static>(
         520.0,
         None,
         id_prefix,
+        label,
         cx,
         on_pick,
         Some(on_hover),
@@ -1412,6 +1428,7 @@ pub fn context_menu_capped<T: 'static>(
     max_height: f32,
     scroll: &ScrollHandle,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
@@ -1425,6 +1442,7 @@ pub fn context_menu_capped<T: 'static>(
         max_height,
         Some(scroll),
         id_prefix,
+        label,
         cx,
         on_pick,
         Some(on_hover),
@@ -1441,6 +1459,7 @@ fn context_menu_full<T: 'static>(
     max_height: f32,
     scroll: Option<&ScrollHandle>,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: Option<PickHandler<T>>,
@@ -1463,8 +1482,8 @@ fn context_menu_full<T: 'static>(
             )
         })
         .collect();
-    div()
-        .id(id_prefix)
+    a11y::menu(label.to_owned())
+        .apply(div().id(id_prefix))
         .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
         // A long checklist scrolls inside the capped
         // surface instead of running off the window foot,
@@ -1814,23 +1833,59 @@ pub fn combobox<T: 'static>(
     root
 }
 
+/// The pointer's fraction of a slider track: the
+/// track runs from the thumb radius inset to the same
+/// inset at the far end, so the thumb centre lands
+/// under the pointer at both ends. Non-finite or
+/// degenerate geometry rests at the low end.
+#[must_use]
+pub fn slider_fraction(pointer_x: f32, origin_x: f32, width: f32) -> f32 {
+    let track = width - 20.0;
+    if !pointer_x.is_finite() || !origin_x.is_finite() || track <= 0.0 {
+        return 0.0;
+    }
+    ((pointer_x - origin_x - 10.0) / track).clamp(0.0, 1.0)
+}
+
 /// A slider in the native anatomy: a 4 pt rounded track filled
 /// in the accent up to a 20 pt thumb with a panel-colored ring.
-/// Visual only: pointer fractions enter through
-/// [`SliderState::set_fraction`] once the shell reports track
-/// bounds, keyboard through [`SliderState::handle_key`]. The
-/// signature carries no id or label yet, so the render cannot
-/// stamp [`slider_node`]; the caller lane owns adding both.
-pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
+/// A press on the track and a drag along it report the
+/// pointer fraction through `on_fraction` (the voice
+/// scrubber's painted-bounds rule, so the thumb lands
+/// where the pointer stands); keyboard steps stay the
+/// caller's, through [`SliderState::handle_key`] or step
+/// controls beside it. The container stamps
+/// [`slider_node`] under `id`, so the value announces
+/// with its range.
+#[allow(clippy::too_many_arguments)]
+pub fn slider<T: 'static, F>(
+    theme: Theme,
+    state: &SliderState,
+    width: f32,
+    id: &'static str,
+    label: &str,
+    cx: &mut Context<T>,
+    on_fraction: F,
+) -> Stateful<Div>
+where
+    F: Fn(&mut T, f32, &mut Context<T>) + Clone + 'static,
+{
     let colors = theme.colors;
     let track_width = (width - 20.0).max(0.0);
     let filled = track_width * state.fraction();
-    div()
+    let bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+    let painted_bounds = Rc::clone(&bounds);
+    let press_bounds = Rc::clone(&bounds);
+    let drag_bounds = Rc::clone(&bounds);
+    let drag_fraction = on_fraction.clone();
+    slider_node(state, label)
+        .apply(div().id(id))
         .w(px(width))
         .h(px(28.0))
         .relative()
         .flex()
         .items_center()
+        .cursor_pointer()
         .child(
             div()
                 .absolute()
@@ -1859,6 +1914,49 @@ pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
                 .border_1()
                 .border_color(colors.bg_panel.gpui()),
         )
+        .child(
+            canvas(
+                |_bounds, _window, _cx| {},
+                move |painted, _state, _window, _cx| {
+                    *painted_bounds.borrow_mut() = Some(painted);
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+                let Some(painted) = *press_bounds.borrow() else { return };
+                cx.stop_propagation();
+                on_fraction(
+                    this,
+                    slider_fraction(
+                        f32::from(event.position.x),
+                        f32::from(painted.origin.x),
+                        f32::from(painted.size.width),
+                    ),
+                    cx,
+                );
+            }),
+        )
+        .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, _window, cx| {
+            if event.pressed_button != Some(MouseButton::Left) {
+                return;
+            }
+            let Some(painted) = *drag_bounds.borrow() else { return };
+            drag_fraction(
+                this,
+                slider_fraction(
+                    f32::from(event.position.x),
+                    f32::from(painted.origin.x),
+                    f32::from(painted.size.width),
+                ),
+                cx,
+            );
+        }))
 }
 
 /// A padded popover surface around caller content: the shared
@@ -2033,6 +2131,16 @@ mod tests {
         assert_eq!(slider.value, 2.0);
         assert!(!slider.handle_key(NavKey::Right), "clamped at the end");
         assert_eq!(slider.fraction(), 1.0);
+        // The drag geometry: thumb centres at the track
+        // ends, the midpoint between them, and a pointer
+        // past either end clamps instead of wrapping.
+        assert_eq!(slider_fraction(110.0, 100.0, 220.0), 0.0);
+        assert_eq!(slider_fraction(210.0, 100.0, 220.0), 0.5);
+        assert_eq!(slider_fraction(310.0, 100.0, 220.0), 1.0);
+        assert_eq!(slider_fraction(0.0, 100.0, 220.0), 0.0);
+        assert_eq!(slider_fraction(999.0, 100.0, 220.0), 1.0);
+        assert_eq!(slider_fraction(f32::NAN, 100.0, 220.0), 0.0);
+        assert_eq!(slider_fraction(110.0, 100.0, 20.0), 0.0);
     }
 
     #[test]

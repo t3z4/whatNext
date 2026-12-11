@@ -9232,3 +9232,64 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window, live QR pairing, and Windows and macOS stand
   unproven, and the theoretical guard forms beyond the shipped
   code stand as accepted limits rather than integration blockers.
+
+- Batch 30 advanced lane (branch `feat/gpui-advanced30`
+  over batch 29 `1c86b7c`, surface map A11 plus A19): the
+  whatNext Advanced page offers every row the egui page
+  offers, each persisted in the slot document under its
+  egui key and applied at a real seam, with the renderer
+  row staying the honest GPUI statement batch 28 landed
+  (no glow or wgpu choice exists to offer). Render scale
+  (75 to 150) scales the theme token ladders in
+  `Theme::scaled`; the shell geometry pair (rail, chat
+  list) and literal sizes outside the tokens do not move,
+  because the pinned gpui-ce has no zoom factor, and that
+  bound stands here instead of a resolution claim. The
+  frame rate cap (unlimited, 30, 60, 120) throttles the
+  shell render the egui way, holding the frame until the
+  cap interval since the last frame start. Animations
+  gates the GIF tile autoplay loop beside the autoplay
+  choice (an explicit play still plays); GPUI paints no
+  interface transitions yet, so no other surface moves
+  with it today. Media quality (512, 1024, 2048) caps
+  display photos at the media source seam, re-encoding
+  over-cap bytes under the cap with a bounded cache so a
+  repaint never re-decodes; GIFs keep their bytes whole.
+  Debug logging and cache size keep their batch 28 seams.
+  Values outside the offered sets settle nothing in the
+  page state and clamp to the egui defaults on load, and
+  a refused settings write reseeds the advanced rows
+  with the rest of the paint. Theme System resolves the
+  desktop scheme for real: the XDG appearance portal on
+  Linux with the GTK settings file behind it, the
+  per-user personalize value on Windows, and the global
+  interface style on macOS, probed at launch, on the
+  System pick and on settings events behind a ten second
+  cache, with the document's standing scheme behind a
+  desktop that states no preference. Language System
+  keeps the POSIX variables first and reads the platform
+  statement behind them (the Windows per-user locale
+  name, the macOS global locale, `/etc/locale.conf`).
+  A19: the corner radius slider drags for real (press and
+  drag report the track fraction through the painted
+  bounds, the voice scrubber rule), stamps its slider
+  node under an id with the localized label and range,
+  and keeps the step buttons and presets; menu and
+  context-menu containers stamp `Role::Menu` through
+  `a11y::menu` with a caller-named label. The advanced
+  page joins the capture set in both schemes and both
+  locales (142 shots). The unavailable-note catalog key
+  retires with the note (1442 central keys, 196
+  GPUI-only). Gate on the lane box (expert-bass-23309,
+  diff sha256 identical local and box): fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 855 tests passed
+  default and 887 with the feature (baseline 850 and
+  882 at batch 29, five new tests, 1 ignored capture,
+  2 ignored doc tests), capture 142 shots with every
+  report `missing_tiles=0`. Still UNVERIFIED: the advanced
+  rows and the system scheme and locale probes in a real
+  GPU window on a real desktop (the portal, registry and
+  defaults reads are parser-tested, not run against a
+  live desktop in this lane), live QR pairing, and
+  Windows and macOS.

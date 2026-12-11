@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 138 shots, the shell in both schemes on desktop
+//! report: 142 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,9 +62,9 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 43
+//! shell list in both schemes, 44
 //! module surfaces in both schemes, and the
-//! ten deep settings pages plus the connect screen, the
+//! eleven deep settings pages plus the connect screen, the
 //! About dialog, the bug center, and the info drawer
 //! root, media sub-page and group root
 //! again in Indonesian in both schemes at the same
@@ -1135,6 +1135,7 @@ mod driver {
         SettingsHelp,
         SettingsTheme,
         SettingsAppLock,
+        SettingsAdvanced,
         InfoDockGroup,
         Primitives,
         AccountSwitcher,
@@ -1147,7 +1148,7 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 43] = [
+        const ALL: [(Self, &'static str, f32); 44] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
@@ -1182,6 +1183,7 @@ mod driver {
             (Self::SettingsHelp, "settings-help", 440.0),
             (Self::SettingsTheme, "settings-theme", 440.0),
             (Self::SettingsAppLock, "settings-app-lock", 440.0),
+            (Self::SettingsAdvanced, "settings-advanced", 440.0),
             (Self::InfoDockGroup, "info-dock-group", info_dock::WIDTH),
             (Self::Primitives, "primitives", 440.0),
             (Self::AccountSwitcher, "account-switcher", 440.0),
@@ -1212,6 +1214,7 @@ mod driver {
                     | Self::SettingsHelp
                     | Self::SettingsTheme
                     | Self::SettingsAppLock
+                    | Self::SettingsAdvanced
                     | Self::AboutDialog
                     | Self::BugCenter
                     | Self::InfoDock
@@ -1539,6 +1542,7 @@ mod driver {
                     ShotKind::SettingsHelp => SettingsPage::Help,
                     ShotKind::SettingsTheme => SettingsPage::ThemePicker,
                     ShotKind::SettingsAppLock => SettingsPage::AppLockSetup,
+                    ShotKind::SettingsAdvanced => SettingsPage::Advanced,
                     _ => SettingsPage::Root,
                 },
                 ..SettingsDeepState::default()
@@ -2217,6 +2221,7 @@ mod driver {
                     &items,
                     256.0,
                     "shot-context-menu",
+                    "Menu",
                     cx,
                     ignore_pick,
                 ))
@@ -2230,7 +2235,15 @@ mod driver {
                     cx,
                     ignore_pick,
                 ))
-                .child(primitives::slider(theme, &slider_state, 256.0))
+                .child(primitives::slider(
+                    theme,
+                    &slider_state,
+                    256.0,
+                    "shot-slider",
+                    "Slider",
+                    cx,
+                    |_this, _fraction, _cx| {},
+                ))
                 .child(primitives::tooltip(theme, "Archive chat"))
                 .child(primitives::toast(theme, &toast, cx, ignore_toast))
                 .into_any_element()
@@ -2409,7 +2422,8 @@ mod driver {
                 | ShotKind::SettingsShortcuts
                 | ShotKind::SettingsHelp
                 | ShotKind::SettingsTheme
-                | ShotKind::SettingsAppLock => {
+                | ShotKind::SettingsAppLock
+                | ShotKind::SettingsAdvanced => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
                     props.locale = self.locale;
                     props.profile_name = &self.model.settings.profile_name;
@@ -2767,8 +2781,8 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 43
-    /// surfaces times 2 schemes, and 16 Indonesian
+    /// Select chats in both schemes, 44
+    /// surfaces times 2 schemes, and 17 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
@@ -3171,7 +3185,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 138);
+        assert_eq!(reports.len(), 142);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

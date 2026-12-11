@@ -1118,9 +1118,202 @@ pub fn ensure_desktop_integration() {
     ensure_desktop_integration_in(dirs.data_dir(), &exec_path);
 }
 
+// ---------------------------------------------------------------------------
+// System appearance
+// ---------------------------------------------------------------------------
+
+/// How long one system-scheme probe stands before the
+/// next read asks the desktop again: a settings sync
+/// burst probes once, and a desktop flip lands within
+/// the span on the next settings event or relaunch.
+const SYSTEM_SCHEME_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
+static SYSTEM_SCHEME: std::sync::Mutex<Option<(std::time::Instant, Option<crate::theme::Scheme>)>> =
+    std::sync::Mutex::new(None);
+
+/// The desktop's standing color scheme, for the theme
+/// picker's System choice: the XDG appearance portal
+/// on Linux (the GTK settings file behind it), the
+/// per-user personalize value on Windows, and the
+/// global interface style on macOS. `None` when the
+/// desktop states no preference or no probe answers;
+/// the caller keeps its standing scheme then, never a
+/// guessed one.
+#[must_use]
+pub fn system_scheme() -> Option<crate::theme::Scheme> {
+    if let Ok(cache) = SYSTEM_SCHEME.lock() {
+        if let Some((probed, scheme)) = *cache {
+            if probed.elapsed() < SYSTEM_SCHEME_TTL {
+                return scheme;
+            }
+        }
+    }
+    let scheme = probe_system_scheme();
+    if let Ok(mut cache) = SYSTEM_SCHEME.lock() {
+        *cache = Some((std::time::Instant::now(), scheme));
+    }
+    scheme
+}
+
+/// The portal color-scheme value: 1 prefers dark, 2
+/// prefers light, 0 states no preference.
+fn scheme_from_portal_value(value: u32) -> Option<crate::theme::Scheme> {
+    match value {
+        1 => Some(crate::theme::Scheme::Dark),
+        2 => Some(crate::theme::Scheme::Light),
+        _ => None,
+    }
+}
+
+/// The GTK settings file's dark preference, when it
+/// states one.
+fn scheme_from_gtk_settings(text: &str) -> Option<crate::theme::Scheme> {
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim() == "gtk-application-prefer-dark-theme" {
+            return match value.trim() {
+                "1" | "true" | "True" | "TRUE" => Some(crate::theme::Scheme::Dark),
+                "0" | "false" | "False" | "FALSE" => Some(crate::theme::Scheme::Light),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// The Windows personalize value: 0 is dark apps, 1
+/// is light apps.
+fn scheme_from_windows_value(value: u32) -> Option<crate::theme::Scheme> {
+    match value {
+        0 => Some(crate::theme::Scheme::Dark),
+        1 => Some(crate::theme::Scheme::Light),
+        _ => None,
+    }
+}
+
+/// The macOS global interface style: `Dark` states
+/// dark, and the key standing absent is light.
+fn scheme_from_macos_style(style: Option<&str>) -> Option<crate::theme::Scheme> {
+    match style {
+        Some("Dark") => Some(crate::theme::Scheme::Dark),
+        Some(_) => None,
+        None => Some(crate::theme::Scheme::Light),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_system_scheme() -> Option<crate::theme::Scheme> {
+    portal_color_scheme().or_else(gtk_color_scheme)
+}
+
+/// One portal read on a worker thread with a deadline,
+/// the tray host monitor's rule: a wedged session bus
+/// stalls the worker, never the shell.
+#[cfg(target_os = "linux")]
+fn portal_color_scheme() -> Option<crate::theme::Scheme> {
+    let (tell_tx, tell_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let scheme = std::panic::catch_unwind(|| {
+            let connection = zbus::blocking::Connection::session().ok()?;
+            let proxy: zbus::blocking::Proxy = zbus::blocking::ProxyBuilder::new(&connection)
+                .destination("org.freedesktop.portal.Desktop")
+                .ok()?
+                .path("/org/freedesktop/portal/desktop")
+                .ok()?
+                .interface("org.freedesktop.portal.Settings")
+                .ok()?
+                .build()
+                .ok()?;
+            let reply: zbus::zvariant::OwnedValue =
+                proxy.call("Read", &("org.freedesktop.appearance", "color-scheme")).ok()?;
+            let value: zbus::zvariant::Value = reply.into();
+            let number = match value {
+                zbus::zvariant::Value::U32(number) => number,
+                zbus::zvariant::Value::Value(inner) => match *inner {
+                    zbus::zvariant::Value::U32(number) => number,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            scheme_from_portal_value(number)
+        })
+        .ok()
+        .flatten();
+        let _ = tell_tx.send(scheme);
+    });
+    tell_rx.recv_timeout(std::time::Duration::from_millis(300)).ok().flatten()
+}
+
+#[cfg(target_os = "linux")]
+fn gtk_color_scheme() -> Option<crate::theme::Scheme> {
+    let dirs = directories::BaseDirs::new()?;
+    for name in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
+        if let Ok(text) = std::fs::read_to_string(dirs.config_dir().join(name)) {
+            if let Some(scheme) = scheme_from_gtk_settings(&text) {
+                return Some(scheme);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn probe_system_scheme() -> Option<crate::theme::Scheme> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let personalize = hkcu
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            KEY_READ,
+        )
+        .ok()?;
+    let value: u32 = personalize.get_value("AppsUseLightTheme").ok()?;
+    scheme_from_windows_value(value)
+}
+
+#[cfg(target_os = "macos")]
+fn probe_system_scheme() -> Option<crate::theme::Scheme> {
+    let output = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .ok()?;
+    if output.status.success() {
+        scheme_from_macos_style(Some(String::from_utf8_lossy(&output.stdout).trim()))
+    } else {
+        scheme_from_macos_style(None)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+fn probe_system_scheme() -> Option<crate::theme::Scheme> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_scheme_parsers_state_only_what_the_desktop_said() {
+        use crate::theme::Scheme;
+        assert_eq!(scheme_from_portal_value(1), Some(Scheme::Dark));
+        assert_eq!(scheme_from_portal_value(2), Some(Scheme::Light));
+        assert_eq!(scheme_from_portal_value(0), None, "no preference stated");
+        assert_eq!(
+            scheme_from_gtk_settings("[Settings]\ngtk-application-prefer-dark-theme=1\n"),
+            Some(Scheme::Dark)
+        );
+        assert_eq!(
+            scheme_from_gtk_settings("gtk-application-prefer-dark-theme = false\n"),
+            Some(Scheme::Light)
+        );
+        assert_eq!(scheme_from_gtk_settings("[Settings]\n"), None);
+        assert_eq!(scheme_from_windows_value(0), Some(Scheme::Dark));
+        assert_eq!(scheme_from_windows_value(1), Some(Scheme::Light));
+        assert_eq!(scheme_from_windows_value(7), None);
+        assert_eq!(scheme_from_macos_style(Some("Dark")), Some(Scheme::Dark));
+        assert_eq!(scheme_from_macos_style(None), Some(Scheme::Light));
+    }
 
     #[test]
     fn genuine_hosting_needs_a_watcher_and_a_host() {

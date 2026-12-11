@@ -681,6 +681,97 @@ impl Theme {
         }
     }
 
+    /// This theme at an interface scale factor, the
+    /// Advanced render scale. GPUI in the pinned
+    /// gpui-ce has no zoom factor the way egui does, so
+    /// the token ladders themselves scale: radii,
+    /// spacing, type and component geometry. The shell
+    /// geometry pair (rail, chat list) stays at the
+    /// measured native widths the shell layout math
+    /// stands on, and literal sizes a surface paints
+    /// outside the tokens do not move; both bounds are
+    /// recorded in PARITY.md. A non-finite or
+    /// non-positive factor rests at the native table.
+    #[must_use]
+    pub fn scaled(mut self, factor: f32) -> Self {
+        if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < f32::EPSILON {
+            return self;
+        }
+        let radius = &mut self.radius;
+        for value in [
+            &mut radius.panel,
+            &mut radius.dialog,
+            &mut radius.sheet,
+            &mut radius.button,
+            &mut radius.button_medium,
+            &mut radius.small,
+            &mut radius.micro,
+            &mut radius.bubble,
+            &mut radius.tiny,
+            &mut radius.hairline,
+        ] {
+            *value *= factor;
+        }
+        let spacing = &mut self.spacing;
+        for value in [
+            &mut spacing.half,
+            &mut spacing.s1,
+            &mut spacing.s1_5,
+            &mut spacing.s2,
+            &mut spacing.s2_5,
+            &mut spacing.s3,
+            &mut spacing.s3_5,
+            &mut spacing.s4,
+            &mut spacing.s4_5,
+            &mut spacing.s5,
+            &mut spacing.s6,
+        ] {
+            *value *= factor;
+        }
+        let type_scale = &mut self.type_scale;
+        for value in [
+            &mut type_scale.caption,
+            &mut type_scale.body2,
+            &mut type_scale.body,
+            &mut type_scale.dialog_body,
+            &mut type_scale.dialog_title,
+            &mut type_scale.heading,
+            &mut type_scale.headline1,
+            &mut type_scale.title,
+            &mut type_scale.large_title,
+            &mut type_scale.leading_body,
+            &mut type_scale.leading_body2,
+            &mut type_scale.leading_caption,
+            &mut type_scale.leading_title,
+        ] {
+            *value *= factor;
+        }
+        let layout = &mut self.layout;
+        for value in [
+            &mut layout.header,
+            &mut layout.avatar_list,
+            &mut layout.avatar_header,
+            &mut layout.search_pill,
+            &mut layout.composer,
+            &mut layout.drawer_inset_x,
+            &mut layout.drawer_inset_y,
+            &mut layout.popover_padding,
+            &mut layout.menu_pad_y,
+            &mut layout.dialog_padding,
+            &mut layout.hit_target_min,
+            &mut layout.rail_button,
+            &mut layout.chip_h,
+            &mut layout.switch_w,
+            &mut layout.switch_h,
+            &mut layout.switch_thumb,
+            &mut layout.radio,
+            &mut layout.radio_dot,
+        ] {
+            *value *= factor;
+        }
+        self
+    }
+
     /// Whether this theme paints the dark scheme.
     #[must_use]
     pub const fn is_dark(self) -> bool {
@@ -844,5 +935,23 @@ mod tests {
         assert_eq!(Scheme::Dark.toggled(), Scheme::Light);
         assert_eq!(Theme::for_scheme(Scheme::Light).scheme, Scheme::Light);
         assert!(Theme::dark().is_dark());
+    }
+
+    #[test]
+    fn render_scale_scales_tokens_and_keeps_shell_geometry() {
+        let native = Theme::dark();
+        let scaled = native.scaled(1.25);
+        assert_eq!(scaled.type_scale.body, native.type_scale.body * 1.25);
+        assert_eq!(scaled.spacing.s4, native.spacing.s4 * 1.25);
+        assert_eq!(scaled.radius.panel, native.radius.panel * 1.25);
+        assert_eq!(scaled.layout.composer, native.layout.composer * 1.25);
+        // The shell geometry pair stands native, and the
+        // colors never move.
+        assert_eq!(scaled.layout.rail, native.layout.rail);
+        assert_eq!(scaled.layout.chat_list, native.layout.chat_list);
+        assert_eq!(scaled.colors, native.colors);
+        assert_eq!(native.scaled(1.0), native);
+        assert_eq!(native.scaled(f32::NAN), native);
+        assert_eq!(native.scaled(0.0), native);
     }
 }

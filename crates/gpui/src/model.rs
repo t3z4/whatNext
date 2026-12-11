@@ -1392,6 +1392,15 @@ pub struct Settings {
     /// picker and the document (`theme: "Auto"`, the
     /// egui spelling) round-trip it.
     pub theme_system: bool,
+    /// Interface scale percent, 75, 90, 100, 110, 125
+    /// or 150 (egui `advanced_render_scale`).
+    pub advanced_render_scale: u32,
+    /// Frame rate cap, 0, 30, 60 or 120 (egui
+    /// `advanced_frame_cap`; 0 is unlimited).
+    pub advanced_frame_cap: u32,
+    /// Interface motion switch (egui
+    /// `advanced_animations`, default on).
+    pub advanced_animations: bool,
     /// Verbose local logs on the next launch (egui
     /// `advanced_debug`, default off).
     pub advanced_debug: bool,
@@ -1514,6 +1523,9 @@ impl Default for Settings {
             notify_outgoing_sound: false,
             language: None,
             theme_system: true,
+            advanced_render_scale: 100,
+            advanced_frame_cap: 0,
+            advanced_animations: true,
             advanced_debug: false,
             advanced_media_cap: 1024,
             advanced_cache_scale: 100,

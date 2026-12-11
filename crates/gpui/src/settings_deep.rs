@@ -12,9 +12,10 @@
 //! Keyboard shortcuts, and Help and feedback. The whatNext
 //! family sits under its own root section label and touches no
 //! WhatsApp account state: Advanced (language, the renderer
-//! statement, debug logging, cache size, and the honest
-//! unavailable note for render scale, frame rate cap,
-//! animations and media quality), Custom theme (accent,
+//! statement, render scale, frame rate cap, animations,
+//! debug logging, media quality and cache size, each
+//! persisted under its egui key and applied at its shell
+//! seam), Custom theme (accent,
 //! gradient, the corner radius slider), and App lock setup. Wording, row order and
 //! option sets port the egui pages (`crates/app/src/settings/`)
 //! and their English locale strings; where the native client
@@ -1813,15 +1814,13 @@ impl SettingsDeepState {
             }
             // Honest gates: these switches have no
             // backing in this build (no security-code
-            // watch, no chat backup, no animation
-            // lever), so the pages paint their reason
-            // instead of a switch and a stray action
-            // settles nothing here.
+            // watch, no chat backup), so the pages paint
+            // their reason instead of a switch and a
+            // stray action settles nothing here.
             SettingsAction::Toggle(
                 SettingToggle::SecurityNotifications
                 | SettingToggle::BackupIncludeVideos
-                | SettingToggle::BackupEncrypted
-                | SettingToggle::Animations,
+                | SettingToggle::BackupEncrypted,
             ) => false,
             SettingsAction::Toggle(toggle) => {
                 self.flip(toggle);
@@ -1872,10 +1871,34 @@ impl SettingsDeepState {
                 self.language = choice;
                 true
             }
+            // The renderer row is a statement, not a
+            // choice: GPUI is the renderer, so a stray
+            // pick settles nothing. The other advanced
+            // choices settle only inside the offered
+            // sets the egui page paints, so a value the
+            // page cannot show never stands.
             SettingsAction::SetRenderer(_) => false,
-            SettingsAction::SetRenderScale(_) => false,
-            SettingsAction::SetFrameCap(_) => false,
-            SettingsAction::SetMediaQuality(_) => false,
+            SettingsAction::SetRenderScale(percent) => {
+                if !matches!(percent, 75 | 90 | 100 | 110 | 125 | 150) {
+                    return false;
+                }
+                self.render_scale = percent;
+                true
+            }
+            SettingsAction::SetFrameCap(cap) => {
+                if !matches!(cap, 0 | 30 | 60 | 120) {
+                    return false;
+                }
+                self.frame_cap = cap;
+                true
+            }
+            SettingsAction::SetMediaQuality(px) => {
+                if !matches!(px, 512 | 1024 | 2048) {
+                    return false;
+                }
+                self.media_quality_px = px;
+                true
+            }
             SettingsAction::SetCacheScale(percent) => {
                 self.cache_scale = percent.clamp(50, 400);
                 true
@@ -1890,6 +1913,10 @@ impl SettingsDeepState {
                 true
             }
             SettingsAction::RadiusPreset(scale_x100) => {
+                self.radius_slider.set_value(scale_x100 as f32 / 100.0);
+                true
+            }
+            SettingsAction::RadiusDrag(scale_x100) => {
                 self.radius_slider.set_value(scale_x100 as f32 / 100.0);
                 true
             }
@@ -2204,6 +2231,9 @@ pub enum SettingsAction {
     /// Custom theme: radius preset picked, scale times 100
     /// (50 sharp, 100 native, 150 soft, 200 round).
     RadiusPreset(u32),
+    /// Custom theme: radius slider dragged to a scale
+    /// times 100, snapped by the slider state.
+    RadiusDrag(u32),
     /// Custom theme: reset to native.
     ResetCustomTheme,
     /// App lock dial digit. The digit value is reported so
@@ -6156,6 +6186,31 @@ fn advanced_body<T: 'static>(
             )
         })
         .collect();
+    let render_scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
+        .iter()
+        .map(|value| {
+            (percent(*value), state.render_scale == *value, SettingsAction::SetRenderScale(*value))
+        })
+        .collect();
+    let frame_cap: Vec<(&'static str, bool, SettingsAction)> = [
+        (label("advanced_page.frame_cap_unlimited", "Unlimited", props.locale), 0),
+        ("30 fps", 30),
+        ("60 fps", 60),
+        ("120 fps", 120),
+    ]
+    .iter()
+    .map(|(text, value)| (*text, state.frame_cap == *value, SettingsAction::SetFrameCap(*value)))
+    .collect();
+    let media_quality: Vec<(&'static str, bool, SettingsAction)> = [
+        (label("advanced_page.media_low", "Low (512 px)", props.locale), 512),
+        (label("advanced_page.media_standard", "Standard (1024 px)", props.locale), 1024),
+        (label("advanced_page.media_high", "High (2048 px)", props.locale), 2048),
+    ]
+    .iter()
+    .map(|(text, value)| {
+        (*text, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
+    })
+    .collect();
     let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
         .iter()
         .map(|value| {
@@ -6194,8 +6249,37 @@ fn advanced_body<T: 'static>(
             ),
         )
         .into_any_element(),
+        segmented(
+            props,
+            "settings-advanced-render-scale",
+            label("advanced_page.render_scale", "Render scale", props.locale),
+            &render_scale,
+            cx,
+            on_action,
+        ),
+        segmented(
+            props,
+            "settings-advanced-frame-cap",
+            label("advanced_page.frame_cap", "Frame rate cap", props.locale),
+            &frame_cap,
+            cx,
+            on_action,
+        ),
         section_label(theme, label("advanced_page.behavior", "Behavior", props.locale))
             .into_any_element(),
+        switch_row(
+            props,
+            "settings-advanced-animations",
+            label("advanced_page.animations", "Animations", props.locale),
+            label(
+                "advanced_page.animations_caption",
+                "Interface motion and transitions",
+                props.locale,
+            ),
+            SettingToggle::Animations,
+            cx,
+            on_action,
+        ),
         switch_row(
             props,
             "settings-advanced-debug",
@@ -6211,21 +6295,20 @@ fn advanced_body<T: 'static>(
         ),
         segmented(
             props,
+            "settings-advanced-media-quality",
+            label("advanced_page.media_quality", "Media quality", props.locale),
+            &media_quality,
+            cx,
+            on_action,
+        ),
+        segmented(
+            props,
             "settings-advanced-cache",
             label("advanced_page.cache_size", "Cache size", props.locale),
             &cache,
             cx,
             on_action,
         ),
-        prose(
-            theme,
-            label(
-                "advanced_page.unavailable_note",
-                "Render scale, frame rate cap, animations and media quality have no lever in this GPUI build yet, so no choice is offered for them. Language, debug logging and cache size above apply as named.",
-                props.locale,
-            ),
-        )
-        .into_any_element(),
         section_label(theme, label("custom_theme.title", "Custom theme", props.locale))
             .into_any_element(),
         nav_row(
@@ -6616,16 +6699,29 @@ fn custom_theme_body<T: 'static>(
         on_action,
     ));
     // The radius slider in the native anatomy, through the
-    // shared primitive. Drag fractions enter through
-    // SliderState::set_fraction once the shell reports track
-    // bounds; the step buttons beside it carry registry
-    // stops, so the value steps by keyboard too, the egui
-    // slider's arrow rule in button form.
+    // shared primitive: a press or drag on the track
+    // reports its fraction and settles as RadiusDrag, the
+    // step buttons beside it carry registry stops, so the
+    // value steps by keyboard too, the egui slider's arrow
+    // rule in button form.
     let radius_value = state.radius_slider.value;
+    // Built before the step buttons borrow the context
+    // again below.
+    let radius_slider = slider(
+        theme,
+        &state.radius_slider,
+        WIDTH - 112.0,
+        "settings-radius-slider",
+        label("custom_theme.radius", "Corner radius", props.locale),
+        cx,
+        move |this, fraction, cx| {
+            let value = RADIUS_MIN + fraction * (RADIUS_MAX - RADIUS_MIN);
+            on_action(this, SettingsAction::RadiusDrag((value * 100.0).round() as u32), cx);
+        },
+    );
     let step_button = |id: &'static str, icon: Icon, steps: i32, stop_label: &'static str| {
         // The label carries the standing value, the egui
-        // slider's widget_info value in button form; the
-        // track itself paints visual only.
+        // slider's widget_info value in button form.
         let stop_label = format!("{stop_label}: {radius_value:.2}");
         register_button_stop(id, stop_label.clone(), SettingsAction::RadiusStep(steps));
         let focused = stop_focused(props, id);
@@ -6690,7 +6786,7 @@ fn custom_theme_body<T: 'static>(
                             props.locale,
                         ),
                     ))
-                    .child(slider(theme, &state.radius_slider, WIDTH - 112.0))
+                    .child(radius_slider)
                     .child(step_button(
                         "settings-radius-up",
                         Icon::Plus,
@@ -8252,14 +8348,31 @@ mod tests {
             SettingToggle::SecurityNotifications,
             SettingToggle::BackupIncludeVideos,
             SettingToggle::BackupEncrypted,
-            SettingToggle::Animations,
         ] {
             assert!(!state.apply(SettingsAction::Toggle(toggle)), "{toggle:?}");
         }
         assert!(!state.apply(SettingsAction::SetRenderer(RendererChoice::Wgpu)));
-        assert!(!state.apply(SettingsAction::SetRenderScale(125)));
-        assert!(!state.apply(SettingsAction::SetFrameCap(60)));
-        assert!(!state.apply(SettingsAction::SetMediaQuality(2048)));
         assert!(!state.apply(SettingsAction::SetBackupFrequency(BackupFrequency::Daily)));
+    }
+
+    #[test]
+    fn batch30_advanced_choices_settle_inside_the_offered_sets() {
+        let mut state = SettingsDeepState::default();
+        assert!(state.apply(SettingsAction::SetRenderScale(125)));
+        assert_eq!(state.render_scale, 125);
+        assert!(!state.apply(SettingsAction::SetRenderScale(133)), "unoffered scale");
+        assert_eq!(state.render_scale, 125);
+        assert!(state.apply(SettingsAction::SetFrameCap(60)));
+        assert_eq!(state.frame_cap, 60);
+        assert!(!state.apply(SettingsAction::SetFrameCap(45)), "unoffered cap");
+        assert!(state.apply(SettingsAction::SetMediaQuality(2048)));
+        assert_eq!(state.media_quality_px, 2048);
+        assert!(!state.apply(SettingsAction::SetMediaQuality(4096)), "unoffered quality");
+        assert!(state.animations);
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::Animations)));
+        assert!(!state.animations);
+        // A radius drag settles snapped to the step grid.
+        assert!(state.apply(SettingsAction::RadiusDrag(137)));
+        assert!((state.radius_slider.value - 1.35).abs() < 0.001);
     }
 }

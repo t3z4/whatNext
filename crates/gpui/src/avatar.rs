@@ -205,24 +205,41 @@ pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
 /// [`photo_source`] for media bytes (message photos,
 /// posters, product and wallpaper images): the same
 /// sniffing, registered under the media cap of the
-/// asset-cache bound instead of the avatar cap.
+/// asset-cache bound instead of the avatar cap, and
+/// re-encoded under the Advanced media quality cap
+/// when the bytes stand over it (the egui display
+/// photo rule; avatars keep their served size).
 #[must_use]
 pub fn media_source(bytes: &[u8]) -> Option<ImageSource> {
-    source_with_class(bytes, crate::asset_cache::ImageClass::Media)
+    let format = sniff_format(bytes)?;
+    let source = match crate::asset_cache::capped_media_bytes(bytes, format) {
+        Some((capped_format, capped)) => {
+            ImageSource::Image(Arc::new(Image::from_bytes(capped_format, capped)))
+        }
+        None => ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec()))),
+    };
+    crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
+    Some(source)
+}
+
+/// The encoded format the magic bytes claim, or
+/// `None` for bytes no known format claims.
+fn sniff_format(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some(ImageFormat::Jpeg)
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        Some(ImageFormat::Png)
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(ImageFormat::Webp)
+    } else if bytes.starts_with(b"GIF8") {
+        Some(ImageFormat::Gif)
+    } else {
+        None
+    }
 }
 
 fn source_with_class(bytes: &[u8], class: crate::asset_cache::ImageClass) -> Option<ImageSource> {
-    let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        ImageFormat::Jpeg
-    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
-        ImageFormat::Png
-    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        ImageFormat::Webp
-    } else if bytes.starts_with(b"GIF8") {
-        ImageFormat::Gif
-    } else {
-        return None;
-    };
+    let format = sniff_format(bytes)?;
     let source = ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec())));
     crate::asset_cache::touch(&source, class);
     Some(source)
