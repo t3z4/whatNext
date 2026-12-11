@@ -323,6 +323,9 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.notify_outgoing_sound != b.notify_outgoing_sound
         || a.language != b.language
         || a.theme_system != b.theme_system
+        || a.advanced_render_scale != b.advanced_render_scale
+        || a.advanced_frame_cap != b.advanced_frame_cap
+        || a.advanced_animations != b.advanced_animations
         || a.advanced_debug != b.advanced_debug
         || a.advanced_media_cap != b.advanced_media_cap
         || a.advanced_cache_scale != b.advanced_cache_scale
@@ -431,6 +434,15 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
         .unwrap_or_default();
     settings.notify_outgoing_sound = doc["notify_outgoing_sound"].as_bool().unwrap_or(false);
     settings.language = doc["language"].as_str().and_then(crate::i18n::Locale::from_code);
+    settings.advanced_render_scale = match doc["advanced_render_scale"].as_u64() {
+        Some(value @ (75 | 90 | 110 | 125 | 150)) => value as u32,
+        _ => 100,
+    };
+    settings.advanced_frame_cap = match doc["advanced_frame_cap"].as_u64() {
+        Some(value @ (30 | 60 | 120)) => value as u32,
+        _ => 0,
+    };
+    settings.advanced_animations = doc["advanced_animations"].as_bool().unwrap_or(true);
     settings.advanced_debug = doc["advanced_debug"].as_bool().unwrap_or(false);
     settings.advanced_media_cap = match doc["advanced_media_cap"].as_u64() {
         Some(512) => 512,
@@ -495,6 +507,9 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["spell_personal"] = serde_json::json!(settings.spell_personal);
     doc["notify_outgoing_sound"] = serde_json::json!(settings.notify_outgoing_sound);
     doc["language"] = serde_json::json!(settings.language.map(|locale| locale.code()));
+    doc["advanced_render_scale"] = serde_json::json!(settings.advanced_render_scale);
+    doc["advanced_frame_cap"] = serde_json::json!(settings.advanced_frame_cap);
+    doc["advanced_animations"] = serde_json::json!(settings.advanced_animations);
     doc["advanced_debug"] = serde_json::json!(settings.advanced_debug);
     doc["advanced_media_cap"] = serde_json::json!(settings.advanced_media_cap);
     doc["advanced_cache_scale"] = serde_json::json!(settings.advanced_cache_scale);
@@ -18140,7 +18155,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["whatNext"],"notify_outgoing_sound":true,"language":"id","advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
+            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["whatNext"],"notify_outgoing_sound":true,"language":"id","advanced_render_scale":125,"advanced_frame_cap":60,"advanced_animations":false,"advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -18156,6 +18171,9 @@ mod tests {
         assert_eq!(settings.spell_personal, ["whatNext"]);
         assert!(settings.notify_outgoing_sound);
         assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
+        assert_eq!(settings.advanced_render_scale, 125);
+        assert_eq!(settings.advanced_frame_cap, 60);
+        assert!(!settings.advanced_animations);
         assert!(settings.advanced_debug);
         assert_eq!(settings.advanced_media_cap, 2048);
         assert_eq!(settings.advanced_cache_scale, 200);
@@ -18194,6 +18212,9 @@ mod tests {
         assert_eq!(doc["chat_doodle"], true);
         assert_eq!(doc["font_size"], 18);
         assert_eq!(doc["language"], "id");
+        assert_eq!(doc["advanced_render_scale"], 125);
+        assert_eq!(doc["advanced_frame_cap"], 60);
+        assert_eq!(doc["advanced_animations"], false);
         assert_eq!(doc["advanced_cache_scale"], 200);
 
         // Remote sync adopts both account values and

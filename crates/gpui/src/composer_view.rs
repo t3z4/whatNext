@@ -6,7 +6,8 @@
 //! [`register_key_bindings`] once at startup, create the entity with
 //! `cx.new(ComposerView::new)`, subscribe to [`ComposerEvent`], feed
 //! mention candidates with [`ComposerView::set_mentions`], and keep
-//! the scheme current with [`ComposerView::set_scheme`].
+//! the scheme current with [`ComposerView::set_scheme`] and the
+//! Advanced render scale with [`ComposerView::set_render_scale`].
 //!
 //! API basis, read before writing: docs.rs/gpui-ce (the crate
 //! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
@@ -394,6 +395,10 @@ pub struct ComposerView {
     state: ComposerState,
     focus_handle: FocusHandle,
     scheme: Scheme,
+    /// Advanced render scale factor (0.75 to 1.5); the
+    /// shell feeds it beside the scheme so the composer
+    /// tokens move with the rest of the interface.
+    render_scale: f32,
     mentions: Vec<MentionCandidate>,
     mention_highlight: usize,
     /// Query the user dismissed with Escape; the popup stays shut
@@ -449,6 +454,7 @@ impl ComposerView {
             state,
             focus_handle: cx.focus_handle(),
             scheme: Scheme::default(),
+            render_scale: 1.0,
             mentions: Vec::new(),
             mention_highlight: 0,
             mention_dismissed: None,
@@ -562,6 +568,20 @@ impl ComposerView {
             self.scheme = scheme;
             cx.notify();
         }
+    }
+
+    /// Feed the Advanced render scale factor beside the
+    /// scheme; every theme this view builds stands scaled
+    /// by it, the shell rule.
+    pub fn set_render_scale(&mut self, factor: f32, cx: &mut Context<Self>) {
+        if self.render_scale != factor {
+            self.render_scale = factor;
+            cx.notify();
+        }
+    }
+
+    fn theme(&self) -> Theme {
+        Theme::for_scheme(self.scheme).scaled(self.render_scale)
     }
 
     /// Supply the current chat's mention candidates.
@@ -1207,7 +1227,7 @@ impl ComposerView {
     /// newline count, column from graphemes on that line, scaled
     /// by the type ladder. Exact once shaped lines are cached.
     fn approximate_point(&self, byte_offset: usize, bounds: Bounds<Pixels>) -> Point<Pixels> {
-        let theme = Theme::for_scheme(self.scheme);
+        let theme = self.theme();
         let text = self.state.text();
         let offset = byte_offset.min(text.len());
         let before = &text[..offset];
@@ -1224,7 +1244,7 @@ impl ComposerView {
         let Some(bounds) = *self.field_bounds.borrow() else {
             return self.state.cursor();
         };
-        let theme = Theme::for_scheme(self.scheme);
+        let theme = self.theme();
         let line_height = theme.type_scale.leading_body;
         let char_width = theme.type_scale.body * 0.5;
         let rel_y = (point.y - bounds.origin.y).as_f32() - theme.spacing.s3;
@@ -1333,7 +1353,7 @@ impl EntityInputHandler for ComposerView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let theme = Theme::for_scheme(self.scheme);
+        let theme = self.theme();
         let mut adjusted = None;
         let _ = self.state.text_for_range_utf16(range_utf16.clone(), &mut adjusted);
         let byte_range = adjusted.unwrap_or(range_utf16);
@@ -1863,7 +1883,7 @@ fn caret(theme: Theme) -> gpui::Div {
 
 impl Render for ComposerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::for_scheme(self.scheme);
+        let theme = self.theme();
         div()
             .relative()
             .flex()

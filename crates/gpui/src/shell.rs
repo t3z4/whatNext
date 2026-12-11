@@ -2427,6 +2427,9 @@ pub struct Shell {
     search_query: String,
     /// Live event poll cadence while the window idles.
     poll_timer: Option<Task<()>>,
+    /// Last frame start for the Advanced frame rate
+    /// cap, the egui throttle's stamp.
+    last_frame_at: Option<Instant>,
     scheme: Scheme,
     locale: Locale,
     /// Whether the OS window is the active one, fed by
@@ -3020,7 +3023,7 @@ impl Shell {
             eprintln!("whatNext-gpui: backend connect failed: {error}");
         }
         let view = backend.snapshot();
-        let scheme = scheme_of(view.settings.theme);
+        let scheme = resolved_scheme(&view.settings);
         // Demo opens its first chat so shots and first paint
         // show a conversation; live opens nothing, because
         // opening would mark a real chat read on launch.
@@ -3035,6 +3038,7 @@ impl Shell {
         // resolves through the POSIX locale variables.
         let locale = view.settings.language.or_else(Locale::system).unwrap_or_default();
         crate::asset_cache::set_cache_scale(view.settings.advanced_cache_scale);
+        crate::asset_cache::set_display_photo_cap(view.settings.advanced_media_cap);
         // Lock on launch, the egui rule: an enabled app
         // lock with a verifier gates the whole window
         // before anything else paints. Enabled with no
@@ -3096,6 +3100,7 @@ impl Shell {
             filter: ChatFilter::All,
             search_query: String::new(),
             poll_timer: None,
+            last_frame_at: None,
             scheme,
             locale,
             window_active: window.is_window_active(),
@@ -3544,7 +3549,11 @@ impl Shell {
     }
 
     fn theme(&self) -> Theme {
-        let mut theme = Theme::for_scheme(self.scheme);
+        // The Advanced render scale scales the token
+        // ladders (theme::Theme::scaled); the custom
+        // theme overlay below composes over it.
+        let mut theme =
+            Theme::for_scheme(self.scheme).scaled(self.settings_state.render_scale as f32 / 100.0);
         // The whatNext custom theme overlays the native
         // tokens while it stands enabled, the egui
         // `CustomTheme::apply` rule narrowed to what this
@@ -3847,7 +3856,7 @@ impl Shell {
         // Settings seed from the fresh snapshot: local
         // preferences the host kept, no account values.
         let fresh = self.backend.snapshot();
-        self.scheme = scheme_of(fresh.settings.theme);
+        self.scheme = resolved_scheme(&fresh.settings);
         self.settings_state = settings_seed(&fresh);
         self.spell_personal_text = fresh.settings.spell_personal.join(", ");
         self.settings_search.clear();
@@ -4360,7 +4369,7 @@ impl Shell {
                     self.settle_connect_text_target();
                 }
                 BackendEvent::SettingsChanged(settings) => {
-                    self.scheme = scheme_of(settings.theme);
+                    self.scheme = resolved_scheme(&settings);
                     // Remote account sync (link previews,
                     // default timer) lands here: the
                     // pages paint the adopted values, not
@@ -5498,10 +5507,12 @@ impl Shell {
         }
     }
 
-    /// Push scheme, draft and mention candidates into the
-    /// composer entity after a chat or theme switch.
+    /// Push scheme, render scale, draft and mention
+    /// candidates into the composer entity after a chat
+    /// or theme switch.
     fn sync_composer(&mut self, cx: &mut Context<Self>) {
         let scheme = self.scheme;
+        let render_scale = self.settings_state.render_scale as f32 / 100.0;
         let enter_to_send = self.model().settings.enter_to_send;
         let replace_emoticons = self.model().settings.replace_emoticons;
         let spell_check = self.model().settings.spell_check;
@@ -5516,6 +5527,7 @@ impl Shell {
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_render_scale(render_scale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
             composer.add_spell_names(spell_names);
@@ -9968,6 +9980,9 @@ impl Shell {
             LanguageChoice::English => Some(Locale::En),
             LanguageChoice::Indonesian => Some(Locale::Id),
         };
+        settings.advanced_render_scale = state.render_scale;
+        settings.advanced_frame_cap = state.frame_cap;
+        settings.advanced_animations = state.animations;
         settings.advanced_debug = state.debug_logging;
         settings.advanced_media_cap = state.media_quality_px;
         settings.advanced_cache_scale = state.cache_scale;
@@ -10017,11 +10032,16 @@ impl Shell {
                 settings.theme_system = false;
             }
             // System persists as the egui Auto choice
-            // and resolves like the egui shell, whose
-            // Auto falls back to Dark with no OS probe
-            // in either shell yet.
+            // and resolves through the desktop probe;
+            // the standing scheme in the document is
+            // the resolved value, so a desktop with no
+            // stated preference keeps painting it.
             ThemeChoice::System => {
-                settings.theme = crate::model::Theme::Dark;
+                settings.theme = match desktop::system_scheme() {
+                    Some(Scheme::Light) => crate::model::Theme::Light,
+                    Some(Scheme::Dark) => crate::model::Theme::Dark,
+                    None => settings.theme,
+                };
                 settings.theme_system = true;
             }
         }
@@ -10047,6 +10067,12 @@ impl Shell {
             // standing values, then the error speaks.
         }
         crate::asset_cache::set_cache_scale(state.cache_scale);
+        crate::asset_cache::set_display_photo_cap(state.media_quality_px);
+        self.scheme = match state.theme_choice {
+            ThemeChoice::Dark => Scheme::Dark,
+            ThemeChoice::Light => Scheme::Light,
+            ThemeChoice::System => desktop::system_scheme().unwrap_or(self.scheme),
+        };
         self.locale = match state.language {
             LanguageChoice::Indonesian => Locale::Id,
             LanguageChoice::English => Locale::En,
@@ -10055,12 +10081,14 @@ impl Shell {
             LanguageChoice::System => Locale::system().unwrap_or(Locale::En),
         };
         let scheme = self.scheme;
+        let render_scale = state.render_scale as f32 / 100.0;
         let enter_to_send = state.enter_to_send;
         let replace_emoticons = state.replace_emoticons;
         let spell_check = state.spell_check;
         let spell_personal = self.backend.settings().spell_personal;
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_render_scale(render_scale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
         });
@@ -18117,7 +18145,12 @@ impl Shell {
                         return false;
                     }
                     let loop_gif = shell.viewer_gif_loop();
-                    let autoplay = shell.settings_state.animated_autoplay;
+                    // The Advanced animations switch gates
+                    // the decorative loop beside the
+                    // autoplay choice; an explicit play
+                    // still plays.
+                    let autoplay =
+                        shell.settings_state.animated_autoplay && shell.settings_state.animations;
                     if let Some(stage) = &mut shell.conv_video {
                         // The viewer GIF wraps at the end
                         // under autoplay, the egui pump;
@@ -18330,7 +18363,7 @@ impl Shell {
             self.gif_tile.as_ref().is_some_and(|stage| stage.is_playing()),
             self.gif_tile.as_ref().is_some_and(|stage| stage.has_frame()),
             self.gif_tile.as_ref().is_some_and(|stage| stage.failed().is_some()),
-            self.settings_state.animated_autoplay,
+            self.settings_state.animated_autoplay && self.settings_state.animations,
             fetch,
         )
     }
@@ -24314,6 +24347,7 @@ impl Shell {
                     &items,
                     240.0,
                     "shell-context-menu",
+                    "Message menu",
                     cx,
                     Self::on_menu_pick,
                     strip,
@@ -24326,6 +24360,7 @@ impl Shell {
                 &items,
                 self.menu_width,
                 "shell-row-menu",
+                "Chat menu",
                 cx,
                 Self::on_menu_pick,
                 Self::on_menu_hover,
@@ -24362,6 +24397,7 @@ impl Shell {
                     rowmenu::checklist_height(items.len(), self.platform.window.height),
                     &self.checklist_scroll,
                     "shell-label-menu",
+                    "Labels",
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
@@ -24375,6 +24411,7 @@ impl Shell {
                 &items,
                 self.menu_width,
                 "shell-menu",
+                "Menu",
                 cx,
                 Self::on_menu_pick,
                 Self::on_menu_row_hover,
@@ -24402,6 +24439,7 @@ impl Shell {
                     &items,
                     rowmenu::MUTE_FLYOUT_W,
                     "shell-mute-flyout",
+                    "Mute notifications",
                     cx,
                     Self::on_mute_pick,
                     Self::on_flyout_hover,
@@ -26091,6 +26129,20 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The Advanced frame rate cap, the egui
+        // throttle: hold this frame until the cap
+        // interval since the last frame start passed.
+        // Uncapped pays nothing.
+        let cap = self.settings_state.frame_cap;
+        if cap > 0 {
+            if let Some(last) = self.last_frame_at {
+                let wait = frame_cap_wait(cap, last.elapsed());
+                if !wait.is_zero() {
+                    std::thread::sleep(wait);
+                }
+            }
+            self.last_frame_at = Some(Instant::now());
+        }
         // Opt-in frame cadence probe (frame_probe.rs); a cached
         // no-op unless its env var armed it for this launch.
         crate::frame_probe::tick(window);
@@ -26786,9 +26838,6 @@ fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> 
     seeded.backup_include_videos = current.backup_include_videos;
     seeded.backup_encrypted = current.backup_encrypted;
     seeded.renderer = current.renderer;
-    seeded.render_scale = current.render_scale;
-    seeded.frame_cap = current.frame_cap;
-    seeded.animations = current.animations;
     seeded.app_lock_stage = current.app_lock_stage;
     seeded.pin_len = current.pin_len;
     seeded.pin_use_password = current.pin_use_password;
@@ -26836,6 +26885,9 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
             Some(Locale::En) => LanguageChoice::English,
             Some(Locale::Id) => LanguageChoice::Indonesian,
         },
+        render_scale: settings.advanced_render_scale,
+        frame_cap: settings.advanced_frame_cap,
+        animations: settings.advanced_animations,
         debug_logging: settings.advanced_debug,
         media_quality_px: settings.advanced_media_cap,
         cache_scale: settings.advanced_cache_scale,
@@ -26917,6 +26969,28 @@ fn scheme_of(theme: crate::model::Theme) -> Scheme {
         crate::model::Theme::Dark => Scheme::Dark,
         crate::model::Theme::Light => Scheme::Light,
     }
+}
+
+/// The scheme the standing settings paint: an
+/// explicit choice as named, System through the
+/// desktop probe with the document's standing scheme
+/// behind a desktop that states no preference.
+fn resolved_scheme(settings: &crate::model::Settings) -> Scheme {
+    if settings.theme_system {
+        desktop::system_scheme().unwrap_or_else(|| scheme_of(settings.theme))
+    } else {
+        scheme_of(settings.theme)
+    }
+}
+
+/// How long a capped frame waits: the cap interval
+/// less the time since the last frame start, zero
+/// uncapped or already past the interval.
+fn frame_cap_wait(cap: u32, elapsed: Duration) -> Duration {
+    if cap == 0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(1.0 / f64::from(cap)).saturating_sub(elapsed)
 }
 
 /// The two-pane list panel width the shell paints: the native
@@ -34637,6 +34711,10 @@ mod tests {
         current.wallpaper = settings_deep::WallpaperChoice::Photo;
         current.disable_link_previews = true;
         current.read_receipts = false;
+        current.render_scale = 150;
+        current.frame_cap = 30;
+        current.animations = false;
+        current.media_quality_px = 512;
         let reseeded = reseeded_settings_state(current, &standing);
         assert_eq!(reseeded.page, SettingsPage::Chats, "the page stands");
         assert!(reseeded.chat_doodle);
@@ -34648,6 +34726,10 @@ mod tests {
         assert_eq!(reseeded.show_notifications, standing.settings.notifications_enabled);
         assert_eq!(reseeded.disable_link_previews, !standing.settings.link_previews);
         assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
+        assert_eq!(reseeded.render_scale, standing.settings.advanced_render_scale);
+        assert_eq!(reseeded.frame_cap, standing.settings.advanced_frame_cap);
+        assert_eq!(reseeded.animations, standing.settings.advanced_animations);
+        assert_eq!(reseeded.media_quality_px, standing.settings.advanced_media_cap);
         assert_eq!(reseeded.theme_choice, ThemeChoice::Dark, "theme rolls back whole");
         assert_eq!(
             reseeded.wallpaper,
@@ -35912,6 +35994,23 @@ mod tests {
     fn scheme_follows_model_theme() {
         assert_eq!(scheme_of(crate::model::Theme::Dark), Scheme::Dark);
         assert_eq!(scheme_of(crate::model::Theme::Light), Scheme::Light);
+        // An explicit choice never consults the desktop.
+        let settings = crate::model::Settings {
+            theme_system: false,
+            theme: crate::model::Theme::Light,
+            ..crate::model::Settings::default()
+        };
+        assert_eq!(resolved_scheme(&settings), Scheme::Light);
+    }
+
+    #[test]
+    fn frame_cap_waits_only_inside_the_interval() {
+        assert_eq!(frame_cap_wait(0, Duration::ZERO), Duration::ZERO);
+        assert_eq!(
+            frame_cap_wait(60, Duration::from_millis(10)),
+            Duration::from_secs_f64(1.0 / 60.0) - Duration::from_millis(10)
+        );
+        assert_eq!(frame_cap_wait(30, Duration::from_secs(1)), Duration::ZERO);
     }
 
     #[test]

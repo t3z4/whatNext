@@ -95,11 +95,11 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 140 PNGs: shell (light and dark, desktop and mobile) plus 44
+That writes 146 PNGs: shell (light and dark, desktop and mobile) plus 46
 module surfaces in light and dark (chat list, conversation,
-rich text, Meta AI math,
+rich text, Meta AI math, album and link preview,
 settings root and the account, privacy, chats, notifications,
-storage, shortcuts, help, theme and app-lock sub-pages, status,
+storage, shortcuts, help, theme, app-lock and advanced sub-pages, status,
 channels, communities, calls, new chat, search, media gallery
 and viewer, business, connect, info drawer root, media
 sub-page and group root, drawer-push composition, composer

@@ -7,12 +7,12 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1443 keys) and the module tables in
+//! this central catalog (1442 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, including keys for
 //! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 197 keys only GPUI carries. Extend this table
+//! one), plus 196 keys only GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -85,14 +85,19 @@ impl Locale {
         }
     }
 
-    /// The system locale, from the POSIX locale
-    /// variables in the egui shell's order; `None` when
-    /// none names a shipped locale.
+    /// The system locale: the POSIX locale variables
+    /// in the egui shell's order first, then the
+    /// platform's own statement where those variables
+    /// stand unset (the Windows per-user locale name,
+    /// the macOS global locale, the Linux system
+    /// locale file). `None` when nothing names a
+    /// shipped locale.
     pub fn system() -> Option<Locale> {
         ["LC_ALL", "LC_MESSAGES", "LC_CTYPE", "LANG"]
             .iter()
             .filter_map(|var| std::env::var(var).ok())
             .find_map(|value| Locale::from_code(&value))
+            .or_else(platform_locale)
     }
 
     /// This locale's table, sorted by key.
@@ -102,6 +107,46 @@ impl Locale {
             Locale::Id => ID,
         }
     }
+}
+
+/// The `LANG` value a `locale.conf` text states, the
+/// Linux system locale behind the session variables.
+fn locale_from_conf(text: &str) -> Option<Locale> {
+    text.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == "LANG").then(|| Locale::from_code(value.trim().trim_matches('"'))).flatten()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn platform_locale() -> Option<Locale> {
+    std::fs::read_to_string("/etc/locale.conf").ok().and_then(|text| locale_from_conf(&text))
+}
+
+#[cfg(windows)]
+fn platform_locale() -> Option<Locale> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let international =
+        hkcu.open_subkey_with_flags(r"Control Panel\International", KEY_READ).ok()?;
+    let name: String = international.get_value("LocaleName").ok()?;
+    Locale::from_code(&name)
+}
+
+#[cfg(target_os = "macos")]
+fn platform_locale() -> Option<Locale> {
+    let output =
+        std::process::Command::new("defaults").args(["read", "-g", "AppleLocale"]).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| Locale::from_code(String::from_utf8_lossy(&output.stdout).trim()))
+        .flatten()
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+fn platform_locale() -> Option<Locale> {
+    None
 }
 
 /// Looks up a UI string in `locale`, falling back to English
@@ -322,7 +367,6 @@ pub const EN: &[(&str, &str)] = &[
     ("advanced_page.renderer_note", "This build paints with GPUI on the GPU. There is no renderer choice to make here."),
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
     ("advanced_page.title", "Advanced"),
-    ("advanced_page.unavailable_note", "Render scale, frame rate cap, animations and media quality have no lever in this GPUI build yet, so no choice is offered for them. Language, debug logging and cache size above apply as named."),
     ("app_lock.body", "This code only gates this window on this device. It does not encrypt your chats. Forgot it? Log out from your phone's linked devices to remove it."),
     ("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats."),
     ("app_lock.change_title", "Change lock code"),
@@ -982,6 +1026,7 @@ pub const EN: &[(&str, &str)] = &[
     ("forward.recent_chats", "Recent chats"),
     ("forward.search", "Search"),
     ("forward.title", "Forward message to"),
+    ("gallery.menu", "Media menu"),
     ("group.history_added", "Added {count} member(s)."),
     ("group.history_refused", "{address} could not be added: {reason}."),
     ("group.history_shared", "Shared {count} recent messages with them."),
@@ -1596,6 +1641,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.empty", "No status updates yet"),
     ("updates.empty_caption", "Status updates from your contacts will show up here."),
     ("updates.hide", "Hide"),
+    ("updates.menu", "Status menu"),
     ("updates.mute", "Mute status updates"),
     ("updates.my_status", "My status"),
     ("updates.no_viewers", "No views yet"),
@@ -1783,7 +1829,6 @@ pub const ID: &[(&str, &str)] = &[
     ("advanced_page.renderer_note", "Build ini menampilkan antarmuka dengan GPUI di GPU. Tidak ada pilihan renderer di sini."),
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
     ("advanced_page.title", "Lanjutan"),
-    ("advanced_page.unavailable_note", "Skala render, batas frame rate, animasi, dan kualitas media belum punya tuas di build GPUI ini, jadi tidak ada pilihan yang ditawarkan untuknya. Bahasa, log debug, dan ukuran cache di atas berlaku sesuai namanya."),
     ("app_lock.body", "Kode ini hanya mengunci jendela ini di perangkat ini. Kode ini tidak mengenkripsi chat Anda. Lupa? Keluar dari perangkat tertaut di telepon Anda untuk menghapusnya."),
     ("app_lock.caption", "Minta kode kunci lokal saat whatNext dibuka. Kode ini hanya mengunci jendela ini di perangkat ini; kode ini tidak mengenkripsi chat Anda."),
     ("app_lock.change_title", "Ubah kode kunci"),
@@ -2443,6 +2488,7 @@ pub const ID: &[(&str, &str)] = &[
     ("forward.recent_chats", "Chat terbaru"),
     ("forward.search", "Cari"),
     ("forward.title", "Teruskan pesan ke"),
+    ("gallery.menu", "Menu media"),
     ("group.history_added", "{count} anggota ditambahkan."),
     ("group.history_refused", "{address} tidak dapat ditambahkan: {reason}."),
     ("group.history_shared", "{count} pesan terbaru dibagikan kepada mereka."),
@@ -3057,6 +3103,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.empty", "Belum ada pembaruan status"),
     ("updates.empty_caption", "Pembaruan status dari kontak Anda akan muncul di sini."),
     ("updates.hide", "Sembunyikan"),
+    ("updates.menu", "Menu status"),
     ("updates.mute", "Bisukan pembaruan status"),
     ("updates.my_status", "Status saya"),
     ("updates.no_viewers", "Belum ada yang melihat"),
@@ -3137,7 +3184,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1443, "central catalog key count");
+            assert_eq!(table.len(), 1444, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3151,7 +3198,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (195), with no key in two tables: a duplicate would
+        // (198), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3171,7 +3218,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1679, "1482 egui keys plus 197 GPUI-only");
+        assert_eq!(seen.len(), 1680, "1482 egui keys plus 198 GPUI-only");
     }
 
     #[test]
@@ -3352,6 +3399,12 @@ mod tests {
         assert_eq!(Locale::from_code("EN-us"), Some(Locale::En));
         assert_eq!(Locale::from_code("  en_GB.UTF-8  "), Some(Locale::En));
         assert_eq!(Locale::from_code("fr_FR.UTF-8"), None);
+        assert_eq!(locale_from_conf("LANG=id_ID.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(
+            locale_from_conf("LC_TIME=\"en_US.UTF-8\"\nLANG=\"id_ID.UTF-8\"\n"),
+            Some(Locale::Id)
+        );
+        assert_eq!(locale_from_conf("LANG=C.UTF-8\n"), None);
         assert_eq!(Locale::from_code("C.UTF-8"), None);
         assert_eq!(Locale::from_code(""), None);
         for locale in Locale::ALL {
@@ -4032,7 +4085,14 @@ mod tests {
         // 2326 at batch 30 albumlink: the encryption
         // notice and the album tile labels resolve
         // through the catalog instead of literals.
-        assert_eq!(checked, 2326, "statically named lookup keys scanned");
+        // 2331 at batch 30 advanced: the advanced page
+        // rows and the radius slider label name nine
+        // more keys, the retired unavailable note one
+        // fewer; 2333 at its critic fix, the media and
+        // status menu containers naming their labels.
+        // 2337 at the batch 30 integration of both
+        // lanes over the batch 29 count of 2322.
+        assert_eq!(checked, 2337, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16156,6 +16216,7 @@ mod tests {
             ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
             ("desktop.rs", "instance.lock", 2),
+            ("desktop.rs", "org.freedesktop.appearance", 1),
             ("i18n.rs", "no.such.key", 5),
             ("live.rs", "archive.db", 1),
             ("live.rs", "emma.wilson", 2),
@@ -16265,7 +16326,10 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        assert_eq!(checked, 5776, "key-shaped literal sites scanned");
+        // 5790 at the batch 30 integration: the batch
+        // 29 count of 5768 plus the albumlink and
+        // advanced lane sites.
+        assert_eq!(checked, 5790, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -16879,7 +16943,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 197 GPUI-only keys have no file to lock
+        // keys; the 198 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -16903,6 +16967,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x5b21_ff9f_8c4e_a5a5, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb3f2_58f7_56c5_2c29, "a table value changed; see the test note");
     }
 }

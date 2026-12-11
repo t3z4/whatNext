@@ -2441,22 +2441,25 @@ fn loading_rows(theme: Theme) -> Div {
 /// dismissal through the same toggle that opened it.
 fn menu_surface<T: 'static>(
     theme: Theme,
+    locale: Locale,
     id: &'static str,
     rows: Vec<AnyElement>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
     let _ = (cx, on_action);
-    div()
-        .id(id)
-        .w(px(220.0))
-        .py(px(theme.layout.menu_pad_y))
-        .rounded(px(theme.radius.panel))
-        .bg(theme.colors.popup.gpui())
-        .shadow_lg()
-        .flex()
-        .flex_col()
-        .children(rows)
+    a11y::menu(s("updates.menu", locale).to_owned()).apply(
+        div()
+            .id(id)
+            .w(px(220.0))
+            .py(px(theme.layout.menu_pad_y))
+            .rounded(px(theme.radius.panel))
+            .bg(theme.colors.popup.gpui())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(rows),
+    )
 }
 
 /// One menu row: optional glyph, label, danger ink when
@@ -2636,6 +2639,7 @@ pub fn render<T: 'static>(
         root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
             menu_surface(
                 theme,
+                props.locale,
                 "status-create-menu",
                 vec![
                         menu_row(
@@ -2670,6 +2674,7 @@ pub fn render<T: 'static>(
         root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
             menu_surface(
                 theme,
+                props.locale,
                 "status-kebab-menu",
                 vec![menu_row(
                         theme,
@@ -2698,6 +2703,7 @@ pub fn render<T: 'static>(
         root = root.child(div().absolute().top(px(120.0)).right(px(theme.spacing.s4)).child(
             menu_surface(
                 theme,
+                props.locale,
                 "status-author-menu",
                 vec![menu_row(
                         theme,
@@ -4383,7 +4389,7 @@ fn viewer_menu<T: 'static>(
         )
     };
     rows.push(row.into_any_element());
-    menu_surface(theme, "status-viewer-menu", rows, cx, on_action)
+    menu_surface(theme, props.locale, "status-viewer-menu", rows, cx, on_action)
 }
 
 /// The stage itself, per kind, with the invisible tap

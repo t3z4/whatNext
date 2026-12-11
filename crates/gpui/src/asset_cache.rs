@@ -216,6 +216,9 @@ impl Registry {
     }
 }
 
+/// One capped re-encode: its key, format and bytes.
+type CappedEntry = ((u64, u32), ImageFormat, Vec<u8>);
+
 thread_local! {
     /// The one registry, on the UI thread every source is
     /// built and painted on. A touch from any other
@@ -239,6 +242,113 @@ pub fn set_cache_scale(percent: u32) {
             MAX_STICKER_IMAGES * percent as usize / 100,
         ];
     });
+}
+
+/// The live display-photo cap (Advanced media
+/// quality), the egui `DISPLAY_PHOTO_CAP_LIVE` rule:
+/// a process-wide atomic because the source builders
+/// are free functions without shell access; the shell
+/// writes it at launch and on every settings sync,
+/// the media source builder reads it. Only the three
+/// offered sizes are accepted.
+static DISPLAY_PHOTO_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1024);
+
+/// Sets the display-photo cap; a size the Advanced
+/// page never offers settles nothing.
+pub fn set_display_photo_cap(cap: u32) {
+    if matches!(cap, 512 | 1024 | 2048) {
+        DISPLAY_PHOTO_CAP.store(cap, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The standing display-photo cap in pixels.
+#[must_use]
+pub fn display_photo_cap() -> u32 {
+    DISPLAY_PHOTO_CAP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+thread_local! {
+    /// Capped re-encodes, keyed by the egui byte
+    /// fingerprint and the cap they were made under,
+    /// most recently used last. The media source
+    /// builder runs per paint, so without this the
+    /// downscale would decode on every frame; the
+    /// bound keeps the scratch beside the registry it
+    /// feeds, and a cap change keys fresh entries
+    /// instead of painting a stale size.
+    static CAPPED: RefCell<Vec<CappedEntry>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// How many capped re-encodes stand cached.
+const MAX_CAPPED: usize = 32;
+
+/// The egui byte fingerprint (FNV-1a seeded with the
+/// length), so identical bytes never downscale twice.
+fn byte_fingerprint(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64 ^ (bytes.len() as u64);
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Media bytes re-encoded under the standing
+/// display-photo cap, or `None` when the original
+/// paints as it stands: already inside the cap, a
+/// GIF (capping would flatten the animation the tile
+/// plays), or bytes no decoder claims (the asset
+/// loader's own failure paint stands). The egui
+/// `decode_photo` rule carried to the source seam:
+/// GPUI decodes what it is handed, so the cap lands
+/// on the handed bytes. JPEG re-encodes as JPEG,
+/// everything else as PNG so alpha survives.
+#[must_use]
+pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFormat, Vec<u8>)> {
+    if matches!(format, ImageFormat::Gif) {
+        return None;
+    }
+    let cap = display_photo_cap();
+    let dimensions = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    if dimensions.0.max(dimensions.1) <= cap {
+        return None;
+    }
+    let key = (byte_fingerprint(bytes), cap);
+    let cached = CAPPED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let index = cache.iter().position(|(candidate, _, _)| *candidate == key)?;
+        let entry = cache.remove(index);
+        let hit = (entry.1, entry.2.clone());
+        cache.push(entry);
+        Some(hit)
+    });
+    if let Some(hit) = cached {
+        return Some(hit);
+    }
+    let decoded = crate::photo_editor::decode_pasted_image(bytes).ok()?;
+    let resized = decoded.resize(cap, cap, image::imageops::FilterType::Triangle);
+    let mut out: Vec<u8> = Vec::new();
+    let encoded = if matches!(format, ImageFormat::Jpeg) {
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+        encoder.encode_image(&resized).ok()?;
+        (ImageFormat::Jpeg, out)
+    } else {
+        resized.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+        (ImageFormat::Png, out)
+    };
+    CAPPED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.push((key, encoded.0, encoded.1.clone()));
+        while cache.len() > MAX_CAPPED {
+            cache.remove(0);
+        }
+    });
+    Some(encoded)
 }
 
 /// Stamps a source as used now, registering it under
@@ -344,6 +454,35 @@ mod tests {
 
     fn touch_id(registry: &mut Registry, id: u64, class: ImageClass) {
         registry.touch(Key::Bytes(id), class, held(id));
+    }
+
+    #[test]
+    fn media_cap_downscales_over_cap_and_leaves_the_rest() {
+        let mut png: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(600, 20)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        set_display_photo_cap(512);
+        let (format, capped) =
+            capped_media_bytes(&png, ImageFormat::Png).expect("over the cap re-encodes");
+        assert_eq!(format, ImageFormat::Png);
+        let dimensions = image::ImageReader::new(std::io::Cursor::new(&capped))
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap();
+        assert!(dimensions.0.max(dimensions.1) <= 512, "capped: {dimensions:?}");
+        // The second paint answers from the cache, byte
+        // for byte.
+        assert_eq!(capped_media_bytes(&png, ImageFormat::Png).unwrap().1, capped);
+        // A size the page never offers settles nothing.
+        set_display_photo_cap(777);
+        assert_eq!(display_photo_cap(), 512);
+        set_display_photo_cap(1024);
+        // Inside the cap, and GIF at any size, paint the
+        // original bytes.
+        assert!(capped_media_bytes(&png, ImageFormat::Png).is_none());
+        assert!(capped_media_bytes(&png, ImageFormat::Gif).is_none());
     }
 
     #[test]

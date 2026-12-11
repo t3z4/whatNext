@@ -3875,7 +3875,7 @@ fn item_menu<T: 'static>(
     item: &MediaItem,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
     let rows: Vec<AnyElement> = item_menu_rows(item, props.in_channel)
@@ -3884,41 +3884,52 @@ fn item_menu<T: 'static>(
         .map(|(index, action)| {
             let action = *action;
             let id = item.id;
-            div()
-                .id(("media-item-menu-row", index))
-                .h(px(CONTEXT_ROW_H))
-                .px(px(theme.spacing.s4))
-                .flex()
-                .items_center()
-                .rounded(px(theme.radius.micro))
-                .text_size(px(theme.type_scale.body2))
-                .text_color(
-                    if action.danger() { colors.context_menu_danger } else { colors.text_primary }
-                        .gpui(),
+            let label = action.label(item.starred);
+            a11y::menu_item(label, false)
+                .apply(
+                    div()
+                        .id(("media-item-menu-row", index))
+                        .h(px(CONTEXT_ROW_H))
+                        .px(px(theme.spacing.s4))
+                        .flex()
+                        .items_center()
+                        .rounded(px(theme.radius.micro))
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(
+                            if action.danger() {
+                                colors.context_menu_danger
+                            } else {
+                                colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .cursor_pointer()
+                        .hover(|style| style.bg(colors.context_menu_hover().gpui()))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, MediaAction::Item { id, action }, cx);
+                        })),
                 )
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.context_menu_hover().gpui()))
-                .child(action.label(item.starred))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, MediaAction::Item { id, action }, cx);
-                }))
                 .into_any_element()
         })
         .collect();
-    div()
-        .absolute()
-        .top(px(theme.layout.header))
-        .right(px(theme.spacing.s4))
-        .w(px(ITEM_MENU_W))
-        .py(px(CONTEXT_PAD_Y))
-        .flex()
-        .flex_col()
-        .bg(colors.context_menu.gpui())
-        .border_1()
-        .border_color(colors.hairline.gpui())
-        .rounded(px(theme.radius.panel))
-        .shadow_lg()
-        .children(rows)
+    a11y::menu(i18n::t("gallery.menu", props.locale).to_owned()).apply(
+        div()
+            .id("media-item-menu")
+            .absolute()
+            .top(px(theme.layout.header))
+            .right(px(theme.spacing.s4))
+            .w(px(ITEM_MENU_W))
+            .py(px(CONTEXT_PAD_Y))
+            .flex()
+            .flex_col()
+            .bg(colors.context_menu.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.panel))
+            .shadow_lg()
+            .children(rows),
+    )
 }
 
 // ----------------------------------------------------------------
