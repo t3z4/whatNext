@@ -25,6 +25,11 @@
 //! Colors come only from [`Theme`], so light and dark are the same
 //! tree painted with the other table.
 //!
+//! Body and caption text paints through `rich_text`: the
+//! WhatsApp markers, mentions and links of the egui bubble,
+//! with a link tap reported as [`ConversationAction::OpenLink`]
+//! for the owner to allowlist and open.
+//!
 //! Icons paint through the `icons` facade, core strings resolve
 //! through `i18n` for the pane's locale, and interactive nodes
 //! carry `a11y` roles and labels. Known approximations, stated
@@ -61,6 +66,7 @@ use crate::model::{
     PollMessage, Sender,
 };
 use crate::msginfo::MessageSelection;
+use crate::rich_text;
 use crate::theme::Theme;
 use crate::voice::VoiceSpeed;
 
@@ -202,6 +208,11 @@ pub enum ConversationAction {
     /// The event join link row tapped: open it in the
     /// system handler, on this click only.
     OpenJoinLink(MessageId),
+    /// A link run inside a body or caption tapped: the
+    /// message and the link's index in body order. The
+    /// owner resolves the URL from the raw body and hands
+    /// it to the external allowlist, on this click only.
+    OpenLink(MessageId, usize),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
     /// Selection bar close tapped: leave Select
@@ -303,8 +314,13 @@ pub struct Quote {
     pub id: MessageId,
     /// Quoted sender display name ("You" for outgoing).
     pub sender: String,
-    /// One-line preview of the quoted body.
+    /// The quoted text as it paints, rich markers and
+    /// mention display names included; a sealed or deleted
+    /// original states its placeholder here instead.
     pub preview: String,
+    /// The quoted message's resolved mention spans, so
+    /// only tagged mentions paint in the card.
+    pub mention_spans: Vec<crate::model::MentionSpan>,
 }
 
 /// One message bubble's snapshot: the message plus the stream
@@ -623,15 +639,53 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
         // The loaded original as it stands now: an edited
         // target quotes its edited text, a deleted one
         // its placeholder, a view-once one its kind label
-        // alone (`preview` is sealed-safe).
-        Some(quoted) => Quote {
-            id,
-            sender: match &quoted.sender {
-                Sender::Me => i18n::t("profile.you", locale).to_owned(),
-                Sender::Other(name) => name.clone(),
-            },
-            preview: quoted.preview(),
-        },
+        // alone (`preview_in` is sealed-safe). Media with a
+        // caption keeps its kind label, and a document its
+        // file name, ahead of the rich caption; the mention
+        // ranges shift by the label prefix.
+        Some(quoted) => {
+            let (preview, mention_spans) = if quoted.deleted
+                || quoted.view_once
+                || quoted.display_text().is_empty()
+            {
+                (quoted.preview_in(locale), Vec::new())
+            } else {
+                let label = match quoted.kind {
+                    MessageKind::Image => Some(i18n::t("message.photo", locale).to_owned()),
+                    MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
+                    MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
+                    MessageKind::Location => Some(i18n::t("attach.location", locale).to_owned()),
+                    MessageKind::Document => Some(match &quoted.document_name {
+                        Some(name) if !name.is_empty() => {
+                            format!("{}: {name}", i18n::t("message.document", locale))
+                        }
+                        _ => i18n::t("message.document", locale).to_owned(),
+                    }),
+                    MessageKind::Text | MessageKind::Poll | MessageKind::Event => None,
+                };
+                match label {
+                    Some(label) => {
+                        let prefix = format!("{label}: ");
+                        let spans = quoted
+                            .mention_spans
+                            .iter()
+                            .map(|span| span.shifted(prefix.len()))
+                            .collect();
+                        (format!("{prefix}{}", quoted.display_text()), spans)
+                    }
+                    None => (quoted.display_text().to_owned(), quoted.mention_spans.clone()),
+                }
+            };
+            Quote {
+                id,
+                sender: match &quoted.sender {
+                    Sender::Me => i18n::t("profile.you", locale).to_owned(),
+                    Sender::Other(name) => name.clone(),
+                },
+                preview,
+                mention_spans,
+            }
+        }
         // The original is outside the loaded window: the
         // excerpt the wire itself carried paints, and
         // only a quote with no stated excerpt says so
@@ -642,7 +696,10 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             preview: message
                 .quoted_body
                 .clone()
-                .unwrap_or_else(|| "Original message unavailable".to_owned()),
+                .unwrap_or_else(|| i18n::t("message.original_unavailable", locale).to_owned()),
+            // The wire excerpt carries no mention metadata
+            // for the quoted message, so its @ text is plain.
+            mention_spans: Vec::new(),
         },
     }
 }
@@ -1511,11 +1568,15 @@ fn bubble<T: 'static>(
         // role and toggled state say so, the egui
         // widget-info rule.
         Some(picked) => a11y::checkbox(
-            format!("{}: {}", i18n::t("conversation.select_messages", locale), message.preview()),
+            format!(
+                "{}: {}",
+                i18n::t("conversation.select_messages", locale),
+                message.preview_in(locale)
+            ),
             a11y::TriState::from_bool(picked),
         )
         .apply(bubble),
-        None => a11y::button(message.preview()).apply(bubble),
+        None => a11y::button(message.preview_in(locale)).apply(bubble),
     };
     let weak_click = weak.clone();
     let id = message.id;
@@ -1545,7 +1606,7 @@ fn bubble<T: 'static>(
         );
     }
     if let Some(quote) = &row.quote {
-        bubble = bubble.child(quote_card(theme, quote, fill));
+        bubble = bubble.child(quote_card(theme, id, quote, fill));
     }
     if message.deleted {
         // The tombstone: the native deleted sentence in
@@ -1623,7 +1684,7 @@ fn tail_notch(outgoing: bool, fill: crate::theme::Color) -> Div {
 
 /// Reply quote: inner card at the bubble radius, accent bar,
 /// sender line over a one-line preview.
-fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
+fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Color) -> Div {
     let colors = theme.colors;
     div()
         .mb(px(theme.spacing.s1))
@@ -1650,11 +1711,23 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
                 .child(
                     div()
                         .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .line_height(px(theme.type_scale.leading_caption))
                         .h(px(theme.type_scale.leading_caption))
                         .overflow_hidden()
-                        .child(quote.preview.clone()),
+                        .child(rich_text::element_sized(
+                            theme,
+                            ("conversation-quote-rich-text", id.0 as usize),
+                            id.0,
+                            &quote.preview,
+                            &quote.mention_spans,
+                            theme.type_scale.caption,
+                            theme.type_scale.leading_caption,
+                            // The card is the tap target: its
+                            // links paint plain in one
+                            // truncated line, never as a dead
+                            // keyboard stop.
+                            rich_text::RichOptions::QUOTE,
+                            |_index, _app| {},
+                        )),
                 ),
         )
 }
@@ -1672,22 +1745,47 @@ fn message_body<T: 'static>(
 ) -> Div {
     let message = &row.message;
     match message.kind {
-        MessageKind::Text => text_body(theme, &message.body),
-        MessageKind::Image => media_body(theme, row, locale),
+        MessageKind::Text => text_body(theme, row, weak, on_action),
+        MessageKind::Image => media_body(theme, row, locale, weak, on_action),
         MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
-        MessageKind::Document => document_body(theme, message, locale),
+        MessageKind::Document => document_body(theme, row, locale, weak, on_action),
         MessageKind::Location => location_body(theme, row, locale),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
     }
 }
 
-fn text_body(theme: Theme, body: &str) -> Div {
-    div()
-        .text_size(px(theme.type_scale.body))
-        .line_height(px(theme.type_scale.leading_body))
-        .child(body.to_owned())
+/// The rich text body every text-bearing bubble paints
+/// through: a text message, a media caption, and the poll
+/// and event fallbacks share this one path, so formatting,
+/// mentions and link taps cannot drift between kinds. A
+/// link tap reports its index; the owner resolves and
+/// allowlists the URL from the raw body.
+fn text_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let id = message.id;
+    let weak_link = weak.clone();
+    div().child(rich_text::element(
+        theme,
+        ("conversation-rich-text", id.0 as usize),
+        // The message id scopes the keyboard link
+        // selection, so identical text in another
+        // message never shares it.
+        id.0,
+        message.display_text(),
+        &message.mention_spans,
+        move |index, app| {
+            let _ = weak_link.update(app, |this, cx| {
+                on_action(this, ConversationAction::OpenLink(id, index), cx);
+            });
+        },
+    ))
 }
 
 /// Whether the meta cluster overlays the media tile: only a
@@ -1785,7 +1883,13 @@ fn view_once_body(theme: Theme, message: &Message, locale: Locale) -> Option<Div
 /// the tile is an honest labelled placeholder at the native
 /// fallback proportion, never a fake photo: the vector image
 /// mark over a plain "Photo" label on the tile rung.
-fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+fn media_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
     let colors = theme.colors;
     let message = &row.message;
     // View-once photo is the sealed row only, and its
@@ -1830,7 +1934,10 @@ fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
         body
     } else {
         body.child(
-            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+            div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
+                .child(text_body(theme, row, weak, on_action)),
         )
     }
 }
@@ -2047,7 +2154,10 @@ fn video_body<T: 'static>(
         body
     } else {
         body.child(
-            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+            div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
+                .child(text_body(theme, row, weak, on_action)),
         )
     }
 }
@@ -2310,13 +2420,30 @@ fn voice_body<T: 'static>(
         )
 }
 
-fn document_body(theme: Theme, message: &Message, locale: Locale) -> Div {
+fn document_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let name = message
+        .document_name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| i18n::t("message.document", locale).to_owned());
+    div()
+        .flex()
+        .flex_col()
+        .child(document_tile(theme, name, locale))
+        .when(!message.body.is_empty(), |body| body.child(text_body(theme, row, weak, on_action)))
+}
+
+/// The document tile row: icon disc, file name, kind label.
+/// The caption paints rich below it in `document_body`.
+fn document_tile(theme: Theme, name: String, locale: Locale) -> Div {
     let colors = theme.colors;
-    let name = if message.body.is_empty() {
-        i18n::t("message.document", locale).to_owned()
-    } else {
-        message.body.clone()
-    };
     div()
         .flex()
         .items_center()
@@ -2457,7 +2584,7 @@ fn poll_body<T: 'static>(
     let Some(poll) = &message.poll else {
         // A poll kind with no standing paints its
         // question alone, never an invented option set.
-        return text_body(theme, &message.body);
+        return text_body(theme, row, weak, on_action);
     };
     let total = poll.total_votes().max(1);
     let reveal = poll.quiz_revealed(outgoing);
@@ -2770,7 +2897,7 @@ fn event_body<T: 'static>(
     let message = &row.message;
     let outgoing = message.is_outgoing();
     let Some(event) = &message.event else {
-        return text_body(theme, &message.body);
+        return text_body(theme, row, weak, on_action);
     };
     let id = message.id;
     let tile = div()
@@ -3311,6 +3438,26 @@ mod tests {
         let messages = model.messages_for(ChatId(1));
         let rows = build_rows(&chat, &messages, model.now_minutes(), None);
         (model, rows)
+    }
+
+    #[test]
+    fn quote_preview_labels_media_and_document_file() {
+        let mut photo = Message::outgoing(1, 1, "the *caption*", 0);
+        photo.kind = MessageKind::Image;
+        let reply = Message::outgoing(2, 1, "nice", 1);
+        let quote = resolve_quote(&[&photo], &reply, MessageId(1), Locale::En);
+        assert_eq!(quote.preview, "Photo: the *caption*");
+        let mut document = Message::outgoing(3, 1, "see *this*", 0);
+        document.kind = MessageKind::Document;
+        document.document_name = Some("report.pdf".to_owned());
+        let quote = resolve_quote(&[&document], &reply, MessageId(3), Locale::En);
+        assert_eq!(quote.preview, "Document: report.pdf: see *this*");
+        // No caption: the labelled preview stands alone.
+        let mut bare = Message::outgoing(4, 1, "", 0);
+        bare.kind = MessageKind::Document;
+        bare.document_name = Some("report.pdf".to_owned());
+        let quote = resolve_quote(&[&bare], &reply, MessageId(4), Locale::Id);
+        assert_eq!(quote.preview, "Dokumen: report.pdf");
     }
 
     #[test]

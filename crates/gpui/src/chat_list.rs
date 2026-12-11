@@ -711,11 +711,11 @@ impl RowData {
             Some(message) if chat.is_group() => match &message.sender {
                 Sender::Other(sender) => {
                     let first = sender.split_whitespace().next().unwrap_or(sender);
-                    format!("{first}: {}", message.preview())
+                    format!("{first}: {}", message.preview_in(locale))
                 }
-                Sender::Me => message.preview(),
+                Sender::Me => message.preview_in(locale),
             },
-            Some(message) => message.preview(),
+            Some(message) => message.preview_in(locale),
             None => String::new(),
         };
         let ticks =

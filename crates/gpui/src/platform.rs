@@ -3411,8 +3411,8 @@ pub fn open_external_target(target: &str) {
 }
 
 /// Whether a sender-controlled target may be handed to
-/// the system opener: an explicit http, https or tel
-/// scheme and no whitespace or control characters
+/// the system opener: an explicit http, https, tel or
+/// mailto scheme and no whitespace or control characters
 /// anywhere, so a value padded or split with controls
 /// cannot be reinterpreted by the OS handler as a
 /// different target than the one checked, the egui
@@ -3425,7 +3425,8 @@ pub fn external_target_allowed(target: &str) -> bool {
     let Some((scheme, rest)) = target.split_once(':') else {
         return false;
     };
-    !rest.is_empty() && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
+    !rest.is_empty()
+        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel" | "mailto")
 }
 
 #[cfg(test)]
@@ -4187,6 +4188,7 @@ mod tests {
         assert!(external_target_allowed("https://meet.example.com/room"));
         assert!(external_target_allowed("http://example.com"));
         assert!(external_target_allowed("tel:+6281200000000"));
+        assert!(external_target_allowed("mailto:alex@example.com"));
         assert!(!external_target_allowed("javascript:alert(1)"));
         assert!(!external_target_allowed("file:///etc/passwd"));
         assert!(!external_target_allowed("https://example.com/a b"));

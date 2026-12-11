@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 124 shots, the shell in both schemes on desktop
+//! report: 126 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,13 +62,14 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 38
+//! shell list in both schemes, 39
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen and
 //! the info drawer root, media sub-page and group root
 //! again in Indonesian in both schemes at the same
 //! 440 pt panel framing (chat list,
-//! conversation, settings root and the account, privacy,
+//! conversation, the rich text bubbles, settings root and
+//! the account, privacy,
 //! chats, notifications, storage, shortcuts, help, theme and
 //! app-lock sub-pages, status, channels,
 //! communities, calls, new chat, search with a standing
@@ -1098,6 +1099,7 @@ mod driver {
     enum ShotKind {
         ChatList,
         Conversation,
+        RichText,
         Settings,
         SettingsAccount,
         SettingsPrivacy,
@@ -1137,9 +1139,10 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 38] = [
+        const ALL: [(Self, &'static str, f32); 39] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
+            (Self::RichText, "rich-text", 1000.0),
             (Self::Settings, "settings", 440.0),
             (Self::SettingsAccount, "settings-account", 440.0),
             (Self::SettingsPrivacy, "settings-privacy", 440.0),
@@ -1425,6 +1428,82 @@ mod driver {
         ) -> Self {
             let model = DemoModel::demo();
             let rows = match model.visible_chats().first() {
+                Some(chat) if kind == ShotKind::RichText => {
+                    // The rich text fixture: every WhatsApp
+                    // run in standing bubbles, links and
+                    // metadata mentions beside the markers, a
+                    // list, a block quote, inline monospace,
+                    // and a media caption on the same path.
+                    // Shot evidence only; the bodies never
+                    // paint as real messages.
+                    let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
+                    let fixtures: [(Sender, MessageKind, &str); 5] = [
+                        (
+                            Sender::Other("Alex".to_owned()),
+                            MessageKind::Text,
+                            "Hi @Alex Example, the *_gift exchange_* is _Friday_: keep it under `300k`, ~probably~ handmade counts double. A bare @alex stays plain.",
+                        ),
+                        (
+                            Sender::Me,
+                            MessageKind::Text,
+                            "Guide: www.example.com/city-guide, and the list:\n* *fresh* bread that wraps under its own text when the line runs long\n- `300k` budget\n1. first step\n2. second step",
+                        ),
+                        (
+                            Sender::Other("Alex".to_owned()),
+                            MessageKind::Text,
+                            "> quoted *words* from earlier\nMono ```let total = -1;``` inline, done @+6283333333333",
+                        ),
+                        (
+                            Sender::Me,
+                            MessageKind::Image,
+                            "Caption with *bold*, @Alex Example and https://example.com/photo",
+                        ),
+                        (
+                            Sender::Other("Alex".to_owned()),
+                            MessageKind::Text,
+                            "snake_case and 2*3*4 stay literal, mail alex@example.com",
+                        ),
+                    ];
+                    let messages: Vec<crate::model::Message> = match template {
+                        Some(template) => fixtures
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (sender, kind, body))| {
+                                let mut message = template.clone();
+                                message.id = crate::model::MessageId(900 + index as u64);
+                                message.sender = sender;
+                                message.kind = kind;
+                                message.body = body.to_owned();
+                                message.deleted = false;
+                                message.view_once = false;
+                                message.reply_to = None;
+                                message.quoted_sender = None;
+                                message.quoted_body = None;
+                                message.display_body = Some(body.to_owned());
+                                message.mention_spans = ["@Alex Example", "@+6283333333333"]
+                                    .iter()
+                                    .filter_map(|text| {
+                                        body.find(text).map(|start| {
+                                            crate::model::MentionSpan::new(
+                                                (*text).to_owned(),
+                                                start..start + text.len(),
+                                            )
+                                        })
+                                    })
+                                    .collect();
+                                message.reactions = Vec::new();
+                                message.my_reaction = None;
+                                message.media_bytes = None;
+                                message.poll = None;
+                                message.event = None;
+                                message
+                            })
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    let refs: Vec<&crate::model::Message> = messages.iter().collect();
+                    Rc::new(conversation::build_rows(chat, &refs, model.now_minutes(), None))
+                }
                 Some(chat) => {
                     let messages = model.messages_for(chat.id);
                     Rc::new(conversation::build_rows(chat, &messages, model.now_minutes(), None))
@@ -2222,7 +2301,7 @@ mod driver {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation => self.conversation_element(cx),
+                ShotKind::Conversation | ShotKind::RichText => self.conversation_element(cx),
                 ShotKind::Settings
                 | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
@@ -2573,7 +2652,7 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 38
+    /// Select chats in both schemes, 39
     /// surfaces times 2 schemes, and 14 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2784,7 +2863,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 124);
+        assert_eq!(reports.len(), 126);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

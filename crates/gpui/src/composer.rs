@@ -1481,7 +1481,7 @@ fn is_strong_ltr(ch: char) -> bool {
     ch.is_alphabetic() && !is_strong_rtl(ch)
 }
 
-fn first_strong_direction(text: &str) -> TextDirection {
+pub(crate) fn first_strong_direction(text: &str) -> TextDirection {
     for ch in text.chars() {
         if is_strong_rtl(ch) {
             return TextDirection::Rtl;

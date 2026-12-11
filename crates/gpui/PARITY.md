@@ -6756,3 +6756,188 @@ Main and staging are never touched. PR #624 stays draft.
   in that window (the registry stops, rings, pick
   reveal, stranded resolve and activation are
   unit-proven, not yet walked live).
+- Batch 29 rich text lane (branch `feat/gpui-richtext29`
+  over batch 28 `b4c069a`): bubble bodies, media and
+  document captions, and reply quote previews paint
+  WhatsApp rich text instead of the raw markers. The
+  `rich_text` module follows WA Web's eight formats:
+  `*bold*`, `_italic_`, `~strikethrough~`, single-backtick
+  inline code, inline triple-backtick monospace (content
+  may span lines and stays literal, a language word is
+  content, and monospace inside a quote or list item
+  stays inside that block), `* `/`- ` bulleted items,
+  `1. ` numbered items (one or two digits, never zero,
+  the author's own number paints), and `> ` block quotes
+  with the 3 px deemphasized bar. Markers count only at
+  a word boundary in the WA Web format regex class
+  (whitespace, punctuation and symbols, read in the
+  local bundle): `a_b_c`, `snake_case`, `2*3*4`, and a
+  marker glued to CJK or Arabic letters stay literal,
+  while `_` bounds an adjacent format and a link glued
+  to CJK or Arabic text still linkifies. A closer candidate that runs into a word ends
+  the search, so adjacent formats each paint their own
+  run and no opener pairs with a distant marker; formats
+  nest and combine (`*_text_*` is bold and italic at
+  once, a link or mention inside a bold run keeps the
+  bold, code content never nests, and format content
+  never holds its own marker, so `*hello *world*
+  again*` bolds only `world`). The marker neighbour
+  class (whitespace, punctuation and symbols) reads off
+  the neighbour's Unicode general category, so every
+  combining mark and format character binds a marker,
+  Indic virama and nukta, Tamil pulli, supplementary
+  variation selectors, soft hyphen and Mongolian vowel
+  separators included. The parse is linear in the
+  sender-controlled body with a small constant: a link
+  attempt validates its authority before scanning any
+  path, the authority scan is capped at 512 characters
+  and a failed scan records the span it proved,
+  walking its run once from the right to the first
+  later start that could still succeed, so starts
+  inside it never rescan it (alternating a
+  boundary-script letter with an ASCII letter otherwise
+  starts an authority scan every two characters,
+  segmented into runs of any length included, linear
+  with a freeze-sized constant on the preview path; no
+  run length skips the walk, since a length threshold
+  is a cliff at exactly that segmentation, and a valid
+  domain, address or scheme at the end of a failed run
+  still linkifies, however short the run),
+  and a link only starts after whitespace, an opening
+  bracket or quote, a format marker, or a non-ASCII
+  boundary, a marker whose closer search reaches the
+  line end is not searched again in that run, and the
+  bracket trim is one backward pass. The cap's semantic
+  cost stands: an authority past 512 characters
+  (userinfo, label and subdomain chains included) does
+  not linkify. Mentions paint only from metadata at
+  their exact occurrence:
+  the live backend substitutes each mentioned JID's
+  whole `@<user>` token (saved contact, roster name,
+  `@+number` for an unnamed phone JID, a masked span
+  for a LID; glued shapes like `@628111abc`,
+  `@628111_foo`, `foo@628111` and `@@628111` stand as
+  typed) in one pass into the message `display_body`,
+  recording the byte range each display name landed at,
+  and only those ranges paint as mentions; a bare
+  `@word` and a typed lookalike of a display name are
+  plain ink, and a name carrying a marker paints whole.
+  Links follow WA Web linkify: http(s) schemes with IP,
+  userinfo, bracketed IPv6 and single-label hosts,
+  mailto with its query, `www.` and bare domains on a
+  real TLD (the full IANA generic list vendored in the
+  module, `tlds-alpha-by-domain.txt` version
+  2026121000 read 11 December 2026, plus twelve
+  undelegated names senders type as domains; assigned
+  country codes only, punycode and unicode IDN labels),
+  email addresses, and `+` international numbers,
+  parenthesised group included,
+  as `tel:`; bare domains gain `https://`, trailing
+  sentence punctuation, format markers, quotes and
+  unmatched closing brackets stay outside, and a
+  control character ends a link instead of painting a
+  dead one. The href resolves at parse time and the
+  shell's external allowlist (http, https, tel, mailto)
+  still decides what may open, resolved from the
+  display body with the same mention spans the paint
+  used, so painted text never reaches the opener; a
+  stale index past the end opens nothing, and an index
+  left standing after an edit resolves against the
+  edited body. Rendering is one GPUI `StyledText` per
+  block (text run, quote, list item) so quotes paint
+  their bar and items wrap under their own text; a
+  block whose first strong character is right-to-left
+  puts the bar and list gutter on the right, its start
+  side, by the composer's direction rule. The parse
+  cache is bounded by entries and bytes with
+  least-recently-used eviction. Inline code wears the
+  WA Web pill ground (GPUI highlights carry no radius
+  or padding, so the ground hugs the glyphs),
+  monospace takes the platform mono family with no
+  ground, links are the external-link ink underlined,
+  and mentions the same ink at body weight with no
+  action. Every block carrying links is a keyboard
+  stop with the link role: Tab, Shift+Tab and the
+  arrow keys move between its links, Enter opens
+  the selected one, and the selection stands across
+  repaints scoped to its message and block, painting a
+  focus wash and a thicker underline on the selected
+  link once the keyboard has engaged the block and
+  naming it as the stop's label. A quote card paints
+  one truncated line from its first block with
+  content (blank and whitespace-only lines and empty
+  list items stand aside, trailing blank lines earn no
+  ellipsis, an all-blank body paints nothing), with an
+  ellipsis only when content stands below, and its
+  links as plain text, because the card itself is the
+  tap target; a quoted photo, video, voice note or
+  location keeps its kind
+  label and a quoted document its file name ahead of
+  the rich caption, in the reader's locale. Document
+  tiles paint the file name from `document_name` with
+  the rich caption under it. Previews read the painted
+  plain text with kind labels in the reader's locale:
+  markers dropped, mention display names in place of
+  wire numbers. Copy and search keep reading the raw
+  body. Twenty parser tests pin the grammar and the
+  adversarial shapes (the critics' quadratic
+  bodies at full size, boundary-script link starts
+  included, and their siblings), plus
+  mention substitution, quote media label, localized
+  preview and mailto allowlist tests, and the rich
+  text fixture (five bubbles: nested runs, bare
+  mention plain, www link, wrapping bullet, quote,
+  inline mono, caption mention, snake_case literal,
+  email) joins the shot surfaces in both schemes.
+  Gate on the lane box folk-upstash-richtext29
+  (`nearby-mosquito-16729`, resumed; the adversarial
+  probe extracted the parser half and compiled it
+  `rustc -O` on the box: the dotted token `"a."*16000`
+  parses in 0.38 ms against the critic's 2.22 s, the
+  unclosed-marker line in 1.6 ms against 231 ms, and
+  the bracket-dot tail in 0.16 ms against 58 ms; the
+  round 2 critic's boundary-script token, a CJK letter
+  plus `a@b.` repeated 16000 times, fell from 2.48 s
+  to 25 ms once the authority scan was capped; the
+  round 3 critic's alternating boundary letter plus
+  ASCII letter at 65536 characters fell from 373 ms
+  (Arabic), 459 ms (Korean) and 83 ms (CJK) to 3.5 ms,
+  4.5 ms and 1.3 ms once a failed scan recorded its
+  dead span, cold `plain_text` preview included and
+  15 distinct cold Arabic previews at 69 ms total;
+  the same shape segmented into runs just under the
+  cap measured 197 ms (Arabic) and 238 ms (Korean)
+  against a first dead-span cut and fell to 8.1 ms
+  and 10.2 ms once the walk covered validation
+  failures too, with the valid-link control at
+  5.5 ms; the round 4 critic then found the walk's
+  48-character length threshold was itself the worst
+  segmentation, 48-character runs at 22.1 ms
+  (Arabic), 26.4 ms (Korean) and 8.0 ms (CJK) with
+  15 cold previews at 334 and 398 ms, and dropping
+  the threshold so every failed run records its span
+  brought those runs to 3.5, 4.3 and 1.4 ms, the
+  unsegmented level, 15 cold previews to 55 and
+  67 ms, and the segmented-under-cap shape to
+  3.6 ms, with ordinary words, ordinary text with
+  links and valid-link floods unchanged): fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 778 gpui-app
+  tests passed in both configurations (1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), and the capture
+  run writing 122 PNG, every report at
+  `missing_tiles=0`, the rich text pair included.
+  Still UNVERIFIED: bold and italic paint
+  in the headless capture, where the inherited family
+  resolves to a single face (the same single-face
+  limit already flattens every semibold surface in
+  these shots, so this needs a real GPU window with
+  system fonts); mention substitution and document
+  captions against a real linked account (no QR scan);
+  link tap hit testing, keyboard link selection, the
+  allowlist open, RTL bar and gutter geometry, and
+  the inline-code pill radius and padding in a real
+  window; the keyboard selection wash geometry in a
+  real window; and everything the earlier entries
+  name.
