@@ -622,10 +622,10 @@ pub struct Conversation<'a> {
     /// Paint the WhatsApp doodle tile behind the
     /// stream (Settings > Chats, on by default).
     pub chat_doodle: bool,
-    /// The pane bounds the doodle grid covers, the
-    /// actual painted size the caller measured; zero
-    /// or non-finite covers nothing.
-    pub pane_width: f32,
+    /// The pane height the doodle grid covers beside
+    /// `pane_width`, the actual painted size the
+    /// caller measured; zero or non-finite covers
+    /// nothing.
     pub pane_height: f32,
     /// Chat font size step in points (14, 16 or 18);
     /// message body text scales from the 16 default.
@@ -655,7 +655,6 @@ impl<'a> Conversation<'a> {
             wallpaper_photo: None,
             gif_frame: None,
             chat_doodle: true,
-            pane_width: 0.0,
             pane_height: 0.0,
             font_size_points: 16,
         }

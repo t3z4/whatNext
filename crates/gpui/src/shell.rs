@@ -23403,7 +23403,6 @@ struct ChatListControls {
     delete_armed: bool,
 }
 
-
 /// The notice words for a scrubbed backend error: the
 /// shared humanized table's fixed sentence in the shell
 /// locale when a known pattern stands, else the scrubbed
@@ -24378,6 +24377,7 @@ mod tests {
                 false,
                 false,
                 false,
+                None,
             )
         };
         let (_, resolved) =
@@ -24428,6 +24428,7 @@ mod tests {
                 false,
                 false,
                 false,
+                None,
             )
         };
         // Cold door landing: nothing collected yet, the
@@ -24594,6 +24595,7 @@ mod tests {
                 false,
                 false,
                 false,
+                None,
             )
         };
         let profile_stops = vec![
@@ -24733,6 +24735,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         );
         let (entries, resolved) = frame_focus_entries(base, &stops, &[], true, false, None);
         assert_eq!(resolved, None);
@@ -24856,6 +24859,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         );
         assert!(base.iter().any(|entry| entry.id == "composer"));
         let entries = compose_focus_entries(base, &stops, true, true);
@@ -24964,6 +24968,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         );
         let entries = compose_focus_entries(base, &stops, true, false);
         assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
