@@ -415,6 +415,61 @@ fn staged_finish_touches_open_chat(open_chat: Option<ChatId>, captured: ChatId) 
     open_chat == Some(captured)
 }
 
+/// The caption edit after Tab lands on `landing`: only
+/// landing on the caption stop itself keeps the edit.
+/// Every other landing ends it, a tray stop and the
+/// composer alike, so the ring and the typing never
+/// stand in two places at once and the next Enter
+/// answers the ring stop instead of sending the
+/// caption behind it. The composer case is the one a
+/// standing album send creates: Send rests disabled
+/// and leaves the stops, an album offers no view-once,
+/// so Tab from the caption lands straight on the
+/// composer.
+fn caption_edit_after_landing(
+    text_target: TextTarget,
+    media_focused: Option<media::FieldId>,
+    landing: &str,
+) -> (TextTarget, Option<media::FieldId>) {
+    if landing == "media-staged-caption" {
+        return (text_target, media_focused);
+    }
+    (
+        if text_target == TextTarget::Media(media::FieldId::Caption) {
+            TextTarget::None
+        } else {
+            text_target
+        },
+        if media_focused == Some(media::FieldId::Caption) { None } else { media_focused },
+    )
+}
+
+/// The ring after the tray's stop set changed under it:
+/// a ring naming a tray stop that no longer paints (the
+/// view-once toggle an album leaves behind, a removed
+/// tile's controls, the caption and Send of an emptied
+/// tray) lands on the first standing tray stop, or the
+/// composer when the tray emptied, never on a dead stop
+/// whose next Tab would resolve out of the tray to the
+/// rail. A ring on a standing stop, or anywhere outside
+/// the tray, does not move.
+fn tray_ring_after_stop_change(
+    ring: Option<&str>,
+    items: &[media::StagedItem],
+    locale: Locale,
+    sending: bool,
+) -> Option<String> {
+    let stop = ring?;
+    if !stop.starts_with("staged-") && !stop.starts_with("media-staged-") {
+        return Some(stop.to_owned());
+    }
+    let stops = media::staged_focus_stops(items, locale, sending);
+    if stops.iter().any(|standing| standing.id == stop) {
+        return Some(stop.to_owned());
+    }
+    stops.first().map(|standing| standing.id.clone()).or_else(|| Some("composer".to_owned()))
+}
+
 /// How one staged send settled: how many files went
 /// out, every file that did not with its reason, the
 /// refused entries in staging order for the tray, and
@@ -14638,31 +14693,7 @@ impl Shell {
                         self.media_focused = None;
                     }
                 }
-                // A ring on a tray stop that no longer
-                // paints (the removed tile's controls, or
-                // the caption, view-once and Send stops
-                // when the tray emptied or the toggle
-                // left) lands on the first standing tray
-                // stop, or the composer when the tray
-                // emptied, never on a dead stop.
-                let ring_dead = self.focus_stop.as_deref().is_some_and(|stop| {
-                    (stop.starts_with("staged-") || stop.starts_with("media-staged-")) && {
-                        let items: Vec<media::StagedItem> =
-                            self.staged.iter().map(|entry| entry.item.clone()).collect();
-                        !media::staged_focus_stops(&items, self.locale, self.staged_sending)
-                            .iter()
-                            .any(|standing| standing.id == stop)
-                    }
-                });
-                if ring_dead {
-                    let items: Vec<media::StagedItem> =
-                        self.staged.iter().map(|entry| entry.item.clone()).collect();
-                    self.focus_stop =
-                        media::staged_focus_stops(&items, self.locale, self.staged_sending)
-                            .first()
-                            .map(|stop| stop.id.clone())
-                            .or_else(|| Some("composer".to_owned()));
-                }
+                self.repark_dead_tray_ring();
                 cx.notify();
             }
             MediaAction::EditStaged(id) => {
@@ -15199,6 +15230,22 @@ impl Shell {
         }
     }
 
+    /// Re-park the ring when the tray's stop set changed
+    /// under it, whichever way it changed: a removal, a
+    /// second file staging past the view-once toggle, or
+    /// a refused file returning ahead of a staged one.
+    /// The rule itself is `tray_ring_after_stop_change`.
+    fn repark_dead_tray_ring(&mut self) {
+        let items: Vec<media::StagedItem> =
+            self.staged.iter().map(|entry| entry.item.clone()).collect();
+        self.focus_stop = tray_ring_after_stop_change(
+            self.focus_stop.as_deref(),
+            &items,
+            self.locale,
+            self.staged_sending,
+        );
+    }
+
     /// Stage picked, dropped or pasted files above the
     /// composer, in the order they were chosen.
     fn stage_selection(&mut self, selection: platform::AttachSelection, cx: &mut Context<Self>) {
@@ -15240,6 +15287,10 @@ impl Shell {
                 path: file.path,
             });
         }
+        // A second file makes an album, and an album
+        // offers no view-once: a ring standing on that
+        // toggle re-parks instead of naming a dead stop.
+        self.repark_dead_tray_ring();
         if !selection.refused.is_empty() {
             // Every refused file is named with its
             // reason, the egui staging notice; naming
@@ -15401,6 +15452,11 @@ impl Shell {
                 self.staged_caption = merged;
             }
         }
+        // A refused file returning ahead of one staged
+        // during the send makes an album and takes the
+        // view-once stop with it: a ring standing there
+        // re-parks instead of naming a dead stop.
+        self.repark_dead_tray_ring();
         self.drain_backend_events();
         if staged_finish_touches_open_chat(self.open_chat, chat_id) {
             self.refresh_rows(RowsRefresh::Append);
@@ -19769,6 +19825,16 @@ impl Shell {
             let id = entry.id.clone();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+            // Landing anywhere but the caption stop ends
+            // the caption edit, the composer included:
+            // while an album send stands, Send leaves the
+            // stops and Tab from the caption lands
+            // straight on the composer, and the edit must
+            // not stand behind that ring.
+            let (text_target, media_focused) =
+                caption_edit_after_landing(self.text_target, self.media_focused, &id);
+            self.text_target = text_target;
+            self.media_focused = media_focused;
             // Tabbing onto a settings text field edits
             // it; landing on a connect or bug field
             // focuses its editor, so typing works from
@@ -19797,16 +19863,10 @@ impl Shell {
                 self.text_target = TextTarget::Media(media::FieldId::Caption);
                 self.media_focused = Some(media::FieldId::Caption);
             } else if id.starts_with("staged-") || id.starts_with("media-staged-") {
-                // Landing on any other tray stop ends
-                // the caption edit, so Enter and Space
-                // dispatch the stop instead of typing
-                // into the caption behind the ring.
-                if self.text_target == TextTarget::Media(media::FieldId::Caption) {
-                    self.text_target = TextTarget::None;
-                    if self.media_focused == Some(media::FieldId::Caption) {
-                        self.media_focused = None;
-                    }
-                }
+                // Landing on any other tray stop already
+                // ended the caption edit above, so Enter
+                // and Space dispatch the stop instead of
+                // typing into the caption behind the ring.
             } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
             } else {
@@ -25411,6 +25471,218 @@ mod tests {
             media::staged_focus_stops(&[], Locale::En, false).is_empty(),
             "an empty tray paints no stops"
         );
+    }
+
+    /// Tab from the caption ends its edit wherever it
+    /// lands but the caption stop itself. The composer
+    /// landing is the one a standing album send creates
+    /// (Send disabled and stopless, an album without
+    /// view-once, so the caption's next stop is the
+    /// composer): the edit and the focused paint end
+    /// with the landing instead of standing behind the
+    /// composer ring, where the next Enter would send
+    /// the caption instead of answering the ring. Other
+    /// edits and other media fields are not the caption
+    /// edit and stand.
+    #[test]
+    fn caption_edit_ends_on_every_landing_but_the_caption() {
+        let editing = TextTarget::Media(media::FieldId::Caption);
+        let focused = Some(media::FieldId::Caption);
+        for landing in ["composer", "media-staged-send", "staged-remove-3", "rail-chats"] {
+            assert_eq!(
+                caption_edit_after_landing(editing, focused, landing),
+                (TextTarget::None, None),
+                "landing on {landing} ends the caption edit"
+            );
+        }
+        assert_eq!(
+            caption_edit_after_landing(editing, focused, "media-staged-caption"),
+            (editing, focused),
+            "landing on the caption keeps its edit"
+        );
+        assert_eq!(
+            caption_edit_after_landing(TextTarget::ChatSearch, None, "composer"),
+            (TextTarget::ChatSearch, None),
+            "another edit is not ended by the caption rule"
+        );
+    }
+
+    /// A ring on the view-once toggle re-parks when the
+    /// stop leaves under it, whether a second file
+    /// staged into an album or a refused file returned
+    /// ahead of a staged one: it lands on the first
+    /// standing tray stop, so the next Tab walks the
+    /// tray instead of resolving out to the rail. A ring
+    /// on a standing stop or outside the tray does not
+    /// move, and an emptied tray parks it on the
+    /// composer.
+    #[test]
+    fn tray_ring_reparks_when_its_stop_leaves() {
+        let album = vec![
+            staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item,
+            staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png")).item,
+        ];
+        assert_eq!(
+            tray_ring_after_stop_change(Some("media-staged-view-once"), &album, Locale::En, false)
+                .as_deref(),
+            Some("staged-edit-3"),
+            "the dead view-once ring lands on the first tray stop"
+        );
+        assert_eq!(
+            tray_ring_after_stop_change(Some("media-staged-caption"), &album, Locale::En, true)
+                .as_deref(),
+            Some("media-staged-caption"),
+            "a standing stop keeps its ring while a send stands"
+        );
+        assert_eq!(
+            tray_ring_after_stop_change(Some("media-staged-send"), &album, Locale::En, true)
+                .as_deref(),
+            Some("staged-edit-3"),
+            "disabled Sending leaves no ring on a dead stop"
+        );
+        assert_eq!(
+            tray_ring_after_stop_change(Some("rail-chats"), &album, Locale::En, false).as_deref(),
+            Some("rail-chats"),
+            "a ring outside the tray does not move"
+        );
+        assert_eq!(
+            tray_ring_after_stop_change(Some("media-staged-view-once"), &[], Locale::En, false)
+                .as_deref(),
+            Some("composer"),
+            "an emptied tray parks the ring on the composer"
+        );
+        assert_eq!(tray_ring_after_stop_change(None, &album, Locale::En, false), None);
+    }
+
+    /// Run `run` against a real shell in a headless
+    /// window, for the tray stop-set seams below.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn with_headless_shell(run: impl FnOnce(&mut Shell, &mut Context<Shell>)) {
+        use std::cell::RefCell;
+
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = gpui::HeadlessAppContext::with_platform(text_system, Arc::new(()), || None);
+        cx.update(register);
+        let captured: Rc<RefCell<Option<Entity<Shell>>>> = Rc::default();
+        let slot = Rc::clone(&captured);
+        let _window = cx
+            .open_window(gpui::size(px(1200.0), px(800.0)), move |window, cx| {
+                let shell = cx.new(|cx| Shell::new(window, cx));
+                *slot.borrow_mut() = Some(shell.clone());
+                shell
+            })
+            .expect("probe window opens");
+        let shell = captured.borrow_mut().take().expect("shell captured");
+        shell.update(&mut cx, run);
+    }
+
+    /// Tab from the caption of an album staged while a
+    /// send stands lands on the composer and ends the
+    /// caption edit with the landing, through the real
+    /// shell walk.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn caption_edit_ends_on_tab_to_the_composer_while_sending() {
+        with_headless_shell(|shell, cx| {
+            // An album staged while a send stands: Send
+            // is disabled and stopless, the album offers
+            // no view-once, so the caption's next stop is
+            // the composer.
+            shell.staged = vec![
+                staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")),
+                staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png")),
+            ];
+            shell.staged_sending = true;
+            let items: Vec<media::StagedItem> =
+                shell.staged.iter().map(|entry| entry.item.clone()).collect();
+            let stops = media::staged_focus_stops(&items, Locale::En, true);
+            let count = stops.len() as i32;
+            let mut registry = FocusRegistry::new();
+            registry
+                .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
+                .expect("composer registers");
+            for (index, stop) in stops.into_iter().enumerate() {
+                registry
+                    .register(FocusEntry::new(
+                        stop.id,
+                        stop.label,
+                        FocusGroup::Composer,
+                        index as i32 - count,
+                    ))
+                    .expect("tray stop registers");
+            }
+            shell.focus_registry = registry;
+            shell.focus_stop = Some("media-staged-caption".to_owned());
+            shell.text_target = TextTarget::Media(media::FieldId::Caption);
+            shell.media_focused = Some(media::FieldId::Caption);
+            shell.walk_focus(false, cx);
+            assert_eq!(shell.focus_stop.as_deref(), Some("composer"));
+            assert_eq!(shell.text_target, TextTarget::None, "the caption edit ends");
+            assert_eq!(shell.media_focused, None, "the caption paint unfocuses");
+        });
+    }
+
+    /// A second file staging past the view-once ring
+    /// and a refused file returning ahead of a staged
+    /// one both re-park that ring on the first tray
+    /// stop, through the real staging and finish paths,
+    /// instead of leaving it on the dead toggle where
+    /// the next Tab would jump to the rail.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn tray_ring_reparks_on_stage_and_refused_return() {
+        with_headless_shell(|shell, cx| {
+            // A second file stages past the view-once
+            // ring: the album takes the toggle stop and
+            // the ring re-parks on the first tray stop.
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_sending = false;
+            shell.next_staged_id = 5;
+            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.stage_selection(
+                platform::AttachSelection {
+                    staged: vec![platform::StagedFile {
+                        path: PathBuf::from("b.png"),
+                        kind: platform::AttachFileKind::Photo,
+                        size_bytes: Some(10),
+                    }],
+                    refused: Vec::new(),
+                },
+                cx,
+            );
+            assert_eq!(shell.staged.len(), 2);
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("staged-edit-3"),
+                "staging an album re-parks the dead view-once ring"
+            );
+
+            // A refused file returns ahead of the one
+            // staged during the send, with the same
+            // re-park.
+            shell.staged =
+                vec![staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png"))];
+            shell.staged_sending = true;
+            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.finish_staged_send(
+                ChatId(1),
+                String::new(),
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))],
+                vec![Err("refused".to_owned())],
+                cx,
+            );
+            assert_eq!(
+                shell.staged.iter().map(|entry| entry.item.id).collect::<Vec<_>>(),
+                [3, 5],
+                "the refused file returns ahead"
+            );
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("staged-edit-3"),
+                "a refused return re-parks the dead view-once ring"
+            );
+        });
     }
 
     #[test]

@@ -6757,7 +6757,35 @@ report at `missing_tiles=0` in both. A fourth fix
   joins; 1 ignored capture), fmt clean after the
   rustfmt hunks were applied, and the capture run
   writing 124 PNG with every report at
-  `missing_tiles=0`. Still UNVERIFIED: the stage
+  `missing_tiles=0`. A fifth fix round closed the
+  round three critic's last gap, the ring and caption
+  edit parking on stops that leave under them: Tab
+  from the caption ends its edit wherever it lands
+  but the caption stop itself, the composer included,
+  which is the landing a standing album send creates
+  (Send disabled and stopless, an album without
+  view-once), so the ring and the typing never stand
+  in two places and the next Enter answers the ring
+  instead of sending the caption behind it; and the
+  re-park check that already ran on removal now also
+  runs after staging and after a finished send, so a
+  ring on the view-once toggle lands on the first
+  tray stop when a second file stages into an album
+  or a refused file returns ahead of a staged one,
+  instead of naming the dead toggle and jumping Tab
+  out of the tray to the rail. The seams are locked
+  by tests (the caption landing and ring re-park
+  rules, and the three stop-set changes through a
+  headless shell, both headless tests failing on the
+  pre-fix code and passing after). Gate once on the
+  lane box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed (793 at
+  the critic's HEAD, 2 net new; 2 ignored doc tests)
+  and 799 with `headless-shots` (the two headless
+  shell tests join; 1 ignored capture); no paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted
   cursor per zone, Tab order, click ring and focus
   return with a screen reader and IME), a live send of
