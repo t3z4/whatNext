@@ -3518,7 +3518,7 @@ fn profile_body<T: 'static>(
                 .into_any_element(),
         );
         children.push(profile_readout_row(
-            theme,
+            props,
             Some(Icon::AtSign),
             username.trim().to_owned(),
             Icon::ChevronRight,
@@ -3544,7 +3544,7 @@ fn profile_body<T: 'static>(
                 .into_any_element(),
         );
         children.push(profile_readout_row(
-            theme,
+            props,
             Some(Icon::Phone),
             phone.trim().to_owned(),
             Icon::Copy,
@@ -3586,42 +3586,61 @@ fn profile_avatar<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let disc = div()
-        .id("settings-profile-photo")
-        .relative()
-        .size(px(128.0))
-        .flex_none()
-        .child(crate::avatar::seeded_bytes(
-            theme,
-            props.profile_name,
-            crate::avatar::AvatarKind::Own,
-            props.own_photo,
-            128.0,
-            0,
-        ))
-        .child(
-            div()
-                .absolute()
-                .right(px(2.0))
-                .bottom(px(2.0))
-                .size(px(36.0))
-                .rounded_full()
-                .bg(theme.colors.accent.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element_resting(
-                    Icon::PhotoCamera,
-                    icons::SIZE_ROW,
-                    theme.colors.on_accent,
-                )),
+    if !saving {
+        register_button_stop(
+            "settings-profile-photo",
+            label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
+            SettingsAction::ChangeProfilePhoto,
         );
+    }
+    let focused = !saving && stop_focused(props, "settings-profile-photo");
+    let disc = a11y::button(
+        label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
+    )
+    .apply(div().id("settings-profile-photo"))
+    .relative()
+    .size(px(128.0))
+    .flex_none()
+    .rounded_full()
+    .when(focused, |disc| disc.border_1().border_color(theme.colors.focus_ring.gpui()))
+    .child(crate::avatar::seeded_bytes(
+        theme,
+        props.profile_name,
+        crate::avatar::AvatarKind::Own,
+        props.own_photo,
+        128.0,
+        0,
+    ))
+    .child(
+        div()
+            .absolute()
+            .right(px(2.0))
+            .bottom(px(2.0))
+            .size(px(36.0))
+            .rounded_full()
+            .bg(theme.colors.accent.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(
+                Icon::PhotoCamera,
+                icons::SIZE_ROW,
+                theme.colors.on_accent,
+            )),
+    );
     let disc = if saving {
         disc
     } else {
-        disc.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, SettingsAction::ChangeProfilePhoto, cx);
-        }))
+        disc.cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, SettingsAction::ChangeProfilePhoto, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, SettingsAction::ChangeProfilePhoto, cx);
+                }
+            }))
     };
     div()
         .flex()
@@ -3728,11 +3747,12 @@ fn profile_field_section<T: 'static>(
                         })),
                 )
                 .child(profile_icon_button(
-                    theme,
+                    props,
                     match field {
                         ProfileField::Name => "settings-profile-name-cancel",
                         ProfileField::About => "settings-profile-about-cancel",
                     },
+                    label("common.cancel", "Cancel", props.locale),
                     Icon::X,
                     !saving,
                     SettingsAction::CancelProfileEdit,
@@ -3740,11 +3760,12 @@ fn profile_field_section<T: 'static>(
                     on_action,
                 ))
                 .child(profile_icon_button(
-                    theme,
+                    props,
                     match field {
                         ProfileField::Name => "settings-profile-name-save",
                         ProfileField::About => "settings-profile-about-save",
                     },
+                    label("common.save", "Save", props.locale),
                     Icon::Check,
                     !saving && error.is_none(),
                     SettingsAction::SaveProfileField(field),
@@ -3870,7 +3891,7 @@ fn profile_value_row<T: 'static>(
 /// leading mark, value, trailing mark. Only a row with an
 /// action (the phone copy) answers a tap.
 fn profile_readout_row<T: 'static>(
-    theme: Theme,
+    props: &SettingsDeepProps<'_>,
     leading: Option<Icon>,
     value: String,
     trailing: Icon,
@@ -3878,8 +3899,26 @@ fn profile_readout_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
-    let row = div()
-        .id(if action.is_some() { "settings-profile-phone" } else { "settings-profile-username" })
+    let theme = props.theme;
+    if let Some(action) = action {
+        register_button_stop(
+            "settings-profile-phone",
+            format!("{}: {value}", label("common.copy", "Copy", props.locale)),
+            action,
+        );
+    }
+    let focused = action.is_some() && stop_focused(props, "settings-profile-phone");
+    let base = div().id(if action.is_some() {
+        "settings-profile-phone"
+    } else {
+        "settings-profile-username"
+    });
+    let row = if action.is_some() {
+        a11y::button(format!("{}: {value}", label("common.copy", "Copy", props.locale))).apply(base)
+    } else {
+        base
+    };
+    let row = row
         .mx(px(theme.spacing.s2))
         .px(px(theme.spacing.s2))
         .min_h(px(46.0))
@@ -3887,6 +3926,11 @@ fn profile_readout_row<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .rounded(px(theme.radius.small))
+        .when(focused, |row| {
+            row.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .when_some(leading, |row, icon| {
             row.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
         })
@@ -3906,6 +3950,12 @@ fn profile_readout_row<T: 'static>(
             .hover(|style| style.bg(theme.colors.bg_search.gpui()))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, action, cx);
+                }
             })),
         None => row,
     };
@@ -3915,20 +3965,33 @@ fn profile_readout_row<T: 'static>(
 /// One round editor control (cancel, save). A disabled
 /// control paints faint and answers nothing, so a refused
 /// draft cannot dispatch.
+#[allow(clippy::too_many_arguments)]
 fn profile_icon_button<T: 'static>(
-    theme: Theme,
+    props: &SettingsDeepProps<'_>,
     id: &'static str,
+    stop_label: &'static str,
     icon: Icon,
     enabled: bool,
     action: SettingsAction,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
-    let button = div()
-        .id(id)
+    let theme = props.theme;
+    if enabled {
+        register_button_stop(id, stop_label.to_string(), action);
+    }
+    let focused = enabled && stop_focused(props, id);
+    let button = a11y::button(stop_label.to_string())
+        .apply(div().id(id))
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
+        .when(focused, |button| {
+            button
+                .bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -3938,11 +4001,18 @@ fn profile_icon_button<T: 'static>(
             if enabled { theme.colors.accent } else { theme.colors.text_faint },
         ));
     let button = if enabled {
-        button.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
-            cx.listener(move |this, _event, _window, cx| {
+        button
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action, cx);
-            }),
-        )
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, action, cx);
+                }
+            }))
     } else {
         button
     };
@@ -3978,8 +4048,9 @@ pub fn render_about_dialog<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s2))
             .child(profile_icon_button(
-                theme,
+                props,
                 "settings-about-dialog-close",
+                label("common.cancel", "Cancel", props.locale),
                 Icon::X,
                 true,
                 SettingsAction::CloseAboutDialog,
@@ -3996,6 +4067,12 @@ pub fn render_about_dialog<T: 'static>(
     );
     // Emoji button beside the thought field.
     let emoji = dialog.emoji.trim();
+    register_button_stop(
+        "settings-about-dialog-emoji",
+        label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        SettingsAction::ToggleAboutEmojiPicker,
+    );
+    let emoji_focused = stop_focused(props, "settings-about-dialog-emoji");
     let emoji_button = div()
         .id("settings-about-dialog-emoji")
         .role(gpui::Role::Button)
@@ -4004,7 +4081,7 @@ pub fn render_about_dialog<T: 'static>(
         .flex_none()
         .rounded(px(theme.radius.small))
         .border_1()
-        .border_color(colors.border.gpui())
+        .border_color(if emoji_focused { colors.focus_ring } else { colors.border }.gpui())
         .flex()
         .items_center()
         .justify_center()
@@ -4017,6 +4094,12 @@ pub fn render_about_dialog<T: 'static>(
         })
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::ToggleAboutEmojiPicker, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::ToggleAboutEmojiPicker, cx);
+            }
         }));
     let shown = if draft.is_empty() {
         label("profile.my_about_prompt", "Share a thought", props.locale).to_owned()
@@ -4076,6 +4159,13 @@ pub fn render_about_dialog<T: 'static>(
             .enumerate()
             .map(|(index, glyph)| {
                 let glyph = (*glyph).to_owned();
+                let stop_id = format!("settings-about-emoji-cell-{index}");
+                register_button_stop(
+                    &stop_id,
+                    glyph.clone(),
+                    SettingsAction::PickAboutEmoji(index),
+                );
+                let focused = stop_focused(props, &stop_id);
                 div()
                     .id(("settings-about-emoji-cell", index))
                     .role(gpui::Role::Button)
@@ -4083,6 +4173,11 @@ pub fn render_about_dialog<T: 'static>(
                     .size(px(40.0))
                     .flex_none()
                     .rounded(px(theme.radius.micro))
+                    .when(focused, |cell| {
+                        cell.bg(colors.bg_search.gpui())
+                            .border_1()
+                            .border_color(colors.focus_ring.gpui())
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
@@ -4092,6 +4187,12 @@ pub fn render_about_dialog<T: 'static>(
                     .child(glyph)
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::PickAboutEmoji(index), cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::PickAboutEmoji(index), cx);
+                        }
                     }))
                     .into_any_element()
             })
@@ -4123,12 +4224,22 @@ pub fn render_about_dialog<T: 'static>(
         )
         .to_owned(),
     };
+    register_button_stop(
+        "settings-about-dialog-visibility",
+        visibility.clone(),
+        SettingsAction::OpenAboutVisibility,
+    );
+    let visibility_focused = stop_focused(props, "settings-about-dialog-visibility");
     children.push(
         div()
             .id("settings-about-dialog-visibility")
             .role(gpui::Role::Button)
             .aria_label(visibility.clone())
             .min_h(px(44.0))
+            .rounded(px(theme.radius.small))
+            .when(visibility_focused, |row| {
+                row.bg(colors.bg_search.gpui()).border_1().border_color(colors.focus_ring.gpui())
+            })
             .flex()
             .items_center()
             .gap(px(theme.spacing.s3))
@@ -4151,6 +4262,12 @@ pub fn render_about_dialog<T: 'static>(
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, SettingsAction::OpenAboutVisibility, cx);
             }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, SettingsAction::OpenAboutVisibility, cx);
+                }
+            }))
             .into_any_element(),
     );
     // Duration dropdown.
@@ -4159,6 +4276,12 @@ pub fn render_about_dialog<T: 'static>(
             label("profile.my_about_duration", "Until I change it", props.locale),
             |(_, key, fallback)| label(key, fallback, props.locale),
         );
+    register_button_stop(
+        "settings-about-dialog-duration",
+        duration_label.to_string(),
+        SettingsAction::ToggleAboutDurationPicker,
+    );
+    let duration_focused = stop_focused(props, "settings-about-dialog-duration");
     children.push(
         div()
             .flex()
@@ -4177,7 +4300,9 @@ pub fn render_about_dialog<T: 'static>(
                     .py(px(theme.spacing.s2))
                     .rounded(px(theme.radius.small))
                     .border_1()
-                    .border_color(colors.border.gpui())
+                    .border_color(
+                        if duration_focused { colors.focus_ring } else { colors.border }.gpui(),
+                    )
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s2))
@@ -4210,6 +4335,12 @@ pub fn render_about_dialog<T: 'static>(
                     ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::ToggleAboutDurationPicker, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::ToggleAboutDurationPicker, cx);
+                        }
                     })),
             )
             .into_any_element(),
@@ -4218,6 +4349,13 @@ pub fn render_about_dialog<T: 'static>(
         for (index, (secs, key, fallback)) in ABOUT_DURATIONS.into_iter().enumerate() {
             let text = label(key, fallback, props.locale);
             let selected = secs == dialog.expiry_secs;
+            let stop_id = format!("settings-about-duration-{index}");
+            register_button_stop(
+                &stop_id,
+                text.to_string(),
+                SettingsAction::PickAboutDuration(secs),
+            );
+            let focused = stop_focused(props, &stop_id);
             children.push(
                 div()
                     .id(("settings-about-duration", index))
@@ -4229,12 +4367,19 @@ pub fn render_about_dialog<T: 'static>(
                     .items_center()
                     .rounded(px(theme.radius.small))
                     .when(selected, |row| row.bg(colors.bg_panel_alt.gpui()))
+                    .when(focused, |row| row.border_1().border_color(colors.focus_ring.gpui()))
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
                     .text_size(px(theme.type_scale.body))
                     .child(text)
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::PickAboutDuration(secs), cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::PickAboutDuration(secs), cx);
+                        }
                     }))
                     .into_any_element(),
             );
@@ -4251,6 +4396,9 @@ pub fn render_about_dialog<T: 'static>(
     children.push(divider(theme).into_any_element());
     for (index, (glyph, key, fallback)) in ABOUT_PRESETS.iter().enumerate() {
         let text = label(key, fallback, props.locale);
+        let stop_id = format!("settings-about-preset-{index}");
+        register_button_stop(&stop_id, text.to_string(), SettingsAction::PickAboutPreset(index));
+        let focused = stop_focused(props, &stop_id);
         children.push(
             div()
                 .id(("settings-about-preset", index))
@@ -4261,6 +4409,11 @@ pub fn render_about_dialog<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .rounded(px(theme.radius.small))
+                .when(focused, |row| {
+                    row.bg(colors.bg_search.gpui())
+                        .border_1()
+                        .border_color(colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
                 .child(
@@ -4276,6 +4429,12 @@ pub fn render_about_dialog<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, SettingsAction::PickAboutPreset(index), cx);
                 }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        on_action(this, SettingsAction::PickAboutPreset(index), cx);
+                    }
+                }))
                 .into_any_element(),
         );
     }
@@ -4289,6 +4448,12 @@ pub fn render_about_dialog<T: 'static>(
         );
     }
     // Confirm check FAB, bottom right.
+    register_button_stop(
+        "settings-about-dialog-confirm",
+        label("common.save", "Save", props.locale).to_string(),
+        SettingsAction::ConfirmAboutDialog,
+    );
+    let confirm_focused = stop_focused(props, "settings-about-dialog-confirm");
     children.push(
         div()
             .flex()
@@ -4300,6 +4465,9 @@ pub fn render_about_dialog<T: 'static>(
                     .aria_label(label("common.save", "Save", props.locale))
                     .size(px(52.0))
                     .rounded_full()
+                    .when(confirm_focused, |button| {
+                        button.border_1().border_color(colors.focus_ring.gpui())
+                    })
                     .bg(colors.accent.gpui())
                     .flex()
                     .items_center()
@@ -4308,6 +4476,12 @@ pub fn render_about_dialog<T: 'static>(
                     .child(icons::element_resting(Icon::Check, 24.0, colors.on_accent))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::ConfirmAboutDialog, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::ConfirmAboutDialog, cx);
+                        }
                     })),
             )
             .into_any_element(),
@@ -4632,9 +4806,12 @@ fn privacy_contacts_body<T: 'static>(
     }
     for (index, contact) in props.privacy_contacts.iter().enumerate() {
         let action = SettingsAction::TogglePrivacyContact { kind, index };
+        let stop_id = format!("settings-privacy-contact-{index}");
+        register_button_stop(&stop_id, contact.name.to_string(), action);
+        let focused = stop_focused(props, &stop_id);
         children.push(
-            div()
-                .id(("settings-privacy-contact", index))
+            a11y::checkbox(contact.name.to_string(), a11y::TriState::from_bool(contact.checked))
+                .apply(div().id(("settings-privacy-contact", index)))
                 .min_h(px(ROW_MIN_H))
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s1_5))
@@ -4642,6 +4819,11 @@ fn privacy_contacts_body<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
+                .when(focused, |row| {
+                    row.bg(theme.colors.bg_search.gpui())
+                        .border_1()
+                        .border_color(theme.colors.focus_ring.gpui())
+                })
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                 .child(crate::avatar::element(
                     theme,
@@ -4654,6 +4836,12 @@ fn privacy_contacts_body<T: 'static>(
                 .child(checkbox(theme, contact.checked))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        on_action(this, action, cx);
+                    }
                 }))
                 .into_any_element(),
         );
@@ -5147,38 +5335,65 @@ fn wallpaper_body<T: 'static>(
         .map(|(index, choice)| {
             let choice = *choice;
             let selected = state.wallpaper == choice;
+            let stop_id = format!("settings-wallpaper-{index}");
+            register_button_stop(
+                &stop_id,
+                label(choice.label_key(), choice.label(), props.locale).to_string(),
+                SettingsAction::SetWallpaper(choice),
+            );
+            let focused = stop_focused(props, &stop_id);
             div()
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(theme.spacing.s1_5))
                 .child(
-                    div()
-                        .id(("settings-wallpaper", index))
-                        .w(px(72.0))
-                        .h(px(96.0))
-                        .rounded(px(theme.radius.small))
-                        .bg(choice.ground(theme).gpui())
-                        .border_1()
-                        .border_color(
-                            if selected { theme.colors.accent } else { theme.colors.border }.gpui(),
-                        )
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(theme.colors.accent.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .cursor_pointer()
-                        .when(selected, |tile| {
-                            tile.child(icons::element_resting(
-                                Icon::Check,
-                                icons::SIZE_MENU,
-                                theme.colors.accent,
-                            ))
-                        })
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, SettingsAction::SetWallpaper(choice), cx);
-                        })),
+                    a11y::radio(
+                        label(choice.label_key(), choice.label(), props.locale).to_string(),
+                        selected,
+                        index + 1,
+                        WallpaperChoice::ALL.len(),
+                    )
+                    .apply(div().id(("settings-wallpaper", index)))
+                    .w(px(72.0))
+                    .h(px(96.0))
+                    .rounded(px(theme.radius.small))
+                    .bg(choice.ground(theme).gpui())
+                    .border_1()
+                    .border_color(
+                        if focused {
+                            theme.colors.focus_ring
+                        } else if selected {
+                            theme.colors.accent
+                        } else {
+                            theme.colors.border
+                        }
+                        .gpui(),
+                    )
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.heading))
+                    .cursor_pointer()
+                    .when(selected, |tile| {
+                        tile.child(icons::element_resting(
+                            Icon::Check,
+                            icons::SIZE_MENU,
+                            theme.colors.accent,
+                        ))
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::SetWallpaper(choice), cx);
+                    }))
+                    .on_key_down(cx.listener(
+                        move |this, event: &KeyDownEvent, _window, cx| {
+                            if row_key_activates(event.keystroke.key.as_str()) {
+                                cx.stop_propagation();
+                                on_action(this, SettingsAction::SetWallpaper(choice), cx);
+                            }
+                        },
+                    )),
                 )
                 .child(
                     div()
@@ -6075,8 +6290,9 @@ fn gradient_stop_editor<T: 'static>(
                         ),
                 )
                 .child(profile_icon_button(
-                    theme,
+                    props,
                     "settings-gradient-cancel",
+                    label("common.cancel", "Cancel", props.locale),
                     Icon::X,
                     true,
                     SettingsAction::CancelGradientStop,
@@ -6084,8 +6300,9 @@ fn gradient_stop_editor<T: 'static>(
                     on_action,
                 ))
                 .child(profile_icon_button(
-                    theme,
+                    props,
                     "settings-gradient-save",
+                    label("common.save", "Save", props.locale),
                     Icon::Check,
                     parsed.is_some(),
                     SettingsAction::SaveGradientStop,
@@ -6136,37 +6353,63 @@ fn custom_theme_body<T: 'static>(
         .map(|(index, choice)| {
             let choice = *choice;
             let selected = !state.gradient_enabled && state.accent == choice;
+            let stop_id = format!("settings-accent-{index}");
+            register_button_stop(
+                &stop_id,
+                label(choice.label_key(), choice.label(), props.locale).to_string(),
+                SettingsAction::SetAccent(choice),
+            );
+            let focused = stop_focused(props, &stop_id);
             div()
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(theme.spacing.s1_5))
                 .child(
-                    div()
-                        .id(("settings-accent", index))
-                        .size(px(44.0))
-                        .rounded_full()
-                        .bg(choice.color(theme).gpui())
-                        .border_1()
-                        .border_color(
-                            if selected { theme.colors.text_primary } else { theme.colors.border }
-                                .gpui(),
-                        )
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(theme.colors.on_accent.gpui())
-                        .cursor_pointer()
-                        .when(selected, |disc| {
-                            disc.child(icons::element_resting(
-                                Icon::Check,
-                                icons::SIZE_ROW,
-                                theme.colors.on_accent,
-                            ))
-                        })
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, SettingsAction::SetAccent(choice), cx);
-                        })),
+                    a11y::radio(
+                        label(choice.label_key(), choice.label(), props.locale).to_string(),
+                        selected,
+                        index + 1,
+                        AccentChoice::ALL.len(),
+                    )
+                    .apply(div().id(("settings-accent", index)))
+                    .size(px(44.0))
+                    .rounded_full()
+                    .bg(choice.color(theme).gpui())
+                    .border_1()
+                    .border_color(
+                        if focused {
+                            theme.colors.focus_ring
+                        } else if selected {
+                            theme.colors.text_primary
+                        } else {
+                            theme.colors.border
+                        }
+                        .gpui(),
+                    )
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.colors.on_accent.gpui())
+                    .cursor_pointer()
+                    .when(selected, |disc| {
+                        disc.child(icons::element_resting(
+                            Icon::Check,
+                            icons::SIZE_ROW,
+                            theme.colors.on_accent,
+                        ))
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::SetAccent(choice), cx);
+                    }))
+                    .on_key_down(cx.listener(
+                        move |this, event: &KeyDownEvent, _window, cx| {
+                            if row_key_activates(event.keystroke.key.as_str()) {
+                                cx.stop_propagation();
+                                on_action(this, SettingsAction::SetAccent(choice), cx);
+                            }
+                        },
+                    )),
                 )
                 .child(
                     div()
@@ -6201,9 +6444,21 @@ fn custom_theme_body<T: 'static>(
     ));
     if state.gradient_enabled {
         for (from, hex) in [(true, state.gradient_from), (false, state.gradient_to)] {
+            let stop_id = if from { "settings-gradient-from" } else { "settings-gradient-to" };
+            let stop_label = if from {
+                label("custom_theme.gradient_from", "From", props.locale)
+            } else {
+                label("custom_theme.gradient_to", "To", props.locale)
+            };
+            register_button_stop(
+                stop_id,
+                stop_label.to_string(),
+                SettingsAction::EditGradientStop { from },
+            );
+            let focused = stop_focused(props, stop_id);
             children.push(
-                div()
-                    .id(if from { "settings-gradient-from" } else { "settings-gradient-to" })
+                a11y::button(stop_label.to_string())
+                    .apply(div().id(stop_id))
                     .min_h(px(ROW_MIN_H))
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s1_5))
@@ -6211,6 +6466,11 @@ fn custom_theme_body<T: 'static>(
                     .items_center()
                     .gap(px(theme.spacing.s3))
                     .cursor_pointer()
+                    .when(focused, |row| {
+                        row.bg(theme.colors.bg_search.gpui())
+                            .border_1()
+                            .border_color(theme.colors.focus_ring.gpui())
+                    })
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                     .child(
                         div()
@@ -6233,6 +6493,12 @@ fn custom_theme_body<T: 'static>(
                     .child(chevron(theme))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::EditGradientStop { from }, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::EditGradientStop { from }, cx);
+                        }
                     }))
                     .into_any_element(),
             );
@@ -6268,14 +6534,18 @@ fn custom_theme_body<T: 'static>(
     // The radius slider in the native anatomy, through the
     // shared primitive. Drag fractions enter through
     // SliderState::set_fraction once the shell reports track
-    // bounds; the step controls and keyboard steps report
-    // RadiusStep, so the value is reachable either way.
-    let step_button = |id: &'static str, icon: Icon, steps: i32| {
-        div()
-            .id(id)
+    // bounds; the step buttons beside it carry registry
+    // stops, so the value steps by keyboard too, the egui
+    // slider's arrow rule in button form.
+    let step_button = |id: &'static str, icon: Icon, steps: i32, stop_label: &'static str| {
+        register_button_stop(id, stop_label.to_string(), SettingsAction::RadiusStep(steps));
+        let focused = stop_focused(props, id);
+        a11y::button(stop_label.to_string())
+            .apply(div().id(id))
             .size(px(theme.layout.hit_target_min))
             .rounded_full()
             .bg(theme.colors.bg_search.gpui())
+            .when(focused, |button| button.border_1().border_color(theme.colors.focus_ring.gpui()))
             .flex()
             .items_center()
             .justify_center()
@@ -6283,6 +6553,12 @@ fn custom_theme_body<T: 'static>(
             .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, SettingsAction::RadiusStep(steps), cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, SettingsAction::RadiusStep(steps), cx);
+                }
             }))
             .into_any_element()
     };
@@ -6315,9 +6591,27 @@ fn custom_theme_body<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s2))
-                    .child(step_button("settings-radius-down", Icon::Minus, -1))
+                    .child(step_button(
+                        "settings-radius-down",
+                        Icon::Minus,
+                        -1,
+                        label(
+                            "custom_theme.radius_decrease",
+                            "Decrease corner radius scale",
+                            props.locale,
+                        ),
+                    ))
                     .child(slider(theme, &state.radius_slider, WIDTH - 112.0))
-                    .child(step_button("settings-radius-up", Icon::Plus, 1)),
+                    .child(step_button(
+                        "settings-radius-up",
+                        Icon::Plus,
+                        1,
+                        label(
+                            "custom_theme.radius_increase",
+                            "Increase corner radius scale",
+                            props.locale,
+                        ),
+                    )),
             )
             .into_any_element(),
     );
@@ -6472,6 +6766,28 @@ fn app_lock_body<T: 'static>(
             on_action(this, mapped, cx);
         }
     };
+    if !state.pin_use_password {
+        // The dial keys register in painted order, the
+        // egui dial's focusable buttons; typed digits
+        // keep working beside the registry walk.
+        for digit in [1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
+            register_button_stop(
+                &format!("settings-app-lock-digit-{digit}"),
+                i18n::tf("app_lock.digit", props.locale, &[("digit", &digit.to_string())]),
+                SettingsAction::PinDigit(digit),
+            );
+        }
+        register_button_stop(
+            "settings-app-lock-clear",
+            label("app_lock.clear", "Clear", props.locale).to_string(),
+            SettingsAction::PinClear,
+        );
+        register_button_stop(
+            "settings-app-lock-delete",
+            label("app_lock.delete_digit", "Delete digit", props.locale).to_string(),
+            SettingsAction::PinDelete,
+        );
+    }
     if state.pin_use_password {
         column = column
             .child(
@@ -6490,9 +6806,30 @@ fn app_lock_body<T: 'static>(
             )
             .child(password_setup_field(props, cx, on_action));
     } else {
-        column = column.child(app_lock::render_dial(theme, state.pin_len, 280.0, cx, dial_action));
+        column = column.child(app_lock::render_dial(
+            theme,
+            state.pin_len,
+            280.0,
+            props.locale,
+            props.focused_stop,
+            cx,
+            dial_action,
+        ));
     }
     let ready = state.pin_len >= PIN_MIN_DIGITS;
+    let continue_label = if stage == AppLockStage::Disable {
+        label("app_lock.disable", "Turn off", props.locale)
+    } else {
+        label("app_lock.continue", "Continue", props.locale)
+    };
+    if ready {
+        register_button_stop(
+            "settings-app-lock-continue",
+            continue_label.to_string(),
+            SettingsAction::PinContinue,
+        );
+    }
+    let continue_focused = ready && stop_focused(props, "settings-app-lock-continue");
     let mut children: Vec<AnyElement> = vec![column.into_any_element()];
     children.push(
         div()
@@ -6502,10 +6839,13 @@ fn app_lock_body<T: 'static>(
             .flex_col()
             .gap(px(theme.spacing.s2))
             .child(
-                div()
-                    .id("settings-app-lock-continue")
+                a11y::button(continue_label.to_string())
+                    .apply(div().id("settings-app-lock-continue"))
                     .h(px(44.0))
                     .rounded(px(theme.radius.button_medium))
+                    .when(continue_focused, |button| {
+                        button.border_1().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .bg(if ready { theme.colors.accent } else { theme.colors.bg_search }.gpui())
                     .flex()
                     .items_center()
@@ -6515,13 +6855,15 @@ fn app_lock_body<T: 'static>(
                     )
                     .text_size(px(theme.type_scale.body))
                     .when(ready, |button| button.cursor_pointer())
-                    .child(if stage == AppLockStage::Disable {
-                        label("app_lock.disable", "Turn off", props.locale)
-                    } else {
-                        label("app_lock.continue", "Continue", props.locale)
-                    })
+                    .child(continue_label)
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::PinContinue, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::PinContinue, cx);
+                        }
                     })),
             )
             .into_any_element(),
@@ -6563,6 +6905,17 @@ fn password_setup_field<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let reveal_label = if props.state.pin_reveal {
+        label("updates.hide", "Hide", props.locale)
+    } else {
+        label("updates.show", "Show", props.locale)
+    };
+    register_button_stop(
+        "settings-app-lock-reveal",
+        reveal_label.to_string(),
+        SettingsAction::TogglePinReveal,
+    );
+    let reveal_focused = stop_focused(props, "settings-app-lock-reveal");
     div()
         .w(px(312.0))
         .h(px(44.0))
@@ -6588,22 +6941,27 @@ fn password_setup_field<T: 'static>(
                 }),
         )
         .child(
-            div()
-                .id("settings-app-lock-reveal")
+            a11y::button(reveal_label.to_string())
+                .apply(div().id("settings-app-lock-reveal"))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.s1))
                 .rounded(px(theme.radius.small))
+                .when(reveal_focused, |button| {
+                    button.border_1().border_color(colors.focus_ring.gpui())
+                })
                 .text_color(colors.accent.gpui())
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                .child(if props.state.pin_reveal {
-                    label("updates.hide", "Hide", props.locale)
-                } else {
-                    label("updates.show", "Show", props.locale)
-                })
+                .child(reveal_label)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, SettingsAction::TogglePinReveal, cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        on_action(this, SettingsAction::TogglePinReveal, cx);
+                    }
                 })),
         )
 }

@@ -1839,6 +1839,10 @@ pub struct Shell {
     /// fields the last settings render painted, in
     /// order: the registry's settings stops.
     settings_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    /// About dialog controls the last overlay render
+    /// painted, in order: the registry's dialog stops
+    /// while the modal stands, trapping Tab inside it.
+    about_focus_stops: Vec<settings_deep::SettingsFocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Group settings drafts, seeded from the open
@@ -2196,6 +2200,7 @@ impl Shell {
             focus_registry: FocusRegistry::new(),
             focus_stop: Some("nav-chats".to_owned()),
             settings_focus_stops: Vec::new(),
+            about_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             group_subject_draft: String::new(),
@@ -3683,8 +3688,9 @@ impl Shell {
         }
         // Audio auto-download prefetches shown voice
         // bytes into the playback cache, so the tap
-        // plays at once; the fetching marks keep one
-        // fetch per note and the cache bound stands.
+        // plays at once; the adapter's per-message mark
+        // keeps one fetch per note and the cache bound
+        // stands.
         if self.settings_state.download_audio != settings_deep::AutoDownload::Never {
             let held = &self.voice_bytes;
             // Fetching marks do not exclude a candidate:
@@ -6461,7 +6467,10 @@ impl Shell {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        self.profile_editor.about_dialog.as_ref()?;
+        if self.profile_editor.about_dialog.is_none() {
+            self.about_focus_stops.clear();
+            return None;
+        }
         let entries = emoji_entries();
         let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
@@ -6478,9 +6487,13 @@ impl Shell {
         );
         props.about_duration = &about_duration;
         props.about_emoji_catalog = &catalog;
+        props.focused_stop = self.focus_stop.as_deref();
         let width = 460.0_f32.min((self.platform.window.width - 32.0).max(280.0));
-        settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
-            .map(|element| deferred(element).with_priority(3).into_any_element())
+        let (element, stops) = settings_deep::collect_focus_stops(|| {
+            settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
+        });
+        self.about_focus_stops = stops;
+        element.map(|element| deferred(element).with_priority(3).into_any_element())
     }
 
     // -- app lock -----------------------------------------------------------
@@ -13744,17 +13757,20 @@ impl Shell {
     /// Begins hearing one note, optionally at a sought
     /// fraction: from held bytes when there are some,
     /// otherwise by fetching them, the seek parked until
-    /// the bytes land. A fetch already running for the
-    /// note only moves the parked seek, the egui rule.
+    /// the bytes land. The backend answers a fetch
+    /// already running as a no-op, so the tap asks it
+    /// every time: a shell fetching mark stranded by a
+    /// worker crash (the adapter reset its mark to idle,
+    /// no disconnect event reached the shell) must not
+    /// refuse the tap that would redispatch it, least
+    /// of all with auto-download off, where no prefetch
+    /// ever asks again.
     fn begin_voice(&mut self, id: MessageId, seek: Option<f32>, cx: &mut Context<Self>) {
         self.voice_wanted = Some(id);
         self.voice_pending_seek = seek.map(|fraction| (id, fraction));
         if let Some(bytes) = self.voice_bytes.get(&id).cloned() {
             self.voice_pending_seek = None;
             self.start_voice_player(id, &bytes, seek, cx);
-            return;
-        }
-        if self.voice_fetching.contains(&id) {
             return;
         }
         match self.backend.fetch_voice(id) {
@@ -14378,6 +14394,25 @@ impl Shell {
                         }
                     }
                 }
+            } else if key == "tab" {
+                // The setup controls carry registry stops
+                // (dial keys, Continue, the mode and cancel
+                // rows): Tab walks them, typing beside it.
+                self.walk_focus(event.keystroke.modifiers.shift, cx);
+            } else if matches!(key, "enter" | "space")
+                && self.focus_stop.as_deref().is_some_and(|id| {
+                    id.starts_with("settings-app-lock-")
+                        && self.settings_focus_stops.iter().any(|stop| stop.id == id)
+                })
+            {
+                let action = self
+                    .focus_stop
+                    .as_deref()
+                    .and_then(|id| self.settings_focus_stops.iter().find(|stop| stop.id == id))
+                    .map(|stop| stop.action);
+                if let Some(action) = action {
+                    self.on_settings_action(action, cx);
+                }
             } else {
                 match key {
                     "backspace" => {
@@ -14598,6 +14633,24 @@ impl Shell {
                     cx.stop_propagation();
                     return;
                 }
+            }
+        }
+
+        // The About modal's stops dispatch on Enter and
+        // Space; with no dialog stop focused the thought
+        // field keeps its text routing whole.
+        if self.profile_editor.about_dialog.is_some()
+            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+        {
+            if let Some(action) = self
+                .focus_stop
+                .as_deref()
+                .and_then(|id| self.about_focus_stops.iter().find(|stop| stop.id == id))
+                .map(|stop| stop.action)
+            {
+                self.on_settings_action(action, cx);
+                cx.stop_propagation();
+                return;
             }
         }
 
@@ -16924,6 +16977,19 @@ impl Shell {
         if settings_painted && !self.settings_focus_stops.is_empty() {
             entries.retain(|entry| entry.id != "settings-panel");
             entries.extend(settings_focus_entries(&self.settings_focus_stops));
+        }
+        // The About modal traps Tab on its own controls:
+        // dialog-group stops make the registry return
+        // only those while it stands.
+        if self.profile_editor.about_dialog.is_some() && !self.about_focus_stops.is_empty() {
+            entries.extend(self.about_focus_stops.iter().enumerate().map(|(order, stop)| {
+                FocusEntry::new(
+                    stop.id.clone(),
+                    stop.label.clone(),
+                    FocusGroup::Dialog,
+                    order as i32,
+                )
+            }));
         }
         for entry in entries {
             let _ = registry.register(entry);

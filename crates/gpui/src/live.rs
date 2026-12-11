@@ -1708,10 +1708,6 @@ impl LiveBackend {
         self.handover_link_previews();
     }
 
-    /// Learn one directory name, the egui rule: empty
-    /// and unresolved-identifier labels (a raw number
-    /// or masked LID standing in for a name) never
-    /// enter the directory.
     /// Reset voice fetches dispatched over a link
     /// that just died: they never land, so the mark
     /// must not strand the note. A lost connection
@@ -1727,6 +1723,10 @@ impl LiveBackend {
         }
     }
 
+    /// Learn one directory name, the egui rule: empty
+    /// and unresolved-identifier labels (a raw number
+    /// or masked LID standing in for a name) never
+    /// enter the directory.
     fn learn_name(&mut self, jid: &str, name: &str) {
         let name = name.trim();
         if !name.is_empty() && !name.contains('\u{2022}') && !is_phone_label(name) {

@@ -1534,8 +1534,7 @@ pub trait BackendPort {
     /// members, saved contacts, certified names, the
     /// own profile), beside the chat titles the shell
     /// adds, a superset of the egui session names.
-    /// The default
-    /// knows none.
+    /// The default knows none.
     fn spell_names(&self) -> Vec<String> {
         Vec::new()
     }

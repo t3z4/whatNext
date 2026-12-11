@@ -4711,3 +4711,43 @@ Main and staging are never touched. PR #624 stays draft.
   and row focus in a real GPU window with a screen
   reader and IME, the doodle grid on a real pane,
   and voice tap recovery against live media.
+  Fifth critic round (independent, over `313e49f`,
+  verdict BELUM at that head, fixed in this round):
+  the five fourth-round gaps stand closed, and the
+  custom controls outside the row grammar were
+  judged against the egui shell, which gives them
+  keyboard focus, roles and rings (accent cards and
+  the radius slider in `custom_theme.rs`, the PIN
+  dial keys in `lock_pin.rs`, the About dialog
+  controls in `about_dialog.rs`), so their missing
+  registry stops were a parity gap, not a named
+  deviation. Wallpaper tiles and accent swatches
+  now register radio stops, the gradient rows and
+  radius step buttons button stops, the PIN dial
+  keys, clear and delete, Continue and the password
+  reveal register in painted order with Tab walking
+  the setup beside typed digits, and the About
+  dialog controls register dialog stops that trap
+  Tab inside the modal while the thought field
+  keeps its text routing until a stop is focused.
+  The profile photo disc, phone copy row, privacy
+  contact checkboxes and the editor cancel and save
+  buttons register the same way. A voice tap no
+  longer trusts the shell fetching mark alone: the
+  backend answers a running fetch as a no-op, so a
+  mark stranded by a worker crash redispatches on
+  the tap even with auto-download off. Five new
+  i18n keys EN/ID paired and sorted (603 each).
+  Gate on the lane box (busy-heron-62096 resumed,
+  patch gzip sha256 verified identical local and
+  box, formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 611 gpui-app tests passed in
+  both configurations, capture 88 PNG with
+  `missing_tiles=0` and `skipped_bg=0` on every
+  shot.
+  Still UNVERIFIED: the custom-control stops, the
+  About trap and the PIN setup walk in a real GPU
+  window with a screen reader, and voice tap
+  recovery against live media.
