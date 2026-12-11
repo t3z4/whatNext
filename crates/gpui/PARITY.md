@@ -9561,3 +9561,37 @@ report at `missing_tiles=0` in both. A fourth fix
   No capture run: no paint changed, the deleted slicing
   painted nothing a door could reach. Still UNVERIFIED: GPU
   window paint, live QR pairing, Windows and macOS.
+- Batch 30 integration (all six lanes merged into `gpui` one
+  by one, no cherry-picking: latex, album and link, advanced,
+  i18n, proof, ratchet). The seams the merges left stand
+  settled in one fix commit: the composer carries the render
+  scale and the locale side by side, the gallery row and cell
+  paints take the locale the i18n lane threaded through them,
+  the proof picker shots name their locale, the caption and
+  notice bodies pass no math room, `rich_text::parse_inline`
+  stands compiled for the latex flow instead of test only,
+  and the Windows and macOS scheme parsers stand cfg-gated
+  to their platforms and tests under the retired crate-wide
+  dead code allowance. Counts recounted on the merged tree,
+  not carried from the lanes: 314 shots (98 module surfaces
+  in both schemes, 49 of them again in Indonesian), the
+  central catalog at 1712 keys and 1948 in total, 466 of
+  them GPUI-only, 2813 statically named lookup keys checked
+  and the dotted inventory at 6805. Gate once on the
+  integration box (inspired-airedale-52956, fresh clone at
+  batch 29 plus the integration patch, tree diff sha256
+  identical to the local clone, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`, so
+  the dead code and giant-function ratchets hold on the
+  merged tree with the one named `live::apply_wire_event`
+  allowance, 878 gpui-app tests passed in the default
+  configuration and 910 with `headless-shots` (0 failed in
+  both; 1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 314 PNG,
+  every report at `missing_tiles=0`. Still UNVERIFIED:
+  everything the six lane entries above name, none of it
+  re-proven by this gate, which proves the seams and the
+  paint layout only; native-reference pixel pairs, the
+  paint in a real GPU window, live QR pairing, and Windows
+  and macOS stand unproven.
