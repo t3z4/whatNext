@@ -7754,8 +7754,9 @@ report at `missing_tiles=0` in both. A fourth fix
   landing doors behind any standing gate or
   whole-window screen, page state included,
   while closing doors still answer anywhere
-  and every opening door still lands with no
-  gate standing. No door found today stands
+  and those doors still land with no gate
+  standing; the remaining opening doors are
+  the next round's subject, not this one's. No door found today stands
   the lock destination or fires these doors
   behind a gate, so this closes a
   standing-state predicate defect, not a
@@ -7791,3 +7792,86 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.
+
+  A twenty-second fix round closed the round
+  twenty critic's last gap, the opening guard
+  standing on only three doors. Navigation,
+  the shortcuts beside a whole-window screen,
+  chat activation, the drawer, the profile
+  doors and the panel and overlay doors still
+  answered behind a standing gate or beside
+  the connect or lock screen, a deep link
+  opened and marked read behind the gate
+  instead of parking, and three typing arms
+  counted an unpainted field as painted
+  behind the app gate. The same opening rule
+  now holds at every opening door the sweep
+  found: navigation through `go`, with the
+  painted landings that must answer from a
+  whole-window door (the connect Back, the
+  account switcher's own rows, the profile
+  editor it opens, a deep door's return)
+  calling the landing by name; the shortcut
+  gate locking beside the lock screen and
+  suppressing screen switches beside the
+  connect screen linked or not; chat
+  activation, the drawer opening, business
+  browse, the forward picker, the photo
+  editor and the camera (no capture thread
+  spawns for an unpainted dialog) as column
+  and panel doors; the about dialog, bug
+  center, account switcher, dialog and menu
+  as overlay doors that still paint and
+  answer beside Connect but stand down
+  behind a gate or beside the lock screen;
+  a deep link parking whole in the held-link
+  slot behind a gate or screen for the drain
+  to retry, and a pending open or dial
+  parking the same way. The typing arms for
+  the bug search, the profile about dialog
+  and the editor text now name the gate (and
+  the lock screen, and for the editor the
+  whole-window screens), with the status,
+  channels, communities and calls overlay
+  arms naming the lock screen beside the
+  gate they already named. Closing doors
+  keep answering everywhere, and no door
+  found today fires behind a gate except the
+  shortcut, deep-link and notification
+  shapes named here, so this closes a
+  standing-state door defect with those
+  door-reachable faces, not a wider
+  regression. The seam is locked by one
+  headless shell test collecting 82
+  faces across navigation, shortcuts,
+  activation, parked links, the drawer,
+  profile, business, forward, bug, account,
+  dialog, menu, editor and camera doors and
+  the typing predicates, with the Connect
+  overlay, landing, closing and beside-Chats
+  guards, failing at `bec2c8f` with the
+  55 defect faces false and the
+  27 guards true, passing with the
+  fix. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc
+  tests), 824 with `headless-shots` (823
+  before this round, 1 net new; 1 ignored
+  capture). No paint
+  code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic
+  on re-review.
