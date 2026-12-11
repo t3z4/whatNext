@@ -19320,6 +19320,17 @@ impl Shell {
                 };
                 self.end_settings_field_edit();
             }
+            // Landing on a bubble pick reveals its row:
+            // the registry holds every bubble, but the
+            // bottom aligned stream paints only the
+            // tail, so Tab onto the oldest pick would
+            // ring a bubble outside the viewport and
+            // Enter would toggle it unseen. The egui
+            // focused bubble scrolls into view; the
+            // reveal is the same one the jump paths use.
+            if let Some(row) = conversation::selection_pick_row(&self.rows, &id) {
+                self.list_state.scroll_to_reveal_item(row);
+            }
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -22763,10 +22774,6 @@ impl Shell {
         if let Some(resolved) = resolved {
             self.focus_stop = Some(resolved);
         }
-        if let Some(resolved) = resolve_selection_focus(self.focus_stop.as_deref(), &entries) {
-            self.focus_stop = Some(resolved);
-            ring_moved = true;
-        }
         if self.message_info.is_none()
             && self.focus_stop.as_deref() == Some(FOCUS_MESSAGE_INFO_CLOSE)
         {
@@ -22800,6 +22807,26 @@ impl Shell {
             let strings = self.connect_strings();
             for stop in connect::crash_focus_stops(!restarted, &strings) {
                 let _ = registry.register(stop.entry);
+            }
+        }
+        // A stranded Select messages ring resolves only
+        // now, against the registry whole: the connect,
+        // account and crash stops above replace the
+        // placeholder stops the folded entries carried,
+        // so resolving earlier could land the ring on a
+        // stop this frame never paints, and a pane that
+        // does not paint at all (the panel page, Status,
+        // a full screen drawer) registers neither the
+        // bar close nor the conversation to land on.
+        match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered_ids()) {
+            SelectionFocus::Keep => {}
+            SelectionFocus::Move(stop) => {
+                self.focus_stop = Some(stop);
+                ring_moved = true;
+            }
+            SelectionFocus::Clear => {
+                self.focus_stop = None;
+                ring_moved = true;
             }
         }
         self.focus_registry = registry;
@@ -24206,25 +24233,53 @@ fn fold_message_focus_entries(
     entries
 }
 
-/// The stop a stranded Select messages ring resolves
-/// to: a bulk stop whose pick emptied, a pick whose
-/// message left, or any selection stop after the mode
-/// ended. While the bar still paints the ring lands
-/// on its close; once the mode is gone it lands back
-/// on the conversation. `None` keeps the standing
-/// ring, which is also what the next frame over the
-/// same entries returns once a resolve landed.
-fn resolve_selection_focus(focus_stop: Option<&str>, entries: &[FocusEntry]) -> Option<String> {
-    let id = focus_stop?;
+/// What a Select messages ring does against one
+/// frame's registry: keep standing, move to a painted
+/// stop, or clear when no stop stands at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SelectionFocus {
+    /// The ring stands on a registered stop, or names
+    /// no selection stop at all.
+    Keep,
+    /// The ring moves to this registered stop.
+    Move(String),
+    /// No stop stands: the ring clears rather than
+    /// naming a stop nothing paints, and the next Tab
+    /// lands on the first stop that stands.
+    Clear,
+}
+
+/// The resolve for a stranded Select messages ring: a
+/// bulk stop whose pick emptied, a pick whose message
+/// left, or any selection stop after the mode ended
+/// or its pane stopped painting. `ordered` is the
+/// whole registry in Tab order, traps included, so
+/// every landing is a stop the frame paints: while
+/// the bar still paints the ring lands on its close;
+/// once the mode is gone it lands back on the
+/// conversation; with neither painted it lands on
+/// the first standing stop, and with no stop standing
+/// it clears. `Keep` is also what the next frame over
+/// the same registry returns once a resolve landed,
+/// so the repaint a resolve owes cannot loop.
+fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&str]) -> SelectionFocus {
+    let Some(id) = focus_stop else {
+        return SelectionFocus::Keep;
+    };
     let selection_stop = conversation::selection_control_action(id).is_some()
         || conversation::selection_pick_id(id).is_some();
-    if !selection_stop || entries.iter().any(|entry| entry.id == id) {
-        return None;
+    if !selection_stop || ordered.contains(&id) {
+        return SelectionFocus::Keep;
     }
-    if entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_CLOSE) {
-        return Some(conversation::FOCUS_SELECTION_CLOSE.to_owned());
+    for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
+        if ordered.contains(&landing) {
+            return SelectionFocus::Move(landing.to_owned());
+        }
     }
-    entries.iter().any(|entry| entry.id == "conversation").then(|| "conversation".to_owned())
+    match ordered.first() {
+        Some(first) => SelectionFocus::Move((*first).to_owned()),
+        None => SelectionFocus::Clear,
+    }
 }
 
 /// What one key does while the Message info panel
@@ -27118,13 +27173,31 @@ mod tests {
         assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_DELETE));
         // A stranded bulk or pick ring resolves onto
         // the bar close while the mode stands, and back
-        // to the conversation once it ends.
+        // to the conversation once it ends. The resolve
+        // reads the registry in Tab order, the shape
+        // the shell hands it.
+        let ordered_ids = |entries: Vec<FocusEntry>| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry).expect("valid focus entry");
+            }
+            registry.ordered_ids().into_iter().map(str::to_owned).collect::<Vec<_>>()
+        };
+        let standing = ordered_ids(entries);
+        let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
         assert_eq!(
-            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &entries)
-                .as_deref(),
-            Some(conversation::FOCUS_SELECTION_CLOSE)
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &standing),
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.to_owned())
         );
-        let gone = focus_entries(
+        // A pick that still stands keeps its ring.
+        assert_eq!(
+            resolve_selection_focus(
+                Some(&conversation::selection_pick_focus_stop(MessageId(7))),
+                &standing
+            ),
+            SelectionFocus::Keep
+        );
+        let gone = ordered_ids(focus_entries(
             Destination::Chats,
             LayoutMode::TwoPane,
             MobilePage::Panel,
@@ -27137,16 +27210,35 @@ mod tests {
             false,
             false,
             None,
-        );
+        ));
+        let gone: Vec<&str> = gone.iter().map(String::as_str).collect();
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
                 &gone
-            )
-            .as_deref(),
-            Some("conversation")
+            ),
+            SelectionFocus::Move("conversation".to_owned())
         );
-        assert_eq!(resolve_selection_focus(Some("composer"), &gone), None);
+        assert_eq!(resolve_selection_focus(Some("composer"), &gone), SelectionFocus::Keep);
+        assert_eq!(resolve_selection_focus(None, &gone), SelectionFocus::Keep);
+        // The pane does not paint at all (the panel
+        // page, Status, a full screen drawer): neither
+        // the bar close nor the conversation stands,
+        // so the ring lands on the first standing stop
+        // instead of stranding invisible until the next
+        // Tab, and clears when no stop stands.
+        let unpainted = ["nav-chats", "chat-list"];
+        assert_eq!(
+            resolve_selection_focus(
+                Some(&conversation::selection_pick_focus_stop(MessageId(7))),
+                &unpainted
+            ),
+            SelectionFocus::Move("nav-chats".to_owned())
+        );
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &[]),
+            SelectionFocus::Clear
+        );
     }
 
     #[test]

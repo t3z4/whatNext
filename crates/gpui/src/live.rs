@@ -3950,16 +3950,25 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::ChannelUpdateRevoked { jid, message_id } => {
+                // Forget the receipt history without
+                // condition, the delete-for-me rule: a
+                // receipt filed before the post ever
+                // upserted stands in the log with no
+                // mirror message beside it, and a revoke
+                // that only forgot beside a removed
+                // message would leave that orphan history
+                // for a later post reusing the wire id to
+                // inherit. The id derives through the
+                // same interning the receipt filed under.
+                let id = self.ids().message(&jid, &message_id);
+                crate::msginfo::forget_receipt(
+                    &mut self.receipt_log,
+                    &mut self.receipt_log_order,
+                    id,
+                );
                 let key = (jid.clone(), message_id);
                 let removed = self.messages.remove(&key);
                 self.message_meta.remove(&key);
-                if let Some(message) = &removed {
-                    crate::msginfo::forget_receipt(
-                        &mut self.receipt_log,
-                        &mut self.receipt_log_order,
-                        message.id,
-                    );
-                }
                 if let Some(message) = removed {
                     self.pending.push(PortEvent::MessageDeleted {
                         chat_id: message.chat_id,
@@ -14465,6 +14474,32 @@ mod tests {
         });
         assert!(live.message_receipts(message.id).is_empty());
         assert!(!live.receipt_log_order.contains(&message.id));
+    }
+
+    #[test]
+    fn channel_revoke_forgets_an_orphan_receipt_history() {
+        // A receipt files before its post ever upserts:
+        // the log holds a history with no mirror message
+        // beside it. The revoke forgets it without
+        // condition, the delete-for-me rule, so a later
+        // post reusing the wire id inherits nothing.
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: CHANNEL.to_owned(),
+            message_ids: vec!["orphan-post".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: None,
+        });
+        let id = live.ids().message(CHANNEL, "orphan-post");
+        assert_eq!(live.message_receipts(id).len(), 1);
+        assert!(live.receipt_log_order.contains(&id));
+        live.apply_wire_event(WireEvent::ChannelUpdateRevoked {
+            jid: CHANNEL.to_owned(),
+            message_id: "orphan-post".to_owned(),
+        });
+        assert!(live.message_receipts(id).is_empty());
+        assert!(!live.receipt_log_order.contains(&id));
     }
 
     #[test]

@@ -247,6 +247,22 @@ pub fn selection_pick_id(stop: &str) -> Option<MessageId> {
     stop.strip_prefix("message-selection-pick-")?.parse::<u64>().ok().map(MessageId)
 }
 
+/// The stream row a pick focus stop stands on, the row
+/// Tab must reveal when the walk lands on the pick: the
+/// registry registers every bubble, but the bottom
+/// aligned virtual list paints only the tail, so the
+/// oldest pick sits outside the viewport until the
+/// owner scrolls it into view, the egui focused bubble
+/// rule. `None` for the bar stops, every other stop,
+/// and a pick whose message left the rows.
+#[must_use]
+pub fn selection_pick_row(rows: &[ConversationRow], stop: &str) -> Option<usize> {
+    let id = selection_pick_id(stop)?;
+    rows.iter().position(
+        |row| matches!(row, ConversationRow::Message(message) if message.message.id == id),
+    )
+}
+
 /// The action one selection-bar focus stop activates on
 /// Enter or Space, the keyboard door to the same picks
 /// the pointer makes. `None` for the bubble picks,
@@ -3341,6 +3357,36 @@ mod tests {
         assert_eq!(selection_pick_id(FOCUS_SELECTION_CLOSE), None);
         assert_eq!(selection_pick_id("message-selection-pick-"), None);
         assert_eq!(selection_pick_id("conversation"), None);
+    }
+
+    #[test]
+    fn selection_pick_row_names_the_row_tab_reveals() {
+        // Every bubble registers as a pick, oldest
+        // first, while the bottom aligned stream paints
+        // only the tail: the row Tab lands on is the
+        // row the walk reveals, system rows included in
+        // the count, so the oldest pick resolves past
+        // the date chip and the notice instead of
+        // ringing outside the viewport.
+        let (_model, rows) = demo_rows();
+        let bubbles: Vec<(usize, MessageId)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                ConversationRow::Message(message) => Some((index, message.message.id)),
+                _ => None,
+            })
+            .collect();
+        assert!(bubbles.len() > 1);
+        for (index, id) in &bubbles {
+            assert_eq!(selection_pick_row(&rows, &selection_pick_focus_stop(*id)), Some(*index));
+        }
+        assert_eq!(bubbles[0].0, 2, "the oldest bubble stands under chip and notice");
+        // The bar stops and a pick whose message left
+        // the rows reveal nothing.
+        assert_eq!(selection_pick_row(&rows, FOCUS_SELECTION_CLOSE), None);
+        assert_eq!(selection_pick_row(&rows, &selection_pick_focus_stop(MessageId(999_999))), None);
+        assert_eq!(selection_pick_row(&rows, "conversation"), None);
     }
 
     #[test]

@@ -6626,7 +6626,10 @@ Main and staging are never touched. PR #624 stays draft.
   histories, oldest first out, and a message leaving
   the mirror forgets its history whole, log and order
   together, on delete, clear, chat delete and channel
-  revoke alike) and resolves actor
+  revoke alike, the channel revoke forgetting without
+  condition so a receipt filed before its post ever
+  upserted leaves no orphan history for a reused wire
+  id to inherit) and resolves actor
   addresses to display labels at that boundary, never
   a raw JID; the demo backend answers one labelled
   fixture history for its seeded own read message so
@@ -6664,8 +6667,17 @@ Main and staging are never touched. PR #624 stays draft.
   and every bubble pick are focus stops in painted
   order (close, Copy, Star, Delete while picked,
   then the picks in conversation order) with rings,
-  and Enter or Space toggles a pick or fires the bar
-  action, so the mode runs keyboard-only; every
+  Tab or Shift+Tab landing on a pick revealing its
+  row in the bottom aligned stream first, so the
+  oldest pick never rings outside the viewport, and
+  Enter or Space toggles a pick or fires the bar
+  action, so the mode runs keyboard-only; a ring
+  stranded by an emptied pick, an ended mode or a
+  pane that stopped painting resolves against the
+  whole registry in Tab order, onto the bar close,
+  the conversation, or the first standing stop, and
+  clears when no stop stands, never naming a stop
+  the frame does not paint; every
   bubble carries its checkbox disc and a picked
   bubble stands under the egui wash (accent alpha 36
   over a rect expanded 3 pt past the bubble, the
@@ -6717,6 +6729,23 @@ Main and staging are never touched. PR #624 stays draft.
   round, 7 new; 1 ignored capture with the feature,
   2 ignored doc tests in both), and the capture run
   writing 124 PNG, every report at `missing_tiles=0`.
+  The re-critic fix round (Tab revealing the pick row
+  it lands on, the channel revoke forgetting an orphan
+  receipt history without condition, a stranded ring
+  resolving against the whole registry or clearing)
+  gated once on the same lane box, resumed and reset
+  to the `b4c069a` base with the fix tree transferred
+  as a binary patch, gzip sha256
+  `32be1cbea95dc66907b2f7f88a745a2b7bfbd1c10a9a245ee0ee0794c493e923`
+  verified identical local and box before applying,
+  one rustfmt spot then applied identically on both
+  sides, the box paused after: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 775 gpui-app tests
+  passed in both configurations (773 before the round,
+  2 new; 1 ignored capture with the feature, 2 ignored
+  doc tests in both), and no capture run, the round
+  changing no painted surface.
   Still UNVERIFIED: receipt histories against a
   real linked account (no QR scan in this lane; the log is
   session state, so a restart starts it empty and the
@@ -6724,5 +6753,6 @@ Main and staging are never touched. PR #624 stays draft.
   settlement on the wire, the panel, bar and discs in
   a real GPU window with a screen reader, and a
   keyboard-only walk of the picks and the panel trap
-  in that window (the registry stops, rings and
-  activation are unit-proven, not yet walked live).
+  in that window (the registry stops, rings, pick
+  reveal, stranded resolve and activation are
+  unit-proven, not yet walked live).
