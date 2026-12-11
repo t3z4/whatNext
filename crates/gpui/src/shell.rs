@@ -5521,7 +5521,7 @@ impl Shell {
     /// search and info doors, while the page they
     /// land on paints), so no shortcut, menu pick or
     /// composer event opens state behind the Status
-    /// placeholder, the connect screen or a
+    /// placeholder, a whole-window screen or a
     /// full-screen drawer. Closing a standing
     /// surface stays allowed everywhere.
     fn conversation_painted(&self) -> bool {
@@ -5552,12 +5552,12 @@ impl Shell {
     /// Whether the info drawer paints as it stands:
     /// beside the two-pane column or as the
     /// single-pane page, never behind the Status
-    /// placeholder or the connect screen.
+    /// placeholder or a whole-window screen.
     fn drawer_painted(&self) -> bool {
         self.gate.is_none()
             && self.platform.drawer_open
             && self.open_chat.is_some()
-            && self.destination != Destination::Connect
+            && !whole_window_screen(self.destination)
             && !(self.platform.mode == LayoutMode::TwoPane
                 && self.destination == Destination::Surface(Surface::Status))
     }
@@ -5575,12 +5575,12 @@ impl Shell {
     /// Whether the standing panel paints: the two-pane
     /// panel, the single-pane panel page, or the panel
     /// page a chatless conversation page falls back to,
-    /// never behind the connect screen or a full-screen
-    /// drawer. The panel fields' typing targets answer
-    /// this beside their destination.
+    /// never behind a whole-window screen or a
+    /// full-screen drawer. The panel fields' typing
+    /// targets answer this beside their destination.
     fn panel_painted(&self) -> bool {
         self.gate.is_none()
-            && self.destination != Destination::Connect
+            && !whole_window_screen(self.destination)
             && chat_list_panel_painted(
                 self.platform.mode,
                 self.mobile_page,
@@ -5885,6 +5885,16 @@ impl Shell {
         gate_blocks(self.mode == ShellMode::Live, self.platform.connect.gate_holds(), false)
     }
 
+    /// Whether an opening door may navigate or stand
+    /// new state: never behind a standing gate (app
+    /// or folder) or a whole-window screen, and never
+    /// out of a live pairing gate, so no search,
+    /// new-chat or in-chat door lands behind a screen
+    /// that does not move. Closing doors do not ask.
+    fn opening_blocked(&self) -> bool {
+        self.gate.is_some() || whole_window_screen(self.destination) || self.navigation_blocked()
+    }
+
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         // A live pairing gate holds against every door:
         // no navigation leaves it for the chats, settings
@@ -6084,7 +6094,7 @@ impl Shell {
     /// flow page through the module's own transition starts
     /// its draft fresh, the native entry rule.
     fn open_new_chat(&mut self, page: new_chat::NewChatPage, cx: &mut Context<Self>) {
-        if self.navigation_blocked() {
+        if self.opening_blocked() {
             cx.notify();
             return;
         }
@@ -6096,7 +6106,7 @@ impl Shell {
     /// Open the search family on one page (global, starred,
     /// labels, blocked, archived).
     fn open_search_page(&mut self, page: search::SearchPage, cx: &mut Context<Self>) {
-        if self.navigation_blocked() {
+        if self.opening_blocked() {
             cx.notify();
             return;
         }
@@ -6106,7 +6116,9 @@ impl Shell {
 
     /// Open the in-chat search bar over the open
     /// conversation; with no chat open the global search
-    /// panel is the honest landing.
+    /// panel is the honest landing, through the same
+    /// opening guard, so the landing never navigates
+    /// behind a gate or a whole-window screen.
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
         match self.open_chat {
             // The bar lives in the conversation
@@ -6114,7 +6126,8 @@ impl Shell {
             // paints once the door lands on its page,
             // never behind the app gate, the Status
             // placeholder, the connect screen or a
-            // full-screen drawer, where typing would
+            // full-screen drawer or the lock screen,
+            // where typing would
             // edit a query no frame shows. The gate
             // is the half `conversation_painted`
             // adds to the column rule the landing
@@ -17636,7 +17649,7 @@ impl Shell {
             || self.update_dialog_open;
         gif_tile_surface_visible(
             self.gate.is_some(),
-            self.destination == Destination::Connect,
+            whole_window_screen(self.destination),
             conversation_painted,
             overlay_covering,
         )
@@ -21900,7 +21913,7 @@ impl Shell {
         // where that bar paints: the rail modes, or
         // the portrait panel page's bottom bar.
         let nav_painted = self.gate.is_none()
-            && self.destination != Destination::Connect
+            && !whole_window_screen(self.destination)
             && (self.platform.mode.shows_rail()
                 || (self.platform.mode.shows_bottom_bar()
                     && self.mobile_page == MobilePage::Panel
@@ -26593,13 +26606,24 @@ fn dead_ring_home(
     Some(home)
 }
 
+/// Whether one destination is a whole-window screen
+/// that replaces the panel, the conversation and the
+/// rail: the connect screen and the lock screen. No
+/// panel, column, drawer or nav stop paints beside
+/// either, and no opening door navigates behind
+/// either, the rule every painted predicate shares.
+fn whole_window_screen(destination: Destination) -> bool {
+    matches!(destination, Destination::Connect | Destination::Surface(Surface::Lock))
+}
+
 /// Whether the conversation column paints, the one rule
 /// the paint and the registry share: two-pane beside
 /// every panel but the Status share placeholder, the
 /// single-pane modes on the conversation page, and
-/// never behind the connect screen or a full-screen
-/// drawer. The conversation and composer stops and the
-/// staged tray stops all register exactly while this
+/// never behind a whole-window screen (connect or
+/// lock) or a full-screen drawer. The conversation
+/// and composer stops and the staged tray stops all
+/// register exactly while this
 /// holds, so a tray beside a non-Chats panel and a
 /// Status conversation page name their stops instead
 /// of painting controls Tab cannot reach.
@@ -26611,7 +26635,7 @@ fn conversation_column_painted(
     drawer_open: bool,
 ) -> bool {
     chat_open
-        && destination != Destination::Connect
+        && !whole_window_screen(destination)
         && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
         && !(drawer_open && mode.is_single_pane())
         && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation)
@@ -26642,7 +26666,16 @@ fn focus_entries(
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
     let connect = destination == Destination::Connect;
-    if !connect && mode == LayoutMode::Portrait && mobile_page == MobilePage::Panel && !drawer_open
+    // A whole-window screen paints no rail, bottom
+    // bar, panel, conversation or drawer stop; the
+    // connect screen still names its own stop below,
+    // the lock screen names none here because its
+    // gate owns the window outside this registry.
+    let whole_window = whole_window_screen(destination);
+    if !whole_window
+        && mode == LayoutMode::Portrait
+        && mobile_page == MobilePage::Panel
+        && !drawer_open
     {
         // The bottom bar replaces the rail on the panel page
         // (it leaves while a conversation or the drawer
@@ -26656,7 +26689,7 @@ fn focus_entries(
                 order as i32,
             ));
         }
-    } else if !connect && mode.shows_rail() {
+    } else if !whole_window && mode.shows_rail() {
         // The rail in painted order, only in the modes
         // that paint it: portrait conversation and drawer
         // pages paint neither rail nor bottom bar, so
@@ -26703,8 +26736,8 @@ fn focus_entries(
     // both pages. Two-pane paints panel and conversation side
     // by side, except Status, whose right side is the share
     // placeholder with no conversation or composer.
-    let panel_painted =
-        connect || chat_list_panel_painted(mode, mobile_page, drawer_open, chat_open);
+    let panel_painted = connect
+        || (!whole_window && chat_list_panel_painted(mode, mobile_page, drawer_open, chat_open));
     if panel_painted {
         // The chat-list header kebab and the selection
         // bar tab before the row list, in painted order,
@@ -26779,7 +26812,7 @@ fn focus_entries(
     // stop there.
     if drawer_open
         && chat_open
-        && !connect
+        && !whole_window
         && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
     {
         entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
@@ -31716,6 +31749,224 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "unpainted search closing arms keep the caption: {faces:?}"
+            );
+        });
+    }
+
+    /// The opening doors answer only where their
+    /// surface paints: the in-chat door stands no bar
+    /// beside the lock screen, its no-chat landing and
+    /// the search and new-chat doors navigate nowhere
+    /// behind a gate or a whole-window screen, and the
+    /// painted predicates and registry name nothing
+    /// beside the lock screen, while every door still
+    /// lands with no gate standing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn opening_doors_stand_down_behind_whole_window_screens() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.in_chat.close();
+                shell.staged = vec![staged_entry(
+                    3,
+                    "a.png",
+                    media::StagedKind::Photo,
+                    PathBuf::from("a.png"),
+                )];
+                shell.staged_chat = Some(chat);
+                shell.staged_caption = "album".to_owned();
+                shell.staged_parked.clear();
+                shell.close_menu();
+                arm_caption_edit(shell);
+            };
+            let caption_stands = |shell: &Shell| {
+                shell.text_target == TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused == Some(media::FieldId::Caption)
+                    && shell.focus_stop.as_deref() == Some("media-staged-caption")
+            };
+            let chats = Destination::Chats;
+            let connect = Destination::Connect;
+            let lock = Destination::Surface(Surface::Lock);
+            let search_panel = Destination::Surface(Surface::Search);
+            // Beside the lock screen the column, panel
+            // and drawer paint nowhere, a standing bar
+            // counts unpainted, and the door opens
+            // nothing over the painted caption.
+            reset(shell, lock);
+            shell.platform.drawer_open = true;
+            shell.search_state.in_chat.open(chat);
+            faces.push((
+                "painted predicates stand down beside lock",
+                !shell.conversation_painted()
+                    && !shell.panel_painted()
+                    && !shell.drawer_painted()
+                    && !shell.in_chat_search_painted(),
+            ));
+            reset(shell, lock);
+            shell.open_in_chat_search(cx);
+            faces.push((
+                "open in-chat search beside lock opens nothing",
+                caption_stands(shell)
+                    && !shell.search_state.in_chat.open
+                    && shell.destination == lock,
+            ));
+            let ids = |destination, mode, page, drawer_open| {
+                focus_entries(
+                    destination,
+                    mode,
+                    page,
+                    true,
+                    Locale::En,
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                    drawer_open,
+                    None,
+                )
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect::<Vec<_>>()
+            };
+            faces.push((
+                "registry names nothing beside lock two-pane",
+                ids(lock, LayoutMode::TwoPane, MobilePage::Panel, true).is_empty(),
+            ));
+            faces.push((
+                "registry names nothing beside lock portrait",
+                ids(lock, LayoutMode::Portrait, MobilePage::Panel, false).is_empty(),
+            ));
+            // With no chat open the landing navigates
+            // nowhere behind a gate or a whole-window
+            // screen.
+            for (name, destination, gate) in [
+                ("no-chat landing behind the app gate stands", chats, Some(GatePurpose::App)),
+                ("no-chat landing behind the folder gate stands", chats, Some(GatePurpose::Folder)),
+                ("no-chat landing beside connect stands", connect, None),
+                ("no-chat landing beside lock stands", lock, None),
+            ] {
+                reset(shell, destination);
+                shell.open_chat = None;
+                shell.gate = gate.map(GateState::new);
+                shell.open_in_chat_search(cx);
+                faces.push((name, shell.destination == destination));
+            }
+            // The search and new-chat doors share the
+            // guard, page state included.
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.open_search_page(search::SearchPage::Starred, cx);
+            faces.push((
+                "open search page behind the gate stands",
+                shell.destination == chats && shell.search_state.page == search::SearchPage::Global,
+            ));
+            for (name, destination) in [
+                ("open search page beside connect stands", connect),
+                ("open search page beside lock stands", lock),
+            ] {
+                reset(shell, destination);
+                shell.open_search_page(search::SearchPage::Starred, cx);
+                faces.push((
+                    name,
+                    shell.destination == destination
+                        && shell.search_state.page == search::SearchPage::Global,
+                ));
+            }
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::Folder));
+            shell.open_new_chat(new_chat::NewChatPage::Picker, cx);
+            faces.push(("open new chat behind the gate stands", shell.destination == chats));
+            for (name, destination) in [
+                ("open new chat beside connect stands", connect),
+                ("open new chat beside lock stands", lock),
+            ] {
+                reset(shell, destination);
+                shell.open_new_chat(new_chat::NewChatPage::Picker, cx);
+                faces.push((name, shell.destination == destination));
+            }
+            reset(shell, lock);
+            shell.pick_nav(NavTarget::Destination(Destination::Surface(Surface::Calls)), cx);
+            faces.push(("nav pick beside lock stands", shell.destination == lock));
+            // Guards: every door still lands with no
+            // gate standing, the predicates still name
+            // the painted surfaces beside Chats, and
+            // the connect screen keeps its own stop.
+            reset(shell, chats);
+            shell.open_chat = None;
+            shell.open_in_chat_search(cx);
+            faces.push((
+                "no-chat landing with no gate lands on search",
+                shell.destination == search_panel
+                    && shell.search_state.page == search::SearchPage::Global,
+            ));
+            reset(shell, chats);
+            shell.open_search_page(search::SearchPage::Starred, cx);
+            faces.push((
+                "open search page with no gate lands",
+                shell.destination == search_panel
+                    && shell.search_state.page == search::SearchPage::Starred,
+            ));
+            reset(shell, chats);
+            shell.open_new_chat(new_chat::NewChatPage::Picker, cx);
+            faces.push((
+                "open new chat with no gate lands",
+                shell.destination == Destination::NewChat,
+            ));
+            reset(shell, chats);
+            shell.open_in_chat_search(cx);
+            faces.push((
+                "open in-chat search beside chats opens the bar",
+                shell.search_state.in_chat.open && shell.text_target == TextTarget::InChatSearch,
+            ));
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            faces.push((
+                "painted predicates stand beside chats",
+                shell.conversation_painted() && shell.panel_painted() && shell.drawer_painted(),
+            ));
+            faces.push((
+                "registry beside connect names its screen",
+                ids(connect, LayoutMode::TwoPane, MobilePage::Panel, false) == ["connect-screen"],
+            ));
+            let beside_chats = ids(chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            faces.push((
+                "registry beside chats names the column",
+                beside_chats.iter().any(|id| id == "chat-list")
+                    && beside_chats.iter().any(|id| id == "conversation")
+                    && beside_chats.iter().any(|id| id == "composer"),
+            ));
+            reset(shell, connect);
+            shell.pick_nav(NavTarget::Destination(Destination::Surface(Surface::Calls)), cx);
+            faces.push(("nav pick beside connect stands", shell.destination == connect));
+            reset(shell, chats);
+            shell.pick_nav(NavTarget::Destination(Destination::Surface(Surface::Calls)), cx);
+            faces.push((
+                "nav pick beside chats lands",
+                shell.destination == Destination::Surface(Surface::Calls),
+            ));
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.open_search_page(search::SearchPage::Starred, cx);
+            shell.gate = None;
+            shell.open_search_page(search::SearchPage::Starred, cx);
+            faces.push((
+                "search door lands after the gate releases",
+                shell.destination == search_panel
+                    && shell.search_state.page == search::SearchPage::Starred,
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "opening doors stand down behind whole-window screens: {faces:?}"
             );
         });
     }

@@ -7679,7 +7679,11 @@ report at `missing_tiles=0` in both. A fourth fix
   only the in-chat typing target, and the
   opening door names the app gate beside the
   conversation column, so it stands no bar or
-  typing target behind the gate. Escape with
+  typing target behind the gate; beside the
+  lock screen and, with no chat open, behind
+  the gates and beside the connect screen it
+  still answered, as the twenty-first round
+  below records and closes. Escape with
   the connect or lock screen standing and a
   chat open holds instead of peeling the bar,
   backing to the panel or closing the
@@ -7727,3 +7731,63 @@ report at `missing_tiles=0` in both. A fourth fix
   unported, so the tray entry is still interim
   anatomy; the 1:1 verdict belongs to the
   independent critic on re-review.
+
+  A twenty-first fix round closed the round
+  nineteen critic's last gap, the opening doors
+  answering where their surface does not paint.
+  The conversation column predicate excluded
+  the connect screen but not the lock screen,
+  so beside the lock destination the in-chat
+  door opened the bar over the painted caption
+  and a standing bar counted as painted, and
+  with no chat open the door's landing, and the
+  search and new-chat doors beside it, checked
+  only the live pairing gate, so they navigated
+  to Search or the picker behind the app and
+  folder gates and beside the connect and lock
+  screens. One whole-window rule now names both
+  screens for the column, panel and drawer
+  predicates, the focus registry, the nav pick
+  and the GIF tile, so nothing paints or
+  registers beside either, and one opening
+  guard holds the search, new-chat and no-chat
+  landing doors behind any standing gate or
+  whole-window screen, page state included,
+  while closing doors still answer anywhere
+  and every opening door still lands with no
+  gate standing. No door found today stands
+  the lock destination or fires these doors
+  behind a gate, so this closes a
+  standing-state predicate defect, not a
+  door-reachable regression. The seam is locked
+  by one headless shell test collecting 25
+  faces across the lock predicates, registry
+  and opening door, the no-chat landing behind
+  both gates and both screens, the search and
+  new-chat doors behind the gates and beside
+  both screens, the nav pick beside lock, and
+  the landing, predicate, registry, nav and
+  gate-release guards, failing at `c65b872`
+  with the 15 defect faces false and the 10
+  guards true, passing with the fix. Gate
+  once on the lane box: fmt clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  823 with `headless-shots` (822 before this
+  round, 1 net new; 1 ignored capture);
+  no paint code changed, so no capture run
+  this round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
