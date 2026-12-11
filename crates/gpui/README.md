@@ -27,6 +27,19 @@ Run the data benchmark without a display:
 cargo run --release -p gpui-app -- --bench
 ```
 
+The egui side of the same 10,000 row fixture (build, search,
+snapshot clone, mixed chrome flatten, and real headless egui
+frames over a `ScrollArea::show_rows` chat list) runs as:
+
+```sh
+cargo run --release -p app --example bench_10k
+```
+
+Neither side claims a GPU frame time: the egui frame covers
+CPU layout and paint shapes, the GPUI numbers are window
+query and clone derivations, and PARITY.md records both with
+that asymmetry named.
+
 Run the window. The default launch is the live shell over
 the backend adapter; demo data is never what a plain launch
 paints:
@@ -95,20 +108,29 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 156 PNGs: shell (light and dark, desktop and mobile) plus 46
-module surfaces in light and dark (chat list, conversation,
-rich text, Meta AI math, album and link preview,
-settings root and the account, privacy, chats, notifications,
-storage, shortcuts, help, theme, app-lock and advanced sub-pages, status,
-channels, communities, calls, new chat, search, media gallery
-and viewer, business, connect, info drawer root, media
-sub-page and group root, drawer-push composition, composer
-emoji picker and attach menu, a primitives sheet, the account
-switcher, the update dialog in its up-to-date state, and the
-generic location slicing the shell still routes to; the video
-transport seek pair stands unshot because the demo model
-carries no video item and inventing one would paint fixture
-data as if it were real)
+That writes 314 PNGs: the shell in light and dark on desktop
+and mobile, the shell menu, reply, poll, event, message info,
+select, chat row menu and select chats states in both schemes,
+98 module surfaces in light and dark (including the Meta AI math
+and album link bubbles, the advanced settings page, the status
+viewer and composer, channel view, info and admin settings,
+community home and create, the call dialpad and the call
+link create, join and send dialogs, starred, labels, blocked
+and archived, the profile, wallpaper and custom theme
+settings pages, the lock dial, the staged tray, the poll and
+event picker sheets, the video transport over a labelled
+fixture player, voice and rich kind bubbles, the drawer
+starred, media links and docs, notifications, disappearing,
+encryption, chat lock and group management sub-pages, the
+business catalog, product, cart, orders, quick replies,
+labels, payments, profile and hours pages, every toast
+state, and the emoji, sticker, GIF, contacts, forward and
+camera pickers), and 49 of those surfaces again in
+Indonesian in both schemes where a catalog table backs the
+surface. Fixture-backed shots say
+so at their seed; none paints fixture data as a live account.
+No native-reference pair stands behind these shots yet, and
+the CPU raster does not prove GPU compositing
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. The capture runs as a plain debug

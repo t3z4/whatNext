@@ -75,7 +75,9 @@
 
 use std::ops::Range;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, Stateful};
 
 use crate::a11y;
 use crate::business::{label_color, Label};
@@ -1090,6 +1092,16 @@ pub struct SearchState {
     pub in_chat: InChatState,
     /// The confirmation standing over the panel, if any.
     pub confirm: Option<Confirm>,
+    /// Scroll positions of the virtualized flat pages
+    /// (labels, one label's chats, blocked, archived),
+    /// kept across frames for `uniform_list`.
+    pub labels_scroll: crate::r#virtual::ListScroll,
+    /// One label's chats list scroll position.
+    pub label_chats_scroll: crate::r#virtual::ListScroll,
+    /// Blocked list scroll position.
+    pub blocked_scroll: crate::r#virtual::ListScroll,
+    /// Archived list scroll position.
+    pub archived_scroll: crate::r#virtual::ListScroll,
 }
 
 impl SearchState {
@@ -2737,7 +2749,7 @@ fn labels_body<T: 'static>(
         return no_match_state(theme, locale, cx, on_action);
     }
     let size = visible.len();
-    let mut rows: Vec<AnyElement> = vec![pressable(
+    let rows: Vec<AnyElement> = vec![pressable(
         theme,
         "search-new-label",
         a11y::button(i18n::t("labels.new", locale).to_owned()),
@@ -2770,105 +2782,128 @@ fn labels_body<T: 'static>(
             .child(i18n::t("labels.new", locale).to_owned()),
     )
     .into_any_element()];
-    rows.extend(visible.iter().enumerate().map(|(index, label)| {
-        let count_label = i18n::plural(
-            "labels.chat_count_one",
-            "labels.chat_count_many",
-            label.chat_count as u64,
-            locale,
-        );
-        pressable(
-            theme,
-            ("search-label", index),
-            a11y::list_item(format!("{}, {count_label}", label.name), false, index + 1, size),
-            SearchAction::OpenPage(SearchPage::LabelChats(label.id.clone())),
-            cx,
-            on_action,
-        )
-        .min_h(px(ROW_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2_5))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(
-            div()
-                .size(px(theme.layout.avatar_list))
-                .flex_none()
-                .rounded_full()
-                .bg(colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(
-                    Icon::Label,
-                    icons::SIZE_LARGE,
-                    label_color(label.color),
-                    true,
-                )),
-        )
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.text_primary.gpui())
-                        .child(render_highlighted_text(
-                            theme,
-                            &label.name,
-                            &state.labels_query,
-                            None,
-                        )),
-                )
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(count_label),
-                ),
-        )
-        .child(icon_button(
-            theme,
-            ("search-label-edit", index),
-            Icon::Edit,
-            strings.labels_edit.to_owned(),
-            colors.text_secondary,
-            false,
-            SearchAction::EditLabel(label.id.clone()),
-            cx,
-            on_action,
-        ))
-        .child(icon_button(
-            theme,
-            ("search-label-delete", index),
-            Icon::Delete,
-            i18n::t("common.delete", locale).to_owned(),
-            colors.text_secondary,
-            false,
-            SearchAction::AskDeleteLabel { id: label.id.clone(), name: label.name.clone() },
-            cx,
-            on_action,
-        ))
-        .into_any_element()
-    }));
-    div().flex_1().flex().flex_col().child(
+    let new_label = rows.into_iter().next().expect("new label row stands first");
+    let snapshot: Rc<[Label]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
+    let (strings, query) = (*strings, state.labels_query.clone());
+    div().flex_1().min_h(px(0.0)).flex().flex_col().child(new_label).child(
+        div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
+            uniform_list(
+                "search-labels-scroll",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            search_label_row(
+                                theme,
+                                locale,
+                                &strings,
+                                &query,
+                                &snapshot[index],
+                                index,
+                                size,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(state.labels_scroll.handle())
+            .size_full(),
+        ),
+    )
+}
+
+/// One label row on the search labels page.
+#[allow(clippy::too_many_arguments)]
+fn search_label_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    query: &str,
+    label: &Label,
+    index: usize,
+    size: usize,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let count_label = i18n::plural(
+        "labels.chat_count_one",
+        "labels.chat_count_many",
+        label.chat_count as u64,
+        locale,
+    );
+    pressable(
+        theme,
+        ("search-label", index),
+        a11y::list_item(format!("{}, {count_label}", label.name), false, index + 1, size),
+        SearchAction::OpenPage(SearchPage::LabelChats(label.id.clone())),
+        cx,
+        on_action,
+    )
+    .min_h(px(ROW_H))
+    .px(px(theme.spacing.s4))
+    .py(px(theme.spacing.s2_5))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s3))
+    .child(
         div()
-            .id("search-labels-scroll")
+            .size(px(theme.layout.avatar_list))
+            .flex_none()
+            .rounded_full()
+            .bg(colors.bg_search.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element(Icon::Label, icons::SIZE_LARGE, label_color(label.color), true)),
+    )
+    .child(
+        div()
             .flex_1()
-            .overflow_y_scroll()
+            .overflow_hidden()
             .flex()
             .flex_col()
-            .pb(px(theme.spacing.s4))
-            .children(rows),
+            .gap(px(theme.spacing.half))
+            .child(
+                div()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_size(px(theme.type_scale.body))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.text_primary.gpui())
+                    .child(render_highlighted_text(theme, &label.name, query, None)),
+            )
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(count_label),
+            ),
     )
+    .child(icon_button(
+        theme,
+        ("search-label-edit", index),
+        Icon::Edit,
+        strings.labels_edit.to_owned(),
+        colors.text_secondary,
+        false,
+        SearchAction::EditLabel(label.id.clone()),
+        cx,
+        on_action,
+    ))
+    .child(icon_button(
+        theme,
+        ("search-label-delete", index),
+        Icon::Delete,
+        i18n::t("common.delete", locale).to_owned(),
+        colors.text_secondary,
+        false,
+        SearchAction::AskDeleteLabel { id: label.id.clone(), name: label.name.clone() },
+        cx,
+        on_action,
+    ))
 }
 
 /// The chats under one label: chat rows with the remove
@@ -2883,7 +2918,7 @@ fn label_chats_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    let colors = theme.colors;
+    let _colors = theme.colors;
     match &props.load {
         LoadState::Loading => return loading_state(theme, strings),
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
@@ -2901,63 +2936,90 @@ fn label_chats_body<T: 'static>(
         _ => String::new(),
     };
     let size = visible.len();
-    let rows: Vec<AnyElement> = visible
-        .iter()
-        .enumerate()
-        .map(|(index, chat)| {
-            let hit = ChatHit {
-                chat_id: chat.chat_id,
-                name: chat.name.clone(),
-                preview: chat.preview.clone(),
-                time_label: chat.time_label.clone(),
-                unread_count: chat.unread_count,
-                pinned: chat.pinned,
-                muted: chat.muted,
-                archived: false,
-                favorite: false,
-                group: chat.group,
-            };
-            div()
-                .flex()
-                .items_center()
-                .child(div().flex_1().overflow_hidden().child(chat_row(
-                    theme,
-                    locale,
-                    &hit,
-                    &state.label_chats_query,
-                    index + 1,
-                    size,
-                    SearchAction::OpenChat(chat.chat_id),
-                    cx,
-                    on_action,
-                )))
-                .child(icon_button(
-                    theme,
-                    ("search-label-remove", index),
-                    Icon::RemoveCircleOutline,
-                    strings.remove_from_label.to_owned(),
-                    colors.text_secondary,
-                    false,
-                    SearchAction::RemoveFromLabel {
-                        label_id: label_id.clone(),
-                        chat_id: chat.chat_id,
-                    },
-                    cx,
-                    on_action,
-                ))
-                .into_any_element()
-        })
-        .collect();
-    div().flex_1().flex().flex_col().child(
-        div()
-            .id("search-label-chats-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .pb(px(theme.spacing.s4))
-            .children(rows),
+    let snapshot: Rc<[LabelChat]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
+    let (strings, query) = (*strings, state.label_chats_query.clone());
+    div().flex_1().min_h(px(0.0)).flex().flex_col().child(
+        div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
+            uniform_list(
+                "search-label-chats-scroll",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            search_label_chat_row(
+                                theme,
+                                locale,
+                                &strings,
+                                &query,
+                                &label_id,
+                                &snapshot[index],
+                                index,
+                                size,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(state.label_chats_scroll.handle())
+            .size_full(),
+        ),
     )
+}
+
+/// One chat row on a label's page in search, remove
+/// control at the edge.
+#[allow(clippy::too_many_arguments)]
+fn search_label_chat_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    query: &str,
+    label_id: &str,
+    chat: &LabelChat,
+    index: usize,
+    size: usize,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let hit = ChatHit {
+        chat_id: chat.chat_id,
+        name: chat.name.clone(),
+        preview: chat.preview.clone(),
+        time_label: chat.time_label.clone(),
+        unread_count: chat.unread_count,
+        pinned: chat.pinned,
+        muted: chat.muted,
+        archived: false,
+        favorite: false,
+        group: chat.group,
+    };
+    div()
+        .flex()
+        .items_center()
+        .child(div().flex_1().overflow_hidden().child(chat_row(
+            theme,
+            locale,
+            &hit,
+            query,
+            index + 1,
+            size,
+            SearchAction::OpenChat(chat.chat_id),
+            cx,
+            on_action,
+        )))
+        .child(icon_button(
+            theme,
+            ("search-label-remove", index),
+            Icon::RemoveCircleOutline,
+            strings.remove_from_label.to_owned(),
+            theme.colors.text_secondary,
+            false,
+            SearchAction::RemoveFromLabel { label_id: label_id.to_owned(), chat_id: chat.chat_id },
+            cx,
+            on_action,
+        ))
 }
 
 /// Blocked contacts: the block-a-contact row, then one row
@@ -2994,7 +3056,7 @@ fn blocked_body<T: 'static>(
         return no_match_state(theme, locale, cx, on_action);
     }
     let size = visible.len();
-    let mut rows: Vec<AnyElement> = vec![pressable(
+    let block_contact = pressable(
         theme,
         "search-block-contact",
         a11y::button(i18n::t("privacy.block_contact", locale).to_owned()),
@@ -3025,69 +3087,99 @@ fn blocked_body<T: 'static>(
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
             .child(i18n::t("privacy.block_contact", locale).to_owned()),
+    );
+    let snapshot: Rc<[BlockedItem]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
+    let query = state.blocked_query.clone();
+    div().flex_1().min_h(px(0.0)).flex().flex_col().child(block_contact).child(
+        div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
+            uniform_list(
+                "search-blocked-scroll",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            search_blocked_row(
+                                theme,
+                                locale,
+                                &query,
+                                &snapshot[index],
+                                index,
+                                size,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(state.blocked_scroll.handle())
+            .size_full(),
+        ),
     )
-    .into_any_element()];
-    rows.extend(visible.iter().enumerate().map(|(index, item)| {
-        let mut text_col =
-            div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
-                div()
-                    .overflow_hidden()
-                    .truncate()
-                    .text_size(px(theme.type_scale.body))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.text_primary.gpui())
-                    .child(render_highlighted_text(theme, &item.name, &state.blocked_query, None)),
-            );
-        if let Some(detail) = &item.detail {
-            text_col = text_col.child(
-                div()
-                    .overflow_hidden()
-                    .truncate()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(colors.text_secondary.gpui())
-                    .child(detail.clone()),
-            );
-        }
-        pressable(
-            theme,
-            ("search-blocked", index),
-            a11y::list_item(item.name.clone(), false, index + 1, size),
-            SearchAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
-            cx,
-            on_action,
-        )
-        .min_h(px(ROW_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2_5))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &item.name, false))
-        .child(text_col)
-        .child(
+}
+
+/// One blocked-contact row in search with its unblock
+/// control.
+#[allow(clippy::too_many_arguments)]
+fn search_blocked_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    query: &str,
+    item: &BlockedItem,
+    index: usize,
+    size: usize,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let mut text_col =
+        div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
             div()
-                .flex_none()
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s1_5))
-                .rounded(px(theme.radius.button_medium))
-                .border_1()
-                .border_color(colors.hairline.gpui())
-                .text_size(px(theme.type_scale.body2))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
-                .child(i18n::t("common.unblock", locale).to_owned()),
-        )
-        .into_any_element()
-    }));
-    div().flex_1().flex().flex_col().child(
+                .text_color(colors.text_primary.gpui())
+                .child(render_highlighted_text(theme, &item.name, query, None)),
+        );
+    if let Some(detail) = &item.detail {
+        text_col = text_col.child(
+            div()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(detail.clone()),
+        );
+    }
+    pressable(
+        theme,
+        ("search-blocked", index),
+        a11y::list_item(item.name.clone(), false, index + 1, size),
+        SearchAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
+        cx,
+        on_action,
+    )
+    .min_h(px(ROW_H))
+    .px(px(theme.spacing.s4))
+    .py(px(theme.spacing.s2_5))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s3))
+    .child(avatar(theme, &item.name, false))
+    .child(text_col)
+    .child(
         div()
-            .id("search-blocked-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .pb(px(theme.spacing.s4))
-            .children(rows),
+            .flex_none()
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s1_5))
+            .rounded(px(theme.radius.button_medium))
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.accent.gpui())
+            .child(i18n::t("common.unblock", locale).to_owned()),
     )
 }
 
@@ -3126,81 +3218,10 @@ fn archived_body<T: 'static>(
         return no_match_state(theme, locale, cx, on_action);
     }
     let size = visible.len();
-    let rows: Vec<AnyElement> = visible
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let hit = ChatHit {
-                chat_id: item.chat_id,
-                name: item.name.clone(),
-                preview: item.preview.clone(),
-                time_label: item.time_label.clone(),
-                unread_count: item.unread_count,
-                pinned: item.pinned,
-                muted: item.muted,
-                archived: false,
-                favorite: false,
-                group: item.group,
-            };
-            let selected = state.archived_is_selected(item.chat_id);
-            let action = if state.archived_selecting {
-                SearchAction::ToggleArchivedSelected(item.chat_id)
-            } else {
-                SearchAction::OpenChat(item.chat_id)
-            };
-            let mut row = div().flex().items_center();
-            if state.archived_selecting {
-                row = row.child(
-                    div().pl(px(theme.spacing.s4)).flex_none().child(
-                        div()
-                            .size(px(24.0))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(
-                                if selected { colors.accent } else { colors.text_faint }.gpui(),
-                            )
-                            .bg(if selected { colors.accent } else { colors.bg_panel }.gpui())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(selected, |disc| {
-                                disc.child(icons::element_resting(
-                                    Icon::Check,
-                                    icons::SIZE_ROW,
-                                    colors.on_accent,
-                                ))
-                            }),
-                    ),
-                );
-            }
-            row = row.child(div().flex_1().overflow_hidden().child(chat_row(
-                theme,
-                locale,
-                &hit,
-                &state.archived_query,
-                index + 1,
-                size,
-                action,
-                cx,
-                on_action,
-            )));
-            if !state.archived_selecting {
-                row = row.child(icon_button(
-                    theme,
-                    ("search-unarchive", index),
-                    Icon::Archive,
-                    i18n::t("chats.unarchive_chat", locale).to_owned(),
-                    colors.text_secondary,
-                    false,
-                    SearchAction::Unarchive(item.chat_id),
-                    cx,
-                    on_action,
-                ));
-            }
-            row.into_any_element()
-        })
-        .collect();
-    let mut body = div().flex_1().flex().flex_col();
+    let snapshot: Rc<[ArchivedItem]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
+    let (query, selecting, selected) =
+        (state.archived_query.clone(), state.archived_selecting, state.archived_selected.clone());
+    let mut body = div().flex_1().min_h(px(0.0)).flex().flex_col();
     body = body.child(
         div()
             .flex_none()
@@ -3211,14 +3232,33 @@ fn archived_body<T: 'static>(
             .child(i18n::t("chats.archived_explainer", locale).to_owned()),
     );
     body = body.child(
-        div()
-            .id("search-archived-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .pb(px(theme.spacing.s4))
-            .children(rows),
+        div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
+            uniform_list(
+                "search-archived-scroll",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            let item = &snapshot[index];
+                            search_archived_row(
+                                theme,
+                                locale,
+                                &query,
+                                item,
+                                selecting,
+                                selected.contains(&item.chat_id),
+                                index,
+                                size,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(state.archived_scroll.handle())
+            .size_full(),
+        ),
     );
     if state.archived_selecting {
         let count = state.archived_selected.len();
@@ -3264,6 +3304,89 @@ fn archived_body<T: 'static>(
         );
     }
     body
+}
+
+/// One archived row: selection disc while selecting,
+/// the chat row, unarchive at the edge otherwise.
+#[allow(clippy::too_many_arguments)]
+fn search_archived_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    query: &str,
+    item: &ArchivedItem,
+    selecting: bool,
+    selected: bool,
+    index: usize,
+    size: usize,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let hit = ChatHit {
+        chat_id: item.chat_id,
+        name: item.name.clone(),
+        preview: item.preview.clone(),
+        time_label: item.time_label.clone(),
+        unread_count: item.unread_count,
+        pinned: item.pinned,
+        muted: item.muted,
+        archived: false,
+        favorite: false,
+        group: item.group,
+    };
+    let action = if selecting {
+        SearchAction::ToggleArchivedSelected(item.chat_id)
+    } else {
+        SearchAction::OpenChat(item.chat_id)
+    };
+    let mut row = div().flex().items_center();
+    if selecting {
+        row = row.child(
+            div().pl(px(theme.spacing.s4)).flex_none().child(
+                div()
+                    .size(px(24.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if selected { colors.accent } else { colors.text_faint }.gpui())
+                    .bg(if selected { colors.accent } else { colors.bg_panel }.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(selected, |disc| {
+                        disc.child(icons::element_resting(
+                            Icon::Check,
+                            icons::SIZE_ROW,
+                            colors.on_accent,
+                        ))
+                    }),
+            ),
+        );
+    }
+    row = row.child(div().flex_1().overflow_hidden().child(chat_row(
+        theme,
+        locale,
+        &hit,
+        query,
+        index + 1,
+        size,
+        action,
+        cx,
+        on_action,
+    )));
+    if !selecting {
+        row = row.child(icon_button(
+            theme,
+            ("search-unarchive", index),
+            Icon::Archive,
+            i18n::t("chats.unarchive_chat", locale).to_owned(),
+            colors.text_secondary,
+            false,
+            SearchAction::Unarchive(item.chat_id),
+            cx,
+            on_action,
+        ));
+    }
+    row
 }
 
 // ----------------------------------------------------------------

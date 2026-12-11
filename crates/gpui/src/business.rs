@@ -1814,6 +1814,19 @@ pub struct BusinessState {
     /// The last save's failure, in user words, shown inside
     /// the editor that attempted it.
     pub save_failed: Option<String>,
+    /// Scroll state of the catalog list past the
+    /// virtualization line, persistent across frames.
+    pub catalog_scroll: crate::r#virtual::VariableScroll,
+    /// Scroll state of the cart list past the line.
+    pub cart_scroll: crate::r#virtual::VariableScroll,
+    /// Scroll state of the orders list past the line.
+    pub orders_scroll: crate::r#virtual::VariableScroll,
+    /// Scroll state of the quick replies list past the line.
+    pub quick_scroll: crate::r#virtual::VariableScroll,
+    /// Scroll state of the labels list past the line.
+    pub labels_scroll: crate::r#virtual::VariableScroll,
+    /// Scroll state of the payments list past the line.
+    pub payments_scroll: crate::r#virtual::VariableScroll,
 }
 
 impl BusinessState {
@@ -2027,7 +2040,7 @@ fn icon_button<T: 'static>(
     icon: Icon,
     label: &'static str,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     div()
@@ -2043,9 +2056,7 @@ fn icon_button<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
 }
 
 /// A pill action button; disabled rests in the search rung
@@ -2056,7 +2067,7 @@ fn pill_button<T: 'static>(
     label: String,
     enabled: bool,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2076,9 +2087,7 @@ fn pill_button<T: 'static>(
             .bg(colors.accent.gpui())
             .text_color(colors.on_accent.gpui())
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action.clone(), cx);
-            }))
+            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
     } else {
         button.bg(colors.bg_search.gpui()).text_color(colors.text_faint.gpui())
     }
@@ -2091,7 +2100,7 @@ fn text_button<T: 'static>(
     label: &'static str,
     danger: bool,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2106,9 +2115,7 @@ fn text_button<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(label)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
 }
 
 /// A search pill: search icon, query or placeholder, clear control
@@ -2121,7 +2128,7 @@ fn search_field<T: 'static>(
     placeholder: &'static str,
     field: FieldId,
     target: SearchTarget,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2146,9 +2153,12 @@ fn search_field<T: 'static>(
                 .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
                 .child(if empty { placeholder.to_string() } else { query.to_string() }),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, BusinessAction::FocusField(field), cx);
-        }));
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::FocusField(field),
+            false,
+        ));
     if !empty {
         row = row.child(
             div()
@@ -2160,9 +2170,12 @@ fn search_field<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::ClearSearch(target), cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::ClearSearch(target),
+                    false,
+                )),
         );
     }
     row
@@ -2180,7 +2193,7 @@ fn form_field<T: 'static>(
     placeholder: &'static str,
     field: FieldId,
     focused: Option<FieldId>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let colors = theme.colors;
@@ -2221,9 +2234,12 @@ fn form_field<T: 'static>(
                         )
                         .child(if empty { placeholder.to_string() } else { value.to_string() }),
                 )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::FocusField(field), cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::FocusField(field),
+                    false,
+                )),
         )
 }
 
@@ -2260,7 +2276,7 @@ fn toggle_row<T: 'static>(
     caption: Option<&'static str>,
     on: bool,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2296,9 +2312,7 @@ fn toggle_row<T: 'static>(
                 }),
         )
         .child(switch(theme, on))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
 }
 
 /// A radio row: label left, the standing choice checked at
@@ -2311,7 +2325,7 @@ fn radio_row<T: 'static>(
     caption: Option<String>,
     selected: bool,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2360,9 +2374,7 @@ fn radio_row<T: 'static>(
                     ring.child(div().size(px(10.0)).rounded_full().bg(colors.accent.gpui()))
                 }),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
 }
 
 /// A navigation row: icon seat, title and subtitle, the
@@ -2378,7 +2390,7 @@ fn nav_row<T: 'static>(
     subtitle: Option<String>,
     enabled: bool,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -2430,11 +2442,9 @@ fn nav_row<T: 'static>(
         )
         .child(icons::element_resting(Icon::ChevronRight, icons::SIZE_MENU, colors.text_faint));
     if enabled {
-        row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())).on_click(cx.listener(
-            move |this, _event, _window, cx| {
-                on_action(this, action.clone(), cx);
-            },
-        ))
+        row.cursor_pointer()
+            .hover(|style| style.bg(colors.bg_search.gpui()))
+            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
     } else {
         row
     }
@@ -2566,7 +2576,7 @@ fn failed_state<T: 'static>(
     icon: Icon,
     title: &'static str,
     retry: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     div()
@@ -2580,7 +2590,7 @@ fn failed_state<T: 'static>(
             "Retry".to_owned(),
             true,
             retry,
-            cx,
+            weak,
             on_action,
         )))
 }
@@ -2747,7 +2757,7 @@ fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
 /// pages, bare title at the tools list, the native header.
 fn header<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -2776,7 +2786,7 @@ fn header<T: 'static>(
                 Icon::ArrowBack,
                 "Back",
                 BusinessAction::Back,
-                cx,
+                weak,
                 on_action,
             ))
         })
@@ -2829,9 +2839,12 @@ fn header<T: 'static>(
                                 .child(count.to_string()),
                         )
                     })
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, BusinessAction::OpenPage(BusinessPage::Cart), cx);
-                    })),
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        BusinessAction::OpenPage(BusinessPage::Cart),
+                        false,
+                    )),
             )
         })
 }
@@ -2850,31 +2863,39 @@ pub fn render<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let body: AnyElement = match props.state.page {
-        BusinessPage::Tools => tools_body(props, cx, on_action).into_any_element(),
-        BusinessPage::Profile => profile_body(props, cx, on_action).into_any_element(),
-        BusinessPage::Hours => hours_body(props, cx, on_action).into_any_element(),
-        BusinessPage::Catalog => catalog_body(props, cx, on_action).into_any_element(),
-        BusinessPage::ProductDetail => product_detail_body(props, cx, on_action).into_any_element(),
+    let weak = cx.entity().downgrade();
+    let (body, virtualized): (AnyElement, bool) = match props.state.page {
+        BusinessPage::Tools => (tools_body(props, &weak, on_action).into_any_element(), false),
+        BusinessPage::Profile => (profile_body(props, &weak, on_action).into_any_element(), false),
+        BusinessPage::Hours => (hours_body(props, &weak, on_action).into_any_element(), false),
+        BusinessPage::Catalog => catalog_body(props, &weak, on_action),
+        BusinessPage::ProductDetail => {
+            (product_detail_body(props, &weak, on_action).into_any_element(), false)
+        }
         BusinessPage::CatalogItemEditor => {
-            catalog_item_editor_body(props, cx, on_action).into_any_element()
+            (catalog_item_editor_body(props, &weak, on_action).into_any_element(), false)
         }
-        BusinessPage::Cart => cart_body(props, cx, on_action).into_any_element(),
-        BusinessPage::Orders => orders_body(props, cx, on_action).into_any_element(),
-        BusinessPage::OrderDetail => order_detail_body(props, cx, on_action).into_any_element(),
+        BusinessPage::Cart => cart_body(props, &weak, on_action),
+        BusinessPage::Orders => orders_body(props, &weak, on_action),
+        BusinessPage::OrderDetail => {
+            (order_detail_body(props, &weak, on_action).into_any_element(), false)
+        }
         BusinessPage::AwayMessage => {
-            auto_message_body(props, AutoKind::Away, cx, on_action).into_any_element()
+            (auto_message_body(props, AutoKind::Away, &weak, on_action).into_any_element(), false)
         }
-        BusinessPage::GreetingMessage => {
-            auto_message_body(props, AutoKind::Greeting, cx, on_action).into_any_element()
-        }
-        BusinessPage::QuickReplies => quick_replies_body(props, cx, on_action).into_any_element(),
+        BusinessPage::GreetingMessage => (
+            auto_message_body(props, AutoKind::Greeting, &weak, on_action).into_any_element(),
+            false,
+        ),
+        BusinessPage::QuickReplies => quick_replies_body(props, &weak, on_action),
         BusinessPage::QuickReplyEditor => {
-            quick_reply_editor_body(props, cx, on_action).into_any_element()
+            (quick_reply_editor_body(props, &weak, on_action).into_any_element(), false)
         }
-        BusinessPage::Labels => labels_body(props, cx, on_action).into_any_element(),
-        BusinessPage::LabelEditor => label_editor_body(props, cx, on_action).into_any_element(),
-        BusinessPage::Payments => payments_body(props, cx, on_action).into_any_element(),
+        BusinessPage::Labels => labels_body(props, &weak, on_action),
+        BusinessPage::LabelEditor => {
+            (label_editor_body(props, &weak, on_action).into_any_element(), false)
+        }
+        BusinessPage::Payments => payments_body(props, &weak, on_action),
     };
     div()
         .w(px(WIDTH))
@@ -2883,8 +2904,12 @@ pub fn render<T: 'static>(
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(props, cx, on_action))
-        .child(
+        .child(header(props, &weak, on_action))
+        .child(if virtualized {
+            // The variable list owns the scroll past the
+            // line; no outer scroller nests around it.
+            div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s6)).child(body).into_any_element()
+        } else {
             div()
                 .id("business-scroll")
                 .flex_1()
@@ -2892,8 +2917,44 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
-        )
+                .child(body)
+                .into_any_element()
+        })
+}
+
+/// Flattened items of one list page: chrome chunks and
+/// rows as thunks, painted in order at or below the
+/// virtualization line and windowed past it.
+type Items<T> = Vec<crate::r#virtual::RowThunk<T>>;
+
+fn item<T: 'static>(
+    build: impl Fn(&gpui::WeakEntity<T>) -> AnyElement + 'static,
+) -> crate::r#virtual::RowThunk<T> {
+    std::rc::Rc::new(build)
+}
+
+/// Paint one list page's flattened items: windowed through
+/// the variable height list past the virtualization line
+/// (counted on rows, chrome riding the same scroller),
+/// every item in order below it. `identity` keys the
+/// scroll (the browsed business and search query where
+/// they can change under the state, the page alone where
+/// reopening keeps its scroll) and `revision` the
+/// same-length content changes. The bool tells the shell
+/// whether the list owns the scroll.
+fn finish<T: 'static>(
+    scroll: &crate::r#virtual::VariableScroll,
+    items: Items<T>,
+    weak: &gpui::WeakEntity<T>,
+    rows: usize,
+    identity: impl std::hash::Hash,
+    revision: impl std::hash::Hash,
+) -> (AnyElement, bool) {
+    let virtualized = crate::r#virtual::virtualizes(rows);
+    (
+        crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision),
+        virtualized,
+    )
 }
 
 /// One Business tools entry before rendering.
@@ -2960,7 +3021,7 @@ const TOOLS: &[ToolEntry] = &[
 
 fn tools_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -2984,7 +3045,7 @@ fn tools_body<T: 'static>(
                 Some(entry.subtitle.to_owned()),
                 true,
                 BusinessAction::OpenPage(entry.page),
-                cx,
+                weak,
                 on_action,
             )
             .into_any_element()
@@ -3002,13 +3063,13 @@ fn tools_body<T: 'static>(
 /// control at the right edge puts one in the cart without
 /// leaving the list, the native catalog row.
 fn product_row<T: 'static>(
-    props: &BusinessProps<'_>,
+    theme: Theme,
+    own: bool,
     index: usize,
     product: &Product,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
     let colors = theme.colors;
     let name = product.name.as_deref().unwrap_or_default().trim().to_owned();
     let id = product.id.clone();
@@ -3037,19 +3098,22 @@ fn product_row<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .child(name),
                 )
-                .child(price_line(theme, product, props.own)),
+                .child(price_line(theme, product, own)),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, BusinessAction::OpenProduct(id.clone()), cx);
-        }));
-    if !props.own && product.purchasable() {
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::OpenProduct(id.clone()),
+            false,
+        ));
+    if !own && product.purchasable() {
         row = row.child(icon_button(
             theme,
             ("business-product-add", index),
             Icon::Plus,
             "Add to cart",
             BusinessAction::AddToCart(product.id.clone()),
-            cx,
+            weak,
             on_action,
         ));
     }
@@ -3062,12 +3126,34 @@ fn product_row<T: 'static>(
 /// cursor. One honest state at a time (see [`CatalogView`]).
 fn catalog_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
     let theme = props.theme;
+    let own = props.own;
     let catalog = props.catalog;
     let query = props.state.catalog_query.trim().to_lowercase();
+    // Another browsed business or a new search opens at
+    // the top; load flags and product swaps remeasure.
+    let identity = (own, props.business_name, props.state.catalog_query.as_str());
+    let revision = (
+        catalog.loading,
+        catalog.landed,
+        catalog.collections_failed.is_some(),
+        catalog.failed.is_some(),
+        catalog.offers_next_page(),
+        catalog
+            .products
+            .iter()
+            .map(|product| {
+                (
+                    product.id.as_str(),
+                    product.name.as_deref().map(str::len),
+                    product.description.as_deref().map(str::len),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
     let matches = |product: &Product| {
         query.is_empty()
             || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(&query))
@@ -3076,113 +3162,146 @@ fn catalog_body<T: 'static>(
                 .as_deref()
                 .is_some_and(|text| text.to_lowercase().contains(&query))
     };
-    let mut body = div().flex().flex_col();
+    let mut items: Items<T> = Vec::new();
     if !props.business_name.trim().is_empty() {
-        body = body.child(prose(theme, props.business_name.trim().to_owned()));
+        let name = props.business_name.trim().to_owned();
+        items.push(item(move |_weak| prose(theme, name.clone()).into_any_element()));
     }
-    body = body.child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-        theme,
-        "business-catalog-search",
-        &props.state.catalog_query,
-        "Search catalog",
-        FieldId::CatalogSearch,
-        SearchTarget::Catalog,
-        cx,
-        on_action,
-    )));
-    if props.own {
-        body = body.child(nav_row(
-            theme,
-            "business-catalog-add",
-            Icon::Plus,
-            "Add new item".to_owned(),
-            None,
-            true,
-            BusinessAction::EditCatalogItem(None),
-            cx,
-            on_action,
-        ));
-    }
-    match catalog.view_kind(props.own) {
-        CatalogView::Loading => return body.child(loading_rows(theme, 4)),
-        CatalogView::Failed => {
-            return body.child(failed_state(
+    let search_query = props.state.catalog_query.clone();
+    items.push(item(move |weak| {
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s3))
+            .child(search_field(
                 theme,
-                Icon::GridView,
-                "The catalog could not be loaded.",
-                BusinessAction::RetryCatalog,
-                cx,
+                "business-catalog-search",
+                &search_query,
+                "Search catalog",
+                FieldId::CatalogSearch,
+                SearchTarget::Catalog,
+                weak,
                 on_action,
-            ));
+            ))
+            .into_any_element()
+    }));
+    if own {
+        items.push(item(move |weak| {
+            nav_row(
+                theme,
+                "business-catalog-add",
+                Icon::Plus,
+                "Add new item".to_owned(),
+                None,
+                true,
+                BusinessAction::EditCatalogItem(None),
+                weak,
+                on_action,
+            )
+            .into_any_element()
+        }));
+    }
+    match catalog.view_kind(own) {
+        CatalogView::Loading => {
+            items.push(item(move |_weak| loading_rows(theme, 4).into_any_element()));
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
+        }
+        CatalogView::Failed => {
+            items.push(item(move |weak| {
+                failed_state(
+                    theme,
+                    Icon::GridView,
+                    "The catalog could not be loaded.",
+                    BusinessAction::RetryCatalog,
+                    weak,
+                    on_action,
+                )
+                .into_any_element()
+            }));
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
         }
         CatalogView::Empty => {
-            body = body.child(empty_state(
-                theme,
-                Icon::GridView,
-                "No catalog items",
-                if props.own {
-                    "Add items to showcase your products and services."
-                } else {
-                    "This business shows no catalog items."
-                },
-            ));
-            // An empty view with a surviving cursor still
-            // owes the load-more row below.
+            items.push(item(move |_weak| {
+                empty_state(
+                    theme,
+                    Icon::GridView,
+                    "No catalog items",
+                    if own {
+                        "Add items to showcase your products and services."
+                    } else {
+                        "This business shows no catalog items."
+                    },
+                )
+                .into_any_element()
+            }));
             if !catalog.offers_next_page() {
-                return body;
+                return finish(
+                    &props.state.catalog_scroll,
+                    items,
+                    weak,
+                    0,
+                    identity,
+                    revision.clone(),
+                );
             }
         }
         CatalogView::Content => {
-            // A partial failure keeps the content and says
-            // what is missing, with its retry, instead of
-            // silently presenting a partial catalog as whole.
             if catalog.collections_failed.is_some() {
-                body =
-                    body.child(prose(theme, "Collections could not be loaded.".to_owned())).child(
-                        div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(text_button(
+                items.push(item(move |_weak| {
+                    prose(theme, "Collections could not be loaded.".to_owned()).into_any_element()
+                }));
+                items.push(item(move |weak| {
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .pb(px(theme.spacing.s2))
+                        .child(text_button(
                             theme,
                             "business-collections-retry",
                             "Retry",
                             false,
                             BusinessAction::RetryCollections,
-                            cx,
+                            weak,
                             on_action,
-                        )),
-                    );
+                        ))
+                        .into_any_element()
+                }));
             } else if catalog.failed.is_some() && !catalog.has_next_page {
-                body = body
-                    .child(prose(theme, "More catalog items could not be loaded.".to_owned()))
-                    .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s2)).child(
-                        text_button(
+                items.push(item(move |_weak| {
+                    prose(theme, "More catalog items could not be loaded.".to_owned())
+                        .into_any_element()
+                }));
+                items.push(item(move |weak| {
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .pb(px(theme.spacing.s2))
+                        .child(text_button(
                             theme,
                             "business-catalog-retry",
                             "Retry",
                             false,
                             BusinessAction::RetryCatalog,
-                            cx,
+                            weak,
                             on_action,
-                        ),
-                    ));
+                        ))
+                        .into_any_element()
+                }));
             }
         }
     }
-    let collections = catalog.visible_collections(props.own);
+    let collections = catalog.visible_collections(own);
     let mut index = 0usize;
     let mut any_visible = false;
     if !collections.is_empty() {
         for collection in collections {
-            let products: Vec<&Product> = collection
-                .products
-                .iter()
-                .filter(|p| (props.own || !p.hidden) && matches(p))
-                .collect();
+            let products: Vec<&Product> =
+                collection.products.iter().filter(|p| (own || !p.hidden) && matches(p)).collect();
             if products.is_empty() {
                 continue;
             }
             any_visible = true;
             if let Some(name) = collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
             {
-                body = body.child(
+                let name = name.to_owned();
+                items.push(item(move |_weak| {
                     div()
                         .px(px(theme.spacing.s4))
                         .pt(px(theme.spacing.s5))
@@ -3190,47 +3309,58 @@ fn catalog_body<T: 'static>(
                         .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.colors.text_primary.gpui())
-                        .child(name.to_owned()),
-                );
+                        .child(name.clone())
+                        .into_any_element()
+                }));
             }
             for product in products {
-                body = body.child(product_row(props, index, product, cx, on_action));
+                let product = product.clone();
+                let row_index = index;
+                items.push(item(move |weak| {
+                    product_row(theme, own, row_index, &product, weak, on_action).into_any_element()
+                }));
                 index += 1;
             }
         }
     } else {
-        for product in catalog.products.iter().filter(|p| (props.own || !p.hidden) && matches(p)) {
+        for product in catalog.products.iter().filter(|p| (own || !p.hidden) && matches(p)) {
             any_visible = true;
-            body = body.child(product_row(props, index, product, cx, on_action));
+            let product = product.clone();
+            let row_index = index;
+            items.push(item(move |weak| {
+                product_row(theme, own, row_index, &product, weak, on_action).into_any_element()
+            }));
             index += 1;
         }
     }
     if !any_visible && !query.is_empty() {
-        body = body.child(empty_state(
-            theme,
-            Icon::Search,
-            "No results",
-            "No catalog items match your search.",
-        ));
+        items.push(item(move |_weak| {
+            empty_state(theme, Icon::Search, "No results", "No catalog items match your search.")
+                .into_any_element()
+        }));
     }
     if catalog.loading && catalog.landed {
-        body = body.child(loading_rows(theme, 2));
+        items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
     } else if catalog.offers_next_page() {
-        // After a failed page this row is that page's retry,
-        // and it says so.
         let label = if catalog.failed.is_some() { "Retry" } else { "Load more" };
-        body =
-            body.child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
-                theme,
-                "business-catalog-more",
-                label.to_owned(),
-                true,
-                BusinessAction::LoadMoreCatalog,
-                cx,
-                on_action,
-            )));
+        items.push(item(move |weak| {
+            div()
+                .flex()
+                .justify_center()
+                .py(px(theme.spacing.s4))
+                .child(pill_button(
+                    theme,
+                    "business-catalog-more",
+                    label.to_owned(),
+                    true,
+                    BusinessAction::LoadMoreCatalog,
+                    weak,
+                    on_action,
+                ))
+                .into_any_element()
+        }));
     }
-    body
+    finish(&props.state.catalog_scroll, items, weak, index, identity, revision)
 }
 
 /// The product detail page: the large image first, then the
@@ -3241,7 +3371,7 @@ fn catalog_body<T: 'static>(
 /// catalog carries Edit instead.
 fn product_detail_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -3334,7 +3464,7 @@ fn product_detail_body<T: 'static>(
             "Edit item".to_owned(),
             true,
             BusinessAction::EditCatalogItem(Some(product.id.clone())),
-            cx,
+            weak,
             on_action,
         )));
     } else {
@@ -3349,7 +3479,7 @@ fn product_detail_body<T: 'static>(
                     "Message business".to_owned(),
                     true,
                     BusinessAction::MessageBusiness(product.id.clone()),
-                    cx,
+                    weak,
                     on_action,
                 ))
                 .child(pill_button(
@@ -3358,7 +3488,7 @@ fn product_detail_body<T: 'static>(
                     "Add to cart".to_owned(),
                     product.purchasable(),
                     BusinessAction::AddToCart(product.id.clone()),
-                    cx,
+                    weak,
                     on_action,
                 )),
         );
@@ -3371,7 +3501,7 @@ fn product_detail_body<T: 'static>(
 /// stands only while editing a standing item.
 fn catalog_item_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -3391,7 +3521,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Item name",
             FieldId::ProductName,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -3402,7 +3532,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Price",
             FieldId::ProductPrice,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -3413,7 +3543,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Description (optional)",
             FieldId::ProductDescription,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -3424,7 +3554,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Link (optional)",
             FieldId::ProductLink,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -3435,7 +3565,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Item code (optional)",
             FieldId::ProductCode,
             focused,
-            cx,
+            weak,
             on_action,
         ));
     body = body.child(toggle_row(
@@ -3445,7 +3575,7 @@ fn catalog_item_editor_body<T: 'static>(
         Some("Hidden items don't show in your catalog"),
         draft.hidden,
         BusinessAction::ToggleProductHidden,
-        cx,
+        weak,
         on_action,
     ));
     let error =
@@ -3458,7 +3588,7 @@ fn catalog_item_editor_body<T: 'static>(
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
             can_save,
             BusinessAction::SaveCatalogItem,
-            cx,
+            weak,
             on_action,
         ),
     ));
@@ -3469,7 +3599,7 @@ fn catalog_item_editor_body<T: 'static>(
             "Delete item",
             true,
             BusinessAction::DeleteCatalogItem,
-            cx,
+            weak,
             on_action,
         )));
     }
@@ -3487,7 +3617,7 @@ fn quantity_stepper<T: 'static>(
     index: usize,
     product_id: &str,
     quantity: u32,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let colors = theme.colors;
@@ -3509,7 +3639,7 @@ fn quantity_stepper<T: 'static>(
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_sub(1),
             },
-            cx,
+            weak,
             on_action,
         ))
         .child(
@@ -3530,7 +3660,7 @@ fn quantity_stepper<T: 'static>(
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_add(1),
             },
-            cx,
+            weak,
             on_action,
         ))
 }
@@ -3539,100 +3669,153 @@ fn quantity_stepper<T: 'static>(
 /// subtotal when the priced lines agree on a currency, and
 /// Place order. An empty cart is its empty state, never a
 /// zero total dressed as an order.
-fn cart_body<T: 'static>(
-    props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+fn cart_row<T: 'static>(
+    theme: Theme,
+    index: usize,
+    line: &CartItem,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
-    let theme = props.theme;
     let colors = theme.colors;
-    let cart = &props.state.cart;
-    if cart.items.is_empty() {
-        return div().flex().flex_col().child(empty_state(
-            theme,
-            Icon::Storefront,
-            "Your cart is empty",
-            "Items you add from the catalog will show here.",
-        ));
-    }
-    let mut body = div().flex().flex_col();
-    if !props.business_name.trim().is_empty() {
-        body = body.child(prose(theme, props.business_name.trim().to_owned()));
-    }
-    for (index, line) in cart.items.iter().enumerate() {
-        let product = &line.product;
-        let currency = product.price_currency.as_deref().unwrap_or_default();
-        let mut text = div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap(px(theme.spacing.half))
-            .child(
-                div()
-                    .overflow_hidden()
-                    .truncate()
-                    .text_size(px(theme.type_scale.body))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(product.name.as_deref().unwrap_or_default().trim().to_owned()),
-            )
-            .child(price_line(theme, product, false));
-        if let Some(total) = line.line_total_1000() {
-            text = text.child(
-                div()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(colors.text_secondary.gpui())
-                    .child(format_money(total, currency)),
-            );
-        }
-        body = body.child(
+    let product = &line.product;
+    let currency = product.price_currency.as_deref().unwrap_or_default();
+    let mut text = div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(
             div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .child(product_image(theme, product, PRODUCT_THUMB))
-                .child(text)
-                .child(quantity_stepper(theme, index, &product.id, line.quantity, cx, on_action))
-                .child(icon_button(
-                    theme,
-                    ("business-cart-remove", index),
-                    Icon::X,
-                    "Remove item",
-                    BusinessAction::RemoveCartItem(product.id.clone()),
-                    cx,
-                    on_action,
-                )),
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .child(product.name.as_deref().unwrap_or_default().trim().to_owned()),
+        )
+        .child(price_line(theme, product, false));
+    if let Some(total) = line.line_total_1000() {
+        text = text.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(format_money(total, currency)),
         );
     }
-    body = body.child(divider(theme)).child(
-        div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(product_image(theme, product, PRODUCT_THUMB))
+        .child(text)
+        .child(quantity_stepper(theme, index, &product.id, line.quantity, weak, on_action))
+        .child(icon_button(
             theme,
-            "business-cart-note",
-            "Note",
-            &cart.note,
-            "Add a note",
-            FieldId::CartNote,
-            props.state.focused,
-            cx,
+            ("business-cart-remove", index),
+            Icon::X,
+            "Remove item",
+            BusinessAction::RemoveCartItem(product.id.clone()),
+            weak,
             on_action,
-        )),
-    );
-    if let Some((subtotal, currency)) = cart.subtotal() {
-        body = body.child(money_row(theme, "Subtotal", format_money(subtotal, &currency), false));
+        ))
+}
+
+/// The cart content revision: line identities and
+/// quantities, so a same-length swap remeasures.
+fn cart_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32)> {
+    props.state.cart.items.iter().map(|line| (line.product.id.as_str(), line.quantity)).collect()
+}
+
+fn cart_body<T: 'static>(
+    props: &BusinessProps<'_>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> (AnyElement, bool) {
+    let theme = props.theme;
+    let cart = &props.state.cart;
+    let mut items: Items<T> = Vec::new();
+    if cart.items.is_empty() {
+        items.push(item(move |_weak| {
+            empty_state(
+                theme,
+                Icon::Storefront,
+                "Your cart is empty",
+                "Items you add from the catalog will show here.",
+            )
+            .into_any_element()
+        }));
+        return finish(
+            &props.state.cart_scroll,
+            items,
+            weak,
+            0,
+            (props.own, props.business_name),
+            cart_revision(props),
+        );
     }
-    body = body
-        .child(prose(theme, "Your order will be sent to the business as a message.".to_owned()))
-        .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
-            theme,
-            "business-cart-place-order",
-            "Place order".to_owned(),
-            !props.state.saving,
-            BusinessAction::PlaceOrder,
-            cx,
-            on_action,
-        )));
-    body
+    if !props.business_name.trim().is_empty() {
+        let name = props.business_name.trim().to_owned();
+        items.push(item(move |_weak| prose(theme, name.clone()).into_any_element()));
+    }
+    for (index, line) in cart.items.iter().enumerate() {
+        let line = line.clone();
+        items.push(item(move |weak| {
+            cart_row(theme, index, &line, weak, on_action).into_any_element()
+        }));
+    }
+    let rows = cart.items.len();
+    let note = cart.note.clone();
+    let focused = props.state.focused;
+    items.push(item(move |weak| {
+        div()
+            .flex()
+            .flex_col()
+            .child(divider(theme))
+            .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
+                theme,
+                "business-cart-note",
+                "Note",
+                &note,
+                "Add a note",
+                FieldId::CartNote,
+                focused,
+                weak,
+                on_action,
+            )))
+            .into_any_element()
+    }));
+    if let Some((subtotal, currency)) = cart.subtotal() {
+        let amount = format_money(subtotal, &currency);
+        items.push(item(move |_weak| {
+            money_row(theme, "Subtotal", amount.clone(), false).into_any_element()
+        }));
+    }
+    let saving = props.state.saving;
+    items.push(item(move |weak| {
+        div()
+            .flex()
+            .flex_col()
+            .child(prose(theme, "Your order will be sent to the business as a message.".to_owned()))
+            .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+                theme,
+                "business-cart-place-order",
+                "Place order".to_owned(),
+                !saving,
+                BusinessAction::PlaceOrder,
+                weak,
+                on_action,
+            )))
+            .into_any_element()
+    }));
+    finish(
+        &props.state.cart_scroll,
+        items,
+        weak,
+        rows,
+        (props.own, props.business_name),
+        cart_revision(props),
+    )
 }
 
 /// One money row: label left, amount right, the total in
@@ -3694,120 +3877,161 @@ fn status_chip(theme: Theme, status: &OrderStatus) -> Div {
 /// The orders list: search, then one row per order (peer,
 /// items and total, placed label, status chip), newest
 /// first as the caller ordered them.
-fn orders_body<T: 'static>(
-    props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+fn order_row<T: 'static>(
+    theme: Theme,
+    index: usize,
+    order: &OrderSummary,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
-    let theme = props.theme;
+) -> Stateful<Div> {
     let colors = theme.colors;
-    let query = props.state.orders_query.trim().to_lowercase();
-    let mut body = div().flex().flex_col().child(
-        div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "business-orders-search",
-            &props.state.orders_query,
-            "Search orders",
-            FieldId::OrdersSearch,
-            SearchTarget::Orders,
-            cx,
-            on_action,
-        )),
-    );
-    if props.orders.is_empty() {
-        return body.child(empty_state(
-            theme,
-            Icon::Receipt,
-            "No orders yet",
-            "Orders from your catalog will show here.",
-        ));
-    }
-    let mut any_visible = false;
-    for (index, order) in props.orders.iter().enumerate() {
-        if !query.is_empty() && !order.peer_name.to_lowercase().contains(&query) {
-            continue;
-        }
-        any_visible = true;
-        let id = order.id.clone();
-        body = body.child(
+    let id = order.id.clone();
+    div()
+        .id(("business-order", index))
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(
             div()
-                .id(("business-order", index))
-                .min_h(px(ROW_MIN_H))
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2_5))
+                .size(px(40.0))
+                .flex_none()
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
                 .flex()
                 .items_center()
-                .gap(px(theme.spacing.s3))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Receipt,
+                    icons::SIZE_MENU,
+                    colors.text_secondary,
+                )),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
                 .child(
                     div()
-                        .size(px(40.0))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .child(icons::element_resting(
-                            Icon::Receipt,
-                            icons::SIZE_MENU,
-                            colors.text_secondary,
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
+                        .gap(px(theme.spacing.s2))
                         .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap(px(theme.spacing.s2))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .overflow_hidden()
-                                        .truncate()
-                                        .text_size(px(theme.type_scale.body))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(order.peer_name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(theme.type_scale.caption))
-                                        .text_color(colors.text_faint.gpui())
-                                        .child(order.placed_label.clone()),
-                                ),
+                                .flex_1()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(order.peer_name.clone()),
                         )
                         .child(
                             div()
                                 .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(format!(
-                                    "{} \u{00b7} {}",
-                                    order_items_text(order.item_count),
-                                    format_money(order.total_amount_1000, &order.currency)
-                                )),
+                                .text_color(colors.text_faint.gpui())
+                                .child(order.placed_label.clone()),
                         ),
                 )
-                .child(status_chip(theme, &order.status))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::OpenOrder(id.clone()), cx);
-                })),
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(format!(
+                            "{} \u{00b7} {}",
+                            order_items_text(order.item_count),
+                            format_money(order.total_amount_1000, &order.currency)
+                        )),
+                ),
+        )
+        .child(status_chip(theme, &order.status))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, BusinessAction::OpenOrder(id), false))
+}
+
+/// The orders content revision: order identities and
+/// totals, so a same-length swap remeasures.
+fn orders_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32, i64)> {
+    props
+        .orders
+        .iter()
+        .map(|order| (order.id.as_str(), order.item_count, order.total_amount_1000))
+        .collect()
+}
+
+fn orders_body<T: 'static>(
+    props: &BusinessProps<'_>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> (AnyElement, bool) {
+    let theme = props.theme;
+    let query = props.state.orders_query.trim().to_lowercase();
+    let mut items: Items<T> = Vec::new();
+    let search_query = props.state.orders_query.clone();
+    items.push(item(move |weak| {
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s3))
+            .child(search_field(
+                theme,
+                "business-orders-search",
+                &search_query,
+                "Search orders",
+                FieldId::OrdersSearch,
+                SearchTarget::Orders,
+                weak,
+                on_action,
+            ))
+            .into_any_element()
+    }));
+    if props.orders.is_empty() {
+        items.push(item(move |_weak| {
+            empty_state(
+                theme,
+                Icon::Receipt,
+                "No orders yet",
+                "Orders from your catalog will show here.",
+            )
+            .into_any_element()
+        }));
+        return finish(
+            &props.state.orders_scroll,
+            items,
+            weak,
+            0,
+            props.state.orders_query.as_str(),
+            orders_revision(props),
         );
     }
-    if !any_visible {
-        body = body.child(empty_state(
-            theme,
-            Icon::Search,
-            "No results",
-            "No orders match your search.",
-        ));
+    let mut rows = 0usize;
+    for (index, order) in props.orders.iter().enumerate() {
+        if !query.is_empty() && !order.peer_name.to_lowercase().contains(&query) {
+            continue;
+        }
+        rows += 1;
+        let order = order.clone();
+        items.push(item(move |weak| {
+            order_row(theme, index, &order, weak, on_action).into_any_element()
+        }));
     }
-    body
+    if rows == 0 {
+        items.push(item(move |_weak| {
+            empty_state(theme, Icon::Search, "No results", "No orders match your search.")
+                .into_any_element()
+        }));
+    }
+    finish(
+        &props.state.orders_scroll,
+        items,
+        weak,
+        rows,
+        props.state.orders_query.as_str(),
+        orders_revision(props),
+    )
 }
 
 /// The order details: the message's own summary first
@@ -3816,7 +4040,7 @@ fn orders_body<T: 'static>(
 /// business can still answer carries Accept and Decline.
 fn order_detail_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -3862,7 +4086,7 @@ fn order_detail_body<T: 'static>(
                     "Retry",
                     false,
                     BusinessAction::RetryOrder,
-                    cx,
+                    weak,
                     on_action,
                 )),
             );
@@ -3942,7 +4166,7 @@ fn order_detail_body<T: 'static>(
                     "Accept order".to_owned(),
                     !props.state.saving,
                     BusinessAction::SetOrderAccepted(true),
-                    cx,
+                    weak,
                     on_action,
                 ))
                 .child(text_button(
@@ -3951,7 +4175,7 @@ fn order_detail_body<T: 'static>(
                     "Decline",
                     true,
                     BusinessAction::SetOrderAccepted(false),
-                    cx,
+                    weak,
                     on_action,
                 )),
         );
@@ -3971,7 +4195,7 @@ fn link_line<T: 'static>(
     index: usize,
     text: &str,
     target: Option<String>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> AnyElement {
     let colors = theme.colors;
@@ -3985,9 +4209,12 @@ fn link_line<T: 'static>(
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
             .child(text.to_owned())
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, BusinessAction::OpenLink(target.clone()), cx);
-            }))
+            .on_click(crate::r#virtual::dispatch(
+                weak,
+                on_action,
+                BusinessAction::OpenLink(target.clone()),
+                false,
+            ))
             .into_any_element(),
         None => div()
             .px(px(theme.spacing.s4))
@@ -4008,7 +4235,7 @@ fn identity_circle<T: 'static>(
     icon: Icon,
     label: &'static str,
     action: BusinessAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -4036,9 +4263,7 @@ fn identity_circle<T: 'static>(
                 .text_color(colors.text_primary.gpui())
                 .child(label),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
 }
 
 /// Another business's profile section, in its native form:
@@ -4050,7 +4275,7 @@ fn identity_circle<T: 'static>(
 fn other_profile_body<T: 'static>(
     props: &BusinessProps<'_>,
     profile: &BusinessProfile,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4103,7 +4328,7 @@ fn other_profile_body<T: 'static>(
                 Icon::Plus,
                 "Add",
                 BusinessAction::AddContact,
-                cx,
+                weak,
                 on_action,
             ))
             .child(identity_circle(
@@ -4112,7 +4337,7 @@ fn other_profile_body<T: 'static>(
                 Icon::Share,
                 "Share",
                 BusinessAction::ShareProfile,
-                cx,
+                weak,
                 on_action,
             )),
     );
@@ -4185,9 +4410,12 @@ fn other_profile_body<T: 'static>(
                     icons::SIZE_MENU,
                     colors.text_faint,
                 ))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::ToggleHoursExpanded, cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::ToggleHoursExpanded,
+                    false,
+                )),
         );
         if expanded {
             body = body.child(hours_list(theme, profile));
@@ -4206,11 +4434,13 @@ fn other_profile_body<T: 'static>(
     }
     let mut link_index = 0usize;
     if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
-        body = body.child(link_line(theme, link_index, email, email_target(email), cx, on_action));
+        body =
+            body.child(link_line(theme, link_index, email, email_target(email), weak, on_action));
         link_index += 1;
     }
     for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
-        body = body.child(link_line(theme, link_index, site, website_target(site), cx, on_action));
+        body =
+            body.child(link_line(theme, link_index, site, website_target(site), weak, on_action));
         link_index += 1;
     }
     if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
@@ -4224,7 +4454,7 @@ fn other_profile_body<T: 'static>(
         None,
         true,
         BusinessAction::OpenPage(BusinessPage::Catalog),
-        cx,
+        weak,
         on_action,
     ));
     body
@@ -4272,7 +4502,7 @@ fn profile_field_block<T: 'static>(
     index: usize,
     field: ProfileField,
     value: &str,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4324,9 +4554,12 @@ fn profile_field_block<T: 'static>(
                                     value.trim().to_owned()
                                 }),
                         )
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, BusinessAction::EditProfileField(field), cx);
-                        })),
+                        .on_click(crate::r#virtual::dispatch(
+                            weak,
+                            on_action,
+                            BusinessAction::EditProfileField(field),
+                            false,
+                        )),
                 )
                 .child(
                     div()
@@ -4344,9 +4577,12 @@ fn profile_field_block<T: 'static>(
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
                         .child("Edit")
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, BusinessAction::EditProfileField(field), cx);
-                        })),
+                        .on_click(crate::r#virtual::dispatch(
+                            weak,
+                            on_action,
+                            BusinessAction::EditProfileField(field),
+                            false,
+                        )),
                 ),
         )
 }
@@ -4358,7 +4594,7 @@ fn profile_field_block<T: 'static>(
 /// the draft refuses or a save is in flight.
 fn own_profile_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4366,13 +4602,13 @@ fn own_profile_body<T: 'static>(
     let draft = &props.state.profile_draft;
     let mut body = div().flex().flex_col();
     body = body
-        .child(profile_field_block(props, 0, ProfileField::Name, &draft.name, cx, on_action))
+        .child(profile_field_block(props, 0, ProfileField::Name, &draft.name, weak, on_action))
         .child(profile_field_block(
             props,
             1,
             ProfileField::Description,
             &draft.description,
-            cx,
+            weak,
             on_action,
         ));
     body = body.child(section_label(theme, "Links"));
@@ -4386,7 +4622,7 @@ fn own_profile_body<T: 'static>(
                 "Website",
                 FieldId::Website(index),
                 props.state.focused,
-                cx,
+                weak,
                 on_action,
             )));
     }
@@ -4397,14 +4633,21 @@ fn own_profile_body<T: 'static>(
             "Add another website",
             false,
             BusinessAction::AddWebsiteBox,
-            cx,
+            weak,
             on_action,
         )));
     }
     body = body.child(section_label(theme, "Contact information"));
     body = body
-        .child(profile_field_block(props, 2, ProfileField::Email, &draft.email, cx, on_action))
-        .child(profile_field_block(props, 3, ProfileField::Address, &draft.address, cx, on_action));
+        .child(profile_field_block(props, 2, ProfileField::Email, &draft.email, weak, on_action))
+        .child(profile_field_block(
+            props,
+            3,
+            ProfileField::Address,
+            &draft.address,
+            weak,
+            on_action,
+        ));
     body = body.child(section_label(theme, "Categories"));
     if draft.categories.is_empty() {
         body = body.child(prose(theme, "No more categories to add.".to_owned()));
@@ -4433,9 +4676,12 @@ fn own_profile_body<T: 'static>(
                         icons::SIZE_BADGE,
                         colors.text_secondary,
                     ))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, BusinessAction::RemoveCategory(remove.clone()), cx);
-                    }))
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        BusinessAction::RemoveCategory(remove.clone()),
+                        false,
+                    ))
                     .into_any_element()
             })
             .collect();
@@ -4450,7 +4696,7 @@ fn own_profile_body<T: 'static>(
         Some(hours_summary(&props.state.hours_draft)),
         true,
         BusinessAction::OpenPage(BusinessPage::Hours),
-        cx,
+        weak,
         on_action,
     ));
     let error =
@@ -4467,7 +4713,7 @@ fn own_profile_body<T: 'static>(
             },
             can_save,
             BusinessAction::SaveProfile,
-            cx,
+            weak,
             on_action,
         )),
     );
@@ -4495,7 +4741,7 @@ fn hours_summary(draft: &HoursDraft) -> String {
 /// plain non-business account.
 fn profile_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4510,7 +4756,7 @@ fn profile_body<T: 'static>(
                 "Business information could not be loaded."
             },
             BusinessAction::RetryProfile,
-            cx,
+            weak,
             on_action,
         )),
         ProfileLoad::NotBusiness => div().flex().flex_col().child(empty_state(
@@ -4521,9 +4767,9 @@ fn profile_body<T: 'static>(
         )),
         ProfileLoad::Loaded(profile) => {
             if props.own {
-                own_profile_body(props, cx, on_action)
+                own_profile_body(props, weak, on_action)
             } else {
-                other_profile_body(props, profile, cx, on_action)
+                other_profile_body(props, profile, weak, on_action)
             }
         }
     }
@@ -4554,7 +4800,7 @@ fn day_mode_choices(standing: &HoursMode) -> Vec<HoursMode> {
 /// the note under the hours; Save gated on every interval.
 fn hours_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4583,7 +4829,7 @@ fn hours_body<T: 'static>(
                 None,
                 selected,
                 BusinessAction::SetDayMode { day_index: index, mode: choice },
-                cx,
+                weak,
                 on_action,
             ));
         }
@@ -4602,7 +4848,7 @@ fn hours_body<T: 'static>(
                         "09:00",
                         FieldId::HoursOpen(index),
                         props.state.focused,
-                        cx,
+                        weak,
                         on_action,
                     )))
                     .child(div().flex_1().child(form_field(
@@ -4613,7 +4859,7 @@ fn hours_body<T: 'static>(
                         "17:00",
                         FieldId::HoursClose(index),
                         props.state.focused,
-                        cx,
+                        weak,
                         on_action,
                     ))),
             );
@@ -4639,7 +4885,7 @@ fn hours_body<T: 'static>(
         "Add a note (optional)",
         FieldId::HoursNote,
         props.state.focused,
-        cx,
+        weak,
         on_action,
     )));
     let error =
@@ -4652,7 +4898,7 @@ fn hours_body<T: 'static>(
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
             can_save,
             BusinessAction::SaveHours,
-            cx,
+            weak,
             on_action,
         )),
     );
@@ -4672,7 +4918,7 @@ fn hours_body<T: 'static>(
 fn auto_message_body<T: 'static>(
     props: &BusinessProps<'_>,
     kind: AutoKind,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4701,7 +4947,7 @@ fn auto_message_body<T: 'static>(
             Some(caption),
             settings.enabled,
             BusinessAction::ToggleAutoMessage(kind),
-            cx,
+            weak,
             on_action,
         ))
         .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field(
@@ -4712,7 +4958,7 @@ fn auto_message_body<T: 'static>(
             "Enter your message",
             field,
             props.state.focused,
-            cx,
+            weak,
             on_action,
         )));
     if kind == AutoKind::Away {
@@ -4734,7 +4980,7 @@ fn auto_message_body<T: 'static>(
                 caption,
                 settings.schedule == *schedule,
                 BusinessAction::SetAwaySchedule(*schedule),
-                cx,
+                weak,
                 on_action,
             ));
         }
@@ -4757,7 +5003,7 @@ fn auto_message_body<T: 'static>(
             caption,
             settings.recipients == *recipients,
             BusinessAction::SetRecipients { kind, recipients: *recipients },
-            cx,
+            weak,
             on_action,
         ));
     }
@@ -4773,7 +5019,7 @@ fn auto_message_body<T: 'static>(
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
             settings.can_save() && !props.state.saving,
             BusinessAction::SaveAutoMessage(kind),
-            cx,
+            weak,
             on_action,
         )),
     );
@@ -4788,91 +5034,129 @@ fn auto_message_body<T: 'static>(
 /// per reply (shortcut over message), the native list. An
 /// empty list is its empty state with the add row standing,
 /// so the first reply is one tap away.
-fn quick_replies_body<T: 'static>(
-    props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+fn quick_reply_row<T: 'static>(
+    theme: Theme,
+    index: usize,
+    reply: &QuickReply,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
-    let theme = props.theme;
+) -> Stateful<Div> {
     let colors = theme.colors;
-    let mut body = div().flex().flex_col().child(nav_row(
-        theme,
-        "business-quick-add",
-        Icon::Plus,
-        "Add quick reply".to_owned(),
-        None,
-        true,
-        BusinessAction::EditQuickReply(None),
-        cx,
-        on_action,
-    ));
-    if props.quick_replies.is_empty() {
-        return body.child(empty_state(
-            theme,
-            Icon::Reply,
-            "No quick replies yet",
-            "Create shortcuts for messages you send often. Type / in a chat to use one.",
-        ));
-    }
-    for (index, reply) in props.quick_replies.iter().enumerate() {
-        let id = reply.id.clone();
-        body = body.child(
+    let id = reply.id.clone();
+    div()
+        .id(("business-quick-reply", index))
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(
             div()
-                .id(("business-quick-reply", index))
-                .min_h(px(ROW_MIN_H))
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2_5))
+                .size(px(40.0))
+                .flex_none()
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
                 .flex()
                 .items_center()
-                .gap(px(theme.spacing.s4))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .justify_center()
+                .text_color(colors.text_secondary.gpui())
+                .child("/"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
                 .child(
                     div()
-                        .size(px(40.0))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format!("/{}", reply.shortcut)),
+                )
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child("/"),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(format!("/{}", reply.shortcut)),
-                        )
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(reply.message.clone()),
-                        ),
-                )
-                .child(icons::element_resting(
-                    Icon::ChevronRight,
-                    icons::SIZE_MENU,
-                    colors.text_faint,
-                ))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::EditQuickReply(Some(id.clone())), cx);
-                })),
+                        .child(reply.message.clone()),
+                ),
+        )
+        .child(icons::element_resting(Icon::ChevronRight, icons::SIZE_MENU, colors.text_faint))
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::EditQuickReply(Some(id)),
+            false,
+        ))
+}
+
+/// The quick replies content revision: reply
+/// identities and message lengths.
+fn quick_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, usize)> {
+    props.quick_replies.iter().map(|reply| (reply.id.as_str(), reply.message.len())).collect()
+}
+
+fn quick_replies_body<T: 'static>(
+    props: &BusinessProps<'_>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> (AnyElement, bool) {
+    let theme = props.theme;
+    let mut items: Items<T> = Vec::new();
+    items.push(item(move |weak| {
+        nav_row(
+            theme,
+            "business-quick-add",
+            Icon::Plus,
+            "Add quick reply".to_owned(),
+            None,
+            true,
+            BusinessAction::EditQuickReply(None),
+            weak,
+            on_action,
+        )
+        .into_any_element()
+    }));
+    if props.quick_replies.is_empty() {
+        items.push(item(move |_weak| {
+            empty_state(
+                theme,
+                Icon::Reply,
+                "No quick replies yet",
+                "Create shortcuts for messages you send often. Type / in a chat to use one.",
+            )
+            .into_any_element()
+        }));
+        return finish(
+            &props.state.quick_scroll,
+            items,
+            weak,
+            0,
+            "business-quick-replies",
+            quick_revision(props),
         );
     }
-    body
+    for (index, reply) in props.quick_replies.iter().enumerate() {
+        let reply = reply.clone();
+        items.push(item(move |weak| {
+            quick_reply_row(theme, index, &reply, weak, on_action).into_any_element()
+        }));
+    }
+    finish(
+        &props.state.quick_scroll,
+        items,
+        weak,
+        props.quick_replies.len(),
+        "business-quick-replies",
+        quick_revision(props),
+    )
 }
 
 /// The quick reply editor: message, shortcut, keywords, the
@@ -4880,7 +5164,7 @@ fn quick_replies_body<T: 'static>(
 /// validates; delete stands only while editing.
 fn quick_reply_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -4900,7 +5184,7 @@ fn quick_reply_editor_body<T: 'static>(
             "Enter your message",
             FieldId::QuickReplyMessage,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -4911,7 +5195,7 @@ fn quick_reply_editor_body<T: 'static>(
             "Shortcut",
             FieldId::QuickReplyShortcut,
             focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(form_field(
@@ -4922,7 +5206,7 @@ fn quick_reply_editor_body<T: 'static>(
             "Keywords (optional)",
             FieldId::QuickReplyKeywords,
             focused,
-            cx,
+            weak,
             on_action,
         ));
     body = body.child(prose(
@@ -4938,7 +5222,7 @@ fn quick_reply_editor_body<T: 'static>(
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
             draft.validation_error().is_none() && !props.state.saving,
             BusinessAction::SaveQuickReply,
-            cx,
+            weak,
             on_action,
         ),
     ));
@@ -4949,7 +5233,7 @@ fn quick_reply_editor_body<T: 'static>(
             "Delete quick reply",
             true,
             BusinessAction::DeleteQuickReply,
-            cx,
+            weak,
             on_action,
         )));
     }
@@ -4965,101 +5249,140 @@ fn quick_reply_editor_body<T: 'static>(
 /// chat count). The row body filters the chat list; the
 /// trailing control opens the editor, so opening the editor
 /// never filters. Ported from the egui labels panel.
+fn label_row<T: 'static>(
+    theme: Theme,
+    index: usize,
+    label: &Label,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let color = label_color(label.color);
+    let seat = colors.bg_panel.mix(color, 0.22);
+    let filter_id = label.id.clone();
+    let edit_id = label.id.clone();
+    div()
+        .id(("business-label", index))
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(
+            div()
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .bg(seat.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(if label.chat_count == 1 {
+                            "1 chat".to_owned()
+                        } else {
+                            format!("{} chats", label.chat_count)
+                        }),
+                ),
+        )
+        .child(icon_button(
+            theme,
+            ("business-label-edit", index),
+            Icon::Edit,
+            "Edit label",
+            BusinessAction::EditLabel(Some(edit_id)),
+            weak,
+            on_action,
+        ))
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::FilterByLabel(filter_id),
+            false,
+        ))
+}
+
+/// The labels content revision: label identities,
+/// names and chat counts.
+fn labels_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, &'a str, usize)> {
+    props
+        .labels
+        .iter()
+        .map(|label| (label.id.as_str(), label.name.as_str(), label.chat_count))
+        .collect()
+}
+
 fn labels_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
     let theme = props.theme;
-    let colors = theme.colors;
-    let mut body = div().flex().flex_col().child(nav_row(
-        theme,
-        "business-label-add",
-        Icon::Plus,
-        "New label".to_owned(),
-        None,
-        true,
-        BusinessAction::EditLabel(None),
-        cx,
-        on_action,
-    ));
-    if props.labels.is_empty() {
-        return body.child(empty_state(
+    let mut items: Items<T> = Vec::new();
+    items.push(item(move |weak| {
+        nav_row(
             theme,
-            Icon::Label,
-            "No labels yet",
-            "Labels keep chats and messages organized, synced across your devices.",
-        ));
+            "business-label-add",
+            Icon::Plus,
+            "New label".to_owned(),
+            None,
+            true,
+            BusinessAction::EditLabel(None),
+            weak,
+            on_action,
+        )
+        .into_any_element()
+    }));
+    if props.labels.is_empty() {
+        items.push(item(move |_weak| {
+            empty_state(
+                theme,
+                Icon::Label,
+                "No labels yet",
+                "Labels keep chats and messages organized, synced across your devices.",
+            )
+            .into_any_element()
+        }));
+        return finish(
+            &props.state.labels_scroll,
+            items,
+            weak,
+            0,
+            "business-labels",
+            labels_revision(props),
+        );
     }
     let mut labels: Vec<Label> = props.labels.to_vec();
     sort_labels_by_name(&mut labels);
-    for (index, label) in labels.iter().enumerate() {
-        let color = label_color(label.color);
-        let seat = colors.bg_panel.mix(color, 0.22);
-        let filter_id = label.id.clone();
-        let edit_id = label.id.clone();
-        body = body.child(
-            div()
-                .id(("business-label", index))
-                .min_h(px(ROW_MIN_H))
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2_5))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s4))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(
-                    div()
-                        .size(px(28.0))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(seat.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(label.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(if label.chat_count == 1 {
-                                    "1 chat".to_owned()
-                                } else {
-                                    format!("{} chats", label.chat_count)
-                                }),
-                        ),
-                )
-                .child(icon_button(
-                    theme,
-                    ("business-label-edit", index),
-                    Icon::Edit,
-                    "Edit label",
-                    BusinessAction::EditLabel(Some(edit_id)),
-                    cx,
-                    on_action,
-                ))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::FilterByLabel(filter_id.clone()), cx);
-                })),
-        );
+    let rows = labels.len();
+    for (index, label) in labels.into_iter().enumerate() {
+        items.push(item(move |weak| {
+            label_row(theme, index, &label, weak, on_action).into_any_element()
+        }));
     }
-    body
+    finish(&props.state.labels_scroll, items, weak, rows, "business-labels", labels_revision(props))
 }
 
 /// The label editor: name, the palette as a swatch grid
@@ -5067,7 +5390,7 @@ fn labels_body<T: 'static>(
 /// rules, delete while editing.
 fn label_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
     let theme = props.theme;
@@ -5087,7 +5410,7 @@ fn label_editor_body<T: 'static>(
             "Label name",
             FieldId::LabelName,
             props.state.focused,
-            cx,
+            weak,
             on_action,
         ))
         .child(
@@ -5133,9 +5456,12 @@ fn label_editor_body<T: 'static>(
                                 ))
                             }),
                     )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, BusinessAction::SetLabelColor(index), cx);
-                    }))
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        BusinessAction::SetLabelColor(index),
+                        false,
+                    ))
                     .into_any_element()
             })
             .collect();
@@ -5152,7 +5478,7 @@ fn label_editor_body<T: 'static>(
             if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
             draft.validation_error(props.labels).is_none() && !props.state.saving,
             BusinessAction::SaveLabel,
-            cx,
+            weak,
             on_action,
         ),
     ));
@@ -5163,7 +5489,7 @@ fn label_editor_body<T: 'static>(
             "Delete label",
             true,
             BusinessAction::DeleteLabel,
-            cx,
+            weak,
             on_action,
         )));
     }
@@ -5179,128 +5505,178 @@ fn label_editor_body<T: 'static>(
 /// section with its add row, and History. Rows rest disabled
 /// until payments answer available; no balance, method or
 /// history entry is ever invented here.
+fn payment_record_row<T: 'static>(
+    theme: Theme,
+    index: usize,
+    record: &PaymentRecord,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let id = record.id.clone();
+    div()
+        .id(("business-payment-record", index))
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(
+            div()
+                .size(px(40.0))
+                .flex_none()
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    if record.incoming { Icon::Download } else { Icon::ArrowUp },
+                    icons::SIZE_MENU,
+                    colors.text_secondary,
+                )),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(record.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(record.subtitle.clone()),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(
+                    if record.incoming { colors.accent } else { colors.text_primary }.gpui(),
+                )
+                .child(record.amount_label.clone()),
+        )
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::OpenPaymentRecord(id),
+            false,
+        ))
+}
+
+/// The payments content revision: method and history
+/// identities.
+fn payments_revision<'a>(props: &BusinessProps<'a>) -> (Vec<&'a str>, Vec<&'a str>) {
+    (
+        props.payment_methods.iter().map(|method| method.id.as_str()).collect(),
+        props.payment_history.iter().map(|record| record.id.as_str()).collect(),
+    )
+}
+
 fn payments_body<T: 'static>(
     props: &BusinessProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
     let theme = props.theme;
-    let colors = theme.colors;
     let available = matches!(props.payments, PaymentsAvailability::Available);
-    let mut body = div().flex().flex_col();
+    let mut items: Items<T> = Vec::new();
     match props.payments {
         PaymentsAvailability::Loading => {
-            body = body.child(loading_rows(theme, 2));
+            items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
         }
         PaymentsAvailability::Unavailable(reason) => {
-            body = body.child(notice_card(theme, reason.clone()));
+            let reason = reason.clone();
+            items.push(item(move |_weak| notice_card(theme, reason.clone()).into_any_element()));
         }
         PaymentsAvailability::Available => {}
     }
-    body = body.child(section_label(theme, "Payment methods"));
+    items.push(item(move |_weak| section_label(theme, "Payment methods").into_any_element()));
     if available && props.payment_methods.is_empty() {
-        body = body
-            .child(prose(theme, "Add a payment method to send and receive payments.".to_owned()));
+        items.push(item(move |_weak| {
+            prose(theme, "Add a payment method to send and receive payments.".to_owned())
+                .into_any_element()
+        }));
     }
     for (index, method) in props.payment_methods.iter().enumerate() {
-        body = body.child(nav_row(
+        let method = method.clone();
+        items.push(item(move |weak| {
+            nav_row(
+                theme,
+                ("business-payment-method", index),
+                Icon::Bolt,
+                method.name.clone(),
+                method.detail.clone(),
+                available,
+                BusinessAction::OpenPaymentMethod(method.id.clone()),
+                weak,
+                on_action,
+            )
+            .into_any_element()
+        }));
+    }
+    items.push(item(move |weak| {
+        nav_row(
             theme,
-            ("business-payment-method", index),
-            Icon::Bolt,
-            method.name.clone(),
-            method.detail.clone(),
+            "business-payment-add",
+            Icon::Plus,
+            "Add payment method".to_owned(),
+            None,
             available,
-            BusinessAction::OpenPaymentMethod(method.id.clone()),
-            cx,
+            BusinessAction::AddPaymentMethod,
+            weak,
             on_action,
-        ));
-    }
-    body = body.child(nav_row(
-        theme,
-        "business-payment-add",
-        Icon::Plus,
-        "Add payment method".to_owned(),
-        None,
-        available,
-        BusinessAction::AddPaymentMethod,
-        cx,
-        on_action,
-    ));
-    body = body.child(section_label(theme, "History"));
+        )
+        .into_any_element()
+    }));
+    items.push(item(move |_weak| section_label(theme, "History").into_any_element()));
+    let rows = props.payment_methods.len() + props.payment_history.len();
     if props.payment_history.is_empty() {
-        body = body.child(empty_state(
-            theme,
-            Icon::Bolt,
-            "No payment history",
-            "Payments you send and receive will show here.",
-        ));
-        return body;
-    }
-    for (index, record) in props.payment_history.iter().enumerate() {
-        let id = record.id.clone();
-        body = body.child(
-            div()
-                .id(("business-payment-record", index))
-                .min_h(px(ROW_MIN_H))
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2_5))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s4))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(
-                    div()
-                        .size(px(40.0))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icons::element_resting(
-                            if record.incoming { Icon::Download } else { Icon::ArrowUp },
-                            icons::SIZE_MENU,
-                            colors.text_secondary,
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(record.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(record.subtitle.clone()),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(
-                            if record.incoming { colors.accent } else { colors.text_primary }
-                                .gpui(),
-                        )
-                        .child(record.amount_label.clone()),
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, BusinessAction::OpenPaymentRecord(id.clone()), cx);
-                })),
+        items.push(item(move |_weak| {
+            empty_state(
+                theme,
+                Icon::Bolt,
+                "No payment history",
+                "Payments you send and receive will show here.",
+            )
+            .into_any_element()
+        }));
+        return finish(
+            &props.state.payments_scroll,
+            items,
+            weak,
+            rows,
+            "business-payments",
+            payments_revision(props),
         );
     }
-    body
+    for (index, record) in props.payment_history.iter().enumerate() {
+        let record = record.clone();
+        items.push(item(move |weak| {
+            payment_record_row(theme, index, &record, weak, on_action).into_any_element()
+        }));
+    }
+    finish(
+        &props.state.payments_scroll,
+        items,
+        weak,
+        rows,
+        "business-payments",
+        payments_revision(props),
+    )
 }
 
 // ----------------------------------------------------------------

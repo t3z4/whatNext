@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 156 shots, the shell in both schemes on desktop
+//! report: 314 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,14 +62,9 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! chat list in both schemes, 46
-//! module surfaces in both schemes, and the
-//! eleven deep settings pages plus the connect screen, the
-//! About dialog, the bug center, the info drawer
-//! root, media sub-page and group root, and the composer
-//! emoji picker, attach menu, location picker, media
-//! gallery and media viewer again in Indonesian in both
-//! schemes at the same
+//! shell list in both schemes, 98
+//! module surfaces in both schemes, and 49 of them
+//! again in Indonesian in both schemes at the same
 //! 440 pt panel framing (chat list,
 //! conversation, the rich text bubbles, settings root and
 //! the account, privacy,
@@ -85,9 +80,27 @@
 //! primitives sheet, the account switcher, the update dialog
 //! in its up-to-date state, the deep location picker over
 //! its empty state, the About dialog over the demo
-//! profile, and the bug center over an empty log). The video transport seek pair
-//! stands unshot: the demo model carries no video item, and
-//! inventing one would paint fixture data as if it were real.
+//! profile, and the bug center over an empty log, plus
+//! the batch 30 proof set: status viewer and composer,
+//! channel view and info, community home and create, the
+//! call dialpad, starred, labels, blocked and archived,
+//! the profile, wallpaper and custom theme settings
+//! pages, the lock dial, the staged tray, the poll and
+//! event sheets, the video transport over a labelled
+//! fixture player, voice, document, location and video
+//! bubbles, the drawer starred sub-page, and the
+//! business catalog, and the proof30 fixer set: channel
+//! admin settings, the call link create, join and send
+//! dialogs, the business product, cart, orders, quick
+//! replies, labels, payments, profile and hours pages,
+//! the drawer media links and docs tabs and its
+//! notifications, disappearing, encryption, chat lock,
+//! group settings, invite, add participants, requests
+//! and reported sub-pages, every toast state, and the
+//! emoji, sticker, GIF, contacts, forward and camera
+//! pickers). Fixture-backed shots say so at
+//! their seed; none paints fixture data as a live
+//! account.
 //! The test platform window has a fixed scale factor
 //! of 2.0, so PNG device pixels are twice the logical size
 //! on each axis (a 1440x900 shell shot is a 2880x1800 PNG).
@@ -1149,10 +1162,62 @@ mod driver {
         PhotoEditorNarrow,
         AboutDialog,
         BugCenter,
+        StatusViewer,
+        StatusComposer,
+        ChannelView,
+        ChannelInfo,
+        CommunityHome,
+        CommunityCreate,
+        CallDialpad,
+        Starred,
+        Labels,
+        Blocked,
+        Archived,
+        SettingsProfile,
+        SettingsWallpaper,
+        SettingsCustomTheme,
+        LockDial,
+        StagedTray,
+        PickerPoll,
+        PickerEvent,
+        VideoTransport,
+        VoiceRich,
+        InfoDockStarred,
+        BusinessCatalog,
+        ChannelAdmin,
+        CallLinkCreate,
+        CallLinkJoin,
+        CallLinkSend,
+        BusinessProduct,
+        BusinessCart,
+        BusinessOrders,
+        BusinessQuick,
+        BusinessLabels,
+        BusinessPayments,
+        BusinessProfile,
+        BusinessHours,
+        InfoDockMediaLinks,
+        InfoDockMediaDocs,
+        InfoDockNotifications,
+        InfoDockDisappearing,
+        InfoDockEncryption,
+        InfoDockChatLock,
+        InfoDockGroupSettings,
+        InfoDockGroupInvite,
+        InfoDockAddParticipants,
+        InfoDockGroupRequests,
+        InfoDockGroupReported,
+        ToastStates,
+        PickerEmoji,
+        PickerSticker,
+        PickerGif,
+        PickerContacts,
+        PickerForward,
+        PickerCamera,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 46] = [
+        const ALL: [(Self, &'static str, f32); 98] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
@@ -1199,6 +1264,58 @@ mod driver {
             (Self::PhotoEditorNarrow, "photo-editor-narrow", 320.0),
             (Self::AboutDialog, "about-dialog", 1000.0),
             (Self::BugCenter, "bug-center", 1000.0),
+            (Self::StatusViewer, "status-viewer", 1000.0),
+            (Self::StatusComposer, "status-composer", 1000.0),
+            (Self::ChannelView, "channel-view", 1000.0),
+            (Self::ChannelInfo, "channel-info", 440.0),
+            (Self::CommunityHome, "community-home", 440.0),
+            (Self::CommunityCreate, "community-create", 440.0),
+            (Self::CallDialpad, "call-dialpad", 440.0),
+            (Self::Starred, "starred", 440.0),
+            (Self::Labels, "labels", 440.0),
+            (Self::Blocked, "blocked", 440.0),
+            (Self::Archived, "archived", 440.0),
+            (Self::SettingsProfile, "settings-profile", 440.0),
+            (Self::SettingsWallpaper, "settings-wallpaper", 440.0),
+            (Self::SettingsCustomTheme, "settings-custom-theme", 440.0),
+            (Self::LockDial, "lock-dial", 440.0),
+            (Self::StagedTray, "staged-tray", 1000.0),
+            (Self::PickerPoll, "picker-poll", 440.0),
+            (Self::PickerEvent, "picker-event", 440.0),
+            (Self::VideoTransport, "video-transport", 1000.0),
+            (Self::VoiceRich, "voice-rich", 1000.0),
+            (Self::InfoDockStarred, "info-dock-starred", info_dock::WIDTH),
+            (Self::BusinessCatalog, "business-catalog", 440.0),
+            (Self::ChannelAdmin, "channel-admin", 440.0),
+            (Self::CallLinkCreate, "call-link-create", 440.0),
+            (Self::CallLinkJoin, "call-link-join", 440.0),
+            (Self::CallLinkSend, "call-link-send", 440.0),
+            (Self::BusinessProduct, "business-product", 440.0),
+            (Self::BusinessCart, "business-cart", 440.0),
+            (Self::BusinessOrders, "business-orders", 440.0),
+            (Self::BusinessQuick, "business-quick-replies", 440.0),
+            (Self::BusinessLabels, "business-labels", 440.0),
+            (Self::BusinessPayments, "business-payments", 440.0),
+            (Self::BusinessProfile, "business-profile", 440.0),
+            (Self::BusinessHours, "business-hours", 440.0),
+            (Self::InfoDockMediaLinks, "info-dock-media-links", info_dock::WIDTH),
+            (Self::InfoDockMediaDocs, "info-dock-media-docs", info_dock::WIDTH),
+            (Self::InfoDockNotifications, "info-dock-notifications", info_dock::WIDTH),
+            (Self::InfoDockDisappearing, "info-dock-disappearing", info_dock::WIDTH),
+            (Self::InfoDockEncryption, "info-dock-encryption", info_dock::WIDTH),
+            (Self::InfoDockChatLock, "info-dock-chat-lock", info_dock::WIDTH),
+            (Self::InfoDockGroupSettings, "info-dock-group-settings", info_dock::WIDTH),
+            (Self::InfoDockGroupInvite, "info-dock-group-invite", info_dock::WIDTH),
+            (Self::InfoDockAddParticipants, "info-dock-add-participants", info_dock::WIDTH),
+            (Self::InfoDockGroupRequests, "info-dock-group-requests", info_dock::WIDTH),
+            (Self::InfoDockGroupReported, "info-dock-group-reported", info_dock::WIDTH),
+            (Self::ToastStates, "toast-states", 440.0),
+            (Self::PickerEmoji, "picker-emoji", 440.0),
+            (Self::PickerSticker, "picker-sticker", 440.0),
+            (Self::PickerGif, "picker-gif", 440.0),
+            (Self::PickerContacts, "picker-contacts", 440.0),
+            (Self::PickerForward, "picker-forward", 440.0),
+            (Self::PickerCamera, "picker-camera", 440.0),
         ];
 
         /// The surfaces the Indonesian pass repaints at
@@ -1233,6 +1350,33 @@ mod driver {
                     | Self::Location
                     | Self::MediaGallery
                     | Self::MediaViewer
+                    | Self::StatusViewer
+                    | Self::StatusComposer
+                    | Self::ChannelInfo
+                    | Self::CommunityHome
+                    | Self::CommunityCreate
+                    | Self::Starred
+                    | Self::Labels
+                    | Self::Blocked
+                    | Self::Archived
+                    | Self::SettingsProfile
+                    | Self::SettingsWallpaper
+                    | Self::SettingsCustomTheme
+                    | Self::ChannelAdmin
+                    | Self::CallLinkCreate
+                    | Self::CallLinkJoin
+                    | Self::CallLinkSend
+                    | Self::InfoDockMediaLinks
+                    | Self::InfoDockMediaDocs
+                    | Self::InfoDockNotifications
+                    | Self::InfoDockDisappearing
+                    | Self::InfoDockEncryption
+                    | Self::InfoDockChatLock
+                    | Self::InfoDockGroupSettings
+                    | Self::InfoDockGroupInvite
+                    | Self::InfoDockAddParticipants
+                    | Self::InfoDockGroupRequests
+                    | Self::InfoDockGroupReported
             )
         }
     }
@@ -1370,6 +1514,36 @@ mod driver {
     /// remote stream takes, not an avatar placeholder.
     fn call_shot_state(kind: ShotKind) -> CallsState {
         let mut state = CallsState::new();
+        if kind == ShotKind::CallDialpad {
+            state.sheet = calls::Sheet::Dialpad;
+            state.dial.number = "+62851".to_owned();
+            return state;
+        }
+        // The call-link dialogs over the panel. The created
+        // link is a labelled fixture URL, never a live link.
+        match kind {
+            ShotKind::CallLinkCreate => {
+                state.sheet = calls::Sheet::LinkCreate;
+                state.link_create_approval = true;
+                state.link_created = Some(calls::CreatedLink {
+                    url: "https://call.whatsapp.com/video/shot-fixture".to_owned(),
+                    kind: calls::CallKind::Video,
+                    approval: true,
+                });
+                return state;
+            }
+            ShotKind::CallLinkJoin => {
+                state.sheet = calls::Sheet::LinkJoin;
+                state.link_input = "https://call.whatsapp.com/video/shot-fixture".to_owned();
+                return state;
+            }
+            ShotKind::CallLinkSend => {
+                state.sheet = calls::Sheet::LinkSend { from_join: false };
+                state.link_send_url = "https://call.whatsapp.com/video/shot-fixture".to_owned();
+                return state;
+            }
+            _ => {}
+        }
         if !matches!(kind, ShotKind::CallStage | ShotKind::CallGroup) {
             return state;
         }
@@ -1403,6 +1577,22 @@ mod driver {
         }
         state.active = Some(call);
         state
+    }
+
+    /// The labelled business fixture product the catalog,
+    /// product and cart shots stand on.
+    fn shot_product() -> business::Product {
+        business::Product {
+            id: "shot-product-1".to_owned(),
+            name: Some("Shot fixture item".to_owned()),
+            description: Some("A labelled fixture product for capture evidence.".to_owned()),
+            price_amount_1000: Some(25_000_000),
+            sale_amount_1000: None,
+            price_currency: Some("IDR".to_owned()),
+            availability: Some("IN_STOCK".to_owned()),
+            hidden: false,
+            image: None,
+        }
     }
 
     struct ShotView {
@@ -1461,6 +1651,65 @@ mod driver {
         ) -> Self {
             let model = DemoModel::demo();
             let rows = match model.visible_chats().first() {
+                Some(chat) if kind == ShotKind::VoiceRich => {
+                    // The voice and rich-kind fixture: a
+                    // voice note with its waveform, a
+                    // document, a location and a video
+                    // tile in standing bubbles. Shot
+                    // evidence only.
+                    let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
+                    let messages: Vec<crate::model::Message> = match template {
+                        Some(template) => {
+                            let mut voice = template.clone();
+                            voice.id = crate::model::MessageId(950);
+                            voice.sender = Sender::Other("Alex".to_owned());
+                            voice.kind = MessageKind::Voice;
+                            voice.body = String::new();
+                            voice.display_body = None;
+                            voice.voice_secs = 42;
+                            voice.voice_waveform = Some(std::sync::Arc::from(
+                                [20u8, 45, 70, 35, 90, 55, 30, 65, 40, 25].as_slice(),
+                            ));
+                            let mut document = template.clone();
+                            document.id = crate::model::MessageId(951);
+                            document.sender = Sender::Me;
+                            document.kind = MessageKind::Document;
+                            document.body = "weekend-plan.pdf".to_owned();
+                            document.display_body = None;
+                            document.document_name = Some("weekend-plan.pdf".to_owned());
+                            let mut location = template.clone();
+                            location.id = crate::model::MessageId(952);
+                            location.sender = Sender::Other("Alex".to_owned());
+                            location.kind = MessageKind::Location;
+                            location.body = "Grand City".to_owned();
+                            location.display_body = None;
+                            let mut video = template;
+                            video.id = crate::model::MessageId(953);
+                            video.sender = Sender::Me;
+                            video.kind = MessageKind::Video;
+                            video.body = String::new();
+                            video.display_body = None;
+                            video.video_secs = 48;
+                            for message in [&mut voice, &mut document, &mut location, &mut video] {
+                                message.deleted = false;
+                                message.view_once = false;
+                                message.reply_to = None;
+                                message.quoted_sender = None;
+                                message.quoted_body = None;
+                                message.mention_spans = Vec::new();
+                                message.reactions = Vec::new();
+                                message.my_reaction = None;
+                                message.media_bytes = None;
+                                message.poll = None;
+                                message.event = None;
+                            }
+                            vec![voice, document, location, video]
+                        }
+                        None => Vec::new(),
+                    };
+                    let refs: Vec<&crate::model::Message> = messages.iter().collect();
+                    Rc::new(conversation::build_rows(chat, &refs, model.now_minutes(), None))
+                }
                 Some(chat) if kind == ShotKind::RichText => {
                     // The rich text fixture: every WhatsApp
                     // run in standing bubbles, links and
@@ -1721,6 +1970,9 @@ mod driver {
                     ShotKind::SettingsTheme => SettingsPage::ThemePicker,
                     ShotKind::SettingsAppLock => SettingsPage::AppLockSetup,
                     ShotKind::SettingsAdvanced => SettingsPage::Advanced,
+                    ShotKind::SettingsProfile => SettingsPage::Profile,
+                    ShotKind::SettingsWallpaper => SettingsPage::Wallpaper,
+                    ShotKind::SettingsCustomTheme => SettingsPage::CustomTheme,
                     _ => SettingsPage::Root,
                 },
                 ..SettingsDeepState::default()
@@ -1732,7 +1984,7 @@ mod driver {
                     .find(|chat| chat.kind == ChatKind::Direct && chat.name == name)
                     .map(|chat| chat.id)
             };
-            let status_feed = model
+            let status_feed: Vec<status::StatusItem> = model
                 .statuses()
                 .iter()
                 .map(|update| {
@@ -1773,7 +2025,7 @@ mod driver {
                 .into_iter()
                 .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
                 .collect();
-            let channel_entries = model
+            let channel_entries: Vec<channels::ChannelEntry> = model
                 .channels()
                 .iter()
                 .map(|channel| channels::ChannelEntry {
@@ -1814,7 +2066,7 @@ mod driver {
                     photo: chat_photo_source(chat),
                 })
                 .collect();
-            let community_rows = model
+            let community_rows: Vec<communities::Community> = model
                 .communities()
                 .iter()
                 .map(|community| communities::Community {
@@ -1951,8 +2203,17 @@ mod driver {
             // A standing query with real hits in the demo
             // data, so the search shot paints results and
             // highlights instead of the empty page.
-            let search_state =
-                SearchState { global_query: "slic".to_owned(), ..SearchState::new() };
+            let search_state = SearchState {
+                global_query: "slic".to_owned(),
+                page: match kind {
+                    ShotKind::Starred => search::SearchPage::Starred,
+                    ShotKind::Labels => search::SearchPage::Labels,
+                    ShotKind::Blocked => search::SearchPage::Blocked,
+                    ShotKind::Archived => search::SearchPage::Archived,
+                    _ => search::SearchPage::Global,
+                },
+                ..SearchState::new()
+            };
             let query = search_state.global_query.clone();
             let chat_hit = |chat: &crate::model::Chat| search::ChatHit {
                 chat_id: chat.id,
@@ -2011,9 +2272,35 @@ mod driver {
                     .map(chat_hit)
                     .collect(),
                 starred: starred_items(&model),
-                labels: Vec::new(),
+                // Labelled shot fixtures over demo names:
+                // the labels and blocked pages paint their
+                // populated anatomy, never a live account.
+                labels: vec![
+                    crate::business::Label {
+                        id: "shot-label-1".to_owned(),
+                        name: "Weekend".to_owned(),
+                        color: 1,
+                        chat_count: 3,
+                    },
+                    crate::business::Label {
+                        id: "shot-label-2".to_owned(),
+                        name: "Study".to_owned(),
+                        color: 4,
+                        chat_count: 1,
+                    },
+                ],
                 label_chats: Vec::new(),
-                blocked: Vec::new(),
+                blocked: model
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.kind == ChatKind::Direct)
+                    .take(1)
+                    .map(|chat| search::BlockedItem {
+                        id: chat.id.0.to_string(),
+                        name: chat.name.clone(),
+                        detail: None,
+                    })
+                    .collect(),
                 archived: model
                     .chats()
                     .iter()
@@ -2133,14 +2420,71 @@ mod driver {
                 rows,
                 list_state,
                 settings_state,
-                status_state: StatusState::new(),
+                status_state: {
+                    let mut state = StatusState::new();
+                    match kind {
+                        ShotKind::StatusViewer => {
+                            state.viewer = Some(status::ViewerState {
+                                mine: false,
+                                author_id: status_feed.first().map(|item| item.author_id.clone()),
+                                index: 0,
+                                elapsed_secs: 2.0,
+                                ..status::ViewerState::default()
+                            });
+                        }
+                        ShotKind::StatusComposer => {
+                            state.open_text_composer();
+                            if let Some(composer) = &mut state.composer {
+                                composer.draft = "Weekend plans".to_owned();
+                            }
+                        }
+                        _ => {}
+                    }
+                    state
+                },
                 audience: AudienceRecord::default(),
                 status_feed,
                 status_contacts,
                 status_emoji,
-                channels_state: ChannelsState::default(),
+                channels_state: {
+                    let mut state = ChannelsState::default();
+                    if matches!(
+                        kind,
+                        ShotKind::ChannelView | ShotKind::ChannelInfo | ShotKind::ChannelAdmin
+                    ) {
+                        state.page = match kind {
+                            ShotKind::ChannelView => channels::ChannelsPage::Channel,
+                            ShotKind::ChannelAdmin => channels::ChannelsPage::AdminSettings,
+                            _ => channels::ChannelsPage::Info,
+                        };
+                        state.open_id = channel_entries.first().map(|entry| entry.id.clone());
+                        if kind == ShotKind::ChannelAdmin {
+                            if let Some(entry) = channel_entries.first() {
+                                state.edit.name = entry.name.clone();
+                                state.edit.seed_name = entry.name.clone();
+                                state.edit.description = entry.description.clone();
+                                state.edit.seed_description = entry.description.clone();
+                                state.edit.seeded_for = Some(entry.id.clone());
+                            }
+                        }
+                    }
+                    state
+                },
                 channel_entries,
-                communities_state: CommunitiesState::default(),
+                communities_state: {
+                    let mut state = CommunitiesState::default();
+                    match kind {
+                        ShotKind::CommunityHome => {
+                            if let Some(community) = community_rows.first() {
+                                state.page =
+                                    communities::Page::Home { community_id: community.id.clone() };
+                            }
+                        }
+                        ShotKind::CommunityCreate => state.page = communities::Page::Create,
+                        _ => {}
+                    }
+                    state
+                },
                 community_rows,
                 calls_state: call_shot_state(kind),
                 call_contacts,
@@ -2151,19 +2495,58 @@ mod driver {
                 search_props,
                 gallery_state: media::GalleryState::global(),
                 media_items,
-                picker_state: media::PickerState::default(),
+                picker_state: media::PickerState {
+                    tab: match kind {
+                        ShotKind::PickerSticker => media::PickerTab::Stickers,
+                        ShotKind::PickerGif => media::PickerTab::Gifs,
+                        _ => media::PickerTab::Emoji,
+                    },
+                    ..media::PickerState::default()
+                },
                 emojis: emoji_entries(locale),
                 attach_state,
-                business_state: BusinessState::default(),
+                business_state: {
+                    // Labelled business fixtures: one product
+                    // in the cart and open on its detail page,
+                    // so the sub-page shots paint their rows
+                    // instead of empty states alone.
+                    let mut state = BusinessState {
+                        page: match kind {
+                            ShotKind::BusinessCatalog => business::BusinessPage::Catalog,
+                            ShotKind::BusinessProduct => business::BusinessPage::ProductDetail,
+                            ShotKind::BusinessCart => business::BusinessPage::Cart,
+                            ShotKind::BusinessOrders => business::BusinessPage::Orders,
+                            ShotKind::BusinessQuick => business::BusinessPage::QuickReplies,
+                            ShotKind::BusinessLabels => business::BusinessPage::Labels,
+                            ShotKind::BusinessPayments => business::BusinessPage::Payments,
+                            ShotKind::BusinessProfile => business::BusinessPage::Profile,
+                            ShotKind::BusinessHours => business::BusinessPage::Hours,
+                            _ => business::BusinessPage::Tools,
+                        },
+                        ..BusinessState::default()
+                    };
+                    state.open_product_id = Some("shot-product-1".to_owned());
+                    state
+                        .cart
+                        .items
+                        .push(business::CartItem { product: shot_product(), quantity: 2 });
+                    state.profile_draft.description = "Shot fixture business profile.".to_owned();
+                    state
+                },
                 business_catalog: business::CatalogData {
+                    products: vec![shot_product()],
                     collections: Some(Vec::new()),
                     landed: true,
                     ..business::CatalogData::default()
                 },
                 business_profile: business::ProfileLoad::NotBusiness,
-                business_payments: business::PaymentsAvailability::Unavailable(
-                    "Payments are not available in this build".to_owned(),
-                ),
+                business_payments: if kind == ShotKind::BusinessPayments {
+                    business::PaymentsAvailability::Available
+                } else {
+                    business::PaymentsAvailability::Unavailable(
+                        "Payments are not available in this build".to_owned(),
+                    )
+                },
                 connect_state: {
                     // The auth states batch 28 wired,
                     // seeded the way the wire events seed
@@ -2363,6 +2746,26 @@ mod driver {
             } else {
                 Vec::new()
             };
+            // Labelled group-management fixtures so the
+            // settings, invite, add, requests and reported
+            // sub-pages paint their rows, not empty states.
+            let candidate_names = ["Citra", "Dimas"];
+            let candidates: Vec<info_dock::Member<'_>> = candidate_names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| info_dock::Member {
+                    index,
+                    name,
+                    subtitle: "",
+                    admin: false,
+                    is_self: false,
+                })
+                .collect();
+            let requests = [info_dock::JoinRequest { name: "Eka" }];
+            let reported = [info_dock::ReportedEntry {
+                snippet: Some(("Bima", "Shot fixture reported message.")),
+                reporters: "Alya",
+            }];
             let mut props = info_dock::InfoDockProps::new(self.theme, chat);
             props.locale = self.locale;
             props.subpage = subpage;
@@ -2370,6 +2773,35 @@ mod driver {
             props.gallery_items = &gallery;
             props.starred = &starred;
             props.members = &members;
+            if group {
+                props.group = Some(info_dock::GroupDock {
+                    own_admin: true,
+                    members_loaded: true,
+                    member_count: members.len(),
+                    invite_link: Some("https://chat.whatsapp.com/shot-fixture"),
+                    permissions: info_dock::GroupPermissions {
+                        approval: Some(true),
+                        ..info_dock::GroupPermissions::default()
+                    },
+                    subject: &chat.name,
+                    description_draft: "Shot fixture group description.",
+                    focused_field: None,
+                    add_candidates: &candidates,
+                    has_photo: chat.photo.is_some(),
+                    member_search_open: false,
+                    member_search: "",
+                    see_all_more: None,
+                    share_history: false,
+                    history_retry: false,
+                    member_label_draft: "",
+                    own_label: None,
+                    member_label_open: false,
+                    member_label_pending: false,
+                    join_requests: Some(&requests),
+                    reported: Some(&reported),
+                    reported_error: None,
+                });
+            }
             info_dock::render(&props, cx, ignore_info).into_any_element()
         }
     }
@@ -2612,7 +3044,7 @@ mod driver {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation | ShotKind::RichText | ShotKind::LatexMath | ShotKind::AlbumLink => {
+                ShotKind::Conversation | ShotKind::RichText | ShotKind::LatexMath | ShotKind::AlbumLink | ShotKind::VoiceRich => {
                     self.conversation_element(cx)
                 }
                 ShotKind::Settings
@@ -2625,7 +3057,10 @@ mod driver {
                 | ShotKind::SettingsHelp
                 | ShotKind::SettingsTheme
                 | ShotKind::SettingsAppLock
-                | ShotKind::SettingsAdvanced => {
+                | ShotKind::SettingsAdvanced
+                | ShotKind::SettingsProfile
+                | ShotKind::SettingsWallpaper
+                | ShotKind::SettingsCustomTheme => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
                     props.locale = self.locale;
                     props.profile_name = &self.model.settings.profile_name;
@@ -2633,11 +3068,11 @@ mod driver {
                     props.version = Some(env!("CARGO_PKG_VERSION"));
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()
                 }
-                ShotKind::Status => {
+                ShotKind::Status | ShotKind::StatusViewer | ShotKind::StatusComposer => {
                     let load = FeedLoad::Ready;
                     let props = StatusProps {
                         theme,
-                        locale: Locale::default(),
+                        locale: self.locale,
                         state: &self.status_state,
                         mine: &[],
                         feed: &self.status_feed,
@@ -2650,16 +3085,58 @@ mod driver {
                         emoji_tabs: &[],
                         now_unix: demo_unix(self.model.now_minutes()),
                         tz_offset_minutes: 0,
-                        width: status::WIDTH,
+                        width: if self.kind == ShotKind::Status { status::WIDTH } else { 1000.0 },
                         height: 900.0,
                     };
-                    status::render(&props, cx, ignore_status).into_any_element()
+                    if self.kind == ShotKind::Status {
+                        status::render(&props, cx, ignore_status).into_any_element()
+                    } else {
+                        status::render_overlay(&props, cx, ignore_status)
+                    }
                 }
-                ShotKind::Channels => {
+                ShotKind::Channels
+                | ShotKind::ChannelView
+                | ShotKind::ChannelInfo
+                | ShotKind::ChannelAdmin => {
                     let load = channels::LoadState::Ready;
+                    // The open channel stands on the demo
+                    // entry and its last post, the same
+                    // demo truth the followed list paints.
+                    // The admin shot stands on the demo entry
+                    // as its owner, the role the admin page
+                    // exists for; labelled fixture standing.
+                    let admin_entry = self.channel_entries.first().map(|entry| {
+                        let mut entry = entry.clone();
+                        entry.role = channels::Role::Owner;
+                        entry
+                    });
+                    let open = if self.kind == ShotKind::ChannelAdmin {
+                        admin_entry.as_ref()
+                    } else {
+                        self.channel_entries.first()
+                    };
+                    let posts: Vec<channels::Post> = open
+                        .map(|entry| {
+                            vec![channels::Post {
+                                id: "shot-post-1".to_owned(),
+                                kind: channels::PostKind::Text,
+                                body: entry.last_post.clone(),
+                                time_label: entry.last_time_label.clone(),
+                                day_label: None,
+                                media: None,
+                                media_label: None,
+                                duration_label: None,
+                                reactions: Vec::new(),
+                                my_reaction: None,
+                                poll: None,
+                                edited: false,
+                                views: None,
+                            }]
+                        })
+                        .unwrap_or_default();
                     let props = channels::ChannelsProps {
                         theme,
-                        locale: Locale::default(),
+                        locale: self.locale,
                         state: &self.channels_state,
                         followed: &self.channel_entries,
                         followed_load: &load,
@@ -2667,8 +3144,8 @@ mod driver {
                         directory_load: &load,
                         directory_categories: &[],
                         directory_has_more: false,
-                        open_channel: None,
-                        posts: &[],
+                        open_channel: if self.kind == ShotKind::Channels { None } else { open },
+                        posts: &posts,
                         posts_load: &load,
                         posts_has_older: false,
                         admins: &[],
@@ -2679,15 +3156,19 @@ mod driver {
                         media_count: 0,
                         live_mode: false,
                         report_available: false,
-                        width: channels::WIDTH,
+                        width: if self.kind == ShotKind::ChannelView {
+                            1000.0
+                        } else {
+                            channels::WIDTH
+                        },
                     };
                     channels::render(&props, cx, ignore_channels).into_any_element()
                 }
-                ShotKind::Communities => {
+                ShotKind::Communities | ShotKind::CommunityHome | ShotKind::CommunityCreate => {
                     let load = communities::LoadState::Ready;
                     let props = communities::CommunitiesProps {
                         theme,
-                        locale: Locale::default(),
+                        locale: self.locale,
                         state: &self.communities_state,
                         communities: &self.community_rows,
                         load: &load,
@@ -2697,11 +3178,15 @@ mod driver {
                     };
                     communities::render(&props, cx, ignore_communities).into_any_element()
                 }
-                ShotKind::Calls => {
+                ShotKind::Calls
+                | ShotKind::CallDialpad
+                | ShotKind::CallLinkCreate
+                | ShotKind::CallLinkJoin
+                | ShotKind::CallLinkSend => {
                     let load = calls::LoadState::Ready;
                     let props = calls::CallsProps {
                         theme,
-                        locale: Locale::default(),
+                        locale: self.locale,
                         state: &self.calls_state,
                         contacts: &self.call_contacts,
                         history: &self.call_history,
@@ -2720,7 +3205,7 @@ mod driver {
                     let load = calls::LoadState::Ready;
                     let props = calls::CallsProps {
                         theme,
-                        locale: Locale::default(),
+                        locale: self.locale,
                         state: &self.calls_state,
                         contacts: &self.call_contacts,
                         history: &self.call_history,
@@ -2746,9 +3231,13 @@ mod driver {
                     ignore_new_chat,
                 )
                 .into_any_element(),
-                ShotKind::Search => search::render(
+                ShotKind::Search
+                | ShotKind::Starred
+                | ShotKind::Labels
+                | ShotKind::Blocked
+                | ShotKind::Archived => search::render(
                     theme,
-                    Locale::default(),
+                    self.locale,
                     &self.search_state,
                     &self.search_props,
                     cx,
@@ -2778,7 +3267,52 @@ mod driver {
                     };
                     media::render_viewer(&props, cx, ignore_media)
                 }
-                ShotKind::Business => {
+                ShotKind::Business
+                | ShotKind::BusinessCatalog
+                | ShotKind::BusinessProduct
+                | ShotKind::BusinessCart
+                | ShotKind::BusinessOrders
+                | ShotKind::BusinessQuick
+                | ShotKind::BusinessLabels
+                | ShotKind::BusinessPayments
+                | ShotKind::BusinessProfile
+                | ShotKind::BusinessHours => {
+                    // Labelled fixture rows for the list
+                    // sub-pages, shot evidence only.
+                    let orders = vec![business::OrderSummary {
+                        id: "shot-order-1".to_owned(),
+                        peer_name: "Alya".to_owned(),
+                        item_count: 2,
+                        total_amount_1000: 50_000_000,
+                        currency: "IDR".to_owned(),
+                        status: business::OrderStatus::Accepted,
+                        placed_label: "Today".to_owned(),
+                    }];
+                    let quick_replies = vec![business::QuickReply {
+                        id: "shot-quick-1".to_owned(),
+                        shortcut: "thanks".to_owned(),
+                        message: "Thank you for your order.".to_owned(),
+                        keywords: Vec::new(),
+                        count: 0,
+                    }];
+                    let labels = vec![business::Label {
+                        id: "shot-label-1".to_owned(),
+                        name: "New customer".to_owned(),
+                        color: 1,
+                        chat_count: 3,
+                    }];
+                    let payment_methods = vec![business::PaymentMethod {
+                        id: "shot-method-1".to_owned(),
+                        name: "Bank account".to_owned(),
+                        detail: Some("Shot fixture method".to_owned()),
+                    }];
+                    let payment_history = vec![business::PaymentRecord {
+                        id: "shot-payment-1".to_owned(),
+                        title: "Alya".to_owned(),
+                        subtitle: "Today".to_owned(),
+                        amount_label: "IDR 50,000".to_owned(),
+                        incoming: true,
+                    }];
                     let props = business::BusinessProps {
                         theme,
                         state: &self.business_state,
@@ -2786,13 +3320,13 @@ mod driver {
                         business_name: &self.model.settings.profile_name,
                         profile: &self.business_profile,
                         catalog: &self.business_catalog,
-                        orders: &[],
+                        orders: &orders,
                         order_load: None,
-                        quick_replies: &[],
-                        labels: &[],
+                        quick_replies: &quick_replies,
+                        labels: &labels,
                         payments: &self.business_payments,
-                        payment_methods: &[],
-                        payment_history: &[],
+                        payment_methods: &payment_methods,
+                        payment_history: &payment_history,
                         now: None,
                         width: business::WIDTH,
                     };
@@ -2869,6 +3403,9 @@ mod driver {
                 ShotKind::InfoDockGroup => {
                     self.info_dock_for(info_dock::InfoSubpage::Root, true, cx)
                 }
+                ShotKind::InfoDockStarred => {
+                    self.info_dock_element(info_dock::InfoSubpage::Starred, cx)
+                }
                 ShotKind::Primitives => self.primitives_element(cx),
                 ShotKind::AccountSwitcher => self.account_switcher_element(cx),
                 ShotKind::CrashDialog => self.crash_dialog_element(cx),
@@ -2895,6 +3432,307 @@ mod driver {
                         locale: self.locale,
                     };
                     media::render_location(&props, cx, ignore_media)
+                }
+                ShotKind::LockDial => {
+                    fn ignore_lock(
+                        _: &mut ShotView,
+                        _: crate::app_lock::LockAction,
+                        _: &mut Context<ShotView>,
+                    ) {
+                    }
+                    let gate = crate::app_lock::GateState::new(crate::app_lock::GatePurpose::App);
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(theme.colors.bg_panel.gpui())
+                        .child(crate::app_lock::render_gate(theme, &gate, cx, ignore_lock))
+                        .into_any_element()
+                }
+                ShotKind::StagedTray => {
+                    // Labelled staged fixtures: one photo
+                    // and one document in the tray over the
+                    // conversation ground.
+                    let items = vec![
+                        media::StagedItem {
+                            id: 1,
+                            name: "weekend.jpg".to_owned(),
+                            kind: media::StagedKind::Photo,
+                            thumb: None,
+                            size_label: "1.2 MB".to_owned(),
+                            view_once: false,
+                            hd: true,
+                        },
+                        media::StagedItem {
+                            id: 2,
+                            name: "weekend-plan.pdf".to_owned(),
+                            kind: media::StagedKind::Document,
+                            thumb: None,
+                            size_label: "240 KB".to_owned(),
+                            view_once: false,
+                            hd: false,
+                        },
+                    ];
+                    let props = media::StagedProps {
+                        theme,
+                        locale: self.locale,
+                        items: &items,
+                        caption: "Weekend plans",
+                        sending: false,
+                        caption_focused: false,
+                        focused_stop: None,
+                    };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_staged(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::PickerPoll => {
+                    let draft = media::PollDraft {
+                        question: "Saturday or Sunday?".to_owned(),
+                        options: vec!["Saturday".to_owned(), "Sunday".to_owned()],
+                        allow_multiple: false,
+                    };
+                    let props =
+                        media::PollProps { theme, draft: &draft, focused: None, width: 440.0 };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_poll(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::PickerEvent => {
+                    let draft = media::EventDraft {
+                        name: "Weekend plans".to_owned(),
+                        ..media::EventDraft::default()
+                    };
+                    let props = media::EventProps {
+                        theme,
+                        draft: &draft,
+                        focused: None,
+                        width: 440.0,
+                        editing: false,
+                        can_submit: true,
+                        locale: self.locale,
+                    };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_event(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::VideoTransport => {
+                    // A labelled video fixture with a
+                    // standing player, so the transport
+                    // chrome paints its real bar; no frame
+                    // stands behind it and none is claimed.
+                    let mut item =
+                        media::MediaItem::photo(970, "You".to_owned(), "Today".to_owned());
+                    item.kind = media::MediaKind::Video { duration_secs: 48 };
+                    let viewer = media::ViewerState::open(item.id);
+                    let strip: Vec<&media::MediaItem> = vec![&item];
+                    let playback = status::VideoPlayback {
+                        frame: None,
+                        playing: true,
+                        position_secs: 12.0,
+                        duration_secs: 48.0,
+                        muted: Some(false),
+                        fullscreen: false,
+                        failed: None,
+                        audio_note: None,
+                        gif_loop: false,
+                    };
+                    let props = media::ViewerProps {
+                        theme,
+                        state: &viewer,
+                        item: &item,
+                        strip: &strip,
+                        width: 1000.0,
+                        in_channel: false,
+                        playback: Some(&playback),
+                        locale: self.locale,
+                    };
+                    media::render_viewer(&props, cx, ignore_media)
+                }
+                ShotKind::InfoDockMediaLinks => self.info_dock_element(
+                    info_dock::InfoSubpage::Media(info_dock::MediaTab::Links),
+                    cx,
+                ),
+                ShotKind::InfoDockMediaDocs => self.info_dock_element(
+                    info_dock::InfoSubpage::Media(info_dock::MediaTab::Docs),
+                    cx,
+                ),
+                ShotKind::InfoDockNotifications => {
+                    self.info_dock_element(info_dock::InfoSubpage::Notifications, cx)
+                }
+                ShotKind::InfoDockDisappearing => {
+                    self.info_dock_element(info_dock::InfoSubpage::Disappearing, cx)
+                }
+                ShotKind::InfoDockEncryption => {
+                    self.info_dock_element(info_dock::InfoSubpage::Encryption, cx)
+                }
+                ShotKind::InfoDockChatLock => {
+                    self.info_dock_element(info_dock::InfoSubpage::ChatLock, cx)
+                }
+                ShotKind::InfoDockGroupSettings => {
+                    self.info_dock_for(info_dock::InfoSubpage::GroupSettings, true, cx)
+                }
+                ShotKind::InfoDockGroupInvite => {
+                    self.info_dock_for(info_dock::InfoSubpage::GroupInvite, true, cx)
+                }
+                ShotKind::InfoDockAddParticipants => {
+                    self.info_dock_for(info_dock::InfoSubpage::AddParticipants, true, cx)
+                }
+                ShotKind::InfoDockGroupRequests => {
+                    self.info_dock_for(info_dock::InfoSubpage::GroupRequests, true, cx)
+                }
+                ShotKind::InfoDockGroupReported => {
+                    self.info_dock_for(info_dock::InfoSubpage::GroupReported, true, cx)
+                }
+                ShotKind::ToastStates => {
+                    // Every toast kind on one sheet over the
+                    // panel fill, with and without its action:
+                    // the primitive anatomy in each state.
+                    let toasts = [
+                        primitives::Toast {
+                            kind: primitives::ToastKind::Info,
+                            text: "Chat archived".to_owned(),
+                            action_label: Some("Undo".to_owned()),
+                            created_ms: 0,
+                        },
+                        primitives::Toast {
+                            kind: primitives::ToastKind::Busy,
+                            text: "Sending message".to_owned(),
+                            action_label: None,
+                            created_ms: 0,
+                        },
+                        primitives::Toast {
+                            kind: primitives::ToastKind::Error,
+                            text: "Message could not be sent".to_owned(),
+                            action_label: Some("Retry".to_owned()),
+                            created_ms: 0,
+                        },
+                    ];
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(theme.spacing.s5))
+                        .p(px(theme.spacing.s5))
+                        .bg(theme.colors.bg_panel.gpui())
+                        .children(
+                            toasts
+                                .iter()
+                                .map(|toast| primitives::toast(theme, toast, cx, ignore_toast)),
+                        )
+                        .into_any_element()
+                }
+                ShotKind::PickerEmoji | ShotKind::PickerSticker | ShotKind::PickerGif => {
+                    // The emoji, sticker and GIF tabs standing
+                    // alone at picker width; sticker and GIF
+                    // lists are empty on this device, so those
+                    // tabs paint their honest empty states.
+                    let props =
+                        media::PickerProps::new(theme, &self.picker_state, &self.emojis, &[], &[]);
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_picker(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::PickerContacts => {
+                    let contacts: Vec<media::ContactEntry> = self
+                        .model
+                        .chats()
+                        .iter()
+                        .filter(|chat| !chat.is_group())
+                        .take(6)
+                        .enumerate()
+                        .map(|(index, chat)| media::ContactEntry {
+                            id: index as u64 + 1,
+                            name: chat.name.clone(),
+                            subtitle: chat.subtitle.clone(),
+                            avatar: None,
+                        })
+                        .collect();
+                    let state = media::ContactState::default();
+                    let props = media::ContactProps {
+                        theme,
+                        state: &state,
+                        contacts: &contacts,
+                        width: 440.0,
+                    };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_contacts(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::PickerForward => {
+                    let targets: Vec<media::ForwardTarget> = self
+                        .model
+                        .chats()
+                        .iter()
+                        .take(6)
+                        .map(|chat| media::ForwardTarget {
+                            chat_id: chat.id,
+                            name: chat.name.clone(),
+                            avatar: None,
+                        })
+                        .collect();
+                    let state = media::ForwardState::default();
+                    let props = media::ForwardProps {
+                        theme,
+                        state: &state,
+                        targets: &targets,
+                        width: 440.0,
+                    };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_forward(&props, cx, ignore_media))
+                        .into_any_element()
+                }
+                ShotKind::PickerCamera => {
+                    // No camera stands behind the headless
+                    // shot; the dialog paints its honest
+                    // unavailable state, never a fake preview.
+                    let props = media::CameraProps {
+                        theme,
+                        preview: None,
+                        ready: false,
+                        error: Some("No camera is available on this device."),
+                        width: 440.0,
+                    };
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .bg(theme.colors.bg_chat.gpui())
+                        .child(media::render_camera(&props, cx, ignore_media))
+                        .into_any_element()
                 }
                 ShotKind::PhotoEditor | ShotKind::PhotoEditorNarrow => {
                     let width =
@@ -2987,9 +3825,9 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 46
-    /// surfaces times 2 schemes, and 22 Indonesian
-    /// repaints times 2 schemes.
+    /// Select chats in both schemes, 98
+    /// surfaces times 2 schemes, and 49 Indonesian
+    /// repaints times 2 schemes: 314 shots.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -3391,7 +4229,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 156);
+        assert_eq!(reports.len(), 314);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -3450,6 +4288,31 @@ mod capture_tests {
             "location",
             "media-gallery",
             "media-viewer",
+            "status-viewer",
+            "status-composer",
+            "channel-info",
+            "community-home",
+            "community-create",
+            "starred",
+            "labels",
+            "blocked",
+            "archived",
+            "settings-profile",
+            "settings-wallpaper",
+            "settings-custom-theme",
+            "channel-admin",
+            "call-link-create",
+            "call-link-join",
+            "call-link-send",
+            "info-dock-notifications",
+            "info-dock-disappearing",
+            "info-dock-encryption",
+            "info-dock-chat-lock",
+            "info-dock-group-settings",
+            "info-dock-group-invite",
+            "info-dock-add-participants",
+            "info-dock-group-requests",
+            "info-dock-group-reported",
         ] {
             for scheme in ["light", "dark"] {
                 let english = by_name(&format!("{slug}-{scheme}-desktop"));

@@ -112,9 +112,11 @@
 //! native, and the directory and report pages against a
 //! native frame.
 
+use std::rc::Rc;
+
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
-    Stateful, StyledImage,
+    div, img, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, ImageSource,
+    ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -1589,6 +1591,9 @@ pub struct ChannelsState {
     /// shows a guest, so a repeat from any follow surface
     /// would send a duplicate join request.
     pub follow_pending: Vec<String>,
+    /// Scroll position of the virtualized followed list,
+    /// kept across frames for `uniform_list`.
+    pub followed_scroll: crate::r#virtual::ListScroll,
 }
 
 impl ChannelsState {
@@ -2861,15 +2866,24 @@ pub fn render<T: 'static>(
         ChannelsPage::Followers => followers_body(props, cx, on_action).into_any_element(),
         ChannelsPage::Report => report_body(props, cx, on_action).into_any_element(),
     };
-    div()
+    // Past the virtualization line the followed body owns
+    // its scroller (the uniform row list), so the panel
+    // scroller would only nest; below it every page keeps
+    // the standing whole-body scroll.
+    let virtualized = props.state.page == ChannelsPage::Followed
+        && crate::r#virtual::virtualizes(filter_followed(props.followed, &props.state.query).len());
+    let panel = div()
         .w(px(WIDTH))
         .h_full()
         .flex()
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(props, cx, on_action))
-        .child(
+        .child(header(props, cx, on_action));
+    if virtualized {
+        panel.child(body)
+    } else {
+        panel.child(
             div()
                 .id("channels-scroll")
                 .flex_1()
@@ -2879,6 +2893,7 @@ pub fn render<T: 'static>(
                 .pb(px(theme.spacing.s6))
                 .child(body),
         )
+    }
 }
 
 // ----------------------------------------------------------------
@@ -2893,17 +2908,18 @@ pub fn render<T: 'static>(
 /// pointer twin of the egui right-click menu.
 #[allow(clippy::too_many_arguments)]
 fn followed_row<T: 'static>(
-    props: &ChannelsProps<'_>,
+    theme: Theme,
+    locale: Locale,
+    open_id: Option<&str>,
     entry: &ChannelEntry,
     position: usize,
     total: usize,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
     let colors = theme.colors;
-    let selected = props.state.open_id.as_deref() == Some(entry.id.as_str());
-    let node = a11y::list_item(channel_row_label(entry, props.locale), selected, position, total);
+    let selected = open_id == Some(entry.id.as_str());
+    let node = a11y::list_item(channel_row_label(entry, locale), selected, position, total);
     let open_id = entry.id.clone();
     let menu_id = entry.id.clone();
     let row = div()
@@ -2938,7 +2954,7 @@ fn followed_row<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_secondary.gpui())
                         .child(if entry.last_post.is_empty() {
-                            followers_text(entry.followers, props.locale)
+                            followers_text(entry.followers, locale)
                         } else {
                             entry.last_post.clone()
                         }),
@@ -2986,7 +3002,7 @@ fn followed_row<T: 'static>(
             theme,
             ("channels-row-menu", position),
             Icon::MoreVert,
-            s("conversation.more_options", props.locale).to_owned(),
+            s("conversation.more_options", locale).to_owned(),
             colors.text_secondary,
             ChannelsAction::RowMenu(menu_id),
             cx,
@@ -3060,13 +3076,78 @@ fn followed_body<T: 'static>(
                 s("channels.empty_caption", locale).to_owned(),
             ))
         };
+    } else if crate::r#virtual::virtualizes(rows.len()) {
+        // The chat list pattern: rows snapshot owned into
+        // the processor, only the visible window builds,
+        // the search pill, section label and the doors
+        // below stand pinned while rows scroll between
+        // them. Row paint, ids and a11y positions are the
+        // standing row's.
+        let total = rows.len();
+        let snapshot: Rc<[ChannelEntry]> =
+            rows.iter().map(|entry| (*entry).clone()).collect::<Vec<_>>().into();
+        let open_id = state.open_id.clone();
+        body = div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(search_field(
+                theme,
+                locale,
+                "channels-followed-search",
+                &state.query,
+                s("channels.search_hint", locale),
+                Field::FollowedSearch,
+                SearchTarget::Followed,
+                state.focused,
+                cx,
+                on_action,
+            ))
+            .child(section_label(theme, s("channels.you_follow", locale).to_owned()))
+            .child(
+                div().flex_1().min_h(px(0.0)).child(
+                    uniform_list(
+                        "channels-followed-rows",
+                        total,
+                        cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                            range
+                                .map(|index| {
+                                    followed_row(
+                                        theme,
+                                        locale,
+                                        open_id.as_deref(),
+                                        &snapshot[index],
+                                        index + 1,
+                                        total,
+                                        cx,
+                                        on_action,
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .track_scroll(state.followed_scroll.handle())
+                    .size_full(),
+                ),
+            );
     } else {
         let total = rows.len();
         let painted: Vec<AnyElement> = rows
             .iter()
             .enumerate()
             .map(|(index, entry)| {
-                followed_row(props, entry, index + 1, total, cx, on_action).into_any_element()
+                followed_row(
+                    theme,
+                    locale,
+                    state.open_id.as_deref(),
+                    entry,
+                    index + 1,
+                    total,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
             })
             .collect();
         body = body

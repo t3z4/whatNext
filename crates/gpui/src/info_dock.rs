@@ -668,6 +668,13 @@ pub struct InfoDockProps<'a> {
     /// section, and a fetched non-business paints none
     /// either, the egui dock rule.
     pub business: Option<BusinessSection<'a>>,
+    /// Persistent scroll for the virtualized group root:
+    /// past the virtualization line the flattened root
+    /// (identity, rows, member window, tail rows) rides
+    /// this variable list instead of painting every member
+    /// into the dock scroller. `None` paints the standing
+    /// root at any count (headless fixtures).
+    pub root_scroll: Option<&'a crate::r#virtual::VariableScroll>,
 }
 
 /// The business section's caller-resolved data: where the
@@ -707,6 +714,7 @@ impl<'a> InfoDockProps<'a> {
             security_code: None,
             group: None,
             business: None,
+            root_scroll: None,
         }
     }
 }
@@ -787,21 +795,35 @@ pub fn render<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let body: AnyElement = match props.subpage {
-        InfoSubpage::Root => root_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::Media(tab) => media_body(props, tab, cx, on_action).into_any_element(),
-        InfoSubpage::Starred => starred_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::Disappearing => disappearing_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::Encryption => encryption_body(props).into_any_element(),
-        InfoSubpage::ChatLock => chat_lock_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::GroupSettings => group_settings_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::GroupInvite => group_invite_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::AddParticipants => {
-            add_participants_body(props, cx, on_action).into_any_element()
+    let (body, virtualized): (AnyElement, bool) = match props.subpage {
+        InfoSubpage::Root => root_body(props, cx, on_action),
+        InfoSubpage::Media(tab) => {
+            (media_body(props, tab, cx, on_action).into_any_element(), false)
         }
-        InfoSubpage::GroupRequests => group_requests_body(props, cx, on_action).into_any_element(),
-        InfoSubpage::GroupReported => group_reported_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::Starred => (starred_body(props, cx, on_action).into_any_element(), false),
+        InfoSubpage::Notifications => {
+            (notifications_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::Disappearing => {
+            (disappearing_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::Encryption => (encryption_body(props).into_any_element(), false),
+        InfoSubpage::ChatLock => (chat_lock_body(props, cx, on_action).into_any_element(), false),
+        InfoSubpage::GroupSettings => {
+            (group_settings_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::GroupInvite => {
+            (group_invite_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::AddParticipants => {
+            (add_participants_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::GroupRequests => {
+            (group_requests_body(props, cx, on_action).into_any_element(), false)
+        }
+        InfoSubpage::GroupReported => {
+            (group_reported_body(props, cx, on_action).into_any_element(), false)
+        }
     };
     div()
         .w(px(WIDTH))
@@ -810,8 +832,19 @@ pub fn render<T: 'static>(
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(div().w(px(1.0)).h_full().bg(theme.colors.border.gpui()))
-        .child(
-            div().flex_1().h_full().flex().flex_col().child(header(props, cx, on_action)).child(
+        .child(div().flex_1().h_full().flex().flex_col().child(header(props, cx, on_action)).child(
+            if virtualized {
+                // The flattened root list owns the scroll;
+                // no outer scroller nests around it.
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .pb(px(theme.spacing.s6))
+                    .child(body)
+                    .into_any_element()
+            } else {
                 div()
                     .id("info-dock-scroll")
                     .flex_1()
@@ -819,9 +852,10 @@ pub fn render<T: 'static>(
                     .flex()
                     .flex_col()
                     .pb(px(theme.spacing.s6))
-                    .child(body),
-            ),
-        )
+                    .child(body)
+                    .into_any_element()
+            },
+        ))
 }
 
 /// Header: close X (root) or back arrow (sub-page) left of
@@ -871,11 +905,361 @@ fn header<T: 'static>(
 // Root body
 // ----------------------------------------------------------------
 
+/// Owned member row for the flattened root: the borrowed
+/// [`Member`] with its strings owned, so a row thunk never
+/// borrows the caller's slice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MemberOwned {
+    index: usize,
+    name: String,
+    subtitle: String,
+    admin: bool,
+    is_self: bool,
+}
+
+/// The chrome facts the flattened group root rebuilds its
+/// non-member items from, owned once per render and shared
+/// by every item thunk.
+struct RootChrome {
+    chat: Chat,
+    has_group: bool,
+    own_admin: bool,
+    member_search_open: bool,
+    member_search: String,
+    member_label_draft: String,
+    own_label: Option<String>,
+    member_label_pending: bool,
+    focused_field: Option<GroupField>,
+}
+
+/// One flattened item of the group root past the
+/// virtualization line, in the standing paint's order:
+/// identity, description, entry rows, the members block
+/// with its member window, then the tail rows. Only the
+/// visible window builds, however many members stand
+/// behind it.
+enum RootItem {
+    Identity,
+    Label(String),
+    Prose(String),
+    Row(RowSpec),
+    Separator,
+    MembersHeader(String),
+    MemberSearch,
+    EmptyMembers,
+    Member(MemberOwned),
+    SeeAll(usize),
+    MemberLabelEditor,
+}
+
+fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
+    let mut items = vec![
+        RootItem::Identity,
+        RootItem::Label(tr(props, "profile.description").to_owned()),
+        RootItem::Prose(
+            props.description.unwrap_or(tr(props, "profile.no_description")).to_owned(),
+        ),
+    ];
+    let mut media = RowSpec::nav(
+        "info-media",
+        Icon::Image,
+        tr(props, "profile.media"),
+        InfoSubpage::Media(MediaTab::Media),
+    );
+    media.trailing = Trailing::ValueChevron(props.counts.total().to_string());
+    items.push(RootItem::Row(media));
+    items.push(RootItem::Separator);
+    items.push(RootItem::Row(RowSpec::nav(
+        "info-starred",
+        Icon::Star,
+        tr(props, "profile.starred_messages"),
+        InfoSubpage::Starred,
+    )));
+    items.push(RootItem::Row(RowSpec::nav(
+        "info-notifications",
+        Icon::Bell,
+        tr(props, "profile.notification_settings"),
+        InfoSubpage::Notifications,
+    )));
+    let mut encryption = RowSpec::nav(
+        "info-encryption",
+        Icon::Key,
+        tr(props, "profile.encryption"),
+        InfoSubpage::Encryption,
+    );
+    encryption.subtitle = Some(tr(props, "profile.messages_encrypted").to_string());
+    items.push(RootItem::Row(encryption));
+    let mut disappearing = RowSpec::nav(
+        "info-disappearing",
+        Icon::Timer,
+        tr(props, "profile.disappearing"),
+        InfoSubpage::Disappearing,
+    );
+    disappearing.subtitle = Some(props.disappearing.label(props.locale).to_string());
+    items.push(RootItem::Row(disappearing));
+    let mut lock = RowSpec::nav(
+        "info-chat-lock",
+        Icon::Lock,
+        tr(props, "profile.chat_lock"),
+        InfoSubpage::ChatLock,
+    );
+    lock.subtitle =
+        Some(tr(props, if props.locked { "profile.on" } else { "profile.off" }).to_string());
+    items.push(RootItem::Row(lock));
+    items.push(RootItem::Separator);
+    let label = match props.group {
+        Some(group) if group.members_loaded => i18n::tf(
+            "profile.members_count",
+            props.locale,
+            &[("count", &group.member_count.to_string())],
+        ),
+        _ => tr(props, "profile.members").to_owned(),
+    };
+    items.push(RootItem::MembersHeader(label));
+    if let Some(group) = props.group {
+        if group.member_search_open {
+            items.push(RootItem::MemberSearch);
+        }
+        items.push(RootItem::Row(RowSpec::nav(
+            "info-add-member",
+            Icon::PersonAdd,
+            tr(props, "profile.add_member"),
+            InfoSubpage::AddParticipants,
+        )));
+    }
+    if props.members.is_empty() {
+        items.push(RootItem::EmptyMembers);
+    }
+    for member in props.members {
+        items.push(RootItem::Member(MemberOwned {
+            index: member.index,
+            name: member.name.to_owned(),
+            subtitle: member.subtitle.to_owned(),
+            admin: member.admin,
+            is_self: member.is_self,
+        }));
+    }
+    if let Some(more) = props.group.and_then(|group| group.see_all_more) {
+        items.push(RootItem::SeeAll(more));
+    }
+    if props.group.is_some_and(|group| group.member_label_open) {
+        items.push(RootItem::MemberLabelEditor);
+    }
+    items.push(RootItem::Separator);
+    items.push(RootItem::Row(RowSpec::action(
+        "info-favorite",
+        Icon::Heart,
+        tr(
+            props,
+            if props.chat.favorite { "profile.remove_favorite" } else { "profile.add_favorite" },
+        ),
+        InfoAction::ToggleFavorite,
+    )));
+    items.push(RootItem::Row(RowSpec::danger(
+        "info-clear",
+        Icon::Cancel,
+        tr(props, "profile.clear_chat"),
+        InfoAction::ClearChat,
+    )));
+    items.push(RootItem::Row(RowSpec::danger(
+        "info-exit",
+        Icon::LogOut,
+        tr(props, "profile.exit_group"),
+        InfoAction::ExitGroup,
+    )));
+    if let Some(group) = props.group {
+        items.push(RootItem::Separator);
+        items.push(RootItem::Row(RowSpec::nav(
+            "info-group-settings",
+            Icon::Settings,
+            tr(props, "profile.group_settings"),
+            InfoSubpage::GroupSettings,
+        )));
+        items.push(RootItem::Row(RowSpec::nav(
+            "info-group-invite",
+            Icon::Link,
+            tr(props, "profile.invite_link"),
+            InfoSubpage::GroupInvite,
+        )));
+        if group.own_admin {
+            items.push(RootItem::Row(RowSpec::nav(
+                "info-group-reported",
+                Icon::Shield,
+                tr(props, "profile.reported_messages"),
+                InfoSubpage::GroupReported,
+            )));
+        }
+        if group.permissions.approval == Some(true) {
+            items.push(RootItem::Row(RowSpec::nav(
+                "info-group-requests",
+                Icon::PersonAdd,
+                tr(props, "profile.member_requests"),
+                InfoSubpage::GroupRequests,
+            )));
+        }
+    }
+    items
+}
+
+fn root_item_paint<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    chrome: &RootChrome,
+    item: &RootItem,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    match item {
+        RootItem::Identity => {
+            identity_weak(theme, locale, &chrome.chat, weak, on_action).into_any_element()
+        }
+        RootItem::Label(label) => section_label(theme, label).into_any_element(),
+        RootItem::Prose(text) => prose(theme, text).into_any_element(),
+        RootItem::Row(spec) => row_weak(theme, spec.clone(), weak, on_action),
+        RootItem::Separator => separator(theme).into_any_element(),
+        RootItem::MembersHeader(label) => {
+            let mut header = div()
+                .px(px(theme.layout.drawer_inset_x))
+                .pt(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(theme.colors.accent.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .child(label.clone()),
+                );
+            if chrome.has_group {
+                header = header.child(member_control_weak(
+                    theme,
+                    ("info-member-search-toggle", 0),
+                    Icon::Search,
+                    i18n::t("profile.search_members", locale).to_owned(),
+                    chrome.member_search_open,
+                    InfoAction::ToggleMemberSearch,
+                    weak,
+                    on_action,
+                ));
+            }
+            header.into_any_element()
+        }
+        RootItem::MemberSearch => search_field_weak(
+            theme,
+            chrome.focused_field,
+            "info-member-search",
+            i18n::t("profile.search_members", locale),
+            &chrome.member_search,
+            GroupField::MemberSearch,
+            weak,
+            on_action,
+        )
+        .into_any_element(),
+        RootItem::EmptyMembers => {
+            empty_state(theme, i18n::t("profile.members_empty", locale), "").into_any_element()
+        }
+        RootItem::Member(member) => {
+            member_row_weak(theme, locale, chrome.own_admin, member, weak, on_action)
+        }
+        RootItem::SeeAll(more) => {
+            let label = i18n::tf("profile.see_all_more", locale, &[("count", &more.to_string())]);
+            let node = a11y::button(label.clone());
+            node.apply(
+                div()
+                    .id("info-members-see-all")
+                    .px(px(theme.layout.drawer_inset_x))
+                    .py(px(theme.spacing.s2))
+                    .cursor_pointer()
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child(label)
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        InfoAction::SeeAllMembers,
+                        false,
+                    )),
+            )
+            .into_any_element()
+        }
+        RootItem::MemberLabelEditor => member_label_editor_weak(
+            theme,
+            locale,
+            &chrome.member_label_draft,
+            chrome.own_label.as_deref(),
+            chrome.member_label_pending,
+            chrome.focused_field,
+            weak,
+            on_action,
+        )
+        .into_any_element(),
+    }
+}
+
 fn root_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
+    if let (Some(scroll), true) = (
+        props.root_scroll,
+        matches!(props.chat.kind, ChatKind::Group | ChatKind::Broadcast)
+            && crate::r#virtual::virtualizes(props.members.len()),
+    ) {
+        let theme = props.theme;
+        let locale = props.locale;
+        let chrome = std::rc::Rc::new(RootChrome {
+            chat: props.chat.clone(),
+            has_group: props.group.is_some(),
+            own_admin: props.group.is_some_and(|group| group.own_admin),
+            member_search_open: props.group.is_some_and(|group| group.member_search_open),
+            member_search: props.group.map_or(String::new(), |g| g.member_search.to_owned()),
+            member_label_draft: props
+                .group
+                .map_or(String::new(), |g| g.member_label_draft.to_owned()),
+            own_label: props.group.and_then(|g| g.own_label.map(str::to_owned)),
+            member_label_pending: props.group.is_some_and(|g| g.member_label_pending),
+            focused_field: props.group.and_then(|g| g.focused_field),
+        });
+        let items: Vec<crate::r#virtual::RowThunk<T>> = root_items(props)
+            .into_iter()
+            .map(|item| {
+                let chrome = chrome.clone();
+                let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
+                    root_item_paint(theme, locale, &chrome, &item, weak, on_action)
+                });
+                thunk
+            })
+            .collect();
+        let weak = cx.entity().downgrade();
+        // Keyed by chat: another group opens at the top,
+        // never mid-member-list; the revision covers the
+        // same-length swaps (description, member search,
+        // roster) whose heights move off-screen.
+        let revision = (
+            props.description,
+            props.group.map(|group| {
+                (
+                    group.member_search,
+                    group.member_search_open,
+                    group.member_label_open,
+                    group.see_all_more,
+                    group.own_admin,
+                )
+            }),
+            props.counts.total(),
+            props
+                .members
+                .iter()
+                .map(|member| (member.index, !member.subtitle.is_empty()))
+                .collect::<Vec<_>>(),
+        );
+        return (
+            crate::r#virtual::paint_items(scroll, items, weak, true, props.chat.id.0, revision),
+            true,
+        );
+    }
     let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
     match props.chat.kind {
         // Channel and broadcast docks are not sliced yet;
@@ -888,7 +1272,7 @@ fn root_body<T: 'static>(
             group_sections(props, cx, on_action, &mut sections)
         }
     }
-    div().flex().flex_col().children(sections)
+    (div().flex().flex_col().children(sections).into_any_element(), false)
 }
 
 /// Centred identity block: avatar, name, subtitle, then the
@@ -898,8 +1282,17 @@ fn identity<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
-    let group = props.chat.is_group();
+    identity_weak(props.theme, props.locale, props.chat, &cx.entity().downgrade(), on_action)
+}
+
+fn identity_weak<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    chat: &Chat,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let group = chat.is_group();
     div()
         .flex()
         .flex_col()
@@ -909,28 +1302,28 @@ fn identity<T: 'static>(
         .pt(px(theme.spacing.s4))
         .child(crate::avatar::seeded_bytes(
             theme,
-            &props.chat.name,
+            &chat.name,
             if group {
                 crate::avatar::AvatarKind::Group
             } else {
                 crate::avatar::AvatarKind::Person
             },
-            props.chat.photo.as_deref(),
+            chat.photo.as_deref(),
             AVATAR,
-            props.chat.avatar_seed,
+            chat.avatar_seed,
         ))
         .child(
             div()
                 .pt(px(theme.spacing.s2))
                 .text_size(px(theme.type_scale.heading))
-                .child(props.chat.name.clone()),
+                .child(chat.name.clone()),
         )
-        .when(!props.chat.subtitle.is_empty(), |block| {
+        .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.body2))
-                    .child(props.chat.subtitle.clone()),
+                    .child(chat.subtitle.clone()),
             )
         })
         .child(
@@ -939,31 +1332,31 @@ fn identity<T: 'static>(
                 .gap(px(theme.spacing.s6))
                 .pt(px(theme.spacing.s4))
                 .pb(px(theme.spacing.s2))
-                .child(action_circle(
-                    props,
+                .child(action_circle_weak(
+                    theme,
                     "info-action-audio",
                     Icon::Phone,
-                    tr(props, "attach.audio"),
+                    i18n::t("attach.audio", locale),
                     InfoAction::AudioCall,
-                    cx,
+                    weak,
                     on_action,
                 ))
-                .child(action_circle(
-                    props,
+                .child(action_circle_weak(
+                    theme,
                     "info-action-video",
                     Icon::Videocam,
-                    tr(props, "message.video"),
+                    i18n::t("message.video", locale),
                     InfoAction::VideoCall,
-                    cx,
+                    weak,
                     on_action,
                 ))
-                .child(action_circle(
-                    props,
+                .child(action_circle_weak(
+                    theme,
                     "info-action-search",
                     Icon::Search,
-                    tr(props, "profile.search"),
+                    i18n::t("profile.search", locale),
                     InfoAction::SearchInChat,
-                    cx,
+                    weak,
                     on_action,
                 )),
         )
@@ -972,16 +1365,15 @@ fn identity<T: 'static>(
 /// One action circle: accent icon on the chip rung, label
 /// under it, the native identity-row anatomy.
 #[allow(clippy::too_many_arguments)]
-fn action_circle<T: 'static>(
-    props: &InfoDockProps<'_>,
+fn action_circle_weak<T: 'static>(
+    theme: Theme,
     id: &'static str,
     icon: Icon,
     label: &'static str,
     action: InfoAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
     div()
         .flex()
         .flex_col()
@@ -1001,9 +1393,7 @@ fn action_circle<T: 'static>(
                 .aria_label(label)
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, 24.0, theme.colors.accent))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action.clone(), cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(weak, on_action, action, false)),
         )
         .child(div().text_size(px(theme.type_scale.body2)).child(label))
 }
@@ -1503,14 +1893,14 @@ fn members_section<T: 'static>(
                 .child(label),
         );
     if props.group.is_some() {
-        header = header.child(member_control(
+        header = header.child(member_control_weak(
             theme,
             ("info-member-search-toggle", 0),
             Icon::Search,
             tr(props, "profile.search_members").to_owned(),
             props.group.is_some_and(|group| group.member_search_open),
             InfoAction::ToggleMemberSearch,
-            cx,
+            &cx.entity().downgrade(),
             on_action,
         ));
     }
@@ -1590,8 +1980,30 @@ fn search_field<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
-    let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
+    search_field_weak(
+        props.theme,
+        props.group.and_then(|group| group.focused_field),
+        id,
+        placeholder,
+        value,
+        field,
+        &cx.entity().downgrade(),
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_field_weak<T: 'static>(
+    theme: Theme,
+    focused_field: Option<GroupField>,
+    id: &'static str,
+    placeholder: &'static str,
+    value: &str,
+    field: GroupField,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let focused = focused_field == Some(field);
     let empty = value.is_empty();
     let node = a11y::search_input(placeholder, value, placeholder);
     div().px(px(theme.layout.drawer_inset_x)).pb(px(theme.spacing.s2)).child(
@@ -1625,9 +2037,12 @@ fn search_field<T: 'static>(
                         )
                         .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
                 )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::FocusGroupField(field), cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    InfoAction::FocusGroupField(field),
+                    false,
+                )),
         ),
     )
 }
@@ -1640,12 +2055,34 @@ fn member_label_editor<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
     let Some(group) = props.group else {
         return div();
     };
-    let unchanged = group.member_label_draft.trim() == group.own_label.unwrap_or("");
-    let save = if unchanged || group.member_label_pending {
+    member_label_editor_weak(
+        props.theme,
+        props.locale,
+        group.member_label_draft,
+        group.own_label,
+        group.member_label_pending,
+        group.focused_field,
+        &cx.entity().downgrade(),
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn member_label_editor_weak<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    draft: &str,
+    own_label: Option<&str>,
+    pending: bool,
+    focused_field: Option<GroupField>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let unchanged = draft.trim() == own_label.unwrap_or("");
+    let save = if unchanged || pending {
         div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
             div()
                 .h(px(theme.layout.search_pill))
@@ -1657,28 +2094,29 @@ fn member_label_editor<T: 'static>(
                 .justify_center()
                 .text_color(theme.colors.text_faint.gpui())
                 .text_size(px(theme.type_scale.body2))
-                .child(tr(props, "common.save")),
+                .child(i18n::t("common.save", locale)),
         )
     } else {
-        group_button(
-            props,
+        group_button_weak(
+            theme,
             "info-member-label-save",
-            tr(props, "common.save"),
+            i18n::t("common.save", locale),
             InfoAction::SaveMemberLabel,
-            cx,
+            weak,
             on_action,
         )
     };
     div()
         .flex()
         .flex_col()
-        .child(group_field(
-            props,
+        .child(group_field_weak(
+            theme,
+            focused_field,
             "info-member-label",
-            tr(props, "profile.member_label"),
-            group.member_label_draft,
+            i18n::t("profile.member_label", locale),
+            draft,
             GroupField::MemberLabel,
-            cx,
+            weak,
             on_action,
         ))
         .child(save)
@@ -1690,9 +2128,33 @@ fn member_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    let theme = props.theme;
+    let owned = MemberOwned {
+        index: member.index,
+        name: member.name.to_owned(),
+        subtitle: member.subtitle.to_owned(),
+        admin: member.admin,
+        is_self: member.is_self,
+    };
+    member_row_weak(
+        props.theme,
+        props.locale,
+        props.group.is_some_and(|group| group.own_admin),
+        &owned,
+        &cx.entity().downgrade(),
+        on_action,
+    )
+}
+
+fn member_row_weak<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    own_admin: bool,
+    member: &MemberOwned,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
     let index = member.index;
-    let node = member_a11y(props.locale, member.name, member.subtitle, member.admin);
+    let node = member_a11y(locale, &member.name, &member.subtitle, member.admin);
     let el = div()
         .min_h(px(56.0))
         .px(px(theme.layout.drawer_inset_x))
@@ -1703,7 +2165,7 @@ fn member_row<T: 'static>(
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(crate::avatar::element(
             theme,
-            member.name,
+            &member.name,
             crate::avatar::AvatarKind::Person,
             None,
             theme.layout.avatar_header,
@@ -1728,7 +2190,7 @@ fn member_row<T: 'static>(
             // The native member-tag action while no
             // label is set; its tap opens the editor
             // under the list, never the row's open.
-            let chip_node = a11y::button(tr(props, "profile.add_member_tag"));
+            let chip_node = a11y::button(i18n::t("profile.add_member_tag", locale));
             row_el.child(
                 chip_node.apply(
                     div()
@@ -1740,11 +2202,13 @@ fn member_row<T: 'static>(
                         .text_color(theme.colors.accent.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .cursor_pointer()
-                        .child(tr(props, "profile.add_member_tag"))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            cx.stop_propagation();
-                            on_action(this, InfoAction::OpenMemberLabelEditor, cx);
-                        })),
+                        .child(i18n::t("profile.add_member_tag", locale))
+                        .on_click(crate::r#virtual::dispatch(
+                            weak,
+                            on_action,
+                            InfoAction::OpenMemberLabelEditor,
+                            true,
+                        )),
                 ),
             )
         })
@@ -1757,40 +2221,43 @@ fn member_row<T: 'static>(
                     .bg(theme.colors.chip_active.gpui())
                     .text_color(theme.colors.accent.gpui())
                     .text_size(px(theme.type_scale.caption))
-                    .child(tr(props, "profile.admin_badge")),
+                    .child(i18n::t("profile.admin_badge", locale)),
             )
         })
-        .when(props.group.is_some_and(|group| group.own_admin) && !member.is_self, |row_el| {
+        .when(own_admin && !member.is_self, |row_el| {
             row_el
-                .child(member_control(
+                .child(member_control_weak(
                     theme,
                     ("info-member-admin", index),
                     Icon::Shield,
-                    tr(
-                        props,
+                    i18n::t(
                         if member.admin { "profile.remove_admin" } else { "profile.make_admin" },
+                        locale,
                     )
                     .to_owned(),
                     member.admin,
                     InfoAction::ToggleMemberAdmin(index),
-                    cx,
+                    weak,
                     on_action,
                 ))
-                .child(member_control(
+                .child(member_control_weak(
                     theme,
                     ("info-member-remove", index),
                     Icon::Delete,
-                    i18n::tf("common.remove_named", props.locale, &[("name", member.name)]),
+                    i18n::tf("common.remove_named", locale, &[("name", &member.name)]),
                     false,
                     InfoAction::RemoveMember(index),
-                    cx,
+                    weak,
                     on_action,
                 ))
         })
         .id(("info-member", index))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, InfoAction::OpenMember(index), cx);
-        }));
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            InfoAction::OpenMember(index),
+            false,
+        ));
     node.apply(el).into_any_element()
 }
 
@@ -2167,14 +2634,14 @@ fn chat_lock_body<T: 'static>(
 /// remove): a small disc that stops its tap reaching
 /// the row's open action.
 #[allow(clippy::too_many_arguments)]
-fn member_control<T: 'static>(
+fn member_control_weak<T: 'static>(
     theme: Theme,
     id: (&'static str, usize),
     icon: Icon,
     label: String,
     active: bool,
     action: InfoAction,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     div()
@@ -2193,10 +2660,7 @@ fn member_control<T: 'static>(
             icons::SIZE_ROW,
             if active { theme.colors.accent } else { theme.colors.text_secondary },
         ))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            cx.stop_propagation();
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action, true))
         .into_any_element()
 }
 
@@ -2213,8 +2677,30 @@ fn group_field<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
-    let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
+    group_field_weak(
+        props.theme,
+        props.group.and_then(|group| group.focused_field),
+        id,
+        label,
+        value,
+        field,
+        &cx.entity().downgrade(),
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn group_field_weak<T: 'static>(
+    theme: Theme,
+    focused_field: Option<GroupField>,
+    id: &'static str,
+    label: &'static str,
+    value: &str,
+    field: GroupField,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let focused = focused_field == Some(field);
     let empty = value.is_empty();
     let node = a11y::text_input(label, value, label);
     div()
@@ -2260,9 +2746,12 @@ fn group_field<T: 'static>(
                             )
                             .child(if empty { label.to_owned() } else { value.to_owned() }),
                     )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, InfoAction::FocusGroupField(field), cx);
-                    })),
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        InfoAction::FocusGroupField(field),
+                        false,
+                    )),
             ),
         )
 }
@@ -2276,7 +2765,17 @@ fn group_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let theme = props.theme;
+    group_button_weak(props.theme, id, label, action, &cx.entity().downgrade(), on_action)
+}
+
+fn group_button_weak<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    label: &'static str,
+    action: InfoAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
     let node = a11y::button(label);
     div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
         node.apply(
@@ -2293,9 +2792,7 @@ fn group_button<T: 'static>(
                 .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
                 .text_size(px(theme.type_scale.body2))
                 .child(label)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action.clone(), cx);
-                })),
+                .on_click(crate::r#virtual::dispatch(weak, on_action, action, false)),
         ),
     )
 }
@@ -2888,6 +3385,7 @@ fn add_participants_body<T: 'static>(
 // ----------------------------------------------------------------
 
 /// What stands at a row's trailing edge.
+#[derive(Clone)]
 enum Trailing {
     /// Nothing.
     None,
@@ -2901,6 +3399,7 @@ enum Trailing {
 
 /// One dock row's content. Build through the named
 /// constructors so call sites read as the native anatomy.
+#[derive(Clone)]
 struct RowSpec {
     id: &'static str,
     /// Suffix for repeated rows (gallery list), keeping ids
@@ -2959,7 +3458,15 @@ fn row<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    let theme = props.theme;
+    row_weak(props.theme, spec, &cx.entity().downgrade(), on_action)
+}
+
+fn row_weak<T: 'static>(
+    theme: Theme,
+    spec: RowSpec,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
     let node = row_a11y(spec.label.clone(), &spec.trailing);
     let ink = if spec.danger { theme.colors.danger } else { theme.colors.text_primary };
     let icon_ink = if spec.danger { theme.colors.danger } else { theme.colors.text_secondary };
@@ -3021,9 +3528,7 @@ fn row<T: 'static>(
         None => el.id(spec.id),
     };
     node.apply(el)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
+        .on_click(crate::r#virtual::dispatch(weak, on_action, action, false))
         .into_any_element()
 }
 

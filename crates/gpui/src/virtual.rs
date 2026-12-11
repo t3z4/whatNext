@@ -25,9 +25,378 @@
 //! rebuilds the suffix from there. Measuring a screenful of bubbles per
 //! frame therefore costs one suffix rebuild, not one per bubble.
 
+use std::cell::Cell;
+use std::hash::{Hash, Hasher};
 use std::hint::black_box;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+/// The scroll handle one secondary panel list keeps across
+/// frames for GPUI's `uniform_list`, the chat list's pattern
+/// carried to the fixed-height secondary lists (channels,
+/// calls, new chat, search). The panel state structs derive
+/// `Clone` and `PartialEq` over their model fields, so the
+/// handle rides in this wrapper: clones share the one scroll
+/// position, and equality ignores it, because where a list
+/// stands scrolled is view state, never model identity.
+#[derive(Clone, Default)]
+pub struct ListScroll {
+    handle: gpui::UniformListScrollHandle,
+    /// The keyboard highlight index last revealed, so a
+    /// render reveals the highlight only when it moved and
+    /// never snaps a mouse-scrolled list back to it.
+    revealed: Rc<Cell<Option<usize>>>,
+    /// Identity of the list last painted (scope, tab,
+    /// query), so a different list opens at the top
+    /// instead of inheriting this one's scroll position.
+    key: Rc<Cell<Option<u64>>>,
+}
+
+impl ListScroll {
+    /// A list scrolled to the top.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The handle `uniform_list` tracks.
+    #[must_use]
+    pub fn handle(&self) -> &gpui::UniformListScrollHandle {
+        &self.handle
+    }
+
+    /// Scroll the keyboard highlight into view with the
+    /// least movement, once per highlight change. A
+    /// highlight past the standing rows reveals nothing.
+    pub fn reveal_highlight(&self, highlight: usize, rows: usize) {
+        if highlight >= rows || self.revealed.get() == Some(highlight) {
+            return;
+        }
+        self.revealed.set(Some(highlight));
+        self.handle.scroll_to_item(highlight, gpui::ScrollStrategy::Nearest);
+    }
+
+    /// Forget the revealed highlight, so the next render
+    /// reveals it again (a page or query change resets the
+    /// highlight and the list with it).
+    pub fn reset(&self) {
+        self.revealed.set(None);
+        self.key.set(None);
+        self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
+    }
+
+    /// Record the identity of the list about to paint,
+    /// resetting to the top when it differs from the list
+    /// last painted: another scope, tab or query opens at
+    /// the top, the standing list keeps its position.
+    /// Returns whether the reset fired. The first paint
+    /// records without resetting, a fresh handle already
+    /// standing at the top.
+    pub fn reset_for(&self, identity: impl Hash) -> bool {
+        let key = key_hash(&identity);
+        match self.key.replace(Some(key)) {
+            Some(old) if old != key => {
+                self.revealed.set(None);
+                self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Deterministic key hash for scroll identities and
+/// revisions: FNV-1a over the `Hash` stream, stable
+/// across renders where `DefaultHasher` seeds per
+/// instance and would reset every frame.
+fn key_hash(value: &impl Hash) -> u64 {
+    struct Fnv(u64);
+    impl Hasher for Fnv {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for byte in bytes {
+                self.0 ^= u64::from(*byte);
+                self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What one keyed sync did, so tests lock the reset and
+/// remeasure behaviour without a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollSync {
+    /// A different list identity: scroll back at the
+    /// top, every measured height forgotten.
+    Reset,
+    /// The same list with changed content: scroll
+    /// stands, every height remeasures.
+    Remeasured,
+    /// The same list and content: only a length change
+    /// spliced and remeasured, as before.
+    Synced,
+}
+
+impl std::fmt::Debug for ListScroll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListScroll").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for ListScroll {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ListScroll {}
+
+/// The scroll state one mixed chrome list keeps across
+/// frames for GPUI's variable height `list`: section
+/// labels, fixed rows and chrome chunks of differing
+/// heights flattened into one item sequence, only the
+/// visible window plus overdraw building per frame, the
+/// conversation stream's pattern carried to the panel
+/// bodies whose chrome shares the scroller (status feed,
+/// communities, business pages, gallery rows, drawer
+/// members). Like [`ListScroll`], clones share the one
+/// scroll position and equality ignores it: where a list
+/// stands scrolled is view state, never model identity.
+#[derive(Clone)]
+pub struct VariableScroll {
+    state: gpui::ListState,
+    /// Item count the state was last synced to, so a
+    /// render whose flattened sequence kept its length
+    /// pays no splice or remeasure.
+    count: Rc<Cell<usize>>,
+    /// Identity and content revision of the list last
+    /// synced (chat, community, gallery scope and tab;
+    /// the flags and row ids whose change moves heights
+    /// at the same length), so another list opens at
+    /// the top and changed content remeasures instead
+    /// of painting stale off-screen heights.
+    key: Rc<Cell<Option<(u64, u64)>>>,
+}
+
+impl Default for VariableScroll {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VariableScroll {
+    /// A list scrolled to the top, overdrawn by the
+    /// conversation stream's 400 pt so rows scrolling in
+    /// are already measured.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(400.0)),
+            count: Rc::new(Cell::new(0)),
+            key: Rc::new(Cell::new(None)),
+        }
+    }
+
+    /// The state `gpui::list` tracks.
+    #[must_use]
+    pub fn state(&self) -> gpui::ListState {
+        self.state.clone()
+    }
+
+    /// Item count last synced.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.count.get()
+    }
+
+    /// Bring the state to `count` flattened items of the
+    /// list `identity` names, whose content stands at
+    /// `revision`. Another identity (another chat in the
+    /// drawer, another community home, another gallery
+    /// scope, tab or query) resets to the top with no
+    /// measured heights, the native open; the same
+    /// identity at a new revision (a description
+    /// expanded, rows swapped at the same length)
+    /// remeasures every height while the scroll stands;
+    /// a length change alone splices the tail and
+    /// remeasures, so section toggles and filter changes
+    /// never paint a stale height table. Call once per
+    /// render before building the `list` element.
+    pub fn sync_keyed(&self, count: usize, identity: impl Hash, revision: impl Hash) -> ScrollSync {
+        let key = (key_hash(&identity), key_hash(&revision));
+        let outcome = match self.key.get() {
+            Some((old, _)) if old != key.0 => {
+                self.state.reset(count);
+                ScrollSync::Reset
+            }
+            Some((_, old)) if old != key.1 => {
+                self.splice_to(count);
+                self.state.remeasure_items(0..count);
+                ScrollSync::Remeasured
+            }
+            _ => {
+                if self.count.get() != count {
+                    self.splice_to(count);
+                    self.state.remeasure_items(0..count);
+                }
+                ScrollSync::Synced
+            }
+        };
+        self.count.set(count);
+        self.key.set(Some(key));
+        outcome
+    }
+
+    fn splice_to(&self, count: usize) {
+        let old = self.count.get();
+        if count > old {
+            self.state.splice(old..old, count - old);
+        } else if count < old {
+            self.state.splice(count..old, 0);
+        }
+    }
+
+    /// Forget every measured height without moving the
+    /// scroll position: the flattened sequence kept its
+    /// length but an item changed height in place (a
+    /// description expanded, a section swapped).
+    pub fn remeasure(&self) {
+        self.state.remeasure_items(0..self.count.get());
+    }
+
+    /// Scroll item `index` into view with the least
+    /// movement, the keyboard highlight's reveal. An
+    /// index past the standing items reveals nothing.
+    pub fn reveal(&self, index: usize) {
+        if index < self.count.get() {
+            self.state.scroll_to_reveal_item(index);
+        }
+    }
+
+    /// Back to the top with no measured heights, for a
+    /// page or query change that replaces the list.
+    pub fn reset(&self) {
+        self.state.reset(0);
+        self.count.set(0);
+        self.key.set(None);
+    }
+}
+
+impl std::fmt::Debug for VariableScroll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VariableScroll").field("count", &self.count.get()).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for VariableScroll {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for VariableScroll {}
+
+/// A click handler for a row built inside a `gpui::list`
+/// closure, which receives no entity context: the weak
+/// entity dispatches the module action exactly as the
+/// `Context::listener` wiring in the standing paint does,
+/// so a virtualized row and its painted twin answer a tap
+/// through the one handler. `stop` mirrors the nested
+/// control rule (a row's trailing control never also
+/// fires the row).
+pub fn dispatch<T: 'static, A: Clone + 'static>(
+    weak: &gpui::WeakEntity<T>,
+    handler: fn(&mut T, A, &mut gpui::Context<T>),
+    action: A,
+    stop: bool,
+) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+    let weak = weak.clone();
+    move |_event, _window, app| {
+        let action = action.clone();
+        let _ = weak.update(app, |this, cx| {
+            if stop {
+                cx.stop_propagation();
+            }
+            handler(this, action, cx);
+        });
+    }
+}
+
+/// Rows a chunked grid of `items` at `columns` stands:
+/// the gallery's uniform row count, the last row short
+/// when the items do not fill it.
+#[must_use]
+pub const fn grid_rows(items: usize, columns: usize) -> usize {
+    if columns == 0 {
+        0
+    } else {
+        items.div_ceil(columns)
+    }
+}
+
+/// One flattened item of a mixed chrome body, built only
+/// when its window paints: chrome chunks and rows alike
+/// capture their owned snapshot and answer taps through
+/// the weak entity, so a body past the virtualization
+/// line builds no element for an off-screen row while the
+/// standing paint below the line builds every item in
+/// order, unchanged.
+pub type RowThunk<T> = Rc<dyn Fn(&gpui::WeakEntity<T>) -> gpui::AnyElement>;
+
+/// Paint flattened `items`: through the variable height
+/// `list` on `scroll` when `virtualize` (the caller counts
+/// its rows against [`virtualizes`]), else every item in
+/// order inside a plain column for the caller's scroller.
+/// `identity` and `revision` key the scroll state, the
+/// [`VariableScroll::sync_keyed`] contract. The list fills
+/// its parent; the caller gives it a bounded height and
+/// keeps chrome that must stay pinned outside this call.
+pub fn paint_items<T: 'static>(
+    scroll: &VariableScroll,
+    items: Vec<RowThunk<T>>,
+    weak: gpui::WeakEntity<T>,
+    virtualize: bool,
+    identity: impl Hash,
+    revision: impl Hash,
+) -> gpui::AnyElement {
+    use gpui::prelude::*;
+    if virtualize {
+        scroll.sync_keyed(items.len(), identity, revision);
+        let items: Rc<[RowThunk<T>]> = items.into();
+        gpui::list(scroll.state(), move |index, _window, _app| items[index](&weak))
+            .size_full()
+            .into_any_element()
+    } else {
+        gpui::div()
+            .flex()
+            .flex_col()
+            .children(items.iter().map(|item| item(&weak)))
+            .into_any_element()
+    }
+}
+
+/// Rows past which a secondary list virtualizes through
+/// `uniform_list` instead of painting every row into a
+/// scroll div. Forty fixed rows stand taller than any
+/// panel viewport, so below the line the standing paint
+/// (chrome scrolling with the rows) stays exact and above
+/// it only the visible window builds, the chat list's
+/// pattern. Lists whose scroll area already holds rows
+/// alone virtualize at any count; this line governs the
+/// lists whose chrome shares the scroller.
+pub const VIRTUALIZE_ABOVE: usize = 40;
+
+/// Whether a chrome-sharing list of `rows` virtualizes.
+#[must_use]
+pub const fn virtualizes(rows: usize) -> bool {
+    rows > VIRTUALIZE_ABOVE
+}
 
 /// Where [`VariableList::scroll_offset_for`] places an item, mirroring
 /// GPUI's `ScrollStrategy`.
@@ -753,6 +1122,77 @@ mod tests {
         let distinct: std::collections::HashSet<u32> =
             first.iter().map(|height| height.to_bits()).collect();
         assert!(distinct.len() > 8, "fixture must exercise varied heights");
+    }
+
+    #[test]
+    fn variable_scroll_syncs_counts_and_ignores_equality() {
+        let scroll = VariableScroll::new();
+        assert_eq!(scroll.count(), 0);
+        scroll.sync_keyed(10_000, "list", 1);
+        assert_eq!(scroll.count(), 10_000);
+        // Same length: no splice, count stands.
+        scroll.sync_keyed(10_000, "list", 1);
+        assert_eq!(scroll.count(), 10_000);
+        scroll.sync_keyed(41, "list", 1);
+        assert_eq!(scroll.count(), 41);
+        scroll.reveal(40);
+        scroll.reveal(41);
+        scroll.remeasure();
+        assert_eq!(scroll, VariableScroll::new());
+        scroll.reset();
+        assert_eq!(scroll.count(), 0);
+        assert_eq!(grid_rows(10_000, 3), 3_334);
+        assert_eq!(grid_rows(0, 3), 0);
+        assert_eq!(grid_rows(9, 0), 0);
+    }
+
+    #[test]
+    fn keyed_scroll_resets_on_identity_and_remeasures_on_revision() {
+        // The batch 30 critic gap: a scroll state living
+        // as long as the shell must not carry one list's
+        // position or heights into the next list.
+        let scroll = VariableScroll::new();
+        assert_eq!(scroll.sync_keyed(100, "group-a", 1), ScrollSync::Synced);
+        // The standing list repaints untouched, frame
+        // after frame: the key hash is stable.
+        assert_eq!(scroll.sync_keyed(100, "group-a", 1), ScrollSync::Synced);
+        // Content changed at the same length (a
+        // description expanded): remeasure, scroll stands.
+        assert_eq!(scroll.sync_keyed(100, "group-a", 2), ScrollSync::Remeasured);
+        assert_eq!(scroll.sync_keyed(100, "group-a", 2), ScrollSync::Synced);
+        // Another identity at the same length and
+        // revision resets to the top instead of landing
+        // mid-list.
+        assert_eq!(scroll.sync_keyed(100, "group-b", 2), ScrollSync::Reset);
+        assert_eq!(scroll.count(), 100);
+        assert_eq!(scroll.sync_keyed(100, "group-b", 2), ScrollSync::Synced);
+        // Clones share the key: a reset through one is
+        // the standing identity for the other.
+        let clone = scroll.clone();
+        assert_eq!(clone.sync_keyed(41, "group-c", 1), ScrollSync::Reset);
+        assert_eq!(scroll.sync_keyed(41, "group-c", 1), ScrollSync::Synced);
+        // The uniform grid handle keys the same way.
+        let grid = ListScroll::new();
+        assert!(!grid.reset_for(("global", "photos", "")));
+        assert!(!grid.reset_for(("global", "photos", "")));
+        assert!(grid.reset_for(("global", "videos", "")));
+        assert!(!grid.reset_for(("global", "videos", "")));
+        assert!(grid.reset_for(("chat-7", "videos", "")));
+        assert!(grid.reset_for(("chat-7", "videos", "query")));
+    }
+
+    #[test]
+    fn list_scroll_equality_ignores_scroll_position() {
+        // Panel states derive PartialEq over model fields;
+        // the scroll handle must never split two equal
+        // states, and revealing is guarded by row count.
+        let scroll = ListScroll::new();
+        assert_eq!(scroll, ListScroll::new());
+        scroll.reveal_highlight(5, 3);
+        scroll.reveal_highlight(2, 3);
+        scroll.reveal_highlight(2, 3);
+        scroll.reset();
+        assert_eq!(scroll, scroll.clone());
     }
 
     #[test]

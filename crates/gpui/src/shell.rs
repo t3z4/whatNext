@@ -2793,6 +2793,9 @@ pub struct Shell {
     editor_focus_stops: Vec<photo_editor::EditorFocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
+    /// Persistent scroll for the virtualized drawer root
+    /// member window.
+    drawer_root_scroll: crate::r#virtual::VariableScroll,
     /// Group settings drafts, seeded from the open
     /// group when the dock first paints it and reseeded
     /// when the open group changes.
@@ -3240,6 +3243,7 @@ impl Shell {
             editor_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
+            drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
             group_subject_draft: String::new(),
             group_description_draft: String::new(),
             group_draft_chat: None,
@@ -24333,6 +24337,7 @@ impl Shell {
                 hours_expanded: self.business_dock_hours_expanded,
             });
         props.subpage = self.drawer_subpage;
+        props.root_scroll = Some(&self.drawer_root_scroll);
         props.counts = counts;
         props.gallery_items = &gallery;
         props.gallery_photos = &gallery_photos;

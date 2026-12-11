@@ -98,7 +98,9 @@
 //! is the row hover wash, the `chat_list` derivation
 //! (UNVERIFIED against a native capture, like the wash there).
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, Stateful};
 
 use crate::a11y;
 use crate::business::{label_color, Label, LabelDraft};
@@ -1316,6 +1318,14 @@ pub struct NewChatState {
     pub notice: Option<String>,
     /// The confirmation standing over the panel, if any.
     pub confirm: Option<Confirm>,
+    /// Scroll positions of the virtualized flat lists
+    /// (labels, one label's chats, blocked), kept across
+    /// frames for `uniform_list`.
+    pub labels_scroll: crate::r#virtual::ListScroll,
+    /// One label's chats list scroll position.
+    pub label_chats_scroll: crate::r#virtual::ListScroll,
+    /// Blocked list scroll position.
+    pub blocked_scroll: crate::r#virtual::ListScroll,
 }
 
 impl NewChatState {
@@ -3608,61 +3618,95 @@ fn labels_body<T: 'static>(
         ));
     }
     let size = hits.len();
-    let mut list = div().id("new-chat-label-list").flex_1().overflow_y_scroll().flex().flex_col();
-    for (index, label) in hits.into_iter().enumerate() {
-        let count = i18n::plural(
-            "labels.chat_count_one",
-            "labels.chat_count_many",
-            label.chat_count as u64,
-            locale,
-        );
-        list = list.child(
-            pressable(
-                theme,
-                ("new-chat-label", index),
-                a11y::list_item(
-                    format!("{}, {count}", label.name),
-                    index == state.highlight,
-                    index + 1,
-                    size,
-                ),
-                NewChatAction::OpenLabel(label.id.clone()),
-                cx,
-                on_action,
+    state.labels_scroll.reveal_highlight(state.highlight, size);
+    let snapshot: Rc<[Label]> = hits.into_iter().cloned().collect::<Vec<_>>().into();
+    let (strings, highlight) = (*strings, state.highlight);
+    col.child(
+        div().flex_1().min_h(px(0.0)).child(
+            uniform_list(
+                "new-chat-label-list",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            label_row(
+                                theme,
+                                locale,
+                                &strings,
+                                &snapshot[index],
+                                index,
+                                size,
+                                highlight,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
             )
-            .h(px(ROW_H))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .px(px(theme.spacing.s3))
-            .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
-            .child(label_disc(theme, label.color))
-            .child(row_text(theme, label.name.clone(), Some(count)))
-            .child(icon_button(
-                theme,
-                ("new-chat-label-edit", index),
-                Icon::Edit,
-                format!("{}: {}", strings.labels_edit, label.name),
-                theme.colors.text_secondary,
-                false,
-                NewChatAction::EditLabel(label.id.clone()),
-                cx,
-                on_action,
-            ))
-            .child(icon_button(
-                theme,
-                ("new-chat-label-delete", index),
-                Icon::Delete,
-                format!("{}: {}", strings.labels_delete_title, label.name),
-                theme.colors.text_secondary,
-                false,
-                NewChatAction::AskDeleteLabel { id: label.id.clone(), name: label.name.clone() },
-                cx,
-                on_action,
-            )),
-        );
-    }
-    col.child(list)
+            .track_scroll(state.labels_scroll.handle())
+            .size_full(),
+        ),
+    )
+}
+
+/// One label row on the labels page.
+#[allow(clippy::too_many_arguments)]
+fn label_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    label: &Label,
+    index: usize,
+    size: usize,
+    highlight: usize,
+    cx: &mut Context<T>,
+    on_action: NewChatHandler<T>,
+) -> Stateful<Div> {
+    let count = i18n::plural(
+        "labels.chat_count_one",
+        "labels.chat_count_many",
+        label.chat_count as u64,
+        locale,
+    );
+    pressable(
+        theme,
+        ("new-chat-label", index),
+        a11y::list_item(format!("{}, {count}", label.name), index == highlight, index + 1, size),
+        NewChatAction::OpenLabel(label.id.clone()),
+        cx,
+        on_action,
+    )
+    .h(px(ROW_H))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s3))
+    .px(px(theme.spacing.s3))
+    .when(index == highlight, |row| row.bg(row_hover(theme).gpui()))
+    .child(label_disc(theme, label.color))
+    .child(row_text(theme, label.name.clone(), Some(count)))
+    .child(icon_button(
+        theme,
+        ("new-chat-label-edit", index),
+        Icon::Edit,
+        format!("{}: {}", strings.labels_edit, label.name),
+        theme.colors.text_secondary,
+        false,
+        NewChatAction::EditLabel(label.id.clone()),
+        cx,
+        on_action,
+    ))
+    .child(icon_button(
+        theme,
+        ("new-chat-label-delete", index),
+        Icon::Delete,
+        format!("{}: {}", strings.labels_delete_title, label.name),
+        theme.colors.text_secondary,
+        false,
+        NewChatAction::AskDeleteLabel { id: label.id.clone(), name: label.name.clone() },
+        cx,
+        on_action,
+    ))
 }
 
 /// One label's chats: chat rows with the remove-from-label
@@ -3670,7 +3714,7 @@ fn labels_body<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn label_chats_body<T: 'static>(
     theme: Theme,
-    locale: Locale,
+    _locale: Locale,
     strings: &Strings,
     state: &NewChatState,
     props: &NewChatProps,
@@ -3687,65 +3731,105 @@ fn label_chats_body<T: 'static>(
         return empty_state(theme, Icon::Label, strings.label_no_chats.to_owned(), None);
     }
     let size = props.label_chats.len();
-    let mut list = div().id("new-chat-label-chats").flex_1().overflow_y_scroll().flex().flex_col();
-    for (index, chat) in props.label_chats.iter().enumerate() {
-        let mut row = pressable(
-            theme,
-            ("new-chat-label-chat", index),
-            a11y::list_item(chat.name.clone(), index == state.highlight, index + 1, size),
-            NewChatAction::OpenChat(chat.chat_id),
-            cx,
-            on_action,
-        )
-        .h(px(ROW_H))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .px(px(theme.spacing.s3))
-        .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
-        .child(avatar(theme, &chat.name, chat.group))
-        .child(row_text(theme, chat.name.clone(), Some(chat.preview.clone())));
-        if chat.pinned {
-            row = row.child(icons::element_resting(
-                Icon::Pin,
-                icons::SIZE_ROW,
-                theme.colors.text_secondary,
-            ));
-        }
-        if chat.muted {
-            row = row.child(icons::element_resting(
-                Icon::BellOff,
-                icons::SIZE_ROW,
-                theme.colors.text_secondary,
-            ));
-        }
-        if !chat.time_label.is_empty() {
-            row = row.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .child(chat.time_label.clone()),
-            );
-        }
-        if chat.unread_count > 0 {
-            row = row.child(unread_badge(theme, chat.unread_count));
-        }
-        row = row.child(icon_button(
-            theme,
-            ("new-chat-label-remove", index),
-            Icon::X,
-            format!("{}: {}", strings.remove_from_label, chat.name),
+    state.label_chats_scroll.reveal_highlight(state.highlight, size);
+    let snapshot: Rc<[LabelChat]> = props.label_chats.clone().into();
+    let (strings, highlight, label_id) = (*strings, state.highlight, label_id.to_owned());
+    div().flex_1().min_h(px(0.0)).flex().flex_col().child(
+        div().flex_1().min_h(px(0.0)).child(
+            uniform_list(
+                "new-chat-label-chats",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            label_chat_row(
+                                theme,
+                                &strings,
+                                &label_id,
+                                &snapshot[index],
+                                index,
+                                size,
+                                highlight,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(state.label_chats_scroll.handle())
+            .size_full(),
+        ),
+    )
+}
+
+/// One chat row on a label's page, remove control at the
+/// edge.
+#[allow(clippy::too_many_arguments)]
+fn label_chat_row<T: 'static>(
+    theme: Theme,
+    strings: &Strings,
+    label_id: &str,
+    chat: &LabelChat,
+    index: usize,
+    size: usize,
+    highlight: usize,
+    cx: &mut Context<T>,
+    on_action: NewChatHandler<T>,
+) -> Stateful<Div> {
+    let mut row = pressable(
+        theme,
+        ("new-chat-label-chat", index),
+        a11y::list_item(chat.name.clone(), index == highlight, index + 1, size),
+        NewChatAction::OpenChat(chat.chat_id),
+        cx,
+        on_action,
+    )
+    .h(px(ROW_H))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s3))
+    .px(px(theme.spacing.s3))
+    .when(index == highlight, |row| row.bg(row_hover(theme).gpui()))
+    .child(avatar(theme, &chat.name, chat.group))
+    .child(row_text(theme, chat.name.clone(), Some(chat.preview.clone())));
+    if chat.pinned {
+        row = row.child(icons::element_resting(
+            Icon::Pin,
+            icons::SIZE_ROW,
             theme.colors.text_secondary,
-            false,
-            NewChatAction::RemoveFromLabel { label_id: label_id.to_owned(), chat_id: chat.chat_id },
-            cx,
-            on_action,
         ));
-        list = list.child(row);
     }
-    let _ = locale;
-    div().flex_1().flex().flex_col().child(list)
+    if chat.muted {
+        row = row.child(icons::element_resting(
+            Icon::BellOff,
+            icons::SIZE_ROW,
+            theme.colors.text_secondary,
+        ));
+    }
+    if !chat.time_label.is_empty() {
+        row = row.child(
+            div()
+                .flex_none()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(chat.time_label.clone()),
+        );
+    }
+    if chat.unread_count > 0 {
+        row = row.child(unread_badge(theme, chat.unread_count));
+    }
+    row.child(icon_button(
+        theme,
+        ("new-chat-label-remove", index),
+        Icon::X,
+        format!("{}: {}", strings.remove_from_label, chat.name),
+        theme.colors.text_secondary,
+        false,
+        NewChatAction::RemoveFromLabel { label_id: label_id.to_owned(), chat_id: chat.chat_id },
+        cx,
+        on_action,
+    ))
 }
 
 /// The label editor body: the name field with the standing
@@ -3966,36 +4050,73 @@ fn blocked_body<T: 'static>(
         ));
     }
     let size = hits.len();
-    let mut list = div().id("new-chat-blocked-list").flex_1().overflow_y_scroll().flex().flex_col();
-    for (index, item) in hits.into_iter().enumerate() {
-        list = list.child(
-            pressable(
-                theme,
-                ("new-chat-blocked", index),
-                a11y::list_item(item.name.clone(), index == state.highlight, index + 1, size),
-                NewChatAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
-                cx,
-                on_action,
+    state.blocked_scroll.reveal_highlight(state.highlight, size);
+    let snapshot: Rc<[BlockedItem]> = hits.into_iter().cloned().collect::<Vec<_>>().into();
+    let highlight = state.highlight;
+    col.child(
+        div().flex_1().min_h(px(0.0)).child(
+            uniform_list(
+                "new-chat-blocked-list",
+                size,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            blocked_row(
+                                theme,
+                                locale,
+                                &snapshot[index],
+                                index,
+                                size,
+                                highlight,
+                                cx,
+                                on_action,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
             )
-            .h(px(ROW_H))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .px(px(theme.spacing.s3))
-            .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
-            .child(avatar(theme, &item.name, false))
-            .child(row_text(theme, item.name.clone(), item.detail.clone()))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme.type_scale.body2))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.colors.accent.gpui())
-                    .child(i18n::t("common.unblock", locale).to_owned()),
-            ),
-        );
-    }
-    col.child(list)
+            .track_scroll(state.blocked_scroll.handle())
+            .size_full(),
+        ),
+    )
+}
+
+/// One blocked-contact row with its unblock control.
+#[allow(clippy::too_many_arguments)]
+fn blocked_row<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    item: &BlockedItem,
+    index: usize,
+    size: usize,
+    highlight: usize,
+    cx: &mut Context<T>,
+    on_action: NewChatHandler<T>,
+) -> Stateful<Div> {
+    pressable(
+        theme,
+        ("new-chat-blocked", index),
+        a11y::list_item(item.name.clone(), index == highlight, index + 1, size),
+        NewChatAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
+        cx,
+        on_action,
+    )
+    .h(px(ROW_H))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s3))
+    .px(px(theme.spacing.s3))
+    .when(index == highlight, |row| row.bg(row_hover(theme).gpui()))
+    .child(avatar(theme, &item.name, false))
+    .child(row_text(theme, item.name.clone(), item.detail.clone()))
+    .child(
+        div()
+            .flex_none()
+            .text_size(px(theme.type_scale.body2))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.colors.accent.gpui())
+            .child(i18n::t("common.unblock", locale).to_owned()),
+    )
 }
 
 /// The block picker body: the sectioned contacts a tap

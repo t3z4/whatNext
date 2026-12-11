@@ -4625,14 +4625,14 @@ mod tests {
         // 2322 at the batch 29 integration: the message
         // info, photo editor and rich text modules join
         // SOURCES with their shipped lookups.
-        // 2326 at batch 30 albumlink and 2337 with the
-        // advanced lane integrated; 2809 on the i18n
-        // lane alone, whose media picker sheets, shell
-        // toasts and menus and composer labels name
-        // their catalog keys. 2824 at the batch 30
-        // integration of all three over the batch 29
-        // count of 2322.
-        assert_eq!(checked, 2824, "statically named lookup keys scanned");
+        // 2824 at the batch 30 integration of the
+        // albumlink, advanced and i18n lanes; 2350 on
+        // the proof lane alone, whose virtualized
+        // channels panel and flattened drawer root name
+        // their rows through the catalog. 2852 with
+        // proof integrated over the batch 29 count of
+        // 2322.
+        assert_eq!(checked, 2852, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16821,6 +16821,7 @@ mod tests {
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
+            ("shots.rs", "weekend.jpg", 1),
             ("status.rs", "a.jpg", 2),
             ("status.rs", "updates.nope", 2),
             ("storage.rs", "archive.db", 5),
@@ -16866,10 +16867,10 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        // 6815 at the batch 30 integration: the batch
+        // 6844 at the batch 30 integration: the batch
         // 29 count of 5768 plus the albumlink,
-        // advanced and i18n lane sites.
-        assert_eq!(checked, 6815, "key-shaped literal sites scanned");
+        // advanced, i18n and proof lane sites.
+        assert_eq!(checked, 6844, "key-shaped literal sites scanned");
     }
 
     #[test]

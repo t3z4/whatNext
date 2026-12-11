@@ -22,6 +22,14 @@ surface ships until it matches the native reference at pixel level.
    file picker, update flow, verified per platform.
 7. Proof: screenshot parity pairs per surface, frame time, memory,
    startup, idle CPU, and scroll benchmarks against the egui build.
+   Batch 30 proof stands at 314 headless shots with no native
+   pair yet, the fixed height secondary lists and the mixed
+   chrome lists (status feed, communities, business pages,
+   media gallery, drawer member root) virtualized past forty
+   rows, and 10,000 row bench numbers for both the GPUI and
+   egui sides recorded in PARITY.md with the headless limits
+   named; native-reference pairs and GPU frame time stand
+   open.
 
 ## Rules
 
