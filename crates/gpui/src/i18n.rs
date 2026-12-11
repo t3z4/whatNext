@@ -3554,88 +3554,261 @@ mod tests {
         }
     }
 
+    /// Whether a literal is shaped like a catalog key:
+    /// dot-separated segments, each starting with a
+    /// lowercase letter. Every catalog key has this shape;
+    /// filenames and domains share it, which the dynamic
+    /// inventory below allowlists by exact count.
+    fn key_shaped(key: &str) -> bool {
+        key.contains('.')
+            && key.split('.').all(|segment| {
+                segment.starts_with(|c: char| c.is_ascii_lowercase())
+                    && segment
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            })
+    }
+
+    /// The string literal at `at` (after skipping
+    /// whitespace), normal or raw, with the index just
+    /// past it. `None` when the next token is not a
+    /// literal, as with a variable key.
+    fn literal_at(source: &str, at: usize) -> Option<(&str, usize)> {
+        let rest = source[at..].trim_start();
+        let base = source.len() - rest.len();
+        if let Some(raw) = rest.strip_prefix('r') {
+            let hashes = raw.bytes().take_while(|b| *b == b'#').count();
+            if let Some(body) = raw[hashes..].strip_prefix('"') {
+                let close = format!("\"{}", "#".repeat(hashes));
+                let end = body.find(&close)?;
+                return Some((&body[..end], base + 1 + hashes + 1 + end + close.len()));
+            }
+        }
+        let body = rest.strip_prefix('"')?;
+        let mut escaped = false;
+        for (index, byte) in body.bytes().enumerate() {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => return Some((&body[..index], base + 1 + index + 1)),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Every string literal in a source file, comments
+    /// skipped: the inventory the dynamic-key guard reads.
+    /// Char literals are skipped so a quote char cannot
+    /// open a phantom string; lifetimes never match the
+    /// char-literal shape.
+    fn string_literals(source: &str) -> Vec<&str> {
+        let bytes = source.as_bytes();
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if source[at..].starts_with("//") {
+                at = source[at..].find('\n').map_or(bytes.len(), |end| at + end);
+            } else if source[at..].starts_with("/*") {
+                let mut depth = 1;
+                at += 2;
+                while at < bytes.len() && depth > 0 {
+                    if source[at..].starts_with("/*") {
+                        depth += 1;
+                        at += 2;
+                    } else if source[at..].starts_with("*/") {
+                        depth -= 1;
+                        at += 2;
+                    } else {
+                        at += 1;
+                    }
+                }
+            } else if bytes[at] == b'r'
+                && (at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_'))
+                && literal_at(source, at).is_some_and(|(_, next)| {
+                    // A raw literal, not an identifier that
+                    // merely starts with the letter.
+                    source[at..next].starts_with("r#") || source[at..].starts_with("r\"")
+                })
+            {
+                let (literal, next) = literal_at(source, at).expect("checked above");
+                found.push(literal);
+                at = next;
+            } else if bytes[at] == b'"' {
+                let (literal, next) = literal_at(source, at).expect("a quote opens a literal");
+                found.push(literal);
+                at = next;
+            } else if bytes[at] == b'\'' {
+                // A char literal: one char or one escape,
+                // then the closing quote.
+                let rest = &source[at + 1..];
+                let width = if let Some(escape) = rest.strip_prefix('\\') {
+                    if let Some(hex) = escape.strip_prefix("u{") {
+                        hex.find('}').map(|end| end + 4)
+                    } else if escape.starts_with('x') {
+                        Some(4)
+                    } else {
+                        escape.chars().next().map(|c| c.len_utf8() + 1)
+                    }
+                } else {
+                    rest.chars().next().map(char::len_utf8)
+                };
+                match width {
+                    Some(width) if rest[width..].starts_with('\'') => at += width + 2,
+                    _ => at += 1,
+                }
+            } else {
+                at += 1;
+            }
+        }
+        found
+    }
+
     #[test]
     fn literal_lookups_resolve_in_the_table_they_name() {
         // The raw-key class, closed by enumeration: every
         // literal key a lookup names in this crate resolves
         // in the table that lookup searches. A central
-        // lookup (`t`, `tf`, `try_t`, `plural`, and the
-        // `label(key, fallback)` helpers) naming a key that
-        // lives only in a module table paints the raw key,
-        // because the central fallback is the key itself;
-        // that is how the connect Starting line shipped
-        // `connect.status_connecting` while the key sat in
-        // the calls table. A module `s` lookup may name its
+        // lookup naming a key that lives only in a module
+        // table paints the raw key, because the central
+        // fallback is the key itself; that is how the
+        // connect Starting line shipped its key while the
+        // key sat in the calls table. The central forms are
+        // the qualified and bare `t` / `tf` / `try_t` /
+        // `plural`, the `label(key, fallback)` helpers, and
+        // the `tr` wrappers (the generic surfaces helper
+        // takes the key first, the info-dock helper takes
+        // props first and may name the key in a branch, so
+        // every key-shaped literal inside its argument list
+        // counts). A module `s` / `sf` lookup may name its
         // own table or the central one, since `s` falls
-        // back to central first. Dynamic keys (a variable,
-        // a formatted month) name no literal and stand
-        // outside this scan; their callers pin them.
-        // A new source file joins the list below in the
-        // same change that adds it, or its lookups stand
-        // outside the guard.
-        const SOURCES: &[(&str, &str)] = &[
-            ("a11y.rs", include_str!("a11y.rs")),
-            ("app_lock.rs", include_str!("app_lock.rs")),
-            ("asset_cache.rs", include_str!("asset_cache.rs")),
-            ("avatar.rs", include_str!("avatar.rs")),
-            ("backend.rs", include_str!("backend.rs")),
-            ("business.rs", include_str!("business.rs")),
-            ("calls.rs", include_str!("calls.rs")),
-            ("channels.rs", include_str!("channels.rs")),
-            ("chat_list.rs", include_str!("chat_list.rs")),
-            ("communities.rs", include_str!("communities.rs")),
-            ("composer.rs", include_str!("composer.rs")),
-            ("composer_view.rs", include_str!("composer_view.rs")),
-            ("connect.rs", include_str!("connect.rs")),
-            ("conversation.rs", include_str!("conversation.rs")),
-            ("desktop.rs", include_str!("desktop.rs")),
-            ("emoji_font.rs", include_str!("emoji_font.rs")),
-            ("frame_probe.rs", include_str!("frame_probe.rs")),
-            ("harness.rs", include_str!("harness.rs")),
-            ("i18n.rs", include_str!("i18n.rs")),
-            ("icons.rs", include_str!("icons.rs")),
-            ("icons_data.rs", include_str!("icons_data.rs")),
-            ("info_dock.rs", include_str!("info_dock.rs")),
-            ("lib.rs", include_str!("lib.rs")),
-            ("live.rs", include_str!("live.rs")),
-            ("main.rs", include_str!("main.rs")),
-            ("media.rs", include_str!("media.rs")),
-            ("model.rs", include_str!("model.rs")),
-            ("msgmenu.rs", include_str!("msgmenu.rs")),
-            ("new_chat.rs", include_str!("new_chat.rs")),
-            ("platform.rs", include_str!("platform.rs")),
-            ("primitives.rs", include_str!("primitives.rs")),
-            ("rowmenu.rs", include_str!("rowmenu.rs")),
-            ("search.rs", include_str!("search.rs")),
-            ("settings_deep.rs", include_str!("settings_deep.rs")),
-            ("shell.rs", include_str!("shell.rs")),
-            ("shots.rs", include_str!("shots.rs")),
-            ("status.rs", include_str!("status.rs")),
-            ("storage.rs", include_str!("storage.rs")),
-            ("surfaces.rs", include_str!("surfaces.rs")),
-            ("theme.rs", include_str!("theme.rs")),
-            ("update.rs", include_str!("update.rs")),
-            ("video_stage.rs", include_str!("video_stage.rs")),
-            ("virtual.rs", include_str!("virtual.rs")),
-            ("voice.rs", include_str!("voice.rs")),
-        ];
-        // The literal after a call opening, when the first
-        // argument is one: `None` for a variable key.
-        fn literal_after(source: &str, at: usize) -> Option<(&str, usize)> {
-            let rest = source[at..].trim_start();
-            let rest = rest.strip_prefix('"')?;
-            let end = rest.find('"')?;
-            Some((&rest[..end], source.len() - rest.len() + end + 1))
+        // back to central first. Whitespace before the
+        // parenthesis and raw-string keys scan the same as
+        // the plain form. Keys named away from a lookup (a
+        // const, a match arm, a table row feeding a dynamic
+        // lookup) are the next test's inventory.
+        // The source list is pinned against the module
+        // declarations in `lib.rs` below, so a new module
+        // file fails here until it joins the list.
+        let mut expected: Vec<String> = vec!["lib.rs".into(), "main.rs".into()];
+        let lib = SOURCES
+            .iter()
+            .find(|(file, _)| *file == "lib.rs")
+            .map(|(_, source)| *source)
+            .expect("lib.rs is scanned");
+        for line in lib.lines() {
+            let line = line.trim();
+            let line = line.strip_prefix("pub ").unwrap_or(line);
+            if let Some(name) = line.strip_prefix("mod ").and_then(|name| name.strip_suffix(';')) {
+                let name = name.strip_prefix("r#").unwrap_or(name);
+                if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                {
+                    expected.push(format!("{name}.rs"));
+                }
+            }
         }
-        fn call_sites<'a>(source: &'a str, opening: &str) -> Vec<&'a str> {
+        expected.sort();
+        let mut scanned: Vec<String> = SOURCES.iter().map(|(file, _)| (*file).into()).collect();
+        scanned.sort();
+        assert_eq!(
+            scanned, expected,
+            "the scanned sources drifted from the lib.rs modules; add the new file to SOURCES"
+        );
+        // The first-argument literal of every call to
+        // `name`. With `bare_only`, a qualified or method
+        // call of the same name does not count, so the
+        // qualified forms are scanned under their own
+        // names and never double-counted.
+        fn first_literals<'a>(source: &'a str, name: &str, bare_only: bool) -> Vec<&'a str> {
             let mut found = Vec::new();
             let mut at = 0;
-            while let Some(hit) = source[at..].find(opening) {
-                let after = at + hit + opening.len();
-                if let Some((key, _)) = literal_after(source, after) {
-                    found.push(key);
+            while let Some(hit) = source[at..].find(name) {
+                let start = at + hit;
+                let bare = source[..start].chars().next_back().is_none_or(|c| {
+                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
+                });
+                if !bare_only || bare {
+                    let after = source[start + name.len()..].trim_start();
+                    if let Some(args) = after.strip_prefix('(') {
+                        if let Some((key, _)) = literal_at(source, source.len() - args.len()) {
+                            found.push(key);
+                        }
+                    }
                 }
-                at = after;
+                at = start + name.len();
+            }
+            found
+        }
+        // `plural` names two keys; both literals count.
+        fn plural_literals<'a>(source: &'a str, name: &str, bare_only: bool) -> Vec<&'a str> {
+            let mut found = Vec::new();
+            let mut at = 0;
+            while let Some(hit) = source[at..].find(name) {
+                let start = at + hit;
+                let bare = source[..start].chars().next_back().is_none_or(|c| {
+                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
+                });
+                if !bare_only || bare {
+                    let after = source[start + name.len()..].trim_start();
+                    if let Some(args) = after.strip_prefix('(') {
+                        if let Some((one, next)) = literal_at(source, source.len() - args.len()) {
+                            found.push(one);
+                            let rest = source[next..].trim_start();
+                            if let Some(rest) = rest.strip_prefix(',') {
+                                if let Some((many, _)) =
+                                    literal_at(source, source.len() - rest.len())
+                                {
+                                    found.push(many);
+                                }
+                            }
+                        }
+                    }
+                }
+                at = start + name.len();
+            }
+            found
+        }
+        // Every key-shaped literal inside a `tr` argument
+        // list, whichever position the wrapper takes it in.
+        fn tr_literals(source: &str) -> Vec<&str> {
+            let mut found = Vec::new();
+            let mut at = 0;
+            while let Some(hit) = source[at..].find("tr") {
+                let start = at + hit;
+                let bare = source[..start].chars().next_back().is_none_or(|c| {
+                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
+                });
+                if bare {
+                    let after = source[start + 2..].trim_start();
+                    if let Some(args) = after.strip_prefix('(') {
+                        let args_at = source.len() - args.len();
+                        let mut depth = 1;
+                        let mut end = args_at;
+                        while end < source.len() && depth > 0 {
+                            match source.as_bytes()[end] {
+                                b'"' => {
+                                    end = literal_at(source, end)
+                                        .map_or(source.len(), |(_, next)| next);
+                                }
+                                b'(' => {
+                                    depth += 1;
+                                    end += 1;
+                                }
+                                b')' => {
+                                    depth -= 1;
+                                    end += 1;
+                                }
+                                _ => end += 1,
+                            }
+                        }
+                        found.extend(
+                            string_literals(&source[args_at..end.saturating_sub(1)])
+                                .into_iter()
+                                .filter(|key| key_shaped(key)),
+                        );
+                    }
+                }
+                at = start + 2;
             }
             found
         }
@@ -3647,54 +3820,52 @@ mod tests {
                 _ => crate::status::EN,
             }
         };
+        // Deliberate fallback probes name keys no table
+        // carries, to pin that a lookup returns the key
+        // itself. Each allowance is an exact count: one
+        // more site naming the probe key, anywhere, is
+        // asserted like any other lookup and fails.
+        let mut central_allowance = [("i18n.rs", "no.such.key", 3usize)];
+        let mut module_allowance = [
+            ("calls.rs", "no.such.key", 1usize),
+            ("communities.rs", "no.such.key", 1),
+            ("status.rs", "updates.nope", 1),
+        ];
         let mut checked = 0;
         for (file, source) in SOURCES {
             let mut central_keys: Vec<&str> = Vec::new();
-            for opening in ["i18n::t(", "i18n::tf(", "i18n::try_t("] {
-                central_keys.extend(call_sites(source, opening));
+            for name in ["i18n::t", "i18n::tf", "i18n::try_t"] {
+                central_keys.extend(first_literals(source, name, false));
             }
-            // `plural` names two keys; the second literal
-            // follows the first.
-            let mut at = 0;
-            while let Some(hit) = source[at..].find("i18n::plural(") {
-                let after = at + hit + "i18n::plural(".len();
-                if let Some((one, next)) = literal_after(source, after) {
-                    central_keys.push(one);
-                    let rest = source[next..].trim_start();
-                    if let Some(rest) = rest.strip_prefix(',') {
-                        if let Some((many, _)) = literal_after(source, source.len() - rest.len()) {
-                            central_keys.push(many);
-                        }
-                    }
-                }
-                at = after;
+            for name in ["t", "tf", "try_t"] {
+                central_keys.extend(first_literals(source, name, true));
             }
+            central_keys.extend(plural_literals(source, "i18n::plural", false));
+            central_keys.extend(plural_literals(source, "plural", true));
+            central_keys.extend(tr_literals(source));
             // The `label(key, fallback)` helpers: a dotted
             // literal first argument followed by a comma.
             let mut at = 0;
-            while let Some(hit) = source[at..].find("label(") {
-                let after = at + hit + "label(".len();
-                if let Some((key, next)) = literal_after(source, after) {
-                    let dotted = key.contains('.')
-                        && key.bytes().all(|b| {
-                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
-                        });
-                    if dotted && source[next..].trim_start().starts_with(',') {
-                        central_keys.push(key);
+            while let Some(hit) = source[at..].find("label") {
+                let after = source[at + hit + "label".len()..].trim_start();
+                if let Some(args) = after.strip_prefix('(') {
+                    if let Some((key, next)) = literal_at(source, source.len() - args.len()) {
+                        if key_shaped(key) && source[next..].trim_start().starts_with(',') {
+                            central_keys.push(key);
+                        }
                     }
                 }
-                at = after;
+                at += hit + "label".len();
             }
-            // Only key-shaped literals count: this test's
-            // own pattern strings stand in the scanned
-            // source and must not read as lookups.
-            let key_shaped = |key: &str| {
-                key.contains('.')
-                    && key.bytes().all(|b| {
-                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
-                    })
-            };
             for key in central_keys.into_iter().filter(|key| key_shaped(key)) {
+                if let Some((_, _, left)) =
+                    central_allowance.iter_mut().find(|(probe_file, probe_key, left)| {
+                        probe_file == file && *probe_key == key && *left > 0
+                    })
+                {
+                    *left -= 1;
+                    continue;
+                }
                 checked += 1;
                 for locale in Locale::ALL {
                     assert!(
@@ -3711,43 +3882,28 @@ mod tests {
                 .strip_suffix(".rs")
                 .filter(|name| matches!(*name, "calls" | "channels" | "communities" | "status"))
             {
-                for opening in ["s(", "sf("] {
-                    let mut at = 0;
-                    while let Some(hit) = source[at..].find(opening) {
-                        let start = at + hit;
-                        let before = source[..start].chars().next_back();
-                        let bare = before.is_none_or(|c| {
-                            !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
-                        });
-                        if bare {
-                            if let Some((key, _)) = literal_after(source, start + opening.len()) {
-                                module_keys.push((module, key));
-                            }
-                        }
-                        at = start + opening.len();
-                    }
-                }
-            }
-            for module in ["calls", "channels", "communities", "status"] {
-                for opening in [format!("crate::{module}::s("), format!("crate::{module}::sf(")] {
-                    for key in call_sites(source, &opening) {
+                for name in ["s", "sf"] {
+                    for key in first_literals(source, name, true) {
                         module_keys.push((module, key));
                     }
                 }
             }
-            // Three deliberate fallback probes in module
-            // tests name keys no table carries, to pin that
-            // `s` returns the key itself; they are the only
-            // literal lookups allowed to miss.
-            for (module, key) in module_keys.into_iter().filter(|(_, key)| {
-                key_shaped(key)
-                    && !matches!(
-                        (*file, *key),
-                        ("calls.rs", "no.such.key")
-                            | ("communities.rs", "no.such.key")
-                            | ("status.rs", "updates.nope")
-                    )
-            }) {
+            for module in ["calls", "channels", "communities", "status"] {
+                for name in [format!("crate::{module}::s"), format!("crate::{module}::sf")] {
+                    for key in first_literals(source, &name, false) {
+                        module_keys.push((module, key));
+                    }
+                }
+            }
+            for (module, key) in module_keys.into_iter().filter(|(_, key)| key_shaped(key)) {
+                if let Some((_, _, left)) =
+                    module_allowance.iter_mut().find(|(probe_file, probe_key, left)| {
+                        probe_file == file && *probe_key == key && *left > 0
+                    })
+                {
+                    *left -= 1;
+                    continue;
+                }
                 checked += 1;
                 assert!(
                     try_t(key, Locale::En).is_some()
@@ -3757,10 +3913,162 @@ mod tests {
                 );
             }
         }
+        assert!(
+            central_allowance.iter().all(|(_, _, left)| *left == 0)
+                && module_allowance.iter().all(|(_, _, left)| *left == 0),
+            "a fallback probe allowance went unused; update the exact counts"
+        );
         // Pinned so the scan cannot silently match nothing
         // after a rename; update it with the lookup that
         // changes the count.
-        assert_eq!(checked, 1151, "literal lookup sites scanned");
+        assert_eq!(checked, 1299, "literal lookup sites scanned");
+    }
+
+    /// Every GPUI source file, for the two lookup guards.
+    /// The literal guard pins this list against the
+    /// `lib.rs` module declarations.
+    const SOURCES: &[(&str, &str)] = &[
+        ("a11y.rs", include_str!("a11y.rs")),
+        ("app_lock.rs", include_str!("app_lock.rs")),
+        ("asset_cache.rs", include_str!("asset_cache.rs")),
+        ("avatar.rs", include_str!("avatar.rs")),
+        ("backend.rs", include_str!("backend.rs")),
+        ("business.rs", include_str!("business.rs")),
+        ("calls.rs", include_str!("calls.rs")),
+        ("channels.rs", include_str!("channels.rs")),
+        ("chat_list.rs", include_str!("chat_list.rs")),
+        ("communities.rs", include_str!("communities.rs")),
+        ("composer.rs", include_str!("composer.rs")),
+        ("composer_view.rs", include_str!("composer_view.rs")),
+        ("connect.rs", include_str!("connect.rs")),
+        ("conversation.rs", include_str!("conversation.rs")),
+        ("desktop.rs", include_str!("desktop.rs")),
+        ("emoji_font.rs", include_str!("emoji_font.rs")),
+        ("frame_probe.rs", include_str!("frame_probe.rs")),
+        ("harness.rs", include_str!("harness.rs")),
+        ("i18n.rs", include_str!("i18n.rs")),
+        ("icons.rs", include_str!("icons.rs")),
+        ("icons_data.rs", include_str!("icons_data.rs")),
+        ("info_dock.rs", include_str!("info_dock.rs")),
+        ("lib.rs", include_str!("lib.rs")),
+        ("live.rs", include_str!("live.rs")),
+        ("main.rs", include_str!("main.rs")),
+        ("media.rs", include_str!("media.rs")),
+        ("model.rs", include_str!("model.rs")),
+        ("msgmenu.rs", include_str!("msgmenu.rs")),
+        ("new_chat.rs", include_str!("new_chat.rs")),
+        ("platform.rs", include_str!("platform.rs")),
+        ("primitives.rs", include_str!("primitives.rs")),
+        ("rowmenu.rs", include_str!("rowmenu.rs")),
+        ("search.rs", include_str!("search.rs")),
+        ("settings_deep.rs", include_str!("settings_deep.rs")),
+        ("shell.rs", include_str!("shell.rs")),
+        ("shots.rs", include_str!("shots.rs")),
+        ("status.rs", include_str!("status.rs")),
+        ("storage.rs", include_str!("storage.rs")),
+        ("surfaces.rs", include_str!("surfaces.rs")),
+        ("theme.rs", include_str!("theme.rs")),
+        ("update.rs", include_str!("update.rs")),
+        ("video_stage.rs", include_str!("video_stage.rs")),
+        ("virtual.rs", include_str!("virtual.rs")),
+        ("voice.rs", include_str!("voice.rs")),
+    ];
+
+    #[test]
+    fn dotted_key_literals_resolve_in_some_table() {
+        // The dynamic half of the raw-key class: a key
+        // named away from its lookup (a const, a match arm,
+        // a chip table, a struct field) reaches the lookup
+        // through a variable, so the literal guard above
+        // cannot see which table it must resolve in. What
+        // it must never do is name a key no table carries,
+        // or moving a key between tables repaints the raw
+        // key with every test green. So every key-shaped
+        // string literal in the crate resolves in some
+        // table. The exceptions are filenames, domains and
+        // the deliberate fallback probes, allowlisted by
+        // exact count: one more site naming one of them,
+        // anywhere, fails here until the count is updated
+        // on purpose. This file is scanned only up to the
+        // literal guard, whose own pattern and allowance
+        // literals would otherwise inventory themselves.
+        const NON_CATALOG: &[(&str, usize)] = &[
+            ("a.gif", 1),
+            ("a.jpg", 2),
+            ("a.opus", 1),
+            ("a.pdf", 2),
+            ("a.webp", 1),
+            ("archive.db", 14),
+            ("call.whatsapp.com", 1),
+            ("clip.mp4", 1),
+            ("db.key", 8),
+            ("deep.webm", 1),
+            ("emma.wilson", 2),
+            ("empty.png", 1),
+            ("example.com", 3),
+            ("gone.jpg", 1),
+            ("icon.svg", 1),
+            ("instance.lock", 2),
+            ("jpg.tmp", 1),
+            ("json.tmp", 4),
+            ("look.png", 1),
+            ("loop.gif", 3),
+            ("loop.mp4", 1),
+            ("loop.webm", 1),
+            ("loose.bin", 1),
+            ("missing.gif", 1),
+            ("missing.json", 1),
+            ("name.txt", 1),
+            ("no.such.key", 9),
+            ("notes.pdf", 1),
+            ("photo.png", 1),
+            ("report.pdf", 2),
+            ("rifan.dev", 2),
+            ("s.whatsapp.net", 3),
+            ("session.db", 15),
+            ("settings.json", 11),
+            ("still.png", 2),
+            ("two.gif", 1),
+            ("updates.nope", 2),
+            ("wa.me", 1),
+            ("wallpaper.jpg", 2),
+        ];
+        let catalog: Vec<&str> =
+            all_tables().iter().flat_map(|(_, en, _)| en.iter().map(|(key, _)| *key)).collect();
+        let mut allowance: Vec<(&str, usize)> = NON_CATALOG.to_vec();
+        let mut checked = 0;
+        for (file, source) in SOURCES {
+            let source = if *file == "i18n.rs" {
+                let end = source
+                    .find("fn literal_lookups_resolve_in_the_table_they_name")
+                    .expect("the literal guard stands in this file");
+                &source[..end]
+            } else {
+                source
+            };
+            for literal in string_literals(source).into_iter().filter(|literal| key_shaped(literal))
+            {
+                checked += 1;
+                if catalog.contains(&literal) {
+                    continue;
+                }
+                match allowance.iter_mut().find(|(name, left)| *name == literal && *left > 0) {
+                    Some((_, left)) => *left -= 1,
+                    None => panic!(
+                        "{file} names {literal}, which no GPUI table carries; \
+                         a dynamic lookup through it would paint the raw key"
+                    ),
+                }
+            }
+        }
+        assert!(
+            allowance.iter().all(|(_, left)| *left == 0),
+            "a non-catalog allowance went unused; update the exact counts"
+        );
+        // Pinned so the inventory cannot silently match
+        // nothing after a rename; update it with the
+        // literal that changes the count.
+        assert_eq!(checked, 5504, "key-shaped literal sites scanned");
     }
 
     #[test]

@@ -6789,12 +6789,9 @@ Main and staging are never touched. PR #624 stays draft.
   `s()` falls back to central first, so call paint is
   unchanged), the connect mapping test asserts `try_t`
   is `Some` for every one of its rows instead of comparing
-  against `t` alone, and a new guard enumerates every
-  literal lookup in the crate (1151 sites: central `t` /
-  `tf` / `try_t` / `plural`, `label(key, fallback)`, and
-  module `s` / `sf`) and asserts each key resolves in
-  the table that lookup searches, so the raw-key class
-  fails a test wherever it reappears. (2) The update
+  against `t` alone, and a new guard enumerates the
+  literal lookups in the crate and asserts each key
+  resolves in the table that lookup searches. (2) The update
   dialog and toast and the bug center still painted
   English literals beside catalog keys that existed:
   the dialog Ready bodies, the toast Available,
@@ -6826,3 +6823,32 @@ Main and staging are never touched. PR #624 stays draft.
   the capture run writing 128 PNG, every report at
   `missing_tiles=0`. Still UNVERIFIED: the Indonesian paint
   in a real GPU window with a screen reader and IME.
+  A third critic round then returned BELUM on the
+  guard's scope alone, closed here with no paint change.
+  The literal guard now also scans the `tr` wrappers
+  (the generic surfaces helper and the info-dock helper,
+  key in either position or a branch), the bare imported
+  `t` / `tf` / `try_t` / `plural` forms, whitespace
+  before the parenthesis, and raw-string keys: 1299
+  literal lookup sites, each resolving in the table it
+  names. Its source list is pinned against the `lib.rs`
+  module declarations, so a new module file fails the
+  guard until it joins the list, and the fallback-probe
+  allowances are exact counts, so one more site naming a
+  probe key fails instead of standing exempt. A second
+  guard inventories every key-shaped string literal in
+  the crate (5504 sites), so a key named away from its
+  lookup, in a const, a match arm or a chip table,
+  resolves in some table; filenames, domains and the
+  fallback probes are allowlisted by exact count. Gate
+  once on the lane box (classic-seagull-36892, resumed,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical back,
+  paused after): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 765 gpui-app tests passed in both
+  configurations (764 before, 1 new inventory guard; 1
+  ignored capture with the feature, 2 ignored doc tests
+  in both). No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME.
