@@ -6720,9 +6720,10 @@ impl Shell {
             account_menu: self.account_open,
             bug_center: self.bug_open,
             update_dialog: self.update_dialog_open,
-            emoji_panel: self.emoji_open,
+            emoji_panel: self.emoji_open || self.channels_emoji_open,
             active_call: self.calls_state.active.is_some(),
             status_overlay: self.status_state.overlay_open(),
+            about_dialog: self.profile_editor.about_dialog.is_some(),
         }
     }
 
@@ -16094,11 +16095,12 @@ impl Shell {
         // kebab stop answers nothing in the Archived
         // destination, whose header paints the back
         // chevron instead of the kebab.
-        let panel_painted = (self.platform.mode == LayoutMode::TwoPane
-            || self.mobile_page == MobilePage::Panel)
-            && !(self.platform.drawer_open
-                && self.platform.mode.is_single_pane()
-                && self.open_chat.is_some());
+        let panel_painted = chat_list_panel_painted(
+            self.platform.mode,
+            self.mobile_page,
+            self.platform.drawer_open,
+            self.open_chat.is_some(),
+        );
         if self.destination == Destination::Chats
             && panel_painted
             && !self.chat_list_overlay().blocks_controls()
@@ -16110,8 +16112,7 @@ impl Shell {
             && !event.keystroke.modifiers.platform
         {
             if let Some(action) = self.focus_stop.as_deref().and_then(chat_list::control_action) {
-                if action != ChatListAction::OpenMenu
-                    || self.model().filter() != ChatFilter::Archived
+                if chat_list_control_answers(action, self.model().filter() == ChatFilter::Archived)
                 {
                     self.on_chat_list_action(action, cx);
                     cx.stop_propagation();
@@ -19824,6 +19825,7 @@ struct ChatListOverlay {
     emoji_panel: bool,
     active_call: bool,
     status_overlay: bool,
+    about_dialog: bool,
 }
 
 impl ChatListOverlay {
@@ -19841,7 +19843,32 @@ impl ChatListOverlay {
             || self.emoji_panel
             || self.active_call
             || self.status_overlay
+            || self.about_dialog
     }
+}
+
+/// Whether the chat-list panel itself paints, the focus
+/// registry's own rule: two-pane always paints it beside
+/// the conversation, single-pane only on the panel page,
+/// and a full-screen drawer over an open chat replaces
+/// both pages. A standing kebab or selection-bar stop
+/// answers Enter and Space only while this holds.
+fn chat_list_panel_painted(
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    drawer_open: bool,
+    chat_open: bool,
+) -> bool {
+    (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel)
+        && !(drawer_open && mode.is_single_pane() && chat_open)
+}
+
+/// Whether a painted header or selection-bar control
+/// answers its focus stop: every control does, except
+/// the kebab in the Archived destination, whose header
+/// paints the back chevron instead of the kebab.
+fn chat_list_control_answers(action: ChatListAction, archived: bool) -> bool {
+    action != ChatListAction::OpenMenu || !archived
 }
 
 /// Whether a standing row menu or label checklist names
@@ -21022,9 +21049,35 @@ mod tests {
             ChatListOverlay { emoji_panel: true, ..Default::default() },
             ChatListOverlay { active_call: true, ..Default::default() },
             ChatListOverlay { status_overlay: true, ..Default::default() },
+            ChatListOverlay { about_dialog: true, ..Default::default() },
         ] {
             assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
         }
+    }
+
+    #[test]
+    fn chat_list_controls_answer_only_while_the_panel_paints() {
+        use LayoutMode::{Portrait, SinglePane, TwoPane};
+        use MobilePage::{Conversation, Panel};
+        // Two-pane paints the panel beside the
+        // conversation and beside the drawer alike.
+        assert!(chat_list_panel_painted(TwoPane, Conversation, false, true));
+        assert!(chat_list_panel_painted(TwoPane, Panel, true, true));
+        // Single-pane paints it only on the panel page,
+        // and a full-screen drawer over an open chat
+        // replaces it; a drawer with no chat open stands
+        // over nothing, the registry's own rule.
+        assert!(chat_list_panel_painted(SinglePane, Panel, false, true));
+        assert!(!chat_list_panel_painted(SinglePane, Conversation, false, true));
+        assert!(!chat_list_panel_painted(Portrait, Panel, true, true));
+        assert!(chat_list_panel_painted(SinglePane, Panel, true, false));
+        assert!(!chat_list_panel_painted(Portrait, Conversation, false, false));
+        // The kebab stop answers nothing in Archived,
+        // whose header paints the back chevron; the
+        // selection bar answers there as painted.
+        assert!(!chat_list_control_answers(ChatListAction::OpenMenu, true));
+        assert!(chat_list_control_answers(ChatListAction::OpenMenu, false));
+        assert!(chat_list_control_answers(ChatListAction::SelectionClose, true));
     }
 
     #[test]

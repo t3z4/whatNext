@@ -5232,3 +5232,24 @@ Main and staging are never touched. PR #624 stays draft.
   capture green with `missing_tiles=0` on every
   shot including the row-menu and Select chats
   pairs in both schemes, box paused after.
+  The next re-critic pass found the overlay gate
+  still missed two overlays the Chats destination
+  can carry in from elsewhere: the channels emoji
+  picker, which navigation does not clear and the
+  emoji overlay paints over any destination, and
+  the profile about dialog, which renders as a
+  global modal; both now block the kebab and
+  selection bar like every other overlay, and the
+  panel-painted and Archived-kebab rules stand as
+  pure seams with their own test.
+  The fix gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `0723e05f` verified identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 663 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
