@@ -56,6 +56,7 @@ use gpui::{
     ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
+use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{civil_from_wall_minutes, ChatId, Message, StatusId};
@@ -1238,9 +1239,11 @@ pub fn staged_photo_editable(item: &StagedItem) -> bool {
 /// painted order: the shell registry walks these while
 /// the tray stands and Enter and Space dispatch
 /// `action`, the same action the control's click fires.
-/// The editor entry and the HD chip are stops, not
-/// mouse-only paint, the egui tray's focusable tile,
-/// badge and stage pill.
+/// Every tray control is a stop, not mouse-only paint:
+/// the tile controls, then the caption field, the
+/// view-once toggle when it stands, and Send, the egui
+/// tray's focusable tile, badge, caption field,
+/// view-once toggle and send disc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StagedFocusStop {
     /// Stable stop id, the element's own id key.
@@ -1251,14 +1254,37 @@ pub struct StagedFocusStop {
     pub action: MediaAction,
 }
 
+/// The Send control's word for `count` staged files:
+/// the egui send disc's word, the count riding it for
+/// an album, and the sending word while a send stands.
+#[must_use]
+pub fn staged_send_label(count: usize, sending: bool, locale: Locale) -> String {
+    if sending {
+        i18n::t("attach.sending", locale).to_owned()
+    } else if count == 1 {
+        i18n::t("common.send", locale).to_owned()
+    } else {
+        format!("{} {count}", i18n::t("common.send", locale))
+    }
+}
+
 /// The tray's focus stops in painted order, per tile:
 /// the edit surface of an editable photo, its remove
-/// badge, then its HD chip. A tile that offers no
-/// editor still offers its badge. The ids name the
-/// staging id, never the row index, so removing a tile
-/// cannot move another tile's ring.
+/// badge, then its HD chip, a tile that offers no
+/// editor still offering its badge; then the caption
+/// field, the view-once toggle when a single photo or
+/// video stands, and Send. While a send stands Send
+/// rests disabled and leaves the stops, the editor's
+/// disabled-button rule, so Enter and Space can never
+/// dispatch a second send behind the first. The tile
+/// ids name the staging id, never the row index, so
+/// removing a tile cannot move another tile's ring.
 #[must_use]
-pub fn staged_focus_stops(items: &[StagedItem], locale: Locale) -> Vec<StagedFocusStop> {
+pub fn staged_focus_stops(
+    items: &[StagedItem],
+    locale: Locale,
+    sending: bool,
+) -> Vec<StagedFocusStop> {
     let mut stops = Vec::new();
     for item in items {
         if staged_photo_editable(item) {
@@ -1281,7 +1307,86 @@ pub fn staged_focus_stops(items: &[StagedItem], locale: Locale) -> Vec<StagedFoc
             });
         }
     }
+    if !items.is_empty() {
+        stops.push(StagedFocusStop {
+            id: "media-staged-caption".to_owned(),
+            label: i18n::t("attach.caption_hint", locale).to_owned(),
+            action: MediaAction::FocusField(FieldId::Caption),
+        });
+        if view_once_offered(items) {
+            stops.push(StagedFocusStop {
+                id: "media-staged-view-once".to_owned(),
+                // The egui toggle's own accessible name,
+                // the long wording; the short label is
+                // only the painted row text.
+                label: i18n::t("attach.view_once", locale).to_owned(),
+                action: MediaAction::ToggleStagedViewOnce,
+            });
+        }
+        if !sending {
+            stops.push(StagedFocusStop {
+                id: "media-staged-send".to_owned(),
+                label: staged_send_label(items.len(), false, locale),
+                action: MediaAction::SendStaged,
+            });
+        }
+    }
     stops
+}
+
+/// The action Enter and Space dispatch on the tray stop
+/// `id`, when that stop stands: the same action its
+/// click fires. A disabled Sending control and an
+/// unknown id answer nothing, so a key press behind a
+/// standing send or a closed tray dispatches no send.
+#[must_use]
+pub fn staged_stop_action(
+    items: &[StagedItem],
+    locale: Locale,
+    sending: bool,
+    id: &str,
+) -> Option<MediaAction> {
+    staged_focus_stops(items, locale, sending)
+        .into_iter()
+        .find(|stop| stop.id == id)
+        .map(|stop| stop.action)
+}
+
+thread_local! {
+    /// Stops the tray under construction painted, in
+    /// order, while a probe collects them. Rendering is
+    /// single-threaded per window; the collector stands
+    /// only for the one render call.
+    static STAGED_FOCUS_STOPS: std::cell::RefCell<Option<Vec<StagedFocusStop>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run one tray render collecting the focus stops it
+/// paints, in painted order, deduplicated by id, so a
+/// test can lock the painted order against
+/// [`staged_focus_stops`] instead of a hand-built list.
+pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<StagedFocusStop>) {
+    STAGED_FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    let rendered = render();
+    let stops = STAGED_FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (rendered, stops)
+}
+
+/// Record one painted tray stop under the collector,
+/// when one stands: the paint calls this where the
+/// control paints, so the collected order is the
+/// painted order, never the registry list re-read.
+fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
+    let Some(stop) = stops.iter().find(|stop| stop.id == id) else {
+        return;
+    };
+    STAGED_FOCUS_STOPS.with(|cell| {
+        if let Some(painted) = cell.borrow_mut().as_mut() {
+            if !painted.iter().any(|standing| standing.id == stop.id) {
+                painted.push(stop.clone());
+            }
+        }
+    });
 }
 
 /// Whether the view-once toggle may show: a single staged
@@ -4432,6 +4537,7 @@ pub fn render_staged<T: 'static>(
         return div().into_any_element();
     }
     let tile = 72.0;
+    let stops = staged_focus_stops(props.items, props.locale, props.sending);
     let tiles: Vec<AnyElement> = props
         .items
         .iter()
@@ -4466,6 +4572,7 @@ pub fn render_staged<T: 'static>(
                 .child(content);
             if editable {
                 let stop_id = format!("staged-edit-{id}");
+                register_staged_stop(&stops, &stop_id);
                 let ring = focused(stop_id.clone());
                 tile_div = tile_div.child(
                     div()
@@ -4485,6 +4592,7 @@ pub fn render_staged<T: 'static>(
                 );
             }
             let remove_id = format!("staged-remove-{id}");
+            register_staged_stop(&stops, &remove_id);
             let remove_ring = focused(remove_id.clone());
             tile_div = tile_div.child(
                 div()
@@ -4515,6 +4623,7 @@ pub fn render_staged<T: 'static>(
                 // description. A GIF never offers it; only
                 // an editable photo is capped.
                 let hd_id = format!("staged-hd-{id}");
+                register_staged_stop(&stops, &hd_id);
                 let hd_ring = focused(hd_id.clone());
                 tile_div = tile_div.child(
                     div()
@@ -4568,51 +4677,134 @@ pub fn render_staged<T: 'static>(
                 .into_any_element()
         })
         .collect();
+    // The caption field, the view-once toggle and Send
+    // paint below the tiles in that order and register
+    // as focus stops in the same order, with the egui
+    // wording in the standing locale: the caption is a
+    // text input carrying its value and hint, the
+    // view-once toggle a selected button under its
+    // long description, Send a button that rests
+    // disabled, answering no click and leaving the
+    // stops, while a send stands.
+    register_staged_stop(&stops, "media-staged-caption");
+    let caption_hint = i18n::t("attach.caption_hint", props.locale);
+    let caption_empty = props.caption.is_empty();
+    let caption_ring = props.caption_focused || props.focused_stop == Some("media-staged-caption");
+    let caption_field = a11y::text_input(caption_hint, props.caption, caption_hint)
+        .apply(div().id("media-staged-caption"))
+        .min_h(px(theme.layout.search_pill))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_search.gpui())
+        .border_1()
+        .border_color(if caption_ring { colors.accent } else { colors.border }.gpui())
+        .cursor_pointer()
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(
+                    if caption_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                )
+                .child(if caption_empty {
+                    caption_hint.to_owned()
+                } else {
+                    props.caption.to_owned()
+                }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, MediaAction::FocusField(FieldId::Caption), cx);
+        }));
     let mut tray = surface(theme)
         .p(px(theme.layout.popover_padding))
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s3))
         .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
-        .child(form_field(
-            theme,
-            "media-staged-caption",
-            "Caption",
-            props.caption,
-            "Add a caption\u{2026}",
-            FieldId::Caption,
-            if props.caption_focused { Some(FieldId::Caption) } else { None },
-            cx,
-            on_action,
-        ));
+        .child(caption_field);
     if view_once_offered(props.items) {
-        tray = tray.child(toggle_row(
-            theme,
-            "media-staged-view-once",
-            "View once",
-            props.items[0].view_once,
-            MediaAction::ToggleStagedViewOnce,
-            cx,
-            on_action,
-        ));
+        register_staged_stop(&stops, "media-staged-view-once");
+        let on = props.items[0].view_once;
+        let ring = props.focused_stop == Some("media-staged-view-once");
+        tray = tray.child(
+            a11y::toggle_button(i18n::t("attach.view_once", props.locale), on)
+                .apply(div().id("media-staged-view-once"))
+                .py(px(theme.spacing.s2_5))
+                .px(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .rounded(px(theme.radius.small))
+                .cursor_pointer()
+                .when(ring, |row| row.border_1().border_color(colors.accent.gpui()))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(colors.text_primary.gpui())
+                        .child(i18n::t("view_once.label", props.locale)),
+                )
+                .child(
+                    div()
+                        .w(px(40.0))
+                        .h(px(24.0))
+                        .flex_none()
+                        .relative()
+                        .rounded_full()
+                        .bg(if on { colors.accent } else { colors.bg_search }.gpui())
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(2.0))
+                                .left(px(if on { 18.0 } else { 2.0 }))
+                                .size(px(20.0))
+                                .rounded_full()
+                                .bg(colors.popup.gpui())
+                                .border_1()
+                                .border_color(colors.hairline.gpui()),
+                        ),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::ToggleStagedViewOnce, cx);
+                })),
+        );
     }
-    let send_label = if props.sending {
-        "Sending\u{2026}".to_string()
-    } else if props.items.len() == 1 {
-        "Send".to_string()
+    register_staged_stop(&stops, "media-staged-send");
+    let send_label = staged_send_label(props.items.len(), props.sending, props.locale);
+    let send_ring = !props.sending && props.focused_stop == Some("media-staged-send");
+    let send_button = a11y::button(send_label.clone())
+        .with_disabled(props.sending)
+        .apply(div().id("media-staged-send"))
+        .px(px(theme.spacing.s5))
+        .py(px(theme.spacing.s2_5))
+        .rounded(px(theme.radius.button_medium))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .when(send_ring, |button| button.border_2().border_color(colors.text_primary.gpui()))
+        .child(send_label);
+    let send_button = if props.sending {
+        send_button
+            .bg(colors.bg_search.gpui())
+            .text_color(colors.text_faint.gpui())
+            .cursor(gpui::CursorStyle::OperationNotAllowed)
     } else {
-        format!("Send {}", props.items.len())
+        send_button
+            .bg(colors.accent.gpui())
+            .text_color(colors.on_accent.gpui())
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::SendStaged, cx);
+            }))
     };
-    tray.child(div().flex().justify_end().child(pill_button(
-        theme,
-        "media-staged-send",
-        send_label,
-        !props.sending,
-        MediaAction::SendStaged,
-        cx,
-        on_action,
-    )))
-    .into_any_element()
+    tray.child(div().flex().justify_end().child(send_button)).into_any_element()
 }
 
 // ----------------------------------------------------------------

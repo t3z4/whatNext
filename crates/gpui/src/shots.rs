@@ -2822,16 +2822,74 @@ mod driver {
         let painted = stops.lock().expect("probe stops").clone();
         painted
     }
+
+    /// A probe entity that paints the staged tray once
+    /// and records the focus stops that paint
+    /// registered, so a test can lock the painted Tab
+    /// order itself instead of a hand-built stop list.
+    struct TrayProbe {
+        items: Vec<media::StagedItem>,
+        sending: bool,
+        stops: Arc<Mutex<Vec<media::StagedFocusStop>>>,
+    }
+
+    impl Render for TrayProbe {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let props = media::StagedProps {
+                theme: Theme::for_scheme(Scheme::Dark),
+                locale: Locale::En,
+                items: &self.items,
+                caption: "",
+                sending: self.sending,
+                caption_focused: false,
+                focused_stop: None,
+            };
+            fn ignore(_: &mut TrayProbe, _: MediaAction, _: &mut Context<TrayProbe>) {}
+            let (element, stops) =
+                media::collect_staged_focus_stops(|| media::render_staged(&props, cx, ignore));
+            *self.stops.lock().expect("probe stops") = stops;
+            element
+        }
+    }
+
+    /// Paint the staged tray in a headless window and
+    /// answer the focus stops the paint registered, in
+    /// order.
+    pub(crate) fn tray_painted_focus_stops(
+        items: Vec<media::StagedItem>,
+        sending: bool,
+    ) -> Vec<media::StagedFocusStop> {
+        let stops = Arc::new(Mutex::new(Vec::new()));
+        let probe_stops = Arc::clone(&stops);
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::new(Mutex::new(SceneStats::default())),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
+        cx.update(shell::register);
+        let window = cx
+            .open_window(size(px(800.0), px(600.0)), move |_, cx| {
+                cx.new(|_| TrayProbe { items, sending, stops: probe_stops })
+            })
+            .expect("probe window opens");
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+        cx.run_until_parked();
+        let painted = stops.lock().expect("probe stops").clone();
+        painted
+    }
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::capture_core_shots;
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
-use driver::editor_painted_focus_stops;
+use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
-    use super::{capture_core_shots, editor_painted_focus_stops};
+    use super::{capture_core_shots, editor_painted_focus_stops, tray_painted_focus_stops};
 
     /// The editor's painted focus stops in painted
     /// order, collected from a real render per tool:
@@ -2995,5 +3053,59 @@ mod capture_tests {
         }
         std::fs::write(out_dir.join("shots-report.txt"), lines.join("\n") + "\n")
             .expect("write shots report");
+    }
+
+    /// The staged tray's painted focus stops in painted
+    /// order, collected from a real render: tile
+    /// controls, then caption, view-once on a single
+    /// photo, and Send; an album drops view-once and a
+    /// standing send drops the disabled Sending stop.
+    /// The painted list equals the registry list, so a
+    /// registration reorder in the render fails here.
+    #[test]
+    fn tray_painted_focus_stops_walk_in_painted_order() {
+        use crate::i18n::Locale;
+        use crate::media::{staged_focus_stops, MediaAction, StagedItem, StagedKind};
+        let item = |id: u64, kind: StagedKind| StagedItem {
+            id,
+            name: format!("{id}.png"),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+            hd: false,
+        };
+        let single = vec![item(3, StagedKind::Photo)];
+        let painted = tray_painted_focus_stops(single.clone(), false);
+        assert_eq!(painted, staged_focus_stops(&single, Locale::En, false));
+        assert_eq!(
+            painted.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            [
+                "staged-edit-3",
+                "staged-remove-3",
+                "staged-hd-3",
+                "media-staged-caption",
+                "media-staged-view-once",
+                "media-staged-send",
+            ]
+        );
+        assert_eq!(painted[3].action, MediaAction::FocusField(crate::media::FieldId::Caption));
+        assert_eq!(painted[4].action, MediaAction::ToggleStagedViewOnce);
+        assert_eq!(painted[5].action, MediaAction::SendStaged);
+
+        let album = vec![item(3, StagedKind::Photo), item(4, StagedKind::Gif)];
+        let painted = tray_painted_focus_stops(album.clone(), false);
+        assert_eq!(painted, staged_focus_stops(&album, Locale::En, false));
+        assert!(
+            !painted.iter().any(|stop| stop.id == "media-staged-view-once"),
+            "an album paints no view-once stop"
+        );
+
+        let painted = tray_painted_focus_stops(single.clone(), true);
+        assert_eq!(painted, staged_focus_stops(&single, Locale::En, true));
+        assert!(
+            !painted.iter().any(|stop| stop.id == "media-staged-send"),
+            "disabled Sending paints no stop"
+        );
     }
 }

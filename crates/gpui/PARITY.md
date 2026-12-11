@@ -6727,7 +6727,37 @@ the critic's HEAD, 10 net new; 2 ignored doc tests)
 and 793 with `headless-shots` (the painted-order
 render test joins; 1 ignored capture), and the
 capture run writing 124 PNG before and after, every
-report at `missing_tiles=0` in both.Still UNVERIFIED: the stage
+report at `missing_tiles=0` in both. A fourth fix
+  round closed the round two critic's last gap: the
+  tray caption field, view-once toggle and Send
+  control are keyboard focus stops in painted order
+  after the tiles, not mouse-only paint. Landing on
+  the caption starts its edit and Enter in the
+  caption sends the album, the egui composer rule;
+  Enter and Space flip view-once and send; Send
+  rests disabled and leaves the stops while a send
+  stands, so no key dispatches a second send. The
+  three announce as a text input carrying its value
+  and hint, a toggle button under the egui
+  `attach.view_once` name, and a button, and their
+  painted words come from the catalog in English
+  and Indonesian (`attach.caption_hint`,
+  `view_once.label`, `common.send` with the album
+  count, `attach.sending`) where they once read
+  hardcoded English. The seams are locked by tests
+  (tray stop order and registry placement,
+  view-once and sending stops in both locales, and
+  the painted tray stop order collected from a real
+  render). Gate once on the lane box: clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 793 gpui-app
+  tests passed (792 at the critic's HEAD, 1 net
+  new; 2 ignored doc tests) and 795 with
+  `headless-shots` (the painted tray order test
+  joins; 1 ignored capture), fmt clean after the
+  rustfmt hunks were applied, and the capture run
+  writing 124 PNG with every report at
+  `missing_tiles=0`. Still UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted
   cursor per zone, Tab order, click ring and focus
   return with a screen reader and IME), a live send of

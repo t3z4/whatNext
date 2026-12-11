@@ -14629,18 +14629,39 @@ impl Shell {
                 }
                 if self.staged.is_empty() {
                     self.staged_caption.clear();
+                    // The caption field left with the
+                    // tray: its edit ends with it.
+                    if self.text_target == TextTarget::Media(media::FieldId::Caption) {
+                        self.text_target = TextTarget::None;
+                    }
+                    if self.media_focused == Some(media::FieldId::Caption) {
+                        self.media_focused = None;
+                    }
                 }
-                // A ring on the removed tile's stops
-                // lands on the next tray stop, or the
-                // composer when the tray emptied, never
-                // on a stop that no longer paints.
-                if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("staged-")) {
+                // A ring on a tray stop that no longer
+                // paints (the removed tile's controls, or
+                // the caption, view-once and Send stops
+                // when the tray emptied or the toggle
+                // left) lands on the first standing tray
+                // stop, or the composer when the tray
+                // emptied, never on a dead stop.
+                let ring_dead = self.focus_stop.as_deref().is_some_and(|stop| {
+                    (stop.starts_with("staged-") || stop.starts_with("media-staged-")) && {
+                        let items: Vec<media::StagedItem> =
+                            self.staged.iter().map(|entry| entry.item.clone()).collect();
+                        !media::staged_focus_stops(&items, self.locale, self.staged_sending)
+                            .iter()
+                            .any(|standing| standing.id == stop)
+                    }
+                });
+                if ring_dead {
                     let items: Vec<media::StagedItem> =
                         self.staged.iter().map(|entry| entry.item.clone()).collect();
-                    self.focus_stop = media::staged_focus_stops(&items, self.locale)
-                        .first()
-                        .map(|stop| stop.id.clone())
-                        .or_else(|| Some("composer".to_owned()));
+                    self.focus_stop =
+                        media::staged_focus_stops(&items, self.locale, self.staged_sending)
+                            .first()
+                            .map(|stop| stop.id.clone())
+                            .or_else(|| Some("composer".to_owned()));
                 }
                 cx.notify();
             }
@@ -14661,11 +14682,43 @@ impl Shell {
             }
             MediaAction::ToggleStagedViewOnce => {
                 if self.staged.len() == 1 {
+                    // The pressed toggle takes the ring,
+                    // so the next Tab walks from it.
+                    self.focus_stop = Some("media-staged-view-once".to_owned());
                     self.staged[0].item.view_once = !self.staged[0].item.view_once;
                 }
                 cx.notify();
             }
-            MediaAction::SendStaged => self.send_staged(cx),
+            MediaAction::SendStaged => {
+                self.send_staged(cx);
+                if self.staged.is_empty() {
+                    // The album left the tray: a ring on
+                    // a tray stop lands on the composer
+                    // and the caption edit ends with the
+                    // field that left.
+                    if self.focus_stop.as_deref().is_some_and(|stop| {
+                        stop.starts_with("staged-") || stop.starts_with("media-staged-")
+                    }) {
+                        self.focus_stop = Some("composer".to_owned());
+                    }
+                    if self.text_target == TextTarget::Media(media::FieldId::Caption) {
+                        self.text_target = TextTarget::None;
+                    }
+                    if self.media_focused == Some(media::FieldId::Caption) {
+                        self.media_focused = None;
+                    }
+                } else if self.staged_sending {
+                    // A send already stands, so Send
+                    // rests disabled and is no stop: the
+                    // ring lands on the caption instead
+                    // of a dead Send stop.
+                    self.focus_stop = Some("media-staged-caption".to_owned());
+                } else {
+                    // A refused send leaves the tray
+                    // standing with the ring on Send.
+                    self.focus_stop = Some("media-staged-send".to_owned());
+                }
+            }
             MediaAction::SelectPickerTab(tab) => {
                 if tab == PickerTab::Stickers && self.picker_state.tab != PickerTab::Stickers {
                     self.refresh_sticker_packs();
@@ -14868,6 +14921,9 @@ impl Shell {
                 }
             }
             MediaAction::FocusField(field) => {
+                if field == media::FieldId::Caption {
+                    self.focus_stop = Some("media-staged-caption".to_owned());
+                }
                 self.media_focused = Some(field);
                 self.text_target = match field {
                     media::FieldId::GallerySearch => TextTarget::GallerySearch,
@@ -19604,9 +19660,13 @@ impl Shell {
         // Enter and Space on a staged tray stop dispatch
         // its click action: the editor entry opens the
         // stage, the badge unstages, the HD chip flips
-        // the quality choice. Only with no layer over
-        // the tray and no field edit standing, so a
-        // caption Enter still answers the caption.
+        // the quality choice, the caption stop starts
+        // the caption edit, the view-once toggle flips
+        // and Send sends the album. Only with no layer
+        // over the tray and no field edit standing, so
+        // a caption Enter still answers the caption,
+        // and a disabled Sending control is no stop at
+        // all, so no key dispatches a second send.
         if matches!(key, "enter" | "space")
             && top_layer.is_none()
             && self.text_target == TextTarget::None
@@ -19729,11 +19789,18 @@ impl Shell {
                 if self.text_target == TextTarget::PhotoEditorText {
                     self.text_target = TextTarget::None;
                 }
-            } else if id.starts_with("staged-") {
-                // Landing on a tray stop ends the caption
-                // edit, so Enter and Space dispatch the
-                // stop instead of typing into the caption
-                // behind the ring.
+            } else if id == "media-staged-caption" {
+                // Landing on the caption stop edits it,
+                // the editor draft field's shape, so
+                // typing and its Enter work from the
+                // keyboard alone.
+                self.text_target = TextTarget::Media(media::FieldId::Caption);
+                self.media_focused = Some(media::FieldId::Caption);
+            } else if id.starts_with("staged-") || id.starts_with("media-staged-") {
+                // Landing on any other tray stop ends
+                // the caption edit, so Enter and Space
+                // dispatch the stop instead of typing
+                // into the caption behind the ring.
                 if self.text_target == TextTarget::Media(media::FieldId::Caption) {
                     self.text_target = TextTarget::None;
                     if self.media_focused == Some(media::FieldId::Caption) {
@@ -19825,6 +19892,13 @@ impl Shell {
                     editor.add_text();
                 }
                 cx.notify();
+            }
+            TextTarget::Media(media::FieldId::Caption) => {
+                // Enter in the caption sends the staged
+                // album, the egui composer rule: while
+                // media is staged the field is the
+                // caption and its Enter is the send.
+                self.on_media_action(MediaAction::SendStaged, cx)
             }
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
@@ -22909,13 +22983,12 @@ impl Shell {
         let Some(stop) = self.focus_stop.clone() else { return false };
         let items: Vec<media::StagedItem> =
             self.staged.iter().map(|entry| entry.item.clone()).collect();
-        let Some(found) = media::staged_focus_stops(&items, self.locale)
-            .into_iter()
-            .find(|candidate| candidate.id == stop)
+        let Some(action) =
+            media::staged_stop_action(&items, self.locale, self.staged_sending, &stop)
         else {
             return false;
         };
-        self.on_media_action(found.action, cx);
+        self.on_media_action(action, cx);
         true
     }
 
@@ -23032,9 +23105,12 @@ impl Shell {
         // The staged tray's controls tab before the
         // composer they stand above, in painted order:
         // the edit surface, remove badge and HD chip of
-        // each tile are keyboard stops, not mouse-only
-        // paint. Only while the tray paints and no
-        // editor stage covers it.
+        // each tile, then the caption field, the
+        // view-once toggle and Send, are keyboard
+        // stops, not mouse-only paint, Send leaving
+        // the stops while a send stands. Only while
+        // the tray paints and no editor stage covers
+        // it.
         let tray_painted = self.photo_editor.is_none()
             && self.open_chat.is_some()
             && self.destination == Destination::Chats
@@ -23043,7 +23119,7 @@ impl Shell {
         if tray_painted && !self.staged.is_empty() {
             let items: Vec<media::StagedItem> =
                 self.staged.iter().map(|entry| entry.item.clone()).collect();
-            let stops = media::staged_focus_stops(&items, self.locale);
+            let stops = media::staged_focus_stops(&items, self.locale, self.staged_sending);
             let count = stops.len() as i32;
             entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
                 FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
@@ -25212,21 +25288,33 @@ mod tests {
 
     /// The tray stops tab in painted order before the
     /// composer: edit, remove and HD per editable
-    /// photo, remove alone for the rest, ids naming
-    /// the staging id.
+    /// photo, remove alone for the rest, then the
+    /// caption field and Send, ids naming the staging
+    /// id. An album offers no view-once stop.
     #[test]
     fn staged_tray_stops_walk_before_the_composer() {
         let items = vec![
             staged_entry(7, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item,
             staged_entry(9, "b.gif", media::StagedKind::Gif, PathBuf::from("b.gif")).item,
         ];
-        let stops = media::staged_focus_stops(&items, Locale::En);
+        let stops = media::staged_focus_stops(&items, Locale::En, false);
         assert_eq!(
             stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
-            ["staged-edit-7", "staged-remove-7", "staged-hd-7", "staged-remove-9"]
+            [
+                "staged-edit-7",
+                "staged-remove-7",
+                "staged-hd-7",
+                "staged-remove-9",
+                "media-staged-caption",
+                "media-staged-send",
+            ]
         );
         assert_eq!(stops[0].action, MediaAction::EditStaged(7));
         assert_eq!(stops[2].action, MediaAction::ToggleStagedHd(7));
+        assert_eq!(stops[4].action, MediaAction::FocusField(media::FieldId::Caption));
+        assert_eq!(stops[4].label, "Add a caption\u{2026}");
+        assert_eq!(stops[5].action, MediaAction::SendStaged);
+        assert_eq!(stops[5].label, "Send 2");
         let count = stops.len() as i32;
         let mut registry = FocusRegistry::new();
         registry
@@ -25244,7 +25332,84 @@ mod tests {
         }
         assert_eq!(
             registry.ordered_ids(),
-            ["staged-edit-7", "staged-remove-7", "staged-hd-7", "staged-remove-9", "composer"]
+            [
+                "staged-edit-7",
+                "staged-remove-7",
+                "staged-hd-7",
+                "staged-remove-9",
+                "media-staged-caption",
+                "media-staged-send",
+                "composer",
+            ]
+        );
+        // Enter and Space resolve through the same stop
+        // list the registry walks.
+        assert_eq!(
+            media::staged_stop_action(&items, Locale::En, false, "media-staged-caption"),
+            Some(MediaAction::FocusField(media::FieldId::Caption))
+        );
+        assert_eq!(
+            media::staged_stop_action(&items, Locale::En, false, "media-staged-send"),
+            Some(MediaAction::SendStaged)
+        );
+        assert_eq!(
+            media::staged_stop_action(&items, Locale::En, false, "media-staged-view-once"),
+            None,
+            "an album offers no view-once activation"
+        );
+    }
+
+    /// A single photo offers the view-once stop between
+    /// the caption and Send, its words localized; while
+    /// a send stands Send leaves the stops and no key
+    /// resolves it, the disabled Sending rule.
+    #[test]
+    fn staged_tray_view_once_and_sending_stops() {
+        let items =
+            vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item];
+        let stops = media::staged_focus_stops(&items, Locale::Id, false);
+        assert_eq!(
+            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            [
+                "staged-edit-3",
+                "staged-remove-3",
+                "staged-hd-3",
+                "media-staged-caption",
+                "media-staged-view-once",
+                "media-staged-send",
+            ]
+        );
+        assert_eq!(stops[3].label, "Tambahkan keterangan\u{2026}");
+        assert_eq!(stops[4].label, "Lihat sekali: foto hanya terbuka satu kali, lalu hilang");
+        assert_eq!(stops[4].action, MediaAction::ToggleStagedViewOnce);
+        assert_eq!(stops[5].label, "Kirim");
+        assert_eq!(
+            media::staged_stop_action(&items, Locale::Id, false, "media-staged-view-once"),
+            Some(MediaAction::ToggleStagedViewOnce)
+        );
+        assert_eq!(
+            i18n::t("attach.view_once", Locale::En),
+            "View once: the photo opens one time, then it is gone"
+        );
+        assert_eq!(
+            i18n::t("attach.view_once", Locale::Id),
+            "Lihat sekali: foto hanya terbuka satu kali, lalu hilang"
+        );
+        assert_eq!(media::staged_send_label(1, true, Locale::En), "Sending\u{2026}");
+        assert_eq!(media::staged_send_label(1, true, Locale::Id), "Mengirim\u{2026}");
+        let sending = media::staged_focus_stops(&items, Locale::En, true);
+        assert!(
+            !sending.iter().any(|stop| stop.id == "media-staged-send"),
+            "disabled Sending leaves the stops"
+        );
+        assert_eq!(
+            media::staged_stop_action(&items, Locale::En, true, "media-staged-send"),
+            None,
+            "no key dispatches a second send"
+        );
+        assert!(
+            media::staged_focus_stops(&[], Locale::En, false).is_empty(),
+            "an empty tray paints no stops"
         );
     }
 
