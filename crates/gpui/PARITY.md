@@ -5234,3 +5234,46 @@ Main and staging are never touched. PR #624 stays draft.
     screen-reader operation in a real window; the
     seam tests prove the stops, actions and
     settlements only.
+  - Independent critic round six (the local-day and
+    slot-identity fix): the restriction notice names
+    its end day on the reader's local grid through
+    `live::local_utc_offset_seconds` and
+    `calls::local_day`, each instant reading its own
+    zone offset, so an end at 17:30 UTC names the
+    next day at UTC+8 and reads Hari ini then Kemarin
+    on the local boundary, the egui `fmt_day_in_zone`
+    rule; slot identity folds case everywhere it is
+    judged through `backend::same_gpui_slot` (registry
+    parse, record and clear, taken, discover merging
+    a `GPUI-2` folder with its `gpui-2` registry line
+    into one switcher row under the folder casing,
+    the first slot sorting first under either casing,
+    the other-database key check, the switch decision
+    reading a folded target as already current, the
+    way-back filter, and the switcher and
+    other-accounts filters), so one store never paints
+    two rows and picking the running slot never
+    respawns over it; navigation closes the country
+    picker and `connect_escape` only closes it while
+    the connect screen stands, so a picker left open
+    behind a move to the chats, the demo or a linked
+    landing never eats an Escape invisibly. Critic
+    gate on the same box (patch gzip sha256 verified
+    identical local and box, formatted files
+    hash-identical pulled back): fmt clean, clippy
+    `--all-targets -D warnings` clean for gpui-app in
+    both configurations and for app, 665 gpui-app
+    tests passed in both configurations (664 before
+    this round; 1 ignored capture with the feature,
+    2 ignored doc tests), 1677 app tests with 5
+    ignored, 275 core tests, 14 passkey tests, and
+    the capture wrote 112 PNG with
+    `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, keyboard and screen-reader
+    operation in a real window, and the rail avatar
+    toggle against the switcher's outside-click
+    dismissal, whose dispatch order no static reading
+    proves and for which no guard pattern stands
+    elsewhere in the shell menus to copy; the seam
+    tests prove the decisions and settlements only.

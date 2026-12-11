@@ -481,6 +481,15 @@ fn local_zone() -> Option<tz::TimeZoneRef<'static>> {
     })
 }
 
+/// Seconds the device zone is ahead of UTC at
+/// `timestamp`, for day decisions outside this module
+/// (the restriction notice names its end day on the
+/// reader's local grid, the egui `fmt_day_in_zone`
+/// rule, never the UTC grid).
+pub(crate) fn local_utc_offset_seconds(timestamp: i64) -> i64 {
+    utc_offset_in_zone(timestamp, local_zone())
+}
+
 /// Seconds the zone is ahead of UTC at `timestamp`
 /// (negative when behind), DST included.
 fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {

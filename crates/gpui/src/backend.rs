@@ -1438,6 +1438,15 @@ pub struct AccountSlotInfo {
     pub label: String,
 }
 
+/// Whether two ids name the same slot: identity folds
+/// case with the namespace, so a `GPUI-2` folder and a
+/// `gpui-2` registry line are one account, never two
+/// switcher rows over one store.
+#[must_use]
+pub fn same_gpui_slot(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
 /// Whether `id` names a slot this binary owns: its first
 /// slot `gpui` and the added-account slots `gpui-<n>` it
 /// mints. The egui binary's slots (`default`,
@@ -1469,7 +1478,7 @@ pub fn next_gpui_slot(taken: &[String]) -> String {
         // Case folds with the namespace: a taken `GPUI-2`
         // folder is `gpui-2` on a folding file system, so
         // minting it would pair inside that store.
-        if !taken.iter().any(|id| id.eq_ignore_ascii_case(&candidate)) {
+        if !taken.iter().any(|id| same_gpui_slot(id, &candidate)) {
             return candidate;
         }
         n += 1;
@@ -1485,7 +1494,7 @@ pub fn parse_gpui_registry(text: &str) -> Vec<AccountSlotInfo> {
     for line in text.lines() {
         let Some((id, label)) = line.split_once('\t') else { continue };
         let id = id.trim();
-        if !is_gpui_slot(id) || slots.iter().any(|slot| slot.id == id) {
+        if !is_gpui_slot(id) || slots.iter().any(|slot| same_gpui_slot(&slot.id, id)) {
             continue;
         }
         slots.push(AccountSlotInfo { id: id.to_owned(), label: label.trim().to_owned() });
@@ -1503,7 +1512,7 @@ pub fn record_registry_label(text: &str, slot: &str, label: &str) -> String {
     let mut out = String::new();
     let mut recorded = false;
     for line in text.lines() {
-        if line.split_once('\t').is_some_and(|(id, _)| id.trim() == slot) {
+        if line.split_once('\t').is_some_and(|(id, _)| same_gpui_slot(id.trim(), slot)) {
             if !recorded {
                 out.push_str(&format!("{slot}\t{label}\n"));
                 recorded = true;
@@ -1534,7 +1543,7 @@ pub fn taken_gpui_slots(data_dir: &std::path::Path) -> Vec<String> {
     if let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) {
         for entry in entries.flatten() {
             if let Some(name) = entry.file_name().to_str() {
-                if is_gpui_slot(name) && !taken.iter().any(|id| id == name) {
+                if is_gpui_slot(name) && !taken.iter().any(|id| same_gpui_slot(id, name)) {
                     taken.push(name.to_owned());
                 }
             }
@@ -1570,20 +1579,30 @@ pub fn discover_gpui_slots(
         }
     }
     if let Some(current) = current {
-        if is_gpui_slot(current) && !on_disk.iter().any(|id| id == current) {
+        if is_gpui_slot(current) && !on_disk.iter().any(|id| same_gpui_slot(id, current)) {
             on_disk.push(current.to_owned());
         }
     }
-    for id in on_disk {
-        if !slots.iter().any(|slot| slot.id == id) {
-            slots.push(AccountSlotInfo { id, label: String::new() });
+    // One row per store: a disk folder and a registry
+    // line that fold to the same slot merge, and the
+    // folder's own casing stands as the id, so a switch
+    // respawns into the store that actually stands
+    // instead of minting a case twin beside it.
+    for id in &on_disk {
+        match slots.iter_mut().find(|slot| same_gpui_slot(&slot.id, id)) {
+            Some(slot) => slot.id.clone_from(id),
+            None => slots.push(AccountSlotInfo { id: id.clone(), label: String::new() }),
         }
     }
     slots.retain(|slot| {
-        Some(slot.id.as_str()) == current
-            || data_dir.join("accounts").join(&slot.id).join("session.db").is_file()
+        current.is_some_and(|current| same_gpui_slot(&slot.id, current))
+            || on_disk.iter().any(|id| same_gpui_slot(id, &slot.id))
     });
-    slots.sort_by(|a, b| (a.id != "gpui").cmp(&(b.id != "gpui")).then(a.id.cmp(&b.id)));
+    slots.sort_by(|a, b| {
+        (!same_gpui_slot(&a.id, "gpui"))
+            .cmp(&!same_gpui_slot(&b.id, "gpui"))
+            .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+    });
     slots
 }
 
@@ -1596,7 +1615,7 @@ pub fn discover_gpui_slots(
 pub fn clear_registry_label(text: &str, slot: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
-        if line.split_once('\t').is_some_and(|(id, _)| id.trim() == slot) {
+        if line.split_once('\t').is_some_and(|(id, _)| same_gpui_slot(id.trim(), slot)) {
             continue;
         }
         out.push_str(line);
@@ -1628,7 +1647,7 @@ pub fn other_database_stands(data_dir: &std::path::Path, slot: &str) -> bool {
         return false;
     };
     entries.flatten().any(|entry| {
-        entry.file_name().to_str() != Some(slot)
+        entry.file_name().to_str().is_none_or(|name| !same_gpui_slot(name, slot))
             && (present(&entry.path().join("session.db"))
                 || present(&entry.path().join("archive.db")))
     })
@@ -8031,6 +8050,51 @@ mod tests {
         std::fs::create_dir_all(&archive_only).unwrap();
         std::fs::write(archive_only.join("archive.db"), b"x").unwrap();
         assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slot_identity_folds_case_across_registry_disk_and_current() {
+        // A `GPUI-2` folder holding the store and a
+        // `gpui-2` registry line naming it are one
+        // account: one switcher row, the folder casing
+        // standing as the id, the registry label kept,
+        // and the running slot under either casing
+        // never listed twice.
+        let dir = std::env::temp_dir().join(format!("gpui-slots-fold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for slot in ["GPUI", "GPUI-2"] {
+            let slot_dir = dir.join("accounts").join(slot);
+            std::fs::create_dir_all(&slot_dir).unwrap();
+            std::fs::write(slot_dir.join("session.db"), b"x").unwrap();
+        }
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "gpui-2\tWork\nGPUI-2\tDupe\ngpui\tMain\n",
+        )
+        .unwrap();
+        // The registry parse folds its own duplicates.
+        let parsed = parse_gpui_registry("gpui-2\tWork\nGPUI-2\tDupe\n");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].label, "Work");
+        let slots = discover_gpui_slots(&dir, Some("gpui-2"));
+        let ids: Vec<&str> = slots.iter().map(|slot| slot.id.as_str()).collect();
+        assert_eq!(ids, ["GPUI", "GPUI-2"], "one row per store, first slot first");
+        assert_eq!(slots[0].label, "Main");
+        assert_eq!(slots[1].label, "Work");
+        // Taken folds too: the mint skips the folded
+        // roster whole.
+        assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-3");
+        // Recording and clearing a label fold onto the
+        // standing line instead of adding a case twin.
+        let recorded = record_registry_label("GPUI-2\tOld\ndefault\tEgui\n", "gpui-2", "Work");
+        assert_eq!(recorded, "gpui-2\tWork\ndefault\tEgui\n");
+        assert_eq!(clear_registry_label(&recorded, "GPUI-2"), "default\tEgui\n");
+        // The slot's own folder under the other casing
+        // is not another database on the shared key:
+        // with the first slot gone, nothing else stands.
+        std::fs::remove_dir_all(dir.join("accounts").join("GPUI")).unwrap();
+        assert!(!other_database_stands(&dir, "gpui-2"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

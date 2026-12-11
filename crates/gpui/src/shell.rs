@@ -160,11 +160,11 @@ use gpui::{
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::app_lock::{GatePurpose, GateState, LockAction};
 use crate::backend::{
-    next_gpui_slot, taken_gpui_slots, AccountRestrictionKind, BackendError, BackendEvent,
-    BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad, BusinessProfileState,
-    BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase, ChannelActionKind,
-    CommunityActionKind, ContactLookup, DemoBackend, GroupActionKind, OutgoingMedia,
-    OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
+    next_gpui_slot, same_gpui_slot, taken_gpui_slots, AccountRestrictionKind, BackendError,
+    BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
+    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase,
+    ChannelActionKind, CommunityActionKind, ContactLookup, DemoBackend, GroupActionKind,
+    OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -638,9 +638,9 @@ fn way_back(
 }
 
 fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -> SwitchDecision {
-    if current == Some(target) {
+    if current.is_some_and(|current| same_gpui_slot(current, target)) {
         SwitchDecision::AlreadyCurrent
-    } else if registered.iter().any(|id| id == target) {
+    } else if registered.iter().any(|id| same_gpui_slot(id, target)) {
         SwitchDecision::Respawn
     } else {
         SwitchDecision::Refused
@@ -648,7 +648,10 @@ fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -
 }
 
 /// What Escape does on the connect screen, pure for its
-/// test: the country picker closes first, and a plain
+/// test: the country picker closes first while the
+/// connect screen stands (a picker left open behind a
+/// move to the chats or the demo is invisible and must
+/// never eat an Escape there), and a plain
 /// pairing gate then holds with no exit, the native
 /// rule the connect Back already keeps. Only a linked
 /// connect screen (or the demo one) falls through to
@@ -666,7 +669,7 @@ fn connect_escape(
     gate_holds: bool,
     on_connect: bool,
 ) -> ConnectEscape {
-    if picker_open {
+    if picker_open && on_connect {
         ConnectEscape::CloseCountryPicker
     } else if on_connect && live && gate_holds {
         ConnectEscape::HoldGate
@@ -740,6 +743,7 @@ fn restriction_notice(
     ends_at: Option<i64>,
     now_unix: i64,
     locale: Locale,
+    utc_offset_seconds: impl Fn(i64) -> i64,
 ) -> String {
     let (until_key, plain_key) = match kind {
         AccountRestrictionKind::ReachoutTimelock => {
@@ -749,8 +753,19 @@ fn restriction_notice(
     };
     match ends_at {
         Some(ends_at) => {
-            let day = ends_at.div_euclid(86_400);
-            let date = match day - now_unix.div_euclid(86_400) {
+            // The end day on the reader's local grid,
+            // the egui `fmt_day_in_zone` rule: each
+            // instant reads its own zone offset, so an
+            // end at 17:30 UTC is already tomorrow at
+            // UTC+8 and names that day, never the UTC
+            // one.
+            let local_day = |unix: i64| {
+                let offset_minutes =
+                    i32::try_from(utc_offset_seconds(unix).div_euclid(60)).unwrap_or(0);
+                calls::local_day(unix, offset_minutes)
+            };
+            let day = local_day(ends_at);
+            let date = match day - local_day(now_unix) {
                 0 => i18n::t("time.today", locale).to_owned(),
                 -1 => i18n::t("time.yesterday", locale).to_owned(),
                 _ => {
@@ -3445,8 +3460,13 @@ impl Shell {
                     // silently, because the server word
                     // never reaches the send path as an
                     // error.
-                    let notice =
-                        restriction_notice(kind, ends_at, self.snapshot_now_unix(), self.locale);
+                    let notice = restriction_notice(
+                        kind,
+                        ends_at,
+                        self.snapshot_now_unix(),
+                        self.locale,
+                        crate::live::local_utc_offset_seconds,
+                    );
                     self.pending_notices.push(notice);
                 }
                 BackendEvent::QrExpired => {
@@ -4720,6 +4740,11 @@ impl Shell {
         };
         self.close_menu();
         self.close_account_switcher();
+        // The country picker belongs to the connect
+        // screen: navigation closes it, so it never
+        // stands invisible over the chats eating an
+        // Escape or painting open on a later return.
+        self.phone_form.picker_open = false;
         self.attach_state.close();
         self.media_overlay = None;
         // A deep overlay belongs to its destination:
@@ -14503,7 +14528,7 @@ impl Shell {
                         || self.start_error.is_some(),
                 );
                 self.park_current_session();
-                self.return_account = back.filter(|slot| slot != target);
+                self.return_account = back.filter(|slot| !same_gpui_slot(slot, target));
                 self.demo_return_slot = None;
                 self.respawn_to(RespawnRequest::Slot(target.to_owned()));
                 cx.notify();
@@ -19087,7 +19112,11 @@ impl Shell {
             self.backend
                 .account_slots()
                 .into_iter()
-                .filter(|slot| Some(slot.id.as_str()) != current_slot.as_deref())
+                .filter(|slot| {
+                    !current_slot
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                })
                 .map(|slot| connect::AccountSlotView {
                     initial: slot.label.chars().next().unwrap_or('Y').to_string(),
                     id: slot.id,
@@ -19300,7 +19329,11 @@ impl Shell {
             can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
             has_other_accounts: self.mode == ShellMode::Live
                 && self.backend.account_slots().iter().any(|slot| {
-                    Some(slot.id.as_str()) != self.backend.current_account_slot().as_deref()
+                    !self
+                        .backend
+                        .current_account_slot()
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
                 }),
             window_width: self.platform.window.width,
         };
@@ -19323,7 +19356,11 @@ impl Shell {
             can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
             has_other_accounts: self.mode == ShellMode::Live
                 && self.backend.account_slots().iter().any(|slot| {
-                    Some(slot.id.as_str()) != self.backend.current_account_slot().as_deref()
+                    !self
+                        .backend
+                        .current_account_slot()
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
                 }),
             window_width: self.platform.window.width,
         };
@@ -19348,7 +19385,11 @@ impl Shell {
             self.backend
                 .account_slots()
                 .into_iter()
-                .filter(|slot| Some(slot.id.as_str()) != current_slot.as_deref())
+                .filter(|slot| {
+                    !current_slot
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                })
                 .map(|slot| connect::AccountSlotView {
                     initial: String::new(),
                     id: slot.id,
@@ -21157,6 +21198,12 @@ mod tests {
         assert_eq!(connect_escape(false, true, false, true), ConnectEscape::Pass);
         assert_eq!(connect_escape(false, false, true, true), ConnectEscape::Pass);
         assert_eq!(connect_escape(false, true, true, false), ConnectEscape::Pass);
+        // A picker left open behind a move off the
+        // connect screen (the demo, a linked landing)
+        // is invisible there: Escape passes to the
+        // ordinary shell rule instead of closing it.
+        assert_eq!(connect_escape(true, true, false, false), ConnectEscape::Pass);
+        assert_eq!(connect_escape(true, false, false, false), ConnectEscape::Pass);
         // Navigation holds the same gate.
         assert!(gate_blocks(true, true, false));
         assert!(!gate_blocks(true, true, true));
@@ -21211,27 +21258,69 @@ mod tests {
                 AccountRestrictionKind::ReachoutTimelock,
                 Some(ends),
                 now,
-                Locale::En
+                Locale::En,
+                |_| 0
             ),
             "Your account is restricted by WhatsApp until 14 November 2026. \
              Some messages may not be sent until the restriction ends."
         );
         assert_eq!(
-            restriction_notice(AccountRestrictionKind::NewChatCap, Some(ends), now, Locale::Id),
+            restriction_notice(
+                AccountRestrictionKind::NewChatCap,
+                Some(ends),
+                now,
+                Locale::Id,
+                |_| 0
+            ),
             "Anda telah mencapai batas untuk memulai chat baru. Anda dapat \
              memulai chat baru lagi setelah 14 November 2026."
         );
         assert_eq!(
-            restriction_notice(AccountRestrictionKind::NewChatCap, None, now, Locale::En),
+            restriction_notice(AccountRestrictionKind::NewChatCap, None, now, Locale::En, |_| 0),
             "You've reached the limit for starting new chats."
         );
         assert!(restriction_notice(
             AccountRestrictionKind::ReachoutTimelock,
             Some(now),
             now,
-            Locale::Id
+            Locale::Id,
+            |_| 0
         )
         .contains("Hari ini"));
+        // The day grid is the reader's local one, the
+        // egui Makassar boundary: at UTC+8 an end at
+        // 17:30 UTC is 01:30 the next local day, so
+        // from 10:00 UTC that day it names tomorrow's
+        // date, and a day later it reads Hari ini, then
+        // Kemarin, never the UTC day.
+        let makassar = |_: i64| 8 * 3600;
+        let ends = 1_794_657_600 + 5 * 3600 + 1800; // 14 Nov 2026, 17:30 UTC
+        let morning = 1_794_657_600 - 2 * 3600; // 14 Nov, 10:00 UTC, 18:00 local
+        let notice = restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            morning,
+            Locale::Id,
+            makassar,
+        );
+        assert!(notice.contains("15 November 2026"), "{notice}");
+        let next_morning = morning + 86_400; // 15 Nov local
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            next_morning,
+            Locale::Id,
+            makassar,
+        )
+        .contains("Hari ini"));
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            next_morning + 86_400,
+            Locale::Id,
+            makassar,
+        )
+        .contains("Kemarin"));
     }
 
     #[test]
@@ -21424,6 +21513,16 @@ mod tests {
         assert_eq!(switch_decision(Some("gpui"), "gpui-2", &registered), SwitchDecision::Respawn);
         assert_eq!(switch_decision(Some("gpui"), "default", &registered), SwitchDecision::Refused);
         assert_eq!(switch_decision(None, "gpui-9", &registered), SwitchDecision::Refused);
+        // Identity folds case: the running `GPUI-2`
+        // folder is the registered `gpui-2` row, so
+        // picking it is already-current, never a
+        // respawn over the running store; and a
+        // folded target still finds its registration.
+        assert_eq!(
+            switch_decision(Some("GPUI-2"), "gpui-2", &registered),
+            SwitchDecision::AlreadyCurrent
+        );
+        assert_eq!(switch_decision(Some("gpui"), "GPUI-2", &registered), SwitchDecision::Respawn);
     }
 
     #[test]
