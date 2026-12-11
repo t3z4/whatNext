@@ -6459,8 +6459,10 @@ impl Shell {
         } else {
             self.settings_state.gradient_to = hex;
         }
+        let from = editor.from;
         self.gradient_editor = None;
         self.text_target = TextTarget::None;
+        self.focus_stop = Some(gradient_row_stop(from).to_owned());
         if let Err(error) = self.sync_settings(cx) {
             self.toast(ToastKind::Info, error.to_string(), None, cx);
         }
@@ -6976,6 +6978,17 @@ impl Shell {
         if self.profile_editor.saving {
             return;
         }
+        // The ring returns to the row that opened the
+        // editor or dialog, never resolving onto the
+        // header back stop once the editor stops leave.
+        let return_stop = if self.profile_editor.about_dialog.is_some() {
+            Some(profile_row_stop(settings_deep::ProfileField::About))
+        } else {
+            self.profile_editor.editing.map(profile_row_stop)
+        };
+        if let Some(stop) = return_stop {
+            self.focus_stop = Some(stop.to_owned());
+        }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
         self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
@@ -7032,6 +7045,7 @@ impl Shell {
         };
         self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
         self.profile_editor.about_expiry_secs = dialog.expiry_secs;
+        self.focus_stop = Some(profile_row_stop(settings_deep::ProfileField::About).to_owned());
         self.save_profile_field(settings_deep::ProfileField::About, cx);
     }
 
@@ -7469,6 +7483,17 @@ impl Shell {
         if settings_action_ends_field_edit(action) {
             self.end_settings_field_edit();
         }
+        // Activating a control moves the ring onto it,
+        // the native click-focus rule: Tab and Enter
+        // after a tap answer the tapped control, never
+        // the stop the walk last stood on. Field-focus
+        // and landing handlers below override this
+        // with their own stop where they name one.
+        if let Some(stop) =
+            settings_stop_for_action(action, &self.settings_focus_stops, &self.about_focus_stops)
+        {
+            self.focus_stop = Some(stop.to_owned());
+        }
         if self.on_lock_settings_action(action, cx) {
             return;
         }
@@ -7680,6 +7705,13 @@ impl Shell {
                     dialog.emoji = glyph;
                     dialog.emoji_open = false;
                 }
+                // The picker closed under its cell: the
+                // thought field takes the ring and typing
+                // back instead of the ring resolving onto
+                // the dialog close stop.
+                let (stop, target) = about_pick_landing();
+                self.focus_stop = Some(stop.to_owned());
+                self.text_target = target;
                 cx.notify();
                 return;
             }
@@ -7696,6 +7728,9 @@ impl Shell {
                     dialog.expiry_secs = secs;
                     dialog.duration_open = false;
                 }
+                let (stop, target) = about_pick_landing();
+                self.focus_stop = Some(stop.to_owned());
+                self.text_target = target;
                 cx.notify();
                 return;
             }
@@ -7748,7 +7783,9 @@ impl Shell {
                 return;
             }
             SettingsAction::CancelGradientStop => {
-                self.gradient_editor = None;
+                if let Some(editor) = self.gradient_editor.take() {
+                    self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
+                }
                 if self.text_target == TextTarget::GradientStop {
                     self.text_target = TextTarget::None;
                 }
@@ -15099,8 +15136,8 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.gradient_editor.is_some() {
-            self.gradient_editor = None;
+        if let Some(editor) = self.gradient_editor.take() {
+            self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
@@ -19026,6 +19063,57 @@ fn settings_button_action(
     stops.iter().find(|stop| stop.id == id).map(|stop| stop.action)
 }
 
+/// The stop activating `action` stands on, when a
+/// painted stop dispatches it: a plain stop by its
+/// action, a segment group by any segment's action.
+/// The About dialog's stops answer first while it
+/// stands, so its field wins over the profile row
+/// behind it that shares the open action. A control
+/// with no painted stop (the dialog scrim) names
+/// none and the ring keeps its place.
+fn settings_stop_for_action<'a>(
+    action: SettingsAction,
+    stops: &'a [settings_deep::SettingsFocusStop],
+    about_stops: &'a [settings_deep::SettingsFocusStop],
+) -> Option<&'a str> {
+    about_stops
+        .iter()
+        .chain(stops.iter())
+        .find(|stop| {
+            stop.action == action
+                || stop.segment.as_ref().is_some_and(|segment| segment.actions.contains(&action))
+        })
+        .map(|stop| stop.id.as_str())
+}
+
+/// Where focus lands when an About picker pick closes
+/// the picker under its cell: the thought field, stop
+/// and typing target together, the dialog's primary
+/// control. Resolving instead landed the ring on the
+/// close stop, whose Enter discards the dialog.
+fn about_pick_landing() -> (&'static str, TextTarget) {
+    ("settings-about-dialog-field", TextTarget::Profile(settings_deep::ProfileField::About))
+}
+
+/// The gradient row stop an editor close returns the
+/// ring to: the row that opened the editor.
+fn gradient_row_stop(from: bool) -> &'static str {
+    if from {
+        "settings-gradient-from"
+    } else {
+        "settings-gradient-to"
+    }
+}
+
+/// The profile row stop an editor or dialog close
+/// returns the ring to: the row that opened it.
+fn profile_row_stop(field: settings_deep::ProfileField) -> &'static str {
+    match field {
+        settings_deep::ProfileField::Name => "settings-profile-name",
+        settings_deep::ProfileField::About => "settings-profile-about",
+    }
+}
+
 /// Whether activating `action` ends the standing
 /// settings field edit. The field-focus actions keep
 /// their routing; the clear control refocuses the
@@ -20609,6 +20697,129 @@ mod tests {
         let (_, settled) =
             frame_focus_entries(base(), &password_stops, &[], true, true, resolved.as_deref());
         assert_eq!(settled, None);
+    }
+
+    #[test]
+    fn settings_panel_tabs_before_the_conversation_and_clicks_take_the_ring() {
+        // The settings panel paints left of the
+        // conversation, so Tab walks rail, settings
+        // stops, conversation, composer, in painted
+        // order. Sorting the settings group after the
+        // composer made Shift+Tab from the first
+        // settings stop land in the composer and Tab
+        // reach the panel only past the conversation.
+        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+            segment: None,
+        };
+        let stops = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-deep-search", SettingsAction::EditSettingsSearch),
+        ];
+        let base = focus_entries(
+            Destination::Surface(Surface::Settings),
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let (entries, resolved) = frame_focus_entries(base, &stops, &[], true, false, None);
+        assert_eq!(resolved, None);
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid settings frame stop");
+        }
+        let ids = registry.ordered_ids();
+        let at = |id: &str| ids.iter().position(|standing| *standing == id).expect(id);
+        assert!(at("nav-profile") < at("settings-deep-back"), "{ids:?}");
+        assert!(at("settings-deep-search") < at("conversation"), "{ids:?}");
+        assert!(at("conversation") < at("composer"), "{ids:?}");
+        assert_eq!(
+            registry.next(Some("settings-deep-search")).map(|e| e.id.as_str()),
+            Some("conversation")
+        );
+        assert_eq!(
+            registry.previous(Some("settings-deep-back")).map(|e| e.id.as_str()),
+            Some("nav-profile")
+        );
+        // Activating a control names its own stop, so a
+        // tap moves the ring there: a plain row by its
+        // action, a segment group by any segment, and
+        // the About field ahead of the profile row
+        // sharing its open action. An action no painted
+        // stop dispatches names none.
+        let mut segment = stop(
+            "settings-download-audio",
+            SettingsAction::SetAutoDownload {
+                kind: settings_deep::MediaKind::Audio,
+                choice: settings_deep::AutoDownload::Wifi,
+            },
+        );
+        segment.segment = Some(settings_deep::SegmentFocus {
+            actions: vec![
+                SettingsAction::SetAutoDownload {
+                    kind: settings_deep::MediaKind::Audio,
+                    choice: settings_deep::AutoDownload::Never,
+                },
+                SettingsAction::SetAutoDownload {
+                    kind: settings_deep::MediaKind::Audio,
+                    choice: settings_deep::AutoDownload::Wifi,
+                },
+            ],
+            selected: 1,
+        });
+        let page = vec![
+            stop("settings-profile-about", SettingsAction::OpenAboutDialog),
+            stop("settings-app-lock-enable", SettingsAction::Toggle(SettingToggle::AppLockEnabled)),
+            segment,
+        ];
+        let about = vec![stop("settings-about-dialog-field", SettingsAction::OpenAboutDialog)];
+        assert_eq!(
+            settings_stop_for_action(
+                SettingsAction::Toggle(SettingToggle::AppLockEnabled),
+                &page,
+                &[]
+            ),
+            Some("settings-app-lock-enable")
+        );
+        assert_eq!(
+            settings_stop_for_action(
+                SettingsAction::SetAutoDownload {
+                    kind: settings_deep::MediaKind::Audio,
+                    choice: settings_deep::AutoDownload::Never,
+                },
+                &page,
+                &[]
+            ),
+            Some("settings-download-audio")
+        );
+        assert_eq!(
+            settings_stop_for_action(SettingsAction::OpenAboutDialog, &page, &about),
+            Some("settings-about-dialog-field")
+        );
+        assert_eq!(settings_stop_for_action(SettingsAction::CloseAboutDialog, &page, &[]), None);
+        // Picker and editor closes return the ring to
+        // the control that opened them, stop and typing
+        // together where typing stands.
+        assert_eq!(
+            about_pick_landing(),
+            (
+                "settings-about-dialog-field",
+                TextTarget::Profile(settings_deep::ProfileField::About)
+            )
+        );
+        assert_eq!(gradient_row_stop(true), "settings-gradient-from");
+        assert_eq!(gradient_row_stop(false), "settings-gradient-to");
+        assert_eq!(profile_row_stop(settings_deep::ProfileField::Name), "settings-profile-name");
+        assert_eq!(profile_row_stop(settings_deep::ProfileField::About), "settings-profile-about");
     }
 
     #[test]

@@ -5397,3 +5397,60 @@ Main and staging are never touched. PR #624 stays draft.
   ring, the owed repaint and the trap in a real GPU
   window with a screen reader and IME, and
   everything the earlier batch 28 entries name.
+- Batch 28 settings wire, critic round five (lane
+  `feat/gpui-settings-wire28`): the keyboard gap the
+  first verdict named stands closed at `61da09d` by
+  reading every dispatch path whole. A settings
+  button stop dispatches Enter and Space ahead of a
+  standing field edit, the walk ends the edit when it
+  lands on a button and hands typing to the field
+  stop it lands on, every painted settings text field
+  (search, profile name and About, gradient hex,
+  dictionary, app lock password) carries a registry
+  stop, the setup prompt traps Tab on its painted
+  stops with Enter and Space dispatching the stop
+  under the ring, the About dialog traps the same
+  way, and Escape walks the header Back dispatch.
+  Three gaps beside that class closed this round.
+  The settings group sorted after the conversation
+  and composer in Tab order though the panel paints
+  left of them, so Shift+Tab from the first settings
+  stop landed in the composer; the group now sorts
+  with the panel it replaces, rail then settings
+  then conversation then composer. Activating a
+  settings control never moved the ring onto it, so
+  Tab and Enter after a tap answered the stop the
+  walk last stood on; activation now names the
+  painted stop dispatching that action, segment
+  groups by any segment and the About stops ahead
+  of the page behind them, with field and landing
+  handlers still overriding where they name a stop.
+  An About emoji or duration pick closed its picker
+  under the walked cell and the ring resolved onto
+  the dialog close stop, whose Enter discards the
+  dialog; the pick now returns ring and typing to
+  the thought field. Gradient editor save, cancel
+  and Escape return the ring to the gradient row
+  that opened the editor, and profile editor and
+  About dialog cancel and confirm return it to the
+  profile row, instead of resolving onto the header
+  back stop. One test covers the panel Tab order
+  against a standing conversation, the activation
+  stop lookup, and the return landings. Gate once
+  on the lane box (busy-heron-62096, resumed, patch
+  gzip sha256 verified identical local and box
+  before applying, formatted shell and a11y sha256
+  identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 667 gpui-app tests
+  passed in both configurations (666 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 102
+  PNG with `missing_tiles=0` on every report. Still
+  UNVERIFIED: the Tab order, click ring and focus
+  returns in a real GPU window with a screen reader
+  and IME, the ring while an async profile save
+  stands (the editor stops rest while saving, so
+  the ring resolves to the header back stop until
+  the save settles), and everything the earlier
+  batch 28 entries name.

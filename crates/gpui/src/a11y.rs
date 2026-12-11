@@ -853,24 +853,26 @@ pub fn unread_badge_label(unread: u32) -> Option<String> {
 // ----------------------------------------------------------------
 
 /// Which region of the shell a focusable control belongs to.
-/// Declaration order is Tab order across regions: rail first,
-/// then the list, then the conversation and composer, then the
-/// drawer. Dialog and menu sort last because they only exist
-/// while open, where a trap scopes traversal to them anyway.
+/// Declaration order is Tab order across regions, the painted
+/// order: rail first, then the panel (the list, or the
+/// settings and business panels replacing it), then the
+/// conversation and composer, then the drawer. Dialog and
+/// menu sort last because they only exist while open, where
+/// a trap scopes traversal to them anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FocusGroup {
     /// Navigation rail.
     Rail,
     /// Chat list panel, search first.
     ChatList,
+    /// Settings panel replacing the list.
+    Settings,
     /// Conversation header and message actions.
     Conversation,
     /// Composer and its toolbar.
     Composer,
     /// Info drawer.
     Drawer,
-    /// Settings panel replacing the list.
-    Settings,
     /// Open menu or popover.
     Menu,
     /// Open modal dialog. Trapped while present.
