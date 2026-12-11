@@ -42,8 +42,12 @@ feature, the real session spawns on a separate `gpui`
 account slot with its encrypted archive attached for
 search, and `whatsapp` turns the `archive` feature on with
 it. The shell starts on the connect screen and moves to
-the chat list once linked; pairing QR is not painted in
-the shell yet, so only a stored session can link.
+the chat list once linked. The connect screen paints the
+pairing QR matrix from the live payload the shell syncs
+through the backend port, next to the phone pairing code
+and passkey paths; a live QR scan against a real account
+is still UNVERIFIED, so no pairing is proven yet (see
+PARITY.md).
 
 The demo shell is opt-in, for shots and surface work:
 
@@ -94,21 +98,30 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 68 PNGs: shell (light and dark, desktop and mobile) plus 32
-module surfaces in light and dark (chat list, conversation,
-settings root and the account, privacy, chats, notifications,
-storage, shortcuts, help, theme and app-lock sub-pages, status,
+That writes 138 PNGs: the shell in light and dark on desktop
+and mobile, the message menu, reply bar and the poll and
+event cards over the shell conversation in both schemes on
+desktop and in the mobile portrait framing, the message info
+panel and select-messages over the shell conversation, the
+chat row menu and select-chats over the shell list, 43 module
+surfaces in light and dark (chat list, conversation, settings
+root and the account, privacy, chats, notifications, storage,
+shortcuts, help, theme and app-lock sub-pages, status,
 channels, communities, calls, new chat, search, media gallery
 and viewer, business, connect, info drawer root, media
-sub-page and group root, drawer-push composition, composer
-emoji picker and attach menu, a primitives sheet, the account
-switcher, the update dialog in its up-to-date state, and the
-generic location slicing the shell still routes to; the video
-transport seek pair stands unshot because the demo model
-carries no video item and inventing one would paint fixture
-data as if it were real)
-(device pixels are 2x the logical size; the test window scale
-factor is fixed at 2.0), with scene and pixel statistics per
+sub-page and group root, drawer-push composition, the 1:1
+call stage and the group call grid, composer emoji picker and
+attach menu, a primitives sheet, the account switcher, the
+update dialog in its up-to-date state, the deep location
+picker over its empty state, the About dialog, and the bug
+center), and the ten deep settings pages plus connect, the
+About dialog, the bug center and the info drawer root, media
+sub-page and group root again in Indonesian in both schemes.
+The video transport seek pair stands unshot because the demo
+model carries no video item and inventing one would paint
+fixture data as if it were real. Device pixels are 2x the
+logical size (the test window scale factor is fixed at 2.0),
+with scene and pixel statistics per
 shot in `shots-report.txt`. The capture runs as a plain debug
 build with no overflow workaround; the new chat section
 header id that panicked in batch 8 folds with wrapping
@@ -130,6 +143,9 @@ Open proof items live in PARITY.md: screenshot pairs per surface
 and frame time on a real GPU window. The shell renders from a
 boxed backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
-batch 11 surface map judges 0 of 25 surfaces at 1:1 parity
-with native WhatsApp; every surface still stands BELUM, and
-PARITY.md records why.
+PARITY.md verdict table (batch 29, refreshed by the batch 30
+ratchet lane) records the deep surfaces as coded and covered
+by the worker-box gate, with no surface yet proven 1:1
+against native WhatsApp: that still needs the native
+screenshot pair at the same framing, a real GPU window, and
+a linked account for every live wire path.
