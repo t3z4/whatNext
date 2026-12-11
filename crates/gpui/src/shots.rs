@@ -2529,6 +2529,7 @@ mod driver {
                 ShotKind::PhotoEditor | ShotKind::PhotoEditorNarrow => {
                     let width =
                         if self.kind == ShotKind::PhotoEditorNarrow { 320.0 } else { 1440.0 };
+                    let sticker_scroll = gpui::ScrollHandle::new();
                     let props = photo_editor::EditorProps {
                         theme,
                         locale: self.locale,
@@ -2537,6 +2538,7 @@ mod driver {
                         text_focused: false,
                         focused_stop: Some("photo-editor-close"),
                         sticker_thumbs: &[],
+                        sticker_scroll: &sticker_scroll,
                         window: (width, 900.0),
                     };
                     photo_editor::render(&props, cx, ignore_editor).into_any_element()

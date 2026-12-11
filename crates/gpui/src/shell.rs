@@ -291,22 +291,88 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
     }
 }
 
+/// Hard cap on one staged file send, in bytes, the egui
+/// worker's cap: a send materializes the file in memory,
+/// so without it one file that grew past staging would
+/// be read whole and could take the app down with it.
+/// Oversized files are refused with a notice, never read.
+const MAX_SEND_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Why a staged file of `size` bytes cannot be sent, in
+/// the tray refusal's words, or `None` when it can. The
+/// worker checks it before and after reading, because
+/// the file can change, or grow, between staging and
+/// sending, the egui size policy.
+fn staged_size_problem(size: u64) -> Option<&'static str> {
+    if size == 0 {
+        Some("that file is empty")
+    } else if size > MAX_SEND_BYTES {
+        Some("that file is too large to send")
+    } else {
+        None
+    }
+}
+
 /// Read one staged file for sending, on the worker:
 /// verbatim bytes, or the standard-quality transform
 /// (decode, cap, re-encode) for a photo sent without
 /// HD, answering the JPEG mime when it transformed.
 /// Bytes that do not decode send as they stand rather
 /// than dropping the photo, the egui worker's rule.
+/// Metadata comes first, so a vanished or oversized
+/// file fails before a single byte is read; the read
+/// itself is bounded, so a file that grows between the
+/// check and the read still cannot exceed the cap.
 type StagedReadResult = Result<(Vec<u8>, Option<String>), String>;
 
 fn read_staged_for_send(path: &std::path::Path, standard_photo: bool) -> StagedReadResult {
-    let read = std::fs::read(path).map_err(|error| error.to_string())?;
+    use std::io::Read as _;
+    let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err("that is not a file".to_owned());
+    }
+    if let Some(problem) = staged_size_problem(meta.len()) {
+        return Err(problem.to_owned());
+    }
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut read = Vec::new();
+    file.take(MAX_SEND_BYTES + 1).read_to_end(&mut read).map_err(|error| error.to_string())?;
+    if let Some(problem) = staged_size_problem(read.len() as u64) {
+        return Err(problem.to_owned());
+    }
     if standard_photo {
         if let Some(transformed) = photo_editor::standard_photo_bytes(&read) {
             return Ok((transformed, Some("image/jpeg".to_owned())));
         }
     }
     Ok((read, None))
+}
+
+/// The tray caption after a refused album's caption
+/// returns: the returned caption stands ahead, the way
+/// its files return ahead of anything staged during the
+/// send, and a caption typed while the worker read
+/// keeps its place behind it instead of swallowing the
+/// returned one or being swallowed by it.
+fn merge_returned_caption(returned: String, standing: &str) -> String {
+    if standing.is_empty() {
+        returned
+    } else if returned.is_empty() || standing == returned {
+        standing.to_owned()
+    } else {
+        format!("{returned}\n{standing}")
+    }
+}
+
+/// Whether a finished staged send may refresh and scroll
+/// the conversation: only while the chat captured at
+/// dispatch still stands open. A chat switch during the
+/// worker read leaves the newly open chat's rows and
+/// scroll where the user put them; the album still
+/// lands in its own chat, and opening that chat again
+/// refreshes it then.
+fn staged_finish_touches_open_chat(open_chat: Option<ChatId>, captured: ChatId) -> bool {
+    open_chat == Some(captured)
 }
 
 /// A staged file's size label, one decimal past bytes.
@@ -2350,9 +2416,11 @@ pub struct Shell {
     staged_caption: String,
     next_staged_id: u64,
     /// A staged send's reads and standard-quality
-    /// transforms stand on the worker: the tray rests
-    /// disabled and a second send refuses, the egui
-    /// still-sending rule.
+    /// transforms stand on the worker: the tray's Send
+    /// control rests disabled and a second send refuses,
+    /// the egui still-sending rule. The rest of the tray
+    /// stays live, so files and a caption can stage for
+    /// the next album while this one reads.
     staged_sending: bool,
     /// Staged-send generation: an account reset bumps
     /// it, so a worker answer for the ended account is
@@ -2364,6 +2432,11 @@ pub struct Shell {
     /// Sticker thumbnails for the standing editor session,
     /// resolved once when it opens, never per frame.
     photo_editor_sticker_thumbs: Vec<(PathBuf, ImageSource)>,
+    /// The editor sticker row's scroll handle: Tab
+    /// landing on a tile scrolls it into view, the
+    /// checklist scroll's shape, so the ring never rests
+    /// on a tile the sideways overflow clips away.
+    editor_sticker_scroll: ScrollHandle,
     /// Sticker packs read from this device when the
     /// picker opens, with the file behind each sticker
     /// id. Pack favorites are device-local port state,
@@ -2847,6 +2920,7 @@ impl Shell {
             staged_send_seq: 0,
             photo_editor: None,
             photo_editor_sticker_thumbs: Vec::new(),
+            editor_sticker_scroll: ScrollHandle::new(),
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
             sticker_recents: Vec::new(),
@@ -15087,17 +15161,21 @@ impl Shell {
         }
         if !remaining.is_empty() {
             // Refused files return ahead of anything
-            // staged during the send, caption included
-            // when the tray caption stands empty.
+            // staged during the send, and a caption that
+            // never rode returns ahead of one typed while
+            // the worker read.
             remaining.append(&mut self.staged);
             self.staged = remaining;
-            if self.staged_caption.is_empty() && caption_pending {
-                self.staged_caption = caption;
+            if caption_pending {
+                let merged = merge_returned_caption(caption, &self.staged_caption);
+                self.staged_caption = merged;
             }
         }
         self.drain_backend_events();
-        self.refresh_rows(RowsRefresh::Append);
-        conversation::scroll_to_bottom(&self.list_state);
+        if staged_finish_touches_open_chat(self.open_chat, chat_id) {
+            self.refresh_rows(RowsRefresh::Append);
+            conversation::scroll_to_bottom(&self.list_state);
+        }
         match failure {
             Some(message) => self.toast(ToastKind::Info, message, None, cx),
             None => cx.notify(),
@@ -15230,6 +15308,10 @@ impl Shell {
                     .collect();
                 self.photo_editor =
                     Some(photo_editor::PhotoEditor::new(id, chat_id, image, stickers));
+                // A fresh stage starts its sticker row at
+                // the first tile, never mid-scroll from the
+                // session before it.
+                self.editor_sticker_scroll.set_offset(gpui::Point::default());
                 self.text_target = TextTarget::None;
                 self.pending_focus = PendingFocus::Shell;
                 // The stage traps Tab on its own stops:
@@ -19496,6 +19578,16 @@ impl Shell {
                 };
                 self.end_settings_field_edit();
             }
+            // Landing on an editor sticker tile scrolls
+            // the row to it: past a handful of stickers
+            // the tile stands outside the sideways
+            // viewport, and its ring would paint clipped
+            // away. The checklist scroll's shape; the
+            // handle answers for the horizontal overflow
+            // in prepaint.
+            if let Some(index) = photo_editor::sticker_stop_index(&id) {
+                self.editor_sticker_scroll.scroll_to_item(index);
+            }
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -22213,6 +22305,7 @@ impl Shell {
             text_focused: self.text_target == TextTarget::PhotoEditorText,
             focused_stop: self.focus_stop.as_deref(),
             sticker_thumbs: &self.photo_editor_sticker_thumbs,
+            sticker_scroll: &self.editor_sticker_scroll,
             window: (self.platform.window.width, self.platform.window.height),
         };
         let (element, stops) = photo_editor::collect_focus_stops(|| {
@@ -24618,6 +24711,29 @@ fn shortcut_label(action: ShortcutAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_send_size_policy_matches_the_egui_cap() {
+        assert_eq!(staged_size_problem(1), None);
+        assert_eq!(staged_size_problem(MAX_SEND_BYTES), None);
+        assert_eq!(staged_size_problem(0), Some("that file is empty"));
+        assert_eq!(staged_size_problem(MAX_SEND_BYTES + 1), Some("that file is too large to send"));
+    }
+
+    #[test]
+    fn returned_caption_stands_ahead_of_one_typed_during_the_send() {
+        assert_eq!(merge_returned_caption("album".to_owned(), ""), "album");
+        assert_eq!(merge_returned_caption(String::new(), "next"), "next");
+        assert_eq!(merge_returned_caption("same".to_owned(), "same"), "same");
+        assert_eq!(merge_returned_caption("album".to_owned(), "next"), "album\nnext");
+    }
+
+    #[test]
+    fn staged_finish_only_touches_the_still_open_chat() {
+        assert!(staged_finish_touches_open_chat(Some(ChatId(7)), ChatId(7)));
+        assert!(!staged_finish_touches_open_chat(Some(ChatId(8)), ChatId(7)));
+        assert!(!staged_finish_touches_open_chat(None, ChatId(7)));
+    }
 
     #[test]
     fn status_video_seconds_probes_the_movie_header() {

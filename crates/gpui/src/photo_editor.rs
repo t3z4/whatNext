@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     canvas, div, img, point, prelude::*, px, AnyElement, Context, CursorStyle, Div, FontWeight,
-    ImageSource, MouseButton, ObjectFit, PathBuilder, Role, Stateful,
+    ImageSource, MouseButton, ObjectFit, PathBuilder, Role, ScrollHandle, Stateful,
 };
 
 use crate::a11y;
@@ -1373,6 +1373,14 @@ pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<EditorFocus
     (rendered, stops)
 }
 
+/// The sticker tile index one focus stop id names, when
+/// it names one: Tab landing on a tile scrolls the row
+/// to that index, so the ring never rests off-screen.
+#[must_use]
+pub fn sticker_stop_index(id: &str) -> Option<usize> {
+    id.strip_prefix("photo-editor-sticker-")?.parse().ok()
+}
+
 fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
     FOCUS_STOPS.with(|cell| {
         if let Some(stops) = cell.borrow_mut().as_mut() {
@@ -1467,6 +1475,11 @@ pub struct EditorProps<'a> {
     /// Sticker thumbnails by file, for the sticker row
     /// and placed stickers.
     pub sticker_thumbs: &'a [(PathBuf, ImageSource)],
+    /// The sticker row's scroll handle, caller-owned so
+    /// Tab can scroll the ringed tile into view: the row
+    /// overflows sideways past a handful of stickers, and
+    /// a stop outside the viewport would ring unseen.
+    pub sticker_scroll: &'a ScrollHandle,
     /// Window size in points: the stage geometry's truth.
     pub window: (f32, f32),
 }
@@ -1890,6 +1903,30 @@ fn controls_row<T: 'static>(
             .into_any_element(),
         EditorTool::Text => {
             let empty = editor.text_draft.is_empty();
+            // Painted order is palette, sizes, draft
+            // field, Add, and the stops register in that
+            // order: building the swatches and chips first
+            // keeps Tab walking the row left to right
+            // instead of landing on the field before the
+            // controls painted ahead of it.
+            let palette = palette_row(props, cx, on_action);
+            let sizes: Vec<AnyElement> = [("S", 0.05_f32), ("M", 0.08), ("L", 0.13)]
+                .into_iter()
+                .enumerate()
+                .map(|(index, (label, size))| {
+                    editor_chip(
+                        theme,
+                        format!("photo-editor-text-size-{index}"),
+                        label.to_owned(),
+                        (editor.text_size - size).abs() < 0.0001,
+                        EditorAction::SetTextSize(size),
+                        stop_focused(props, &format!("photo-editor-text-size-{index}")),
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
+                })
+                .collect();
             register_focus_stop(
                 "photo-editor-text-draft",
                 i18n::t("editor.text_hint", props.locale),
@@ -1945,22 +1982,8 @@ fn controls_row<T: 'static>(
                 .flex_wrap()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .children(palette_row(props, cx, on_action))
-                .children([("S", 0.05_f32), ("M", 0.08), ("L", 0.13)].into_iter().enumerate().map(
-                    |(index, (label, size))| {
-                        editor_chip(
-                            theme,
-                            format!("photo-editor-text-size-{index}"),
-                            label.to_owned(),
-                            (editor.text_size - size).abs() < 0.0001,
-                            EditorAction::SetTextSize(size),
-                            stop_focused(props, &format!("photo-editor-text-size-{index}")),
-                            cx,
-                            on_action,
-                        )
-                        .into_any_element()
-                    },
-                ))
+                .children(palette)
+                .children(sizes)
                 .child(field)
                 .child(editor_button(
                     theme,
@@ -1991,6 +2014,7 @@ fn controls_row<T: 'static>(
             div()
                 .id("photo-editor-sticker-row")
                 .overflow_x_scroll()
+                .track_scroll(props.sticker_scroll)
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s1))
@@ -2621,6 +2645,14 @@ mod tests {
 
     fn bare_editor() -> PhotoEditor {
         PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(8, 8), Vec::new())
+    }
+
+    #[test]
+    fn sticker_stop_ids_name_their_tile_index() {
+        assert_eq!(sticker_stop_index("photo-editor-sticker-0"), Some(0));
+        assert_eq!(sticker_stop_index("photo-editor-sticker-12"), Some(12));
+        assert_eq!(sticker_stop_index("photo-editor-close"), None);
+        assert_eq!(sticker_stop_index("photo-editor-sticker-"), None);
     }
 
     #[test]

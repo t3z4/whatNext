@@ -6657,22 +6657,37 @@ Main and staging are never touched. PR #624 stays draft.
   whole centred line, both clipped to the preview); and
   the staged tray carries the HD chip on each editable
   photo tile, flipping the same choice as the editor
-  chip. Gate once on the lane box (pet-joey-22339,
-  resumed, patch gzip sha256 verified identical local
-  and box before applying, formatted files sha256
-  verified identical on the way back): fmt clean, clippy
-  `-p gpui-app --all-targets -D warnings` clean with
-  and without `headless-shots`, 778 gpui-app tests
-  passed in both configurations (774 before the fix
-  round, 4 net new; 1 ignored capture with the feature,
-  2 ignored doc tests in both), and the capture run
-  writing 124 PNG (122 before, the photo editor at the
-  320 pt minimum width on the text tool in both
-  schemes), every report at `missing_tiles=0`. Still
-  UNVERIFIED: the stage in a real GPU window (pointer
-  drags, the painted cursor per zone, Tab order, click
-  ring and focus return with a screen reader and IME),
-  a live send of an edited or pasted photo through the
-  worker, sticker packs beyond the empty state, and the
-  native screenshot pair; the 1:1 verdict belongs to
-  the independent critic on re-review.
+  chip. A second fix round closed the rest: the text
+  controls register their focus stops in painted order
+  (palette, sizes, draft field, Add), Tab landing on a
+  sticker tile scrolls the sideways row to it so the
+  ring never rests clipped away, and a fresh stage
+  starts that row at the first tile; the staged-send
+  worker checks metadata before reading and bounds the
+  read at the egui 512 MiB cap, refusing an empty,
+  oversized or non-file entry in the tray refusal's
+  words; a refused album's caption returns ahead of a
+  caption typed during the send instead of dropping
+  either; only the tray Send control rests disabled
+  while a send stands, so the next album can stage
+  behind it; and a finished send refreshes and scrolls
+  only the chat captured at dispatch while it still
+  stands open. Gate once on the lane box
+  (pet-joey-22339, resumed, patch gzip sha256 verified
+  identical local and box before applying, formatted
+  shell.rs sha256 verified identical on the way back):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 782 gpui-app tests passed in both
+  configurations (778 before the second fix round, 4
+  net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 124 PNG, every report at
+  `missing_tiles=0`. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus return
+  with a screen reader and IME), a live send of an
+  edited or pasted photo through the worker, sticker
+  packs beyond the empty state, Windows and macOS,
+  and the native screenshot pair; the 1:1 verdict
+  belongs to the independent critic on re-review.
