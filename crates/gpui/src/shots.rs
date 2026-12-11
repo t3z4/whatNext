@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 138 shots, the shell in both schemes on desktop
+//! report: 140 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,7 +62,7 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 43
+//! shell list in both schemes, 44
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen, the
 //! About dialog, the bug center, and the info drawer
@@ -1104,6 +1104,7 @@ mod driver {
         ChatList,
         Conversation,
         RichText,
+        AlbumLink,
         Settings,
         SettingsAccount,
         SettingsPrivacy,
@@ -1147,10 +1148,11 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 43] = [
+        const ALL: [(Self, &'static str, f32); 44] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
+            (Self::AlbumLink, "album-link", 1000.0),
             (Self::Settings, "settings", 440.0),
             (Self::SettingsAccount, "settings-account", 440.0),
             (Self::SettingsPrivacy, "settings-privacy", 440.0),
@@ -1254,7 +1256,7 @@ mod driver {
             MessageKind::Poll => search::HitKind::Poll,
             MessageKind::Event => search::HitKind::Event,
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
-            MessageKind::Text => search::HitKind::Text,
+            MessageKind::Text | MessageKind::Notice => search::HitKind::Text,
         }
     }
 
@@ -1513,9 +1515,113 @@ mod driver {
                                 message.media_bytes = None;
                                 message.poll = None;
                                 message.event = None;
+                                message.link_preview = None;
+                                message.notice = None;
                                 message
                             })
                             .collect(),
+                        None => Vec::new(),
+                    };
+                    let refs: Vec<&crate::model::Message> = messages.iter().collect();
+                    Rc::new(conversation::build_rows(chat, &refs, model.now_minutes(), None))
+                }
+                Some(chat) if kind == ShotKind::AlbumLink => {
+                    // The album, link embed and notice
+                    // fixture: a five-item album run with
+                    // its caption and overflow, an outgoing
+                    // link preview card, and the official
+                    // notice rows in their tones. Shot
+                    // evidence only, labelled demo bytes in
+                    // the fields the live adapter fills.
+                    let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
+                    let demo_bytes =
+                        model.messages_for(chat.id).iter().find_map(|m| m.media_bytes.clone());
+                    let messages: Vec<crate::model::Message> = match template {
+                        Some(template) => {
+                            let base = template.sent_at;
+                            let make =
+                                |index: u64, sender: Sender, kind: MessageKind, body: &str| {
+                                    let mut message = template.clone();
+                                    message.id = crate::model::MessageId(950 + index);
+                                    message.sender = sender;
+                                    message.kind = kind;
+                                    message.body = body.to_owned();
+                                    message.display_body = None;
+                                    message.mention_spans = Vec::new();
+                                    message.sent_at = base + index as i64;
+                                    message.deleted = false;
+                                    message.view_once = false;
+                                    message.reply_to = None;
+                                    message.quoted_sender = None;
+                                    message.quoted_body = None;
+                                    message.reactions = Vec::new();
+                                    message.my_reaction = None;
+                                    message.media_bytes = None;
+                                    message.poll = None;
+                                    message.event = None;
+                                    message.link_preview = None;
+                                    message.notice = None;
+                                    message
+                                };
+                            let alex = || Sender::Other("Alex".to_owned());
+                            let mut album: Vec<crate::model::Message> = (0..5)
+                                .map(|index| {
+                                    let mut item = make(
+                                        index,
+                                        alex(),
+                                        if index == 2 {
+                                            MessageKind::Video
+                                        } else {
+                                            MessageKind::Image
+                                        },
+                                        if index == 1 { "from the trip" } else { "" },
+                                    );
+                                    item.media_bytes = demo_bytes.clone();
+                                    item
+                                })
+                                .collect();
+                            let mut link = make(
+                                5,
+                                Sender::Me,
+                                MessageKind::Text,
+                                "Read this: https://example.com/city-guide",
+                            );
+                            link.link_preview = Some(crate::model::LinkPreview {
+                                title: "City Guide 2026".to_owned(),
+                                description: "The complete guide to the old town and the harbor."
+                                    .to_owned(),
+                                url: "https://example.com/city-guide".to_owned(),
+                                thumbnail: demo_bytes.clone(),
+                            });
+                            album.push(link);
+                            for (offset, (notice, body)) in [
+                                (
+                                    crate::model::NoticeKind::Business,
+                                    "This chat is with a business account. Click to learn more.",
+                                ),
+                                (
+                                    crate::model::NoticeKind::MetaAi,
+                                    "Meta AI can receive and generate messages for this business.",
+                                ),
+                                (
+                                    crate::model::NoticeKind::OneTimeCode,
+                                    "This message was hidden because it may contain a one-time code. Click to learn more.",
+                                ),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                let mut row = make(
+                                    6 + offset as u64,
+                                    alex(),
+                                    MessageKind::Notice,
+                                    body,
+                                );
+                                row.notice = Some(notice);
+                                album.push(row);
+                            }
+                            album
+                        }
                         None => Vec::new(),
                     };
                     let refs: Vec<&crate::model::Message> = messages.iter().collect();
@@ -1863,19 +1969,30 @@ mod driver {
                             page_count: None,
                         },
                         MessageKind::Text => {
-                            let Some(url) = message
-                                .body
-                                .split_whitespace()
-                                .find(|word| word.starts_with("http"))
-                            else {
-                                continue;
+                            // A carried link preview names
+                            // the link and its title exactly;
+                            // only a previewless body falls
+                            // back to the first URL it states.
+                            let (url, title) = match &message.link_preview {
+                                Some(preview) => (preview.url.clone(), preview.title.clone()),
+                                None => {
+                                    let Some(url) = message
+                                        .body
+                                        .split_whitespace()
+                                        .find(|word| word.starts_with("http"))
+                                    else {
+                                        continue;
+                                    };
+                                    (url.to_owned(), String::new())
+                                }
                             };
-                            media::MediaKind::Link { url: url.to_owned(), title: String::new() }
+                            media::MediaKind::Link { url, title }
                         }
                         MessageKind::Voice
                         | MessageKind::Location
                         | MessageKind::Poll
-                        | MessageKind::Event => continue,
+                        | MessageKind::Event
+                        | MessageKind::Notice => continue,
                     };
                     let mut item = media::MediaItem::photo(
                         message.id.0,
@@ -2399,7 +2516,9 @@ mod driver {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation | ShotKind::RichText => self.conversation_element(cx),
+                ShotKind::Conversation | ShotKind::RichText | ShotKind::AlbumLink => {
+                    self.conversation_element(cx)
+                }
                 ShotKind::Settings
                 | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
@@ -2767,7 +2886,7 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 43
+    /// Select chats in both schemes, 44
     /// surfaces times 2 schemes, and 16 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -3171,7 +3290,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 138);
+        assert_eq!(reports.len(), 140);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

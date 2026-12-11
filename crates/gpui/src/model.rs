@@ -262,6 +262,50 @@ pub enum MessageKind {
     /// An event invitation; the standing rides
     /// [`Message::event`].
     Event,
+    /// An official notice the service placed in the
+    /// conversation; which one rides [`Message::notice`]
+    /// and the body carries its own text. Never a
+    /// participant bubble, the core `Notice` kind whole.
+    Notice,
+}
+
+/// Which official notice a [`MessageKind::Notice`]
+/// message carries: the card tone and icon follow the
+/// kind, the core `NoticeKind` set whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// The end-to-end encryption notice: the
+    /// yellow-toned card with the padlock.
+    Encryption,
+    /// The business-platform disclosure: the
+    /// mint-toned card.
+    Business,
+    /// The Meta AI disclosure: the neutral system
+    /// card with the AI glyph.
+    MetaAi,
+    /// The one-time passcode notice: an
+    /// incoming-shaped bubble with the key glyph and
+    /// italic text, not a centred card.
+    OneTimeCode,
+}
+
+/// A link preview the sender's client attached to a
+/// text message, the wire `LivePreview` whole: the
+/// card paints above the body and a tap opens `url`
+/// through the external allowlist. The thumbnail is
+/// the picture the sender embedded; this client
+/// never fetches one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkPreview {
+    /// Page title.
+    pub title: String,
+    /// Page description (may be empty).
+    pub description: String,
+    /// The URL the preview describes.
+    pub url: String,
+    /// The embedded preview picture bytes, when the
+    /// wire carried any.
+    pub thumbnail: Option<PhotoBytes>,
 }
 
 /// One person's answer to an event invitation, core
@@ -517,6 +561,13 @@ pub struct Message {
     /// [`MessageKind::Event`], whose body carries the
     /// name for previews, quotes and search.
     pub event: Option<EventMessage>,
+    /// The link preview the sender attached, when
+    /// the wire carried one; `None` paints the body
+    /// alone and nothing is fetched to fill it.
+    pub link_preview: Option<LinkPreview>,
+    /// Which official notice this is; `Some` exactly
+    /// for [`MessageKind::Notice`].
+    pub notice: Option<NoticeKind>,
 }
 
 impl Message {
@@ -553,6 +604,8 @@ impl Message {
             video_fetch: StatusMediaFetch::Ready,
             poll: None,
             event: None,
+            link_preview: None,
+            notice: None,
         }
     }
 
@@ -612,7 +665,8 @@ impl Message {
                 MessageKind::Text
                 | MessageKind::Location
                 | MessageKind::Poll
-                | MessageKind::Event => label("view_once.label").to_owned(),
+                | MessageKind::Event
+                | MessageKind::Notice => label("view_once.label").to_owned(),
             };
         }
         // Previews read the painted text: mention display
@@ -641,7 +695,7 @@ impl Message {
             MessageKind::Location => labelled(label("attach.location"), &painted),
             // The body carries the question and the name,
             // the egui preview for both kinds.
-            MessageKind::Poll | MessageKind::Event => painted,
+            MessageKind::Poll | MessageKind::Event | MessageKind::Notice => painted,
         }
     }
 

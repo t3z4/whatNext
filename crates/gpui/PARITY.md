@@ -9232,3 +9232,49 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window, live QR pairing, and Windows and macOS stand
   unproven, and the theoretical guard forms beyond the shipped
   code stand as accepted limits rather than integration blockers.
+
+- Batch 30 album, link preview and notice lane (branch
+  `feat/gpui-albumlink30` over batch 29 `1c86b7c`, class A4 plus
+  A9 of the batch 27 surface map). Consecutive photos and videos
+  from one sender on one day collapse into the album grid card:
+  166 by 124 tiles, a 2 pt gap, at most four tiles with the rest
+  under a `+N` overlay, the first caption under the grid, the last
+  item's time and ticks closing the card, reactions per message
+  under it, and every shown tile opening its own message; a
+  view-once, deleted or quoted item stands alone. A carried link
+  preview rides the wire whole into the model (title, description,
+  URL and the sender's embedded thumbnail, never fetched here),
+  paints the embed card above the body in the egui grammar (site
+  line, semibold title, description, accent bar, or the big-left
+  thumbnail column when bytes ride), and a tap opens the preview
+  URL through the external allowlist; the media gallery names the
+  preview's URL and title exactly. Official notices are their own
+  message kind with the core notice set whole: encryption,
+  business and Meta AI paint the centered tinted cards with the
+  bold learn-more span as the tap target to the service help
+  page, the one-time passcode notice keeps its incoming-bubble
+  silhouette with the key glyph and italic text, a stored
+  encryption notice stands the synthetic card down, stub notices
+  never notify, and a notice breaks a sender run and is never
+  selectable. The bubble tail is the native triangle fused to
+  the run-first top corner in the egui `tail_points` geometry,
+  and the bubble width cap is the egui stream law: 0.72 of the
+  stream beside the row furniture, at most 620, a channel post
+  taking its column to 760. The capture set stands at 140 shots
+  with the album, link embed and notice fixture in both schemes.
+  Gate once on the lane box (polite-bonefish-42812, created for
+  this lane, patch gzip sha256 verified identical local and box
+  before applying, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 855 gpui-app tests passed in the
+  default configuration and 887 with `headless-shots` (0 failed
+  in both; 1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 140 PNG (138 at
+  batch 29), every report at `missing_tiles=0`. Still
+  UNVERIFIED: the paint in a real GPU window against a native
+  screenshot pair, live QR pairing with a real album, link
+  preview and notice arriving over the wire, Windows and macOS,
+  and a GIF inside an album tile animating (the tile paints its
+  poster; the candidate scan still names the first visible GIF).
+  The link embed stands on the fixed 360 pt card measure instead
+  of the egui natural text width, stated in the module header.

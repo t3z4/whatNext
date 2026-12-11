@@ -19,9 +19,14 @@
 //! resumes when they scroll back to the end.
 //!
 //! Metrics port the settled egui stream, not new inventions: header
-//! 64 with a 40 avatar, bubble radius 12 capped at 620 wide, 8 pt
-//! bubble padding, run spacing 12 between sender runs and 2 inside
-//! one, system chips at 8 pt corners, scroll pill a 46 pt circle.
+//! 64 with a 40 avatar, bubble radius 12 capped at 0.72 of the
+//! stream and 620 wide at most (a channel post takes its column
+//! up to 760), 8 pt bubble padding, run spacing 12 between sender
+//! runs and 2 inside one, system chips at 8 pt corners, scroll
+//! pill a 46 pt circle. Consecutive photos and videos from one
+//! sender collapse into the album grid card, a carried link
+//! preview paints its embed card above the body, and official
+//! notices paint their own rows, all the egui stream's shapes.
 //! Colors come only from [`Theme`], so light and dark are the same
 //! tree painted with the other table.
 //!
@@ -33,28 +38,26 @@
 //! Icons paint through the `icons` facade, core strings resolve
 //! through `i18n` for the pane's locale, and interactive nodes
 //! carry `a11y` roles and labels. Known approximations, stated
-//! plainly: the bubble tail is a squared sender corner plus a
-//! small fused notch, not the native painted triangle; a photo
+//! plainly: a photo
 //! bubble paints the bytes the message itself carries
 //! ([`Message::media_bytes`]: the wire thumbnail, upgraded
 //! to full pixels when the fetch lands) cover-cropped into
 //! the tile, and stands as a labelled tile until then,
 //! never a fake photo; a location bubble paints its map
 //! snapshot the same way; document bodies are labelled
-//! rows, never invented file metadata; the bubble width cap is the
-//! 620 pt ceiling only, the stream-share clamp needs a relative
-//! length the current GPUI surface does not expose here. All of it
-//! is UNVERIFIED against a native screenshot pair until the shell
-//! wires this pane in.
+//! rows, never invented file metadata; the link embed card
+//! stands on the fixed 360 pt measure the other rich cards use
+//! instead of the egui natural text width. All of it is
+//! UNVERIFIED against a native screenshot pair.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, img, list, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
-    FontWeight, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful,
-    StyledImage,
+    canvas, div, img, list, point, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
+    FontWeight, HighlightStyle, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit,
+    PathBuilder, Pixels, Stateful, StyledImage, StyledText,
 };
 
 use crate::a11y;
@@ -62,8 +65,8 @@ use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
     civil_from_wall_minutes, format_clock, format_day_label, voice_duration_label, Chat, ChatKind,
-    EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, PhotoBytes,
-    PollMessage, Sender,
+    EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, NoticeKind,
+    PhotoBytes, PollMessage, Sender,
 };
 use crate::msginfo::MessageSelection;
 use crate::rich_text;
@@ -90,6 +93,41 @@ pub fn stream_margin_for_width(pane_width: f32) -> f32 {
 }
 /// Widest a bubble may grow, however wide the stream gets.
 const MAX_BUBBLE_W: f32 = 620.0;
+/// The bubble's share of the message-stream width, the
+/// egui `BUBBLE_SHARE`: the cap is this share of the
+/// stream beside the row furniture, never past
+/// [`MAX_BUBBLE_W`].
+const BUBBLE_SHARE: f32 = 0.72;
+/// A channel post is not a chat bubble: it takes its
+/// column's full width up to this cap, the egui
+/// `CHANNEL_POST_MAX_W`.
+const CHANNEL_POST_MAX_W: f32 = 760.0;
+/// Album grid geometry, the egui album card whole:
+/// 166 by 124 tiles, a 2 pt gap, at most four tiles
+/// shown with the rest under a `+N` overlay, the
+/// caption and meta inset 8 pt from the card edges.
+const ALBUM_TILE_W: f32 = 166.0;
+const ALBUM_TILE_H: f32 = 124.0;
+const ALBUM_GAP: f32 = 2.0;
+const ALBUM_MAX_TILES: usize = 4;
+const ALBUM_CAPTION_INSET: f32 = 8.0;
+/// The link embed card's fixed measure, capped at the
+/// stream room like the poll and event cards.
+const EMBED_W: f32 = 360.0;
+/// Width of the embed's big-left thumbnail square
+/// column; its height follows the text block beside
+/// it, the egui thumb form.
+const EMBED_THUMB_W: f32 = 76.0;
+/// Tail triangle geometry, the egui `tail_points`
+/// whole: the base point sits on the top edge this
+/// far inside the sender corner, the tip reaches this
+/// far past the side edge and sits this far below the
+/// top, and the third point stands this far down the
+/// side edge.
+const TAIL_BASE_INSET: f32 = 10.0;
+const TAIL_REACH: f32 = 7.0;
+const TAIL_TIP_DROP: f32 = 1.0;
+const TAIL_SIDE_DROP: f32 = 9.0;
 /// Bubble inner padding, horizontal and vertical.
 const BUBBLE_PAD_X: f32 = 8.0;
 const BUBBLE_PAD_Y: f32 = 6.0;
@@ -157,6 +195,94 @@ pub fn card_width_for_pane(fixed: f32, pane_width: f32, extra: f32) -> f32 {
     fixed.min(room.max(0.0))
 }
 
+/// The widest a bubble may grow in a pane of
+/// `pane_width` points beside `extra` points of row
+/// furniture (the avatar seat or the failed disc):
+/// 0.72 of the stream the pane leaves beside its
+/// margins and the furniture, capped at 620, the
+/// egui bubble cap. A channel post takes the whole
+/// stream up to 760 instead. An unknown pane keeps
+/// the ceiling alone.
+#[must_use]
+pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 {
+    if !pane_width.is_finite() || pane_width <= 0.0 {
+        return if channel_post { CHANNEL_POST_MAX_W } else { MAX_BUBBLE_W };
+    }
+    let stream = (pane_width - 2.0 * stream_margin_for_width(pane_width) - extra).max(0.0);
+    if channel_post {
+        stream.clamp(0.0, CHANNEL_POST_MAX_W)
+    } else {
+        (stream * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W)
+    }
+}
+
+/// The album grid's geometry in a stream of `avail_w`
+/// points under a width `cap`: the tile size and the
+/// grid's total width, the egui `album_grid_capped`
+/// whole. At desktop widths the grid keeps its full
+/// 334 pt; as the stream narrows the tiles scale
+/// down keeping their aspect, so the album shrinks
+/// with the window like a text bubble.
+#[must_use]
+pub fn album_grid(avail_w: f32, cap: f32) -> (f32, f32, f32) {
+    let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
+    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }.max(0.0);
+    let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
+    let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
+    (tile_w, tile_h, grid_w)
+}
+
+/// The three points of the bubble tail in its own
+/// 17 by 9 box, ordered base (on the top edge), tip
+/// (past the side edge), side (on the side edge below
+/// the top), the egui `tail_points` whole. The box
+/// hangs past the sender corner by [`TAIL_REACH`], so
+/// the side point stands on the bubble's edge and
+/// nothing rises above the top edge.
+#[must_use]
+pub fn tail_points(outgoing: bool) -> [(f32, f32); 3] {
+    if outgoing {
+        [
+            (0.0, 0.0),
+            (TAIL_BASE_INSET + TAIL_REACH, TAIL_TIP_DROP),
+            (TAIL_BASE_INSET, TAIL_SIDE_DROP),
+        ]
+    } else {
+        [(TAIL_BASE_INSET + TAIL_REACH, 0.0), (0.0, TAIL_TIP_DROP), (TAIL_REACH, TAIL_SIDE_DROP)]
+    }
+}
+
+/// The site name shown on a link embed: the URL's
+/// host with any "www." prefix dropped, the egui
+/// `preview_site` whole. Falls back to the raw
+/// string when it has no host shape.
+#[must_use]
+pub fn preview_site(url: &str) -> String {
+    let after_scheme = url.split("://").nth(1).unwrap_or(url);
+    let host = after_scheme.split('/').next().unwrap_or(after_scheme);
+    host.strip_prefix("www.").unwrap_or(host).to_owned()
+}
+
+/// The learn-more span a notice body ends with, as a
+/// byte range, when it carries one: the trailing
+/// phrase the native card paints bold and makes the
+/// card's tap target, the egui `notice_job` set. The
+/// last occurrence wins, so a body quoting the phrase
+/// earlier still ends on its own span.
+#[must_use]
+pub fn notice_learn_more_span(body: &str) -> Option<std::ops::Range<usize>> {
+    [
+        "Click to learn",
+        "Tap to learn",
+        "Click for more info",
+        "Pelajari selengkapnya",
+        "mempelajari selengkapnya",
+    ]
+    .iter()
+    .filter_map(|needle| body.rfind(needle).map(|at| at..body.len()))
+    .max_by_key(|range| range.start)
+}
+
 /// What the pane asks its owner to do. One enum, one callback: the
 /// owner maps these onto menus, calls, the info drawer and scroll
 /// requests, and this module never learns how.
@@ -213,6 +339,18 @@ pub enum ConversationAction {
     /// owner resolves the URL from the raw body and hands
     /// it to the external allowlist, on this click only.
     OpenLink(MessageId, usize),
+    /// A link preview card tapped: open the preview's
+    /// own URL through the external allowlist, on
+    /// this click only, the egui embed click.
+    OpenPreviewLink(MessageId),
+    /// A notice card carrying a learn-more span
+    /// tapped: open the service help page for that
+    /// notice kind, on this click only.
+    OpenNotice(MessageId),
+    /// The synthetic encryption notice at the head
+    /// of the stream tapped: open the encryption help
+    /// page, on this click only, the egui card.
+    OpenEncryptionNotice,
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
     /// Selection bar close tapped: leave Select
@@ -269,9 +407,7 @@ pub fn selection_pick_id(stop: &str) -> Option<MessageId> {
 #[must_use]
 pub fn selection_pick_row(rows: &[ConversationRow], stop: &str) -> Option<usize> {
     let id = selection_pick_id(stop)?;
-    rows.iter().position(
-        |row| matches!(row, ConversationRow::Message(message) if message.message.id == id),
-    )
+    rows.iter().position(|row| row.contains_message(id))
 }
 
 /// The action one selection-bar focus stop activates on
@@ -376,6 +512,10 @@ pub struct MessageRow {
     /// The poll's View votes expansion stands open,
     /// stamped by the shell from its open set.
     pub poll_votes_open: bool,
+    /// The open chat is a channel: the bubble takes
+    /// the post column's cap instead of the chat
+    /// bubble share, the egui channel-post rule.
+    pub channel_post: bool,
 }
 
 /// One row of the conversation stream. Date chips and the
@@ -389,8 +529,37 @@ pub enum ConversationRow {
     EncryptionNotice,
     /// A participant bubble.
     Message(Box<MessageRow>),
+    /// Consecutive photos and videos from one sender
+    /// as one album grid card, in stream order; the
+    /// first item's run context and the last item's
+    /// meta govern the card, the egui album run.
+    Album(Vec<MessageRow>),
     /// Typing indicator bubble for the named participant.
     Typing(String),
+}
+
+impl ConversationRow {
+    /// The message rows this stream row carries: one
+    /// for a bubble, the whole run for an album, none
+    /// for the system rows. Shell bookkeeping that
+    /// walks messages (selection presence, starred
+    /// jumps, picks) reads through here so an album
+    /// item is never invisible to it.
+    #[must_use]
+    pub fn message_rows(&self) -> Vec<&MessageRow> {
+        match self {
+            Self::Message(row) => vec![row],
+            Self::Album(items) => items.iter().collect(),
+            Self::DateChip(_) | Self::EncryptionNotice | Self::Typing(_) => Vec::new(),
+        }
+    }
+
+    /// Whether this row carries the named message,
+    /// as its bubble or inside its album grid.
+    #[must_use]
+    pub fn contains_message(&self, id: MessageId) -> bool {
+        self.message_rows().iter().any(|row| row.message.id == id)
+    }
 }
 
 /// Builds the row snapshot for one chat: a date chip whenever the
@@ -422,36 +591,47 @@ pub fn build_rows_localized(
     let mut rows = Vec::with_capacity(messages.len() + 2);
     let mut last_day: Option<i64> = None;
     let mut notice_placed = false;
-    let mut previous: Option<&Message> = None;
+    // When the loaded window itself carries the wire's
+    // encryption notice, the stored card is the one
+    // that renders and the synthetic one stands down,
+    // so the notice never appears twice, the egui
+    // stream rule.
+    let stored_e2e_notice =
+        messages.iter().any(|message| message.notice == Some(NoticeKind::Encryption));
 
-    for (index, message) in messages.iter().enumerate() {
+    // One message's row snapshot with its run context:
+    // a notice is not a participant message, so it
+    // breaks a sender group instead of joining it and
+    // carries no sender line or avatar seat, the egui
+    // `group_key` rule.
+    let make_row = |index: usize, message: &Message| -> MessageRow {
         let day = message.sent_at.div_euclid(24 * 60);
-        if last_day != Some(day) {
-            rows.push(ConversationRow::DateChip(day_label(message.sent_at, now_minutes, locale)));
-            last_day = Some(day);
-            if !notice_placed {
-                rows.push(ConversationRow::EncryptionNotice);
-                notice_placed = true;
-            }
-        }
-        let first_in_run = previous.is_none_or(|prev| {
-            prev.sender != message.sender || prev.sent_at.div_euclid(24 * 60) != day
-        });
-        let sender_name = match (&message.sender, chat.is_group(), first_in_run) {
-            (Sender::Other(name), true, true) => Some(name.clone()),
+        let participant = message.kind != MessageKind::Notice;
+        let first_in_run = !participant || index == 0 || {
+            let prev = messages[index - 1];
+            prev.kind == MessageKind::Notice
+                || prev.sender != message.sender
+                || prev.sent_at.div_euclid(24 * 60) != day
+        };
+        let sender_name = match (&message.sender, chat.is_group(), first_in_run, participant) {
+            (Sender::Other(name), true, true, true) => Some(name.clone()),
             _ => None,
         };
-        // The sender avatar column stands for every incoming
-        // group bubble and the disc paints on the run's last
-        // one: the next message is another sender, another
-        // day, or there is no next message.
-        let avatar_column = chat.is_group() && matches!(message.sender, Sender::Other(_));
+        // The sender avatar column stands for every
+        // incoming group bubble and the disc paints on
+        // the run's last one: the next message is
+        // another sender, another day, a notice, or
+        // there is no next message.
+        let avatar_column =
+            participant && chat.is_group() && matches!(message.sender, Sender::Other(_));
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
-            next.sender != message.sender || next.sent_at.div_euclid(24 * 60) != day
+            next.kind == MessageKind::Notice
+                || next.sender != message.sender
+                || next.sent_at.div_euclid(24 * 60) != day
         });
         let quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
-        rows.push(ConversationRow::Message(Box::new(MessageRow {
-            message: (*message).clone(),
+        MessageRow {
+            message: message.clone(),
             first_in_run,
             sender_name,
             avatar_column,
@@ -474,20 +654,96 @@ pub fn build_rows_localized(
             voice_progress: 0.0,
             voice_fetching: false,
             poll_votes_open: false,
-        })));
-        previous = Some(message);
+            channel_post: chat.kind == ChatKind::Channel,
+        }
+    };
+
+    let mut index = 0;
+    while index < messages.len() {
+        let message = messages[index];
+        let day = message.sent_at.div_euclid(24 * 60);
+        if last_day != Some(day) {
+            rows.push(ConversationRow::DateChip(day_label(message.sent_at, now_minutes, locale)));
+            last_day = Some(day);
+            if !notice_placed && !stored_e2e_notice {
+                rows.push(ConversationRow::EncryptionNotice);
+                notice_placed = true;
+            }
+        }
+        // Album: two or more consecutive photos or
+        // videos from the same sender collapse into one
+        // grid card; the run is consumed in one step,
+        // the egui stream rule.
+        let run = album_run_len(messages, index);
+        if run >= 2 {
+            let items = (index..index + run).map(|i| make_row(i, messages[i])).collect();
+            rows.push(ConversationRow::Album(items));
+            index += run;
+            continue;
+        }
+        rows.push(ConversationRow::Message(Box::new(make_row(index, message))));
+        index += 1;
     }
 
-    if !notice_placed {
-        // An empty conversation still opens on the notice, under
-        // today's chip, like the native pane.
-        rows.push(ConversationRow::DateChip(day_label(now_minutes, now_minutes, locale)));
+    if !notice_placed && !stored_e2e_notice {
+        // An empty conversation still opens on the
+        // notice, under today's chip, like the native
+        // pane.
+        if rows.is_empty() {
+            rows.push(ConversationRow::DateChip(day_label(now_minutes, now_minutes, locale)));
+        }
         rows.push(ConversationRow::EncryptionNotice);
     }
     if let Some(name) = typing {
         rows.push(ConversationRow::Typing(name.to_owned()));
     }
     rows
+}
+
+/// Whether a message can sit inside an album grid: a
+/// plain photo or video, not the view-once kind
+/// (those carry their own open-once flow), not a
+/// tombstone, and not a reply (a quote makes the
+/// bubble stand alone), the egui `is_album_item`.
+fn is_album_item(message: &Message) -> bool {
+    matches!(message.kind, MessageKind::Image | MessageKind::Video)
+        && !message.view_once
+        && !message.deleted
+        && message.reply_to.is_none()
+        && message.quoted_body.is_none()
+}
+
+/// The length of the album run starting at `start`:
+/// consecutive photos or videos from the same sender
+/// on the same day with no quote of their own, the
+/// egui `album_run_len`. Runs shorter than two never
+/// reach the grid; the caller draws a normal bubble.
+fn album_run_len(messages: &[&Message], start: usize) -> usize {
+    let first = messages[start];
+    if !is_album_item(first) {
+        return 1;
+    }
+    let day = first.sent_at.div_euclid(24 * 60);
+    let mut n = 1;
+    while start + n < messages.len() {
+        let next = messages[start + n];
+        if !is_album_item(next)
+            || next.sender != first.sender
+            || next.sent_at.div_euclid(24 * 60) != day
+        {
+            break;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The album caption: the first non-empty caption
+/// among the items, photo or video alike. An album
+/// whose only caption rides a video still shows it
+/// under the grid, the egui `album_caption`.
+fn album_caption(items: &[MessageRow]) -> Option<&MessageRow> {
+    items.iter().find(|row| !row.message.body.is_empty())
 }
 
 /// Override the image rows' bytes with caller-resolved
@@ -505,7 +761,12 @@ pub fn attach_photo_bytes(
     lookup: impl Fn(MessageId) -> Option<PhotoBytes>,
 ) {
     for row in rows {
-        if let ConversationRow::Message(row) = row {
+        let items: &mut [MessageRow] = match row {
+            ConversationRow::Message(row) => std::slice::from_mut(row.as_mut()),
+            ConversationRow::Album(items) => items,
+            _ => continue,
+        };
+        for row in items {
             if row.message.kind == MessageKind::Image && !row.message.view_once {
                 if let Some(bytes) = lookup(row.message.id) {
                     row.photo = Some(bytes);
@@ -525,14 +786,9 @@ pub fn attach_photo_bytes(
 #[must_use]
 pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
     rows.iter()
-        .filter_map(|row| match row {
-            ConversationRow::Message(row)
-                if row.message.kind == MessageKind::Image && !row.message.view_once =>
-            {
-                Some(row.message.id)
-            }
-            _ => None,
-        })
+        .flat_map(|row| row.message_rows())
+        .filter(|row| row.message.kind == MessageKind::Image && !row.message.view_once)
+        .map(|row| row.message.id)
         .collect()
 }
 
@@ -546,16 +802,11 @@ pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
 #[must_use]
 pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
     rows.iter()
-        .filter_map(|row| match row {
-            ConversationRow::Message(row)
-                if row.message.kind == MessageKind::Video
-                    && !row.message.view_once
-                    && row.photo.is_none() =>
-            {
-                Some(row.message.id)
-            }
-            _ => None,
+        .flat_map(|row| row.message_rows())
+        .filter(|row| {
+            row.message.kind == MessageKind::Video && !row.message.view_once && row.photo.is_none()
         })
+        .map(|row| row.message.id)
         .collect()
 }
 
@@ -579,16 +830,13 @@ pub fn shown_voice_ids(
     let mut ids: Vec<MessageId> = rows
         .iter()
         .rev()
-        .filter_map(|row| match row {
-            ConversationRow::Message(row)
-                if row.message.kind == MessageKind::Voice
-                    && !row.message.view_once
-                    && !held(row.message.id) =>
-            {
-                Some(row.message.id)
-            }
-            _ => None,
+        .flat_map(|row| row.message_rows())
+        .filter(|row| {
+            row.message.kind == MessageKind::Voice
+                && !row.message.view_once
+                && !held(row.message.id)
         })
+        .map(|row| row.message.id)
         .take(VOICE_PREFETCH_LIMIT)
         .collect();
     ids.reverse();
@@ -611,16 +859,18 @@ pub fn gif_tile_candidate(
     rows: &[ConversationRow],
     visible: impl Fn(usize) -> bool,
 ) -> Option<(usize, MessageId)> {
-    rows.iter().enumerate().find_map(|(index, row)| match row {
-        ConversationRow::Message(row)
-            if row.message.kind == MessageKind::Video
-                && row.message.gif_playback
-                && !row.message.view_once
-                && visible(index) =>
-        {
-            Some((index, row.message.id))
+    rows.iter().enumerate().find_map(|(index, row)| {
+        if !visible(index) {
+            return None;
         }
-        _ => None,
+        row.message_rows()
+            .into_iter()
+            .find(|row| {
+                row.message.kind == MessageKind::Video
+                    && row.message.gif_playback
+                    && !row.message.view_once
+            })
+            .map(|row| (index, row.message.id))
     })
 }
 
@@ -661,7 +911,10 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         }
                         _ => i18n::t("message.document", locale).to_owned(),
                     }),
-                    MessageKind::Text | MessageKind::Poll | MessageKind::Event => None,
+                    MessageKind::Text
+                    | MessageKind::Poll
+                    | MessageKind::Event
+                    | MessageKind::Notice => None,
                 };
                 match label {
                     Some(label) => {
@@ -1383,16 +1636,31 @@ fn row_element<T: 'static>(
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => system_row(theme, room.margin, date_chip(theme, label)),
-        ConversationRow::EncryptionNotice => system_row(theme, room.margin, encryption_card(theme)),
+        ConversationRow::EncryptionNotice => {
+            let body = i18n::t("conversation.encryption_notice", locale);
+            let mut card = encryption_card(theme, locale, room);
+            if notice_learn_more_span(body).is_some() {
+                let weak = weak.clone();
+                card = a11y::link(body.to_owned()).apply(card.cursor_pointer()).on_click(
+                    move |_event, _window, app| {
+                        let _ = weak.update(app, |this, cx| {
+                            on_action(this, ConversationAction::OpenEncryptionNotice, cx);
+                        });
+                    },
+                );
+            }
+            system_row(theme, room.margin, card)
+        }
         ConversationRow::Message(row) => {
             message_row(theme, row, locale, room, weak, on_action, gif_frame)
         }
+        ConversationRow::Album(items) => album_row(theme, items, locale, room, weak, on_action),
         ConversationRow::Typing(_name) => typing_row(theme, room.margin),
     }
 }
 
 /// Centered system row with the stream's breathing room.
-fn system_row(theme: Theme, margin: f32, chip: Div) -> Div {
+fn system_row(theme: Theme, margin: f32, chip: impl IntoElement) -> Div {
     div()
         .w_full()
         .flex()
@@ -1419,35 +1687,140 @@ fn date_chip(theme: Theme, label: &str) -> Div {
         .child(label.to_owned())
 }
 
-/// The encryption notice: tinted card, padlock, native wording.
-fn encryption_card(theme: Theme) -> Div {
+/// The synthetic encryption notice at the head of
+/// the stream: the standing card in WhatsApp's full
+/// wording, its learn-more span the card's tap
+/// target like a stored notice. A stored wire
+/// notice paints through the same card with its
+/// own body.
+fn encryption_card(theme: Theme, locale: Locale, room: StreamRoom) -> Stateful<Div> {
+    notice_card(
+        theme,
+        NoticeKind::Encryption,
+        i18n::t("conversation.encryption_notice", locale),
+        room,
+    )
+}
+
+/// One official notice card: a centered tinted card
+/// in the notice family's own tones (the theme's
+/// notice tokens), its text centered with the
+/// trailing learn-more span in the bold face, the
+/// egui `notice_card` whole. The card is never a
+/// participant bubble: no selection, no reply, no
+/// context menu; its one action is the learn-more
+/// span's, wired by the caller when a stored notice
+/// carries the span.
+fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> Stateful<Div> {
     let colors = theme.colors;
-    div()
-        .max_w(px(560.0))
+    let (fill, ink, icon) = match kind {
+        NoticeKind::Encryption => (colors.system_chip, colors.system_text, Some(Icon::Lock)),
+        NoticeKind::Business => (colors.notice_business, colors.notice_business_text, None),
+        NoticeKind::MetaAi => {
+            (colors.notice_system, colors.notice_system_text, Some(Icon::Sparkles))
+        }
+        // The passcode notice never reaches this card
+        // (its row routes to its bubble); this arm only
+        // keeps the match total, the egui rule.
+        NoticeKind::OneTimeCode => {
+            (colors.notice_system, colors.notice_system_text, Some(Icon::Key))
+        }
+    };
+    let max_w = if room.pane_width.is_finite() && room.pane_width > 0.0 {
+        ((room.pane_width - 2.0 * room.margin) * 0.92).max(0.0)
+    } else {
+        560.0
+    };
+    let span = notice_learn_more_span(body);
+    let mut highlights = Vec::new();
+    if let Some(range) = span {
+        let highlight =
+            HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
+        highlights.push((range, highlight));
+    }
+    let text = div()
+        .flex_1()
         .min_w(px(0.0))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2_5))
-        .rounded(px(theme.radius.micro))
-        .border_1()
-        .border_color(colors.border.gpui())
-        .bg(colors.system_chip.gpui())
+        .text_center()
+        .child(StyledText::new(body.to_owned()).with_highlights(highlights));
+    let mut card = div()
+        .id("conversation-notice-card")
+        .max_w(px(max_w))
+        .min_w(px(0.0))
+        .px(px(20.0))
+        .py(px(10.5))
+        .rounded(px(theme.radius.panel))
+        .bg(fill.gpui())
         .shadow_sm()
         .flex()
         .items_center()
+        .justify_center()
         .gap(px(theme.spacing.s2))
-        .text_color(colors.system_text.gpui())
-        .text_size(px(theme.type_scale.caption))
-        .line_height(px(theme.type_scale.leading_caption))
-        .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.system_text))
-        // No core i18n key for the encryption notice yet.
-        // The text column shrinks and wraps inside the card;
-        // as a bare flex child its min-content pushed the
-        // sentence past the stream edge.
-        .child(div().flex_1().min_w(px(0.0)).child(
-            "Messages and calls are end-to-end encrypted. Only people \
-             in this chat can read, listen to, or share them. Click \
-             to learn more.",
-        ))
+        .text_color(ink.gpui())
+        .text_size(px(12.5))
+        .line_height(px(theme.type_scale.leading_caption));
+    if let Some(icon) = icon {
+        card = card.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
+    }
+    card.child(text)
+}
+
+/// The one-time passcode notice: a business content
+/// placeholder masked from linked devices, rendered
+/// in the incoming-bubble silhouette with the key
+/// glyph and italic text, the egui
+/// `otp_notice_bubble` whole. The trailing learn-more
+/// span rides bold in the accent tone and the time
+/// closes the bubble at its right.
+fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let body = message.display_text();
+    let mut highlights = Vec::new();
+    if let Some(range) = notice_learn_more_span(body) {
+        let highlight = HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            color: Some(gpui::rgb_to_hsla(colors.accent.gpui())),
+            ..Default::default()
+        };
+        highlights.push((range, highlight));
+    }
+    div().w_full().flex().px(px(room.margin)).pt(px(RUN_GAP)).child(
+        div()
+            .max_w(px(bubble_max_width(room.pane_width, 0.0, false)))
+            .px(px(BUBBLE_PAD_X))
+            .py(px(BUBBLE_PAD_Y))
+            .rounded(px(theme.radius.bubble))
+            .bg(colors.bubble_in.gpui())
+            .shadow_sm()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(theme.spacing.s1_5))
+                    .child(icons::element_resting(Icon::Key, 15.0, colors.text_secondary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .italic()
+                            .text_color(colors.text_primary.gpui())
+                            .text_size(px(15.0))
+                            .line_height(px(theme.type_scale.leading_body))
+                            .child(StyledText::new(body.to_owned()).with_highlights(highlights)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .text_color(colors.text_faint.gpui())
+                    .text_size(px(11.0))
+                    .child(format_clock(message.sent_at)),
+            ),
+    )
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.
@@ -1471,6 +1844,301 @@ fn typing_row(theme: Theme, margin: f32) -> Div {
 // Bubbles
 // ----------------------------------------------------------------
 
+/// The album card: consecutive photos and videos
+/// from one sender as a single grid bubble, the egui
+/// `message_album` whole. Every shown tile opens its
+/// own message (a video tile opens the viewer, the
+/// single-tile rule); the first caption rides under
+/// the grid and the last item's time and ticks close
+/// the card. Reactions stay per message under the
+/// card, and a run-first album carries the tail.
+fn album_row<T: 'static>(
+    theme: Theme,
+    items: &[MessageRow],
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let Some(first) = items.first() else {
+        return div();
+    };
+    let outgoing = first.message.is_outgoing();
+    let channel_post = first.channel_post;
+    let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    let shown = items.len().min(ALBUM_MAX_TILES);
+    let extra = if first.avatar_column { SENDER_AVATAR_SLOT } else { 0.0 };
+    let avail = if room.pane_width.is_finite() && room.pane_width > 0.0 {
+        (room.pane_width - 2.0 * room.margin - extra).max(0.0)
+    } else {
+        ALBUM_TILE_W * 2.0 + ALBUM_GAP
+    };
+    let cap = bubble_max_width(room.pane_width, extra, channel_post);
+    let (tile_w, tile_h, grid_w) = album_grid(avail, cap);
+    let picked = room.selected.map(|set| items.iter().any(|row| set.contains(&row.message.id)));
+    let focused = room.focused_pick.is_some_and(|id| items.iter().any(|row| row.message.id == id));
+
+    let mut grid = div().flex().flex_col().gap(px(ALBUM_GAP));
+    for (row_index, chunk) in items[..shown].chunks(2).enumerate() {
+        let mut line = div().flex().gap(px(ALBUM_GAP));
+        for (col_index, item) in chunk.iter().enumerate() {
+            let index = row_index * 2 + col_index;
+            line = line.child(album_tile(
+                theme,
+                item,
+                locale,
+                tile_w,
+                tile_h,
+                index,
+                shown,
+                items.len(),
+                weak,
+                on_action,
+            ));
+        }
+        grid = grid.child(line);
+    }
+
+    let mut card = div()
+        .id(("conversation-album", first.message.id.0 as usize))
+        .relative()
+        .w(px(grid_w))
+        .rounded(px(theme.radius.bubble))
+        .bg(fill.gpui())
+        .shadow_sm()
+        .flex()
+        .flex_col()
+        .child(grid);
+    if first.first_in_run && !channel_post {
+        card = card.child(tail_triangle(outgoing, fill));
+    }
+    if let Some(caption) = album_caption(items) {
+        card = card.child(
+            div()
+                .px(px(ALBUM_CAPTION_INSET))
+                .pt(px(theme.spacing.s1))
+                .child(text_body(theme, caption, weak, on_action)),
+        );
+    }
+    if let Some(last) = items.last() {
+        // The meta row: the last item's time and ticks,
+        // right-aligned in its strip, the newest state
+        // of the run.
+        card = card.child(
+            div().px(px(ALBUM_CAPTION_INSET)).pb(px(theme.spacing.half)).child(meta_line(
+                theme,
+                &last.message,
+                locale,
+                false,
+            )),
+        );
+    }
+    // Reaction pills stay per message under the grid,
+    // exactly as they hang under bubbles.
+    let reacted: Vec<&MessageRow> =
+        items.iter().filter(|row| !row.message.reactions.is_empty()).collect();
+    if !reacted.is_empty() {
+        let mut strip = div().absolute().bottom(px(-10.0)).flex().gap(px(theme.spacing.s1));
+        strip = if outgoing {
+            strip.right(px(theme.spacing.s2))
+        } else {
+            strip.left(px(theme.spacing.s2))
+        };
+        for row in reacted {
+            strip = strip.child(
+                div()
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(colors.hairline.gpui())
+                    .bg(colors.popup.gpui())
+                    .shadow_sm()
+                    .text_size(px(theme.type_scale.caption))
+                    .child(reaction_tally_label(&row.message.reactions)),
+            );
+        }
+        card = card.child(strip);
+    }
+    if picked == Some(true) {
+        card = card.child(
+            div()
+                .absolute()
+                .left(px(-SELECTION_OVERLAY_EXPAND))
+                .top(px(-SELECTION_OVERLAY_EXPAND))
+                .right(px(-SELECTION_OVERLAY_EXPAND))
+                .bottom(px(-SELECTION_OVERLAY_EXPAND))
+                .rounded(px(theme.radius.bubble + 2.0))
+                .bg(selection_wash(colors.accent).gpui()),
+        );
+    }
+    if let Some(picked) = picked {
+        card = card.child(select_disc(theme, picked));
+    }
+    if picked.is_some() && focused {
+        card = card.child(
+            div()
+                .absolute()
+                .left(px(-SELECTION_OVERLAY_EXPAND))
+                .top(px(-SELECTION_OVERLAY_EXPAND))
+                .right(px(-SELECTION_OVERLAY_EXPAND))
+                .bottom(px(-SELECTION_OVERLAY_EXPAND))
+                .rounded(px(theme.radius.bubble + 2.0))
+                .border_2()
+                .border_color(colors.accent.gpui()),
+        );
+    }
+
+    let top = if first.first_in_run { RUN_GAP } else { RUN_TIGHT };
+    let bottom = if items.iter().any(|row| !row.message.reactions.is_empty()) {
+        REACTION_CLEARANCE
+    } else {
+        0.0
+    };
+    let line = if first.avatar_column {
+        // The avatar disc paints under the run's last
+        // bubble; an album is the whole run segment, so
+        // the seat reads the last item's standing.
+        let mut seat_row = first.clone();
+        seat_row.show_avatar = items.last().is_some_and(|row| row.show_avatar);
+        div().flex().items_end().child(sender_avatar_seat(theme, &seat_row)).child(card)
+    } else {
+        div().flex().child(card)
+    };
+    div()
+        .w_full()
+        .flex()
+        .px(px(room.margin))
+        .pt(px(top))
+        .pb(px(bottom))
+        .when(channel_post, |row| row.justify_center())
+        .when(outgoing && !channel_post, |row| row.justify_end())
+        .child(line)
+}
+
+/// One album tile: the item's own pixels cover-cropped
+/// into the cell, or the neutral tile rung until they
+/// resolve, never a borrowed photo. Videos wear the
+/// play disc; the last shown tile carries the `+N`
+/// overlay when the run outgrows the grid. The tile's
+/// outer corners follow the bubble radius where it
+/// meets the card's top corners, inner corners the
+/// micro step, the egui tile radius rule.
+#[allow(clippy::too_many_arguments)]
+fn album_tile<T: 'static>(
+    theme: Theme,
+    item: &MessageRow,
+    locale: Locale,
+    tile_w: f32,
+    tile_h: f32,
+    index: usize,
+    shown: usize,
+    total: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let message = &item.message;
+    let outer = px(theme.radius.bubble);
+    let inner = px(theme.radius.micro);
+    let content: AnyElement = match item.photo.as_deref().and_then(crate::avatar::media_source) {
+        Some(source) => {
+            img(source).w(px(tile_w)).h(px(tile_h)).object_fit(ObjectFit::Cover).into_any_element()
+        }
+        None => div()
+            .w(px(tile_w))
+            .h(px(tile_h))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(
+                if message.kind == MessageKind::Video { Icon::Video } else { Icon::Image },
+                icons::SIZE_LARGE,
+                colors.text_faint,
+            ))
+            .into_any_element(),
+    };
+    let mut tile = div()
+        .id(("conversation-album-tile", message.id.0 as usize))
+        .relative()
+        .w(px(tile_w))
+        .h(px(tile_h))
+        .flex_none()
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .cursor_pointer()
+        .rounded_tl(if index == 0 { outer } else { inner })
+        .rounded_tr(if index < 2 && (index == 1 || shown == 1) { outer } else { inner })
+        .rounded_bl(inner)
+        .rounded_br(inner)
+        .child(content);
+    if message.kind == MessageKind::Video {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px((tile_w - 28.0) / 2.0))
+                .top(px((tile_h - 28.0) / 2.0))
+                .size(px(28.0))
+                .rounded_full()
+                .bg(colors.modal_backdrop.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Play,
+                    icons::SIZE_ROW,
+                    crate::theme::Color::opaque(0xFF_FFFF),
+                )),
+        );
+    }
+    if index == shown - 1 && total > shown {
+        tile = tile.child(
+            div()
+                .absolute()
+                .inset_0()
+                .bg(colors.modal_backdrop.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
+                .text_size(px(20.0))
+                .child(format!("+{}", total - shown)),
+        );
+    }
+    let label = i18n::t(
+        if message.kind == MessageKind::Video {
+            "profile.gallery_video"
+        } else {
+            "profile.gallery_photo"
+        },
+        locale,
+    );
+    let id = message.id;
+    let weak_press = weak.clone();
+    let weak_click = weak.clone();
+    let is_video = message.kind == MessageKind::Video;
+    a11y::button(label)
+        .apply(tile)
+        .on_mouse_down(MouseButton::Left, move |event, _window, app| {
+            let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+            let _ = weak_press.update(app, |this, cx| {
+                on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
+            });
+        })
+        .on_click(move |_event, _window, app| {
+            let _ = weak_click.update(app, |this, cx| {
+                if is_video {
+                    cx.stop_propagation();
+                    on_action(this, ConversationAction::OpenVideo(id), cx);
+                } else {
+                    on_action(this, ConversationAction::Message(id), cx);
+                }
+            });
+        })
+}
+
 fn message_row<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -1481,6 +2149,29 @@ fn message_row<T: 'static>(
     gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     let message = &row.message;
+    // Official notices paint their own rows, never a
+    // participant bubble: the stub notices are the
+    // centered cards, the passcode notice keeps its
+    // incoming-bubble silhouette, the egui stream
+    // interception whole.
+    if let Some(kind) = message.notice {
+        if kind == NoticeKind::OneTimeCode {
+            return otp_notice_bubble(theme, row, room);
+        }
+        let mut card = notice_card(theme, kind, message.display_text(), room);
+        if notice_learn_more_span(message.display_text()).is_some() {
+            let weak = weak.clone();
+            let id = message.id;
+            card = a11y::link(message.display_text().to_owned())
+                .apply(card.cursor_pointer())
+                .on_click(move |_event, _window, app| {
+                    let _ = weak.update(app, |this, cx| {
+                        on_action(this, ConversationAction::OpenNotice(id), cx);
+                    });
+                });
+        }
+        return system_row(theme, room.margin, card);
+    }
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
@@ -1519,7 +2210,8 @@ fn message_row<T: 'static>(
         .px(px(room.margin))
         .pt(px(top))
         .pb(px(bottom))
-        .when(outgoing, |row| row.justify_end())
+        .when(row.channel_post, |row| row.justify_center())
+        .when(outgoing && !row.channel_post, |row| row.justify_end())
         .child(line)
 }
 
@@ -1542,14 +2234,19 @@ fn bubble<T: 'static>(
     let picked = room.selected.map(|set| set.contains(&message.id));
     let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
     let radius = px(theme.radius.bubble);
-    let square = px(0.0);
+    // The width cap is the egui bubble law: 0.72 of
+    // the stream beside the row furniture, at most
+    // 620; a channel post fills its column to 760.
+    let max_w = bubble_max_width(room.pane_width, room.extra, row.channel_post);
 
-    // Radius 12 on every corner; the first bubble of a run squares
-    // its sender-side top corner and grows the tail notch there.
+    // Radius 12 on every corner; the first bubble of
+    // a run grows the tail triangle fused to its
+    // sender-side top corner, straddling the arc.
     let mut bubble = div()
         .id(("conversation-message", message.id.0 as usize))
         .relative()
-        .max_w(px(MAX_BUBBLE_W))
+        .max_w(px(max_w))
+        .when(row.channel_post, |bubble| bubble.w(px(max_w)))
         .px(px(BUBBLE_PAD_X))
         .py(px(BUBBLE_PAD_Y))
         .rounded(radius)
@@ -1557,11 +2254,6 @@ fn bubble<T: 'static>(
         .shadow_sm()
         .text_color(colors.text_primary.gpui())
         .cursor_pointer();
-    if row.first_in_run && outgoing {
-        bubble = bubble.rounded_tr(square);
-    } else if row.first_in_run {
-        bubble = bubble.rounded_tl(square);
-    }
 
     bubble = match picked {
         // While selecting, the bubble is the checkbox:
@@ -1593,8 +2285,8 @@ fn bubble<T: 'static>(
         });
     });
 
-    if row.first_in_run {
-        bubble = bubble.child(tail_notch(outgoing, fill));
+    if row.first_in_run && !row.channel_post {
+        bubble = bubble.child(tail_triangle(outgoing, fill));
     }
     if let Some(name) = &row.sender_name {
         bubble = bubble.child(
@@ -1622,6 +2314,15 @@ fn bubble<T: 'static>(
                 )),
         );
     } else {
+        // The link embed card rides above the body
+        // text, the egui paint order; only a text
+        // message carries a preview on the wire.
+        if message.kind == MessageKind::Text {
+            if let Some(preview) = &message.link_preview {
+                bubble = bubble
+                    .child(link_preview_card(theme, row, preview, outgoing, room, weak, on_action));
+            }
+        }
         bubble = bubble.child(message_body(theme, row, locale, room, weak, on_action, gif_frame));
     }
     // A captionless photo carries its meta as an overlay on
@@ -1671,15 +2372,126 @@ fn bubble<T: 'static>(
     bubble
 }
 
-/// The tail approximation: a small fused notch past the squared
-/// sender corner, in the bubble's own fill.
-fn tail_notch(outgoing: bool, fill: crate::theme::Color) -> Div {
-    let notch = div().absolute().top(px(0.0)).w(px(7.0)).h(px(9.0)).bg(fill.gpui());
-    if outgoing {
-        notch.right(px(-7.0))
-    } else {
-        notch.left(px(-7.0))
+/// The bubble tail: the native triangle fused to
+/// the top corner on the sender's side, painted as
+/// a filled path in the bubble's own fill through a
+/// canvas, the egui `paint_bubble_tail` whole. The
+/// canvas box hangs past the corner by the tail's
+/// reach; the points stand in [`tail_points`].
+fn tail_triangle(outgoing: bool, fill: crate::theme::Color) -> AnyElement {
+    let points = tail_points(outgoing);
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let mut builder = PathBuilder::fill();
+            for (index, (x, y)) in points.iter().enumerate() {
+                let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
+                if index == 0 {
+                    builder.move_to(at);
+                } else {
+                    builder.line_to(at);
+                }
+            }
+            builder.close();
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, fill.gpui());
+            }
+        },
+    )
+    .absolute()
+    .top(px(0.0))
+    .when(outgoing, |tail| tail.right(px(-TAIL_REACH)))
+    .when(!outgoing, |tail| tail.left(px(-TAIL_REACH)))
+    .w(px(TAIL_BASE_INSET + TAIL_REACH))
+    .h(px(TAIL_SIDE_DROP))
+    .into_any_element()
+}
+
+/// The link embed card above a text body, the egui
+/// `paint_embed` grammar: the stepped inner-card
+/// fill at the bubble radius, a 3 pt accent bar over
+/// the text block, the site line, the semibold title
+/// on one line and the description under it. A
+/// carried thumbnail takes the big-left form, a
+/// square column as tall as the text block with the
+/// text at its right and no bar; without one the
+/// text card stands alone. A tap opens the preview
+/// URL through the owner, never the bubble menu.
+#[allow(clippy::too_many_arguments)]
+fn link_preview_card<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    preview: &crate::model::LinkPreview,
+    outgoing: bool,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let card_w = card_width_for_pane(EMBED_W, room.pane_width, room.extra);
+    let text_block = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .px(px(10.0))
+        .py(px(theme.spacing.s1))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .text_color(colors.text_faint.gpui())
+                .text_size(px(10.0))
+                .line_height(px(13.0))
+                .truncate()
+                .child(preview_site(&preview.url)),
+        )
+        .child(
+            div()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(12.0))
+                .line_height(px(16.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .truncate()
+                .child(preview.title.clone()),
+        )
+        .when(!preview.description.is_empty(), |block| {
+            block.child(
+                div()
+                    .text_color(colors.text_secondary.gpui())
+                    .text_size(px(12.0))
+                    .line_height(px(16.0))
+                    .child(preview.description.clone()),
+            )
+        });
+    let mut card = div()
+        .id(("conversation-link-preview", row.message.id.0 as usize))
+        .mb(px(theme.spacing.s1_5))
+        .w(px(card_w))
+        .rounded(px(theme.radius.bubble))
+        .bg(inner_fill(theme, outgoing).gpui())
+        .overflow_hidden()
+        .flex()
+        .cursor_pointer();
+    match preview.thumbnail.as_deref().and_then(crate::avatar::media_source) {
+        Some(source) => {
+            card = card
+                .child(div().relative().w(px(EMBED_THUMB_W)).flex_none().child(
+                    img(source).absolute().inset_0().size_full().object_fit(ObjectFit::Cover),
+                ))
+                .child(text_block);
+        }
+        None => {
+            card =
+                card.child(div().w(px(3.0)).flex_none().bg(colors.accent.gpui())).child(text_block);
+        }
     }
+    let id = row.message.id;
+    let weak = weak.clone();
+    a11y::link(preview.title.clone()).apply(card).on_click(move |_event, _window, app| {
+        let _ = weak.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::OpenPreviewLink(id), cx);
+        });
+    })
 }
 
 /// Reply quote: inner card at the bubble radius, accent bar,
@@ -1753,6 +2565,11 @@ fn message_body<T: 'static>(
         MessageKind::Location => location_body(theme, row, locale),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
+        // Notices paint their own rows in
+        // `message_row` and never reach the bubble
+        // body; the text fallback keeps the match
+        // total without inventing a second anatomy.
+        MessageKind::Notice => text_body(theme, row, weak, on_action),
     }
 }
 
@@ -3440,6 +4257,127 @@ mod tests {
         (model, rows)
     }
 
+    fn photo(id: u64, sender: Sender, sent_at: i64) -> Message {
+        let mut message = Message::outgoing(id, 1, "", sent_at);
+        message.sender = sender;
+        message.kind = MessageKind::Image;
+        message
+    }
+
+    #[test]
+    fn album_groups_consecutive_media_from_one_sender() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let alex = || Sender::Other("Alex".to_owned());
+        let mut video = photo(3, alex(), 102);
+        video.kind = MessageKind::Video;
+        let mut quoted = photo(5, alex(), 104);
+        quoted.reply_to = Some(MessageId(1));
+        let mut sealed = photo(6, alex(), 105);
+        sealed.view_once = true;
+        let messages = [
+            photo(1, alex(), 100),
+            photo(2, alex(), 101),
+            video,
+            Message::outgoing(4, 1, "mine", 103),
+            quoted,
+            sealed,
+            photo(7, alex(), 24 * 60 + 100),
+            photo(8, alex(), 24 * 60 + 101),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, 24 * 60 + 200, None);
+        let albums: Vec<Vec<MessageId>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Album(items) => {
+                    Some(items.iter().map(|item| item.message.id).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        // The photo pair and the video collapse; the
+        // quoted and view-once photos stand alone, and
+        // the next day opens its own album.
+        assert_eq!(
+            albums,
+            vec![vec![MessageId(1), MessageId(2), MessageId(3)], vec![MessageId(7), MessageId(8)],]
+        );
+        // Album items stay addressable to shell walks.
+        assert!(rows.iter().any(|row| row.contains_message(MessageId(3))));
+        assert_eq!(
+            shown_photo_ids(&rows),
+            vec![MessageId(1), MessageId(2), MessageId(5), MessageId(7), MessageId(8)]
+        );
+    }
+
+    #[test]
+    fn notice_rows_break_runs_and_stand_down_the_synthetic_card() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let mut notice = Message::outgoing(2, 1, "This chat is with a business account.", 101);
+        notice.kind = MessageKind::Notice;
+        notice.notice = Some(NoticeKind::Business);
+        let mut stored = Message::outgoing(4, 1, "Messages are encrypted.", 103);
+        stored.kind = MessageKind::Notice;
+        stored.notice = Some(NoticeKind::Encryption);
+        let messages = [
+            Message::outgoing(1, 1, "before", 100),
+            notice,
+            Message::outgoing(3, 1, "after", 102),
+            stored,
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, 200, None);
+        // The stored encryption notice renders, so the
+        // synthetic card stands down: no duplicate.
+        assert!(!rows.contains(&ConversationRow::EncryptionNotice));
+        let after = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) if row.message.id == MessageId(3) => Some(row),
+                _ => None,
+            })
+            .expect("the after bubble stands");
+        assert!(after.first_in_run, "a notice breaks the sender run");
+    }
+
+    #[test]
+    fn bubble_geometry_follows_the_egui_stream_law() {
+        // 0.72 of the stream beside the margins, capped
+        // at 620; a channel post takes its column to 760.
+        let stream = 1000.0 - 2.0 * stream_margin_for_width(1000.0);
+        assert_eq!(bubble_max_width(1000.0, 0.0, false), (stream * 0.72).min(620.0));
+        assert_eq!(bubble_max_width(4000.0, 0.0, false), 620.0);
+        assert_eq!(bubble_max_width(4000.0, 0.0, true), 760.0);
+        assert_eq!(bubble_max_width(0.0, 0.0, false), 620.0);
+        assert!(bubble_max_width(360.0, 36.0, false) < 360.0 * 0.72);
+        // The album grid keeps full size at desktop
+        // widths and shrinks with a narrow stream.
+        assert_eq!(album_grid(900.0, 620.0), (166.0, 124.0, 334.0));
+        let (tile_w, tile_h, grid_w) = album_grid(300.0, 216.0);
+        assert_eq!(grid_w, 216.0);
+        assert!((tile_h - tile_w * 124.0 / 166.0).abs() < 0.01);
+        // The tail triangle: base on the top edge, tip
+        // past the side, side point on the edge, mirrored.
+        assert_eq!(tail_points(true), [(0.0, 0.0), (17.0, 1.0), (10.0, 9.0)]);
+        assert_eq!(tail_points(false), [(17.0, 0.0), (0.0, 1.0), (7.0, 9.0)]);
+    }
+
+    #[test]
+    fn preview_site_and_notice_span_read_the_egui_rules() {
+        assert_eq!(preview_site("https://www.example.com/guide"), "example.com");
+        assert_eq!(preview_site("https://blog.example.com/guide"), "blog.example.com");
+        assert_eq!(preview_site("example.com"), "example.com");
+        let body = "Messages are encrypted. Click to learn more.";
+        let span = notice_learn_more_span(body).expect("the span stands");
+        assert_eq!(&body[span], "Click to learn more.");
+        assert_eq!(notice_learn_more_span("Messages are encrypted."), None);
+        let id_body = "Pesan terenkripsi. Pelajari selengkapnya.";
+        let span = notice_learn_more_span(id_body).expect("the span stands");
+        assert_eq!(&id_body[span], "Pelajari selengkapnya.");
+    }
+
     #[test]
     fn quote_preview_labels_media_and_document_file() {
         let mut photo = Message::outgoing(1, 1, "the *caption*", 0);
@@ -3802,23 +4740,17 @@ mod tests {
         let messages = [gif(1, true), plain, gif(2, false), gif(3, false)];
         let refs: Vec<&Message> = messages.iter().collect();
         let rows = build_rows(&chat, &refs, model.now_minutes(), None);
-        let row_of = |id: u64| {
-            rows.iter()
-                .position(|row| {
-                    matches!(row, ConversationRow::Message(row) if row.message.id == MessageId(id))
-                })
-                .unwrap()
-        };
+        let row_of =
+            |id: u64| rows.iter().position(|row| row.contains_message(MessageId(id))).unwrap();
         // Every row visible: the view-once GIF and the
         // plain video stand aside, the first real GIF
         // owns the player, the second keeps its poster.
         assert_eq!(gif_tile_candidate(&rows, |_| true), Some((row_of(2), MessageId(2))));
-        // The owner scrolled off: the next visible GIF
-        // takes the player over.
-        assert_eq!(
-            gif_tile_candidate(&rows, |index| index != row_of(2)),
-            Some((row_of(3), MessageId(3)))
-        );
+        // The plain video and both GIFs stand in one
+        // album row, so the row is the visibility unit:
+        // scrolled off, no GIF in it owns the player.
+        assert_eq!(row_of(2), row_of(3));
+        assert_eq!(gif_tile_candidate(&rows, |index| index != row_of(2)), None);
         // Nothing visible, or only the sealed GIF
         // visible: no candidate, so nothing fetches or
         // loops, view-once least of all.

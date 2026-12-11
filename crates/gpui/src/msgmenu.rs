@@ -293,6 +293,8 @@ mod tests {
             mention_spans: Vec::new(),
             document_name: None,
             event: None,
+            link_preview: None,
+            notice: None,
         }
     }
 
