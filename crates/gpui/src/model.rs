@@ -336,6 +336,29 @@ impl EventMessage {
     }
 }
 
+/// One resolved mention standing in a display body: the
+/// exact text and the byte range it occupies there. The
+/// range is what makes the paint occurrence-aware: only
+/// that occurrence paints, never a typed lookalike.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MentionSpan {
+    pub text: String,
+    pub range: std::ops::Range<usize>,
+}
+
+impl MentionSpan {
+    pub fn new(text: String, range: std::ops::Range<usize>) -> Self {
+        Self { text, range }
+    }
+
+    /// The same span after `offset` bytes of label were
+    /// prefixed to the body it stands in.
+    #[must_use]
+    pub fn shifted(&self, offset: usize) -> Self {
+        Self { text: self.text.clone(), range: self.range.start + offset..self.range.end + offset }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: MessageId,
@@ -351,10 +374,11 @@ pub struct Message {
     /// paint `body` itself. Copy and search keep reading
     /// the raw `body`.
     pub display_body: Option<String>,
-    /// The resolved mention display texts standing in
-    /// `display_body`, longest first. Only these paint as
-    /// mentions; a bare `@word` is plain ink.
-    pub mention_spans: Vec<String>,
+    /// The resolved mentions standing in `display_body`,
+    /// each at its exact byte range. Only those occurrences
+    /// paint as mentions; a bare `@word` or a typed
+    /// lookalike is plain ink.
+    pub mention_spans: Vec<MentionSpan>,
     /// A document message's file name, apart from its
     /// caption in `body`, so the tile paints the name and
     /// the caption paints rich under it. `None` for every
@@ -461,7 +485,7 @@ pub struct Message {
 }
 
 impl Message {
-    fn outgoing(id: u64, chat_id: u32, body: &str, sent_at: i64) -> Self {
+    pub(crate) fn outgoing(id: u64, chat_id: u32, body: &str, sent_at: i64) -> Self {
         Self {
             id: MessageId(id),
             chat_id: ChatId(chat_id),
@@ -532,25 +556,28 @@ impl Message {
     }
 
     /// One-line preview used by the chat list, with a media label when the
-    /// body alone would not describe the message.
+    /// body alone would not describe the message. Kind labels read in
+    /// `locale`; surfaces with a locale call this, internal excerpts
+    /// keep the source-locale [`Message::preview`].
     #[must_use]
-    pub fn preview(&self) -> String {
+    pub fn preview_in(&self, locale: crate::i18n::Locale) -> String {
+        let label = |key: &'static str| -> &'static str { crate::i18n::t(key, locale) };
         if self.deleted {
-            return "This message was deleted".to_owned();
+            return label("message.deleted").to_owned();
         }
         if self.view_once {
             // Sealed media previews by kind alone: the
             // caption is sealed content and never rides a
             // chat-list row, a quote or a search snippet.
             return match self.kind {
-                MessageKind::Image => "Photo".to_owned(),
-                MessageKind::Video => "Video".to_owned(),
-                MessageKind::Voice => "Voice message".to_owned(),
-                MessageKind::Document => "Document".to_owned(),
+                MessageKind::Image => label("message.photo").to_owned(),
+                MessageKind::Video => label("message.video").to_owned(),
+                MessageKind::Voice => label("voice.record_label").to_owned(),
+                MessageKind::Document => label("message.document").to_owned(),
                 MessageKind::Text
                 | MessageKind::Location
                 | MessageKind::Poll
-                | MessageKind::Event => "View once".to_owned(),
+                | MessageKind::Event => label("view_once.label").to_owned(),
             };
         }
         // Previews read the painted text: mention display
@@ -559,28 +586,35 @@ impl Message {
         let painted = crate::rich_text::plain_text(self.display_text(), &self.mention_spans);
         match self.kind {
             MessageKind::Text => painted,
-            MessageKind::Image => labelled("Photo", &painted),
-            MessageKind::Video => labelled("Video", &painted),
+            MessageKind::Image => labelled(label("message.photo"), &painted),
+            MessageKind::Video => labelled(label("message.video"), &painted),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
-                    labelled("Voice message", &voice_duration_label(self.voice_secs))
+                    labelled(label("voice.record_label"), &voice_duration_label(self.voice_secs))
                 } else {
-                    labelled("Voice message", &painted)
+                    labelled(label("voice.record_label"), &painted)
                 }
             }
             MessageKind::Document => labelled(
-                "Document",
+                label("message.document"),
                 if painted.is_empty() {
                     self.document_name.as_deref().unwrap_or("")
                 } else {
                     &painted
                 },
             ),
-            MessageKind::Location => labelled("Location", &painted),
+            MessageKind::Location => labelled(label("attach.location"), &painted),
             // The body carries the question and the name,
             // the egui preview for both kinds.
             MessageKind::Poll | MessageKind::Event => painted,
         }
+    }
+
+    /// [`Message::preview_in`] in the source locale, for
+    /// internal excerpts that never paint as UI text.
+    #[must_use]
+    pub fn preview(&self) -> String {
+        self.preview_in(crate::i18n::Locale::En)
     }
 }
 
@@ -2300,7 +2334,12 @@ impl DemoModel {
 
     #[must_use]
     pub fn chat_preview(&self, chat_id: ChatId) -> Option<String> {
-        self.last_message(chat_id).map(Message::preview)
+        self.chat_preview_in(chat_id, crate::i18n::Locale::En)
+    }
+
+    #[must_use]
+    pub fn chat_preview_in(&self, chat_id: ChatId, locale: crate::i18n::Locale) -> Option<String> {
+        self.last_message(chat_id).map(|message| message.preview_in(locale))
     }
 
     #[must_use]
@@ -4214,7 +4253,7 @@ mod tests {
     fn preview_reads_painted_text_without_markers() {
         let mut message = Message::outgoing(1, 1, "*hi* @6281111111111", 0);
         message.display_body = Some("*hi* @Alex Example".to_owned());
-        message.mention_spans = vec!["@Alex Example".to_owned()];
+        message.mention_spans = vec![MentionSpan::new("@Alex Example".to_owned(), 5..18)];
         assert_eq!(message.preview(), "hi @Alex Example");
         let document = Message {
             kind: MessageKind::Document,
@@ -4223,5 +4262,6 @@ mod tests {
             ..Message::outgoing(2, 1, "", 0)
         };
         assert_eq!(document.preview(), "Document: the caption");
+        assert_eq!(document.preview_in(crate::i18n::Locale::Id), "Dokumen: the caption");
     }
 }

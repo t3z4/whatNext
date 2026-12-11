@@ -6,54 +6,85 @@
 //! `~strikethrough~`, triple-backtick monospace (inline, the
 //! content may span lines and keeps its newlines),
 //! single-backtick inline code, `* ` and `- ` bulleted items,
-//! `1. ` numbered items (one or two digits, the author's own
-//! number paints, never a renumbering), and `> ` block quotes.
-//! Markers only count at a word boundary: the character
-//! before an opener and after a closer is a space, a line
-//! edge, or punctuation, so `a_b_c`, `snake_case` and `2*3*4`
-//! stay literal, and an opener never hugs a space. Formats
-//! nest the way WhatsApp nests them: `*_text_*` is bold and
-//! italic at once, and a link or mention inside a bold run
-//! keeps the bold. Code and monospace content is literal.
+//! `1. ` numbered items (one or two digits, never zero, the
+//! author's own number paints, never a renumbering), and
+//! `> ` block quotes. Markers only count at a word boundary:
+//! the WA Web format regexes (`WAWebBoldFormatRegex` and kin,
+//! read in the local bundle) require the neighbour outside a
+//! marker to be a line edge, whitespace, or a punctuation or
+//! symbol character, so `a_b_c`, `snake_case`, `2*3*4`, and
+//! a marker glued to CJK or Arabic letters stay literal,
+//! while `_` itself is punctuation and bounds an adjacent
+//! format. Link starts keep the wider boundary below, so a
+//! link glued to CJK or Arabic text still linkifies. An
+//! opener never hugs a space, and
+//! a closer candidate that runs into a word ends the search
+//! instead of pairing with a distant marker, so adjacent
+//! formats (`*bold*_italic_`) each paint their own run.
+//! Formats nest the way WhatsApp nests them: `*_text_*` is
+//! bold and italic at once, a link or mention inside a bold
+//! run keeps the bold, and monospace inside a quote or list
+//! item stays inside that block. Code and monospace content
+//! is literal.
 //!
 //! Mentions paint only from metadata: the caller hands the
-//! display spans the wire's mentioned JIDs resolved to
-//! (`@Alex Example`, `@+628...`), and a bare `@word` in the
-//! text is plain ink, exactly as WA Web's mention mutator
-//! matches only its mentions map. Links follow WA Web's
-//! linkify: http(s) and mailto schemes, `www.` and bare
-//! domains on a real TLD, and email addresses, with trailing
-//! sentence punctuation, quotes and unmatched closing
-//! brackets left outside; a `+` international number links
-//! as `tel:` the way the phone clients linkify it. The href
-//! is resolved at parse time (`http://` or `mailto:` added),
-//! and the shell's external allowlist still decides what may
-//! open. Copy paths keep reading the raw body.
+//! exact display ranges the wire's mentioned JIDs resolved
+//! to, so a typed lookalike elsewhere in the message stays
+//! plain and a display name carrying a marker paints whole.
+//! A bare `@word` is plain ink, exactly as WA Web's mention
+//! mutator matches only its mentions map. Links follow WA
+//! Web's linkify: http(s) and mailto schemes (IP, userinfo
+//! and single-label hosts included for explicit schemes),
+//! `www.` and bare domains on a real TLD, email addresses,
+//! and a `+` international number as `tel:`, with trailing
+//! sentence punctuation, format markers, quotes and
+//! unmatched closing brackets left outside. Bare domains
+//! gain `https://`, emails and mailto queries keep their
+//! shape, and the shell's external allowlist still decides
+//! what may open. Copy paths keep reading the raw body.
+//!
+//! The parse is linear in the body length, because the body
+//! is sender-controlled and previews parse on the chat-list
+//! path: a link attempt validates its authority before it
+//! scans any path and only starts after whitespace, an
+//! opening bracket or quote, a format marker, or a
+//! non-ASCII boundary, a marker whose closer search reaches
+//! the line end is not searched again in that run, and the
+//! bracket trim is one backward pass. Parses are cached per
+//! body and mention ranges under an entry and a byte bound
+//! with least-recently-used eviction, so a bubble repainting
+//! every frame does not reparse and a working set larger
+//! than the cache evicts its coldest entries instead of
+//! clearing whole.
 //!
 //! Rendering is one GPUI [`StyledText`] per block (text run,
 //! quote, list item) so a quote paints its vertical bar and
 //! a list item wraps under its own text, the WA Web anatomy:
 //! a 3 px deemphasized bar with the quote text 15 px in and
-//! deemphasized, a bullet hanging in a 12 px gutter. Inline
-//! code wears the WA Web pill ground (the bubble surface
-//! overlay, deemphasized ink); GPUI highlights carry no
-//! padding or radius, so the pill's 4 px radius and 4/2 px
-//! padding do not paint and the ground hugs the glyphs.
-//! Triple-backtick monospace has no ground in WA Web, only
-//! the mono family. Links are the external-link ink
-//! (`tick_read` is that token in both schemes) underlined,
-//! as WA Web paints them; mentions take the same ink at the
-//! body weight.
-//!
-//! Parses are cached per body and mention spans, so a bubble
-//! repainting every frame does not reparse; the cache is
-//! small and clears whole when it fills. A link click
-//! hit-tests the laid-out block text and reports the link's
-//! index in body order; the shell resolves the href from the
-//! raw body through [`link_href`], so painted text never
-//! reaches the system opener.
+//! deemphasized, a bullet hanging in a 12 px gutter. A block
+//! whose first strong character is right-to-left (the
+//! composer's direction rule) puts the bar and gutter on
+//! the right, its start side. Inline code wears the WA Web
+//! pill ground (the bubble surface overlay, deemphasized
+//! ink); GPUI highlights carry no padding or radius, so the
+//! pill's 4 px radius and 4/2 px padding do not paint and
+//! the ground hugs the glyphs. Triple-backtick monospace
+//! has no ground in WA Web, only the mono family. Links are
+//! the external-link ink (`tick_read` is that token in both
+//! schemes) underlined, as WA Web paints them; mentions
+//! take the same ink at the body weight and carry no action.
+//! Every block carrying links is a keyboard stop: Tab and
+//! the arrow keys move between its links, Enter opens the
+//! selected one. A quote card paints its links as plain
+//! text, because the card itself is the tap target and a
+//! dead link stop would trap keyboard and assistive users.
+//! A link click hit-tests the laid-out block text and
+//! reports the link's index in body order; the shell
+//! resolves the href from the raw body through
+//! [`link_href`], so painted text never reaches the system
+//! opener.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -64,6 +95,8 @@ use gpui::{
     Role, SharedString, Stateful, StrikethroughStyle, StyledText, UnderlineStyle,
 };
 
+use crate::composer::TextDirection;
+pub(crate) use crate::model::MentionSpan;
 use crate::theme::{Color, Theme};
 
 /// One run's style flags. Combinations are the point: bold
@@ -85,6 +118,10 @@ impl Style {
 
     fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
+    }
+
+    fn without(self, flag: Self) -> Self {
+        Self(self.0 & !flag.0)
     }
 }
 
@@ -144,7 +181,7 @@ pub(crate) struct Parsed {
 /// paint. List items keep their painted marker; a quote
 /// reads as its text.
 #[must_use]
-pub(crate) fn plain_text(body: &str, spans: &[String]) -> String {
+pub(crate) fn plain_text(body: &str, spans: &[MentionSpan]) -> String {
     let parsed = parse_cached(body, spans);
     let mut out = String::new();
     for (index, block) in parsed.blocks.iter().enumerate() {
@@ -166,71 +203,156 @@ pub(crate) fn plain_text(body: &str, spans: &[String]) -> String {
 /// the display body with the same mention spans the paint
 /// used, so a display name carrying a domain cannot shift
 /// the index a click reported. `None` when the body carries
-/// no such link, so a stale click opens nothing.
+/// no such link; a stale index past the end opens nothing,
+/// and an index left standing after an edit resolves
+/// against the edited body, as any body-order index must.
 #[must_use]
-pub(crate) fn link_href(body: &str, spans: &[String], index: usize) -> Option<String> {
+pub(crate) fn link_href(body: &str, spans: &[MentionSpan], index: usize) -> Option<String> {
     parse_cached(body, spans).links.get(index).cloned()
 }
 
-type CacheEntry = (String, Vec<String>, Rc<Parsed>);
 type LinkHandler = Rc<dyn Fn(usize, &mut App)>;
+
+struct CacheEntry {
+    body: String,
+    spans: Vec<MentionSpan>,
+    parsed: Rc<Parsed>,
+    bytes: usize,
+    tick: u64,
+}
+
+#[derive(Default)]
+struct Cache {
+    map: HashMap<u64, CacheEntry>,
+    bytes: usize,
+    tick: u64,
+}
 
 thread_local! {
     /// Parse cache keyed by a hash of body and spans, the
     /// entry verified against both before it is trusted, so
     /// a hash collision reparses instead of painting another
-    /// message's runs. Bounded: at the cap it clears whole,
-    /// which costs one reparse per visible bubble.
-    static CACHE: RefCell<HashMap<u64, CacheEntry>> =
-        RefCell::new(HashMap::new());
+    /// message's runs. Bounded by entries and by bytes;
+    /// eviction is least-recently-used, never clear-whole,
+    /// so a working set past the cap keeps its hot entries.
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
 }
 
-const CACHE_CAP: usize = 128;
+const CACHE_CAP_ENTRIES: usize = 256;
+const CACHE_CAP_BYTES: usize = 4 * 1024 * 1024;
+/// A single entry past this is parsed but not cached, so
+/// one maximal body cannot evict the whole working set.
+const CACHE_MAX_ENTRY_BYTES: usize = 256 * 1024;
 
-pub(crate) fn parse_cached(body: &str, spans: &[String]) -> Rc<Parsed> {
+fn entry_bytes(body: &str, spans: &[MentionSpan], parsed: &Parsed) -> usize {
+    let segments: usize = parsed
+        .blocks
+        .iter()
+        .map(|block| {
+            block
+                .segments()
+                .iter()
+                .map(|segment| {
+                    segment.text.len() + segment.href.as_ref().map_or(0, String::len) + 64
+                })
+                .sum::<usize>()
+                + 64
+        })
+        .sum();
+    body.len() + spans.iter().map(|span| span.text.len() + 32).sum::<usize>() + segments
+}
+
+pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut hasher);
     spans.hash(&mut hasher);
     let key = hasher.finish();
     CACHE.with(|cache| {
-        if let Some((cached_body, cached_spans, parsed)) = cache.borrow().get(&key) {
-            if cached_body == body && cached_spans == spans {
-                return Rc::clone(parsed);
+        let mut cache = cache.borrow_mut();
+        cache.tick += 1;
+        let tick = cache.tick;
+        if let Some(entry) = cache.map.get_mut(&key) {
+            if entry.body == body && entry.spans == spans {
+                entry.tick = tick;
+                return Rc::clone(&entry.parsed);
             }
         }
         let parsed = Rc::new(parse_body(body, spans));
-        let mut cache = cache.borrow_mut();
-        if cache.len() >= CACHE_CAP {
-            cache.clear();
+        let bytes = entry_bytes(body, spans, &parsed);
+        if bytes <= CACHE_MAX_ENTRY_BYTES {
+            if let Some(old) = cache.map.remove(&key) {
+                cache.bytes -= old.bytes;
+            }
+            while cache.map.len() >= CACHE_CAP_ENTRIES || cache.bytes + bytes > CACHE_CAP_BYTES {
+                let Some(coldest) =
+                    cache.map.iter().min_by_key(|(_, entry)| entry.tick).map(|(key, _)| *key)
+                else {
+                    break;
+                };
+                if let Some(evicted) = cache.map.remove(&coldest) {
+                    cache.bytes -= evicted.bytes;
+                }
+            }
+            cache.bytes += bytes;
+            cache.map.insert(
+                key,
+                CacheEntry {
+                    body: body.to_owned(),
+                    spans: spans.to_vec(),
+                    parsed: Rc::clone(&parsed),
+                    bytes,
+                    tick,
+                },
+            );
         }
-        cache.insert(key, (body.to_owned(), spans.to_vec(), Rc::clone(&parsed)));
         parsed
     })
 }
 
-/// Parses a whole body. Triple-backtick monospace is cut out
-/// first, over the whole body, because its content may span
-/// lines and everything inside it is literal; the text
-/// between monospace runs parses line by line into blocks.
-#[must_use]
-pub(crate) fn parse_body(body: &str, spans: &[String]) -> Parsed {
-    let mut blocks: Vec<Block> = Vec::new();
-    let mut rest = body;
-    loop {
-        match mono_span(rest) {
-            Some((start, content, end)) => {
-                push_lines(&mut blocks, &rest[..start], spans, false);
-                push_text_segment(
-                    &mut blocks,
-                    Segment { text: content.replace("\r\n", "\n"), style: Style::MONO, href: None },
-                );
-                rest = &rest[end..];
-            }
-            None => {
-                push_lines(&mut blocks, rest, spans, true);
-                break;
-            }
+/// One atom of a line: a character with its byte offset in
+/// the body (what mention ranges key on), or a whole
+/// triple-backtick monospace run, whose content may span
+/// lines and is literal. Keeping monospace an atom inside
+/// its line is what lets a quote or list item hold it and a
+/// format wrap it, instead of cutting it out of the block
+/// structure first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Atom {
+    Ch(char, usize),
+    Mono(String),
+}
+
+impl Atom {
+    fn ch(&self) -> Option<char> {
+        match self {
+            Self::Ch(c, _) => Some(*c),
+            Self::Mono(_) => None,
         }
+    }
+}
+
+fn atom_char(atoms: &[Atom], index: usize) -> Option<char> {
+    atoms.get(index).and_then(Atom::ch)
+}
+
+/// Parses a whole body into blocks, line by line. The
+/// mention span map is built once here, not per line, and
+/// a span whose range no longer holds its text (a stale
+/// span after an edit) is dropped instead of painting
+/// whatever now stands there.
+#[must_use]
+pub(crate) fn parse_body(body: &str, spans: &[MentionSpan]) -> Parsed {
+    if body.is_empty() {
+        return Parsed::default();
+    }
+    let span_map: HashMap<usize, &MentionSpan> = spans
+        .iter()
+        .filter(|span| body.get(span.range.clone()) == Some(span.text.as_str()))
+        .map(|span| (span.range.start, span))
+        .collect();
+    let mut blocks: Vec<Block> = Vec::new();
+    for line in tokenize_lines(body) {
+        push_line(&mut blocks, &line, &span_map);
     }
     let links = blocks
         .iter()
@@ -238,6 +360,48 @@ pub(crate) fn parse_body(body: &str, spans: &[String]) -> Parsed {
         .filter_map(|segment| segment.href.clone())
         .collect();
     Parsed { blocks, links }
+}
+
+/// Splits a body into lines of atoms. Monospace runs are
+/// cut first, over the whole body, because their content
+/// may span lines; a run joins the line it starts on and
+/// the text after its closer continues that line. Both
+/// scans only move forward, so tokenizing is linear.
+fn tokenize_lines(body: &str) -> Vec<Vec<Atom>> {
+    let mut lines: Vec<Vec<Atom>> = Vec::new();
+    let mut line: Vec<Atom> = Vec::new();
+    let mut offset = 0;
+    let mut rest = body;
+    loop {
+        match mono_span(rest) {
+            Some((start, content, end)) => {
+                push_text_atoms(&mut lines, &mut line, &rest[..start], offset);
+                line.push(Atom::Mono(content.replace("\r\n", "\n")));
+                offset += end;
+                rest = &rest[end..];
+            }
+            None => {
+                push_text_atoms(&mut lines, &mut line, rest, offset);
+                break;
+            }
+        }
+    }
+    lines.push(line);
+    lines
+}
+
+fn push_text_atoms(lines: &mut Vec<Vec<Atom>>, line: &mut Vec<Atom>, text: &str, offset: usize) {
+    let bytes = text.as_bytes();
+    for (index, c) in text.char_indices() {
+        if c == '\n' {
+            lines.push(std::mem::take(line));
+        } else if c == '\r' && bytes.get(index + 1) == Some(&b'\n') {
+            // The carriage return of a CRLF pair is line
+            // ending, not content.
+        } else {
+            line.push(Atom::Ch(c, offset + index));
+        }
+    }
 }
 
 /// The first triple-backtick monospace span in `text`, as
@@ -264,200 +428,258 @@ fn mono_span(text: &str) -> Option<(usize, &str, usize)> {
     None
 }
 
-/// Appends one segment to the standing text block, opening
-/// one when the last block is a quote or an item.
-fn push_text_segment(blocks: &mut Vec<Block>, segment: Segment) {
-    if segment.text.is_empty() {
+/// One line into blocks: a quote or list item stands alone,
+/// a text line joins the standing text block with a
+/// newline run, and a blank line stands as its own empty
+/// text block when it cannot join, so blank lines survive
+/// between blocks instead of collapsing.
+fn push_line(blocks: &mut Vec<Block>, line: &[Atom], spans: &HashMap<usize, &MentionSpan>) {
+    if let Some(content) = quote_content(line) {
+        blocks.push(Block::Quote(parse_atoms(content, spans)));
         return;
     }
+    if let Some((marker, content)) = list_item(line) {
+        blocks.push(Block::Item { marker, segments: parse_atoms(content, spans) });
+        return;
+    }
+    let segments = parse_atoms(line, spans);
     match blocks.last_mut() {
-        Some(Block::Text(segments)) => segments.push(segment),
-        _ => blocks.push(Block::Text(vec![segment])),
-    }
-}
-
-/// Parses the lines of one non-monospace chunk into blocks.
-/// `tail` marks the body's last chunk: a trailing newline
-/// there is a real empty line, while a chunk ending at a
-/// monospace opener keeps its last line open for the mono
-/// run to join.
-fn push_lines(blocks: &mut Vec<Block>, chunk: &str, spans: &[String], tail: bool) {
-    if chunk.is_empty() {
-        return;
-    }
-    let mut lines: Vec<&str> = chunk.split('\n').collect();
-    if !tail && chunk.ends_with('\n') {
-        // The split's empty tail is the monospace run's line,
-        // not an empty line of its own; the newline itself
-        // still paints before the mono run.
-        lines.pop();
-        for (index, line) in lines.iter().enumerate() {
-            push_line(blocks, line, spans, index > 0 || starts_new_line(blocks));
+        Some(Block::Text(standing)) => {
+            standing.push(Segment::plain("\n".to_owned()));
+            standing.extend(segments);
         }
-        push_text_segment(blocks, Segment::plain("\n".to_owned()));
-        return;
-    }
-    for (index, line) in lines.iter().enumerate() {
-        push_line(blocks, line, spans, index > 0 || starts_new_line(blocks));
-    }
-}
-
-/// Whether the next line starts below a standing block (so
-/// it needs its newline or its own block) rather than
-/// joining the standing text block's last line.
-fn starts_new_line(blocks: &[Block]) -> bool {
-    matches!(blocks.last(), Some(Block::Quote(_) | Block::Item { .. }))
-}
-
-fn push_line(blocks: &mut Vec<Block>, raw_line: &str, spans: &[String], new_line: bool) {
-    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-    if let Some(quote) = line.strip_prefix("> ") {
-        if !quote.starts_with(' ') {
-            blocks.push(Block::Quote(parse_inline(quote, spans)));
-            return;
+        _ => {
+            let segments =
+                if segments.is_empty() { vec![Segment::plain(String::new())] } else { segments };
+            blocks.push(Block::Text(segments));
         }
     }
-    if let Some((marker, item)) = list_item(line) {
-        blocks.push(Block::Item { marker, segments: parse_inline(item, spans) });
-        return;
+}
+
+/// A quote line's content: `> ` at the line's very start
+/// with exactly one space, the WA Web quote regex. The
+/// content may be a monospace atom standing alone.
+fn quote_content(line: &[Atom]) -> Option<&[Atom]> {
+    if atom_char(line, 0) == Some('>') && atom_char(line, 1) == Some(' ') {
+        let content = &line[2..];
+        if atom_char(content, 0) != Some(' ') {
+            return Some(content);
+        }
     }
-    if new_line && matches!(blocks.last(), Some(Block::Text(_))) {
-        push_text_segment(blocks, Segment::plain("\n".to_owned()));
-    }
-    for segment in parse_inline(line, spans) {
-        push_text_segment(blocks, segment);
-    }
+    None
 }
 
 /// A list item line: `* ` or `- ` for a bullet, one or two
 /// digits and `. ` for a numbered item, at the line's very
 /// start with exactly one space after the marker, the WA
-/// Web item regexes. The painted marker is the bullet glyph
-/// or the author's own number; an empty item still stands.
-fn list_item(line: &str) -> Option<(String, &str)> {
-    for marker in ["* ", "- "] {
-        if let Some(item) = line.strip_prefix(marker) {
-            if !item.starts_with(' ') {
-                return Some(("\u{2022}".to_owned(), item));
+/// Web item regexes. Zero never starts a numbered item.
+/// The painted marker is the bullet glyph or the author's
+/// own number; an empty item still stands.
+fn list_item(line: &[Atom]) -> Option<(String, &[Atom])> {
+    for marker in ['*', '-'] {
+        if atom_char(line, 0) == Some(marker) && atom_char(line, 1) == Some(' ') {
+            let item = &line[2..];
+            if atom_char(item, 0) == Some(' ') {
+                return None;
             }
-            return None;
+            return Some(("\u{2022}".to_owned(), item));
         }
     }
-    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-    if (1..=2).contains(&digits) {
-        if let Some(item) = line[digits..].strip_prefix(". ") {
-            if !item.starts_with(' ') {
-                return Some((line[..digits + 1].to_owned(), item));
-            }
+    let digits = (0..line.len())
+        .take_while(|&index| atom_char(line, index).is_some_and(|c| c.is_ascii_digit()))
+        .count();
+    if (1..=2).contains(&digits)
+        && atom_char(line, 0) != Some('0')
+        && atom_char(line, digits) == Some('.')
+        && atom_char(line, digits + 1) == Some(' ')
+    {
+        let item = &line[digits + 2..];
+        if atom_char(item, 0) != Some(' ') {
+            let marker: String = line[..=digits].iter().filter_map(|atom| atom.ch()).collect();
+            return Some((marker, item));
         }
     }
     None
 }
 
 /// Parses one line's inline formatting with the message's
-/// resolved mention spans (each the full display text of one
-/// mention, leading `@` included). Only a span paints as a
-/// mention; unspanned `@` text is plain.
+/// resolved mention spans. Only a span at its exact range
+/// paints as a mention; unspanned `@` text is plain.
 #[must_use]
-pub(crate) fn parse_inline(text: &str, spans: &[String]) -> Vec<Segment> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut span_chars: Vec<Vec<char>> = spans
+pub(crate) fn parse_inline(text: &str, spans: &[MentionSpan]) -> Vec<Segment> {
+    let span_map: HashMap<usize, &MentionSpan> = spans
         .iter()
-        .map(|s| s.chars().collect())
-        .filter(|s: &Vec<char>| s.len() > 1 && s[0] == '@')
+        .filter(|span| text.get(span.range.clone()) == Some(span.text.as_str()))
+        .map(|span| (span.range.start, span))
         .collect();
-    span_chars.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let atoms: Vec<Atom> = text.char_indices().map(|(index, c)| Atom::Ch(c, index)).collect();
+    parse_atoms(&atoms, &span_map)
+}
+
+fn parse_atoms(atoms: &[Atom], spans: &HashMap<usize, &MentionSpan>) -> Vec<Segment> {
     let mut out = Vec::new();
-    parse_run(&chars, &span_chars, Style::default(), 0, &mut out);
+    parse_run(atoms, spans, Style::default(), 0, &mut out);
     out
 }
 
 const MAX_DEPTH: usize = 8;
 
-/// Whether a marker at the edge of `chars[index]` stands on
-/// a boundary: the neighbour outside the run is a line edge,
-/// whitespace, or punctuation. Letters, digits and `_` bind
-/// the marker into the word, so it stays literal.
-fn boundary_before(chars: &[char], index: usize) -> bool {
-    index == 0 || is_boundary(chars[index - 1])
+/// Whether a character binds a mention or phone number
+/// into a token: ASCII letters, digits and `_`.
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
 
-fn boundary_after(chars: &[char], index: usize) -> bool {
-    index >= chars.len() || is_boundary(chars[index])
+fn is_marker(c: char) -> bool {
+    matches!(c, '*' | '_' | '~' | '`')
 }
 
-fn is_boundary(c: char) -> bool {
-    !c.is_alphanumeric() && c != '_'
+/// Whether an opener at `index` stands on a boundary: the
+/// line edge, a monospace run, or a neighbour that is not
+/// alphanumeric. That is the WA Web format regex class
+/// (whitespace, punctuation and symbols, `_` included)
+/// approximated with the categories std carries: letters
+/// and digits in any script bind the marker, so a marker
+/// glued to CJK or Arabic text stays literal exactly as
+/// WA Web paints it, and `*bold*_italic_` stands adjacent
+/// because `_` bounds the bold closer.
+fn boundary_before_marker(atoms: &[Atom], index: usize) -> bool {
+    if index == 0 {
+        return true;
+    }
+    match atoms[index - 1].ch() {
+        None => true,
+        Some(prev) => !prev.is_alphanumeric(),
+    }
+}
+
+fn boundary_after_marker(atoms: &[Atom], index: usize) -> bool {
+    match atom_char(atoms, index) {
+        None => true,
+        Some(next) => !next.is_alphanumeric(),
+    }
 }
 
 fn parse_run(
-    chars: &[char],
-    spans: &[Vec<char>],
+    atoms: &[Atom],
+    spans: &HashMap<usize, &MentionSpan>,
     base: Style,
     depth: usize,
     out: &mut Vec<Segment>,
 ) {
     let mut cur = String::new();
     let mut i = 0;
-    while i < chars.len() {
-        if let Some(next) = try_mention(chars, spans, i, base, out, &mut cur) {
+    // Markers whose closer search already reached the end
+    // of this run: no later opener of the same marker in
+    // the run can close either, so it is never searched
+    // again. This is what keeps a line of unclosed openers
+    // linear instead of quadratic.
+    let mut dead = [false; 4];
+    while i < atoms.len() {
+        if let Atom::Mono(text) = &atoms[i] {
+            flush(out, &mut cur, base);
+            out.push(Segment { text: text.clone(), style: base | Style::MONO, href: None });
+            i += 1;
+            continue;
+        }
+        let c = atoms[i].ch().unwrap_or_default();
+        if let Some(next) = try_mention(atoms, spans, i, base, out, &mut cur) {
             i = next;
             continue;
         }
-        if let Some(next) = try_link(chars, i, base, out, &mut cur) {
+        if let Some(next) = try_link(atoms, i, base, out, &mut cur) {
             i = next;
             continue;
         }
-        let marker = match chars[i] {
-            '*' => Some((Style::BOLD, '*')),
-            '_' => Some((Style::ITALIC, '_')),
-            '~' => Some((Style::STRIKE, '~')),
-            '`' => Some((Style::CODE, '`')),
+        let marker = match c {
+            '*' => Some((Style::BOLD, 0)),
+            '_' => Some((Style::ITALIC, 1)),
+            '~' => Some((Style::STRIKE, 2)),
+            '`' => Some((Style::CODE, 3)),
             _ => None,
         };
-        if let Some((flag, m)) = marker {
-            if depth < MAX_DEPTH && !base.has(flag) && boundary_before(chars, i) {
-                if let Some(end) = closing_marker(chars, i, m) {
-                    flush(out, &mut cur, base);
-                    let inner = &chars[i + 1..end];
-                    if flag == Style::CODE {
-                        out.push(Segment {
-                            text: inner.iter().collect(),
-                            style: base | flag,
-                            href: None,
-                        });
-                    } else {
-                        parse_run(inner, spans, base | flag, depth + 1, out);
+        if let Some((flag, slot)) = marker {
+            if depth < MAX_DEPTH
+                && !base.has(flag)
+                && !dead[slot]
+                && boundary_before_marker(atoms, i)
+            {
+                match closing_marker(atoms, i, c) {
+                    Closing::Found(end) => {
+                        flush(out, &mut cur, base);
+                        let inner = &atoms[i + 1..end];
+                        if flag == Style::CODE {
+                            out.push(Segment {
+                                text: atoms_text(inner),
+                                style: base | flag,
+                                href: None,
+                            });
+                        } else {
+                            parse_run(inner, spans, base | flag, depth + 1, out);
+                        }
+                        i = end + 1;
+                        continue;
                     }
-                    i = end + 1;
-                    continue;
+                    Closing::NoCloser => dead[slot] = true,
+                    Closing::Rejected => {}
                 }
             }
         }
-        cur.push(chars[i]);
+        cur.push(c);
         i += 1;
     }
     flush(out, &mut cur, base);
 }
 
+fn atoms_text(atoms: &[Atom]) -> String {
+    let mut text = String::new();
+    for atom in atoms {
+        match atom {
+            Atom::Ch(c, _) => text.push(*c),
+            Atom::Mono(content) => text.push_str(content),
+        }
+    }
+    text
+}
+
+enum Closing {
+    Found(usize),
+    /// A closer candidate stands but runs into a word: the
+    /// opener is literal and never pairs with a distant
+    /// marker past it.
+    Rejected,
+    /// No closer candidate stands in the rest of the run.
+    NoCloser,
+}
+
 /// The closing marker for an opener at `open`: the first
-/// later marker whose content is non-empty, hugs no space at
-/// either end, and stands on a boundary after it. The
-/// opener's own next character may not be a space or the
-/// same marker, so `**` and `* spaced *` stay literal.
-fn closing_marker(chars: &[char], open: usize, m: char) -> Option<usize> {
-    let first = *chars.get(open + 1)?;
-    if first.is_whitespace() || first == m {
-        return None;
+/// later marker whose content is non-empty and hugs no
+/// space at either end decides. The opener's own next atom
+/// may not be a space or the same marker, so `**` and
+/// `* spaced *` stay literal.
+fn closing_marker(atoms: &[Atom], open: usize, marker: char) -> Closing {
+    match atoms.get(open + 1) {
+        None => return Closing::NoCloser,
+        Some(Atom::Ch(first, _)) if first.is_whitespace() || *first == marker => {
+            return Closing::Rejected;
+        }
+        _ => {}
     }
     let mut end = open + 2;
-    while end < chars.len() {
-        if chars[end] == m && !chars[end - 1].is_whitespace() && boundary_after(chars, end + 1) {
-            return Some(end);
+    while end < atoms.len() {
+        if atom_char(atoms, end) == Some(marker) {
+            let prev_hugs_space = matches!(atoms[end - 1].ch(), Some(prev) if prev.is_whitespace());
+            if !prev_hugs_space {
+                return if boundary_after_marker(atoms, end + 1) {
+                    Closing::Found(end)
+                } else {
+                    Closing::Rejected
+                };
+            }
         }
         end += 1;
     }
-    None
+    Closing::NoCloser
 }
 
 fn flush(out: &mut Vec<Segment>, cur: &mut String, base: Style) {
@@ -466,248 +688,441 @@ fn flush(out: &mut Vec<Segment>, cur: &mut String, base: Style) {
     }
 }
 
-/// A mention at `i`: a resolved span, longest first, on a
-/// boundary before it and not running into a digit or word
-/// character after it (WA Web matches its mentions map with
-/// a not-a-digit guard, so `(@Alex)` paints and `@Alex2`
-/// does not half-paint). No span, no mention.
+/// A mention at `i`: a resolved span standing at exactly
+/// this byte offset, on a boundary before it and not
+/// running into a word character after it, so `(@Alex)`
+/// paints and a typed lookalike elsewhere does not. The
+/// span text paints whole, markers inside a display name
+/// included.
 fn try_mention(
-    chars: &[char],
-    spans: &[Vec<char>],
+    atoms: &[Atom],
+    spans: &HashMap<usize, &MentionSpan>,
     i: usize,
     base: Style,
     out: &mut Vec<Segment>,
     cur: &mut String,
 ) -> Option<usize> {
-    if chars[i] != '@' || spans.is_empty() || !boundary_before(chars, i) {
+    let Atom::Ch('@', offset) = atoms[i] else { return None };
+    let span = spans.get(&offset)?;
+    if i > 0 && matches!(atoms[i - 1].ch(), Some(prev) if is_word(prev)) {
         return None;
     }
-    let len = spans
-        .iter()
-        .find(|span| {
-            chars[i..].starts_with(span.as_slice())
-                && chars
-                    .get(i + span.len())
-                    .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
-        })
-        .map(Vec::len)?;
+    let mut index = i;
+    for expected in span.text.chars() {
+        if atom_char(atoms, index) != Some(expected) {
+            return None;
+        }
+        index += 1;
+    }
+    if matches!(atom_char(atoms, index), Some(next) if is_word(next)) {
+        return None;
+    }
     flush(out, cur, base);
-    out.push(Segment {
-        text: chars[i..i + len].iter().collect(),
-        style: base | Style::MENTION,
-        href: None,
-    });
-    Some(i + len)
+    out.push(Segment { text: span.text.clone(), style: base | Style::MENTION, href: None });
+    Some(index)
 }
 
-/// A link at `i`, on a boundary, resolved to its href. The
-/// scan is linear: one token walk, one bracket count.
+/// Scripts with no word spacing, where a glued link still
+/// starts: CJK and Arabic blocks. A unicode letter outside
+/// them binds a following link start into its word, which
+/// is also what keeps repeated link attempts inside one
+/// dotted token from rescanning it.
+fn boundary_script(c: char) -> bool {
+    matches!(c,
+        '\u{0600}'..='\u{06ff}'
+        | '\u{0750}'..='\u{077f}'
+        | '\u{08a0}'..='\u{08ff}'
+        | '\u{fb50}'..='\u{fdff}'
+        | '\u{fe70}'..='\u{feff}'
+        | '\u{3040}'..='\u{30ff}'
+        | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}'
+        | '\u{ac00}'..='\u{d7af}'
+        | '\u{f900}'..='\u{faff}')
+}
+
+/// A link at `i`, resolved to its href. A link only starts
+/// at the line edge, after whitespace, an opening bracket
+/// or quote, a format marker, a monospace run, or a
+/// boundary-script or non-ASCII punctuation character;
+/// never after ASCII punctuation inside a token, which is
+/// the shape that made dotted tokens quadratic.
 fn try_link(
-    chars: &[char],
+    atoms: &[Atom],
     i: usize,
     base: Style,
     out: &mut Vec<Segment>,
     cur: &mut String,
 ) -> Option<usize> {
-    if !boundary_before(chars, i) || chars[i] == '@' || (i > 0 && chars[i - 1] == '@') {
+    let c = atoms[i].ch()?;
+    let startable =
+        c.is_ascii_alphanumeric() || c == '+' || (c.is_alphabetic() && !boundary_script(c));
+    if !startable {
         return None;
     }
-    // A cheap gate so most words never scan a token: a link
-    // starts with a letter, a digit, or a phone `+`.
-    if !chars[i].is_alphanumeric() && chars[i] != '+' {
-        return None;
+    if i > 0 {
+        match atoms[i - 1].ch() {
+            None => {}
+            Some(prev)
+                if prev.is_whitespace()
+                    || matches!(
+                        prev,
+                        '(' | '[' | '{' | '"' | '\'' | '\u{2018}' | '\u{201c}' | '\u{00ab}'
+                    )
+                    || is_marker(prev)
+                    || boundary_script(prev)
+                    || (!prev.is_ascii() && !prev.is_alphanumeric()) => {}
+            Some(_) => return None,
+        }
     }
-    let (len, href) = link_at(chars, i)?;
+    let (len, href) = link_at(atoms, i)?;
     flush(out, cur, base);
     out.push(Segment {
-        text: chars[i..i + len].iter().collect(),
+        text: atoms_text(&atoms[i..i + len]),
         style: base | Style::LINK,
         href: Some(href),
     });
     Some(i + len)
 }
 
-/// The link starting at `start` as (painted length in chars,
-/// href), or `None`. Trailing sentence punctuation, quotes
-/// and unmatched closing brackets are not part of the link;
-/// matched brackets stay in.
-fn link_at(chars: &[char], start: usize) -> Option<(usize, String)> {
-    if chars[start] == '+' {
-        return phone_at(chars, start);
+/// The link starting at `start` as (painted length in
+/// atoms, href), or `None`. The authority is validated
+/// before any path is scanned, so a failed attempt costs
+/// only its authority segment, and the trailing trim is
+/// one backward pass with bracket counts taken once.
+fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
+    if atom_char(atoms, start) == Some('+') {
+        return phone_at(atoms, start);
     }
-    let mut end = start;
-    while end < chars.len()
-        && !chars[end].is_whitespace()
-        && !matches!(chars[end], '<' | '>' | '"' | '\u{201c}' | '\u{201d}' | '`' | '|')
-    {
-        end += 1;
-    }
-    let mut len = end - start;
-    // Trim trailing punctuation and quotes first, then
-    // unmatched closers, then punctuation a closer exposed,
-    // until the tail stands.
-    loop {
-        let before = len;
-        while len > 0
-            && matches!(
-                chars[start + len - 1],
-                '.' | ','
-                    | ';'
-                    | ':'
-                    | '!'
-                    | '?'
-                    | '\''
-                    | '"'
-                    | '\u{2019}'
-                    | '\u{201d}'
-                    | '\u{00bb}'
-            )
+    let head: String = (0..8)
+        .filter_map(|index| atom_char(atoms, start + index))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let (kind, authority_start) = if head.starts_with("https://") {
+        (LinkKind::Scheme, start + 8)
+    } else if head.starts_with("http://") {
+        (LinkKind::Scheme, start + 7)
+    } else if head.starts_with("mailto:") {
+        (LinkKind::Mailto, start + 7)
+    } else {
+        (LinkKind::Bare, start)
+    };
+    let mut authority_end = authority_start;
+    while let Some(c) = atom_char(atoms, authority_end) {
+        if c.is_alphanumeric()
+            || matches!(c, '-' | '.' | '_' | '~' | '%' | '+' | ':' | '@' | '[' | ']')
         {
-            len -= 1;
-        }
-        len = trim_unmatched_closers(chars, start, len);
-        if len == before {
-            break;
-        }
-    }
-    if len == 0 {
-        return None;
-    }
-    let token: String = chars[start..start + len].iter().collect();
-    let href = href_for(&token)?;
-    Some((len, href))
-}
-
-/// Drops closing brackets at the token's tail that no opener
-/// inside the token matches, counting each pair once.
-fn trim_unmatched_closers(chars: &[char], start: usize, mut len: usize) -> usize {
-    let pairs = [('(', ')'), ('[', ']'), ('{', '}')];
-    let mut counts = [(0isize, 0isize); 3];
-    for &c in &chars[start..start + len] {
-        for (index, &(open, close)) in pairs.iter().enumerate() {
-            if c == open {
-                counts[index].0 += 1;
-            } else if c == close {
-                counts[index].1 += 1;
-            }
-        }
-    }
-    while len > 0 {
-        let last = chars[start + len - 1];
-        let Some(index) = pairs.iter().position(|&(_, close)| close == last) else { break };
-        if counts[index].1 > counts[index].0 {
-            counts[index].1 -= 1;
-            len -= 1;
+            authority_end += 1;
         } else {
             break;
         }
     }
-    len
-}
-
-/// An international phone number at `start`: `+`, then 7 to
-/// 15 digits with single spaces or hyphens between digit
-/// groups, ending on a digit. The href is `tel:` and the
-/// digits alone.
-fn phone_at(chars: &[char], start: usize) -> Option<(usize, String)> {
-    let mut i = start + 1;
-    let mut digits = String::new();
-    let mut last_digit_end = start + 1;
-    while i < chars.len() {
-        let c = chars[i];
-        if c.is_ascii_digit() {
-            digits.push(c);
-            i += 1;
-            last_digit_end = i;
-        } else if (c == ' ' || c == '-') && !digits.is_empty() {
-            // A separator only counts between digit groups;
-            // a doubled separator ends the number.
-            if chars.get(i + 1).is_some_and(char::is_ascii_digit) {
-                i += 1;
-            } else {
+    // Sentence punctuation glued to the authority is not
+    // part of it: `example.com.` and `example.com:` link
+    // the domain and leave the punctuation standing.
+    while authority_end > authority_start
+        && matches!(atom_char(atoms, authority_end - 1), Some('.' | '-' | ':' | '~' | '_'))
+    {
+        authority_end -= 1;
+    }
+    if authority_end == authority_start {
+        return None;
+    }
+    let authority: Vec<char> =
+        (authority_start..authority_end).filter_map(|index| atom_char(atoms, index)).collect();
+    let email = match kind {
+        LinkKind::Mailto => valid_email(&authority),
+        LinkKind::Scheme => valid_authority(&authority, true, true),
+        LinkKind::Bare if authority.contains(&'@') => valid_email(&authority),
+        LinkKind::Bare => valid_authority(&authority, false, false),
+    };
+    let is_email = kind == LinkKind::Mailto || (kind == LinkKind::Bare && authority.contains(&'@'));
+    if !email {
+        return None;
+    }
+    // A path, query or fragment may follow a domain; a
+    // mailto may carry a query; a bare email stands alone.
+    let mut end = authority_end;
+    let tail_opens = match kind {
+        LinkKind::Scheme | LinkKind::Bare if !is_email => {
+            matches!(atom_char(atoms, end), Some('/' | '?' | '#'))
+        }
+        LinkKind::Mailto => atom_char(atoms, end) == Some('?'),
+        _ => false,
+    };
+    if tail_opens {
+        while let Some(c) = atom_char(atoms, end) {
+            if c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '<' | '>' | '"' | '\u{201c}' | '\u{201d}' | '`' | '|')
+            {
                 break;
             }
+            end += 1;
+        }
+        end = trim_link_tail(atoms, start, authority_end, end);
+    }
+    let token = atoms_text(&atoms[start..end]);
+    let href = match kind {
+        LinkKind::Scheme | LinkKind::Mailto => token,
+        LinkKind::Bare if is_email => format!("mailto:{token}"),
+        LinkKind::Bare => format!("https://{token}"),
+    };
+    Some((end - start, href))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkKind {
+    Scheme,
+    Mailto,
+    Bare,
+}
+
+/// Drops trailing sentence punctuation, format markers and
+/// unmatched closing brackets from a link tail in one
+/// backward pass, bracket counts taken once over the whole
+/// candidate, so alternating punctuation and closers trim
+/// in linear time. The authority itself never trims here.
+fn trim_link_tail(atoms: &[Atom], start: usize, floor: usize, mut end: usize) -> usize {
+    let pairs = [('(', ')'), ('[', ']'), ('{', '}')];
+    let mut counts = [(0isize, 0isize); 3];
+    for index in start..end {
+        if let Some(c) = atom_char(atoms, index) {
+            for (slot, &(open, close)) in pairs.iter().enumerate() {
+                if c == open {
+                    counts[slot].0 += 1;
+                } else if c == close {
+                    counts[slot].1 += 1;
+                }
+            }
+        }
+    }
+    while end > floor {
+        let last = atom_char(atoms, end - 1).unwrap_or_default();
+        if matches!(
+            last,
+            '.' | ','
+                | ';'
+                | ':'
+                | '!'
+                | '?'
+                | '\''
+                | '"'
+                | '\u{2019}'
+                | '\u{201d}'
+                | '\u{00bb}'
+                | '*'
+                | '~'
+                | '_'
+        ) {
+            end -= 1;
+            continue;
+        }
+        let Some(slot) = pairs.iter().position(|&(_, close)| close == last) else { break };
+        if counts[slot].1 > counts[slot].0 {
+            counts[slot].1 -= 1;
+            end -= 1;
         } else {
             break;
         }
     }
-    if !(7..=15).contains(&digits.len()) {
-        return None;
-    }
-    if chars.get(last_digit_end).is_some_and(|c| c.is_alphanumeric()) {
-        return None;
-    }
-    Some((last_digit_end - start, format!("tel:+{digits}")))
+    end
 }
 
-/// The href a token links to, or `None` when the token is
-/// not a link: an http(s) or mailto scheme over a real
-/// domain, an email address, or a bare domain (a `www.`
-/// prefix included) with an optional port, path, query and
-/// fragment. Bare domains and emails gain their scheme.
-fn href_for(token: &str) -> Option<String> {
-    let lower = token.to_ascii_lowercase();
-    for scheme in ["https://", "http://"] {
-        if let Some(rest) = lower.strip_prefix(scheme) {
-            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-            return valid_host(host).then(|| token.to_owned());
+/// An international phone number at `start`: `+`, then 7
+/// to 15 digits with single spaces or hyphens between
+/// digit groups and one parenthesised group, ending on a
+/// digit or its closing parenthesis. The href is `tel:`
+/// and the digits alone. The scan stops at the sixteenth
+/// digit, so a digit flood costs a bounded look.
+fn phone_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
+    let mut i = start + 1;
+    let mut digits = String::new();
+    let mut last_end = start + 1;
+    let mut open_paren = false;
+    let mut closed_paren = false;
+    while let Some(c) = atom_char(atoms, i) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            if digits.len() > 15 {
+                return None;
+            }
+            i += 1;
+            last_end = i;
+        } else if c == '('
+            && !open_paren
+            && !closed_paren
+            && atom_char(atoms, i + 1).is_some_and(|next| next.is_ascii_digit())
+        {
+            open_paren = true;
+            i += 1;
+        } else if c == ')'
+            && open_paren
+            && atom_char(atoms, i - 1).is_some_and(|prev| prev.is_ascii_digit())
+        {
+            open_paren = false;
+            closed_paren = true;
+            i += 1;
+            last_end = i;
+        } else if (c == ' ' || c == '-')
+            && !digits.is_empty()
+            && matches!(atom_char(atoms, i + 1), Some(next) if next.is_ascii_digit() || next == '(')
+        {
+            i += 1;
+        } else {
+            break;
         }
     }
-    if let Some(rest) = lower.strip_prefix("mailto:") {
-        return valid_email(rest).then(|| token.to_owned());
+    if open_paren || !(7..=15).contains(&digits.len()) {
+        return None;
     }
-    if token.contains('@') {
-        return valid_email(&lower).then(|| format!("mailto:{token}"));
+    if matches!(atom_char(atoms, last_end), Some(next) if is_word(next)) {
+        return None;
     }
-    let host = lower.split(['/', '?', '#']).next().unwrap_or(&lower);
-    valid_host(host).then(|| format!("http://{token}"))
+    Some((last_end - start, format!("tel:+{digits}")))
 }
 
-/// A host with an optional port: dotted labels ending on a
-/// real TLD, the WA Web linkify domain rule. The TLD set is
-/// the common generic names plus every two-letter country
-/// code; the full IANA list WA Web ships is not vendored
-/// here, so an exotic TLD does not linkify.
-fn valid_host(host: &str) -> bool {
-    let (name, port) = match host.rsplit_once(':') {
-        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
-            (name, Some(port))
+/// An authority: optional userinfo (explicit schemes
+/// only), a host, and an optional port. The host is an
+/// IPv4 or bracketed IPv6 literal, a single label for an
+/// explicit scheme (`localhost`, an intranet name), or
+/// dotted labels ending on a real TLD, unicode labels
+/// included so an international domain linkifies as typed.
+fn valid_authority(authority: &[char], allow_userinfo: bool, allow_single_label: bool) -> bool {
+    let host_port: &[char] = match authority.iter().rposition(|&c| c == '@') {
+        Some(at) => {
+            if !allow_userinfo {
+                return false;
+            }
+            let userinfo = &authority[..at];
+            if userinfo.is_empty()
+                || !userinfo.iter().all(|&c| {
+                    c.is_alphanumeric()
+                        || matches!(
+                            c,
+                            '-' | '.'
+                                | '_'
+                                | '~'
+                                | '%'
+                                | '!'
+                                | '$'
+                                | '&'
+                                | '\''
+                                | '('
+                                | ')'
+                                | '*'
+                                | '+'
+                                | ','
+                                | ';'
+                                | '='
+                                | ':'
+                        )
+                })
+            {
+                return false;
+            }
+            &authority[at + 1..]
         }
-        _ => (host, None),
+        None => authority,
+    };
+    if host_port.first() == Some(&'[') {
+        let Some(close) = host_port.iter().position(|&c| c == ']') else { return false };
+        let inside = &host_port[1..close];
+        if !inside.contains(&':')
+            || !inside.iter().all(|&c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
+        {
+            return false;
+        }
+        return valid_port_suffix(&host_port[close + 1..]);
+    }
+    let (name, port) = match host_port.iter().rposition(|&c| c == ':') {
+        Some(colon) => (&host_port[..colon], Some(&host_port[colon + 1..])),
+        None => (host_port, None),
     };
     if let Some(port) = port {
-        // WA Web rejects a leading zero and anything past
-        // the port range.
-        if port.len() > 5 || port.starts_with('0') {
-            return false;
-        }
-        if port.parse::<u32>().map_or(true, |value| value > 65535) {
+        if !valid_port(port) {
             return false;
         }
     }
-    let labels: Vec<&str> = name.split('.').collect();
-    if labels.len() < 2 {
+    if name.contains(&':') || name.contains(&'@') {
         return false;
     }
-    let tld = labels[labels.len() - 1];
-    if !is_tld(tld) {
+    let labels: Vec<&[char]> = name.split(|&c| c == '.').collect();
+    if labels.len() == 4
+        && labels.iter().all(|label| !label.is_empty() && label.iter().all(char::is_ascii_digit))
+    {
+        return labels.iter().all(|label| {
+            (label.len() == 1 || label[0] != '0')
+                && label.iter().collect::<String>().parse::<u32>().is_ok_and(|value| value <= 255)
+        });
+    }
+    if labels.len() == 1 {
+        return allow_single_label
+            && valid_label(labels[0])
+            && !labels[0].iter().all(char::is_ascii_digit);
+    }
+    if !labels.iter().all(|label| valid_label(label)) {
         return false;
     }
-    labels.iter().all(|label| {
-        !label.is_empty()
-            && label.len() <= 63
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    })
+    let tld: String = labels[labels.len() - 1].iter().collect::<String>().to_lowercase();
+    is_tld(&tld)
 }
 
+fn valid_port_suffix(suffix: &[char]) -> bool {
+    suffix.is_empty() || (suffix.first() == Some(&':') && valid_port(&suffix[1..]))
+}
+
+/// A port the WA Web way: digits, no leading zero, inside
+/// the port range.
+fn valid_port(port: &[char]) -> bool {
+    !port.is_empty()
+        && port.len() <= 5
+        && port.iter().all(char::is_ascii_digit)
+        && port[0] != '0'
+        && port.iter().collect::<String>().parse::<u32>().is_ok_and(|value| value <= 65535)
+}
+
+fn valid_label(label: &[char]) -> bool {
+    !label.is_empty()
+        && label.len() <= 63
+        && label.first() != Some(&'-')
+        && label.last() != Some(&'-')
+        && label.iter().all(|&c| c.is_alphanumeric() || c == '-')
+}
+
+fn valid_email(authority: &[char]) -> bool {
+    let Some(at) = authority.iter().position(|&c| c == '@') else { return false };
+    if authority[at + 1..].contains(&'@') {
+        return false;
+    }
+    let local = &authority[..at];
+    let host = &authority[at + 1..];
+    !local.is_empty()
+        && local.first() != Some(&'.')
+        && local.last() != Some(&'.')
+        && !local.windows(2).any(|pair| pair == ['.', '.'])
+        && local.iter().all(|&c| c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-'))
+        && valid_authority(host, false, false)
+        && host.contains(&'.')
+}
+
+/// Whether a final label is a real TLD: an assigned
+/// two-letter country code (a made-up pair like `zz` is
+/// not), a punycode label, a unicode IDN TLD, or one of
+/// the common generic names below. The full IANA list WA
+/// Web ships is not vendored here, so an exotic generic
+/// TLD outside the set does not linkify.
+const CC_TLDS: &str = "ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw";
+
 fn is_tld(tld: &str) -> bool {
-    if tld.len() == 2 {
-        return tld.bytes().all(|b| b.is_ascii_alphabetic());
+    if tld.len() == 2 && tld.is_ascii() {
+        return CC_TLDS.split(' ').any(|code| code == tld);
     }
     if tld.starts_with("xn--") {
         return tld.len() > 4;
+    }
+    if !tld.is_ascii() {
+        return tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic);
     }
     matches!(
         tld,
@@ -1073,18 +1488,46 @@ fn is_tld(tld: &str) -> bool {
             | "xyz"
             | "yoga"
             | "zone"
+            | "academy"
+            | "agency"
+            | "amsterdam"
+            | "apartments"
+            | "army"
+            | "associates"
+            | "attorney"
+            | "auction"
+            | "author"
+            | "band"
+            | "bargains"
+            | "basketball"
+            | "beer"
+            | "berlin"
+            | "best"
+            | "bid"
+            | "bike"
+            | "bingo"
+            | "black"
+            | "blue"
+            | "boats"
+            | "boston"
+            | "builders"
+            | "buzz"
+            | "cab"
+            | "capital"
+            | "car"
+            | "careers"
+            | "cars"
+            | "casa"
+            | "ceo"
+            | "charity"
+            | "cheap"
+            | "christmas"
+            | "click"
+            | "cologne"
+            | "inc"
+            | "law"
+            | "llp"
     )
-}
-
-fn valid_email(token: &str) -> bool {
-    let Some((local, host)) = token.split_once('@') else { return false };
-    !local.is_empty()
-        && !local.starts_with('.')
-        && !local.ends_with('.')
-        && local
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-'))
-        && valid_host(host)
 }
 
 /// The platform monospace family. GPUI does not resolve the
@@ -1144,21 +1587,37 @@ fn highlight(theme: Theme, style: Style) -> HighlightStyle {
     highlight
 }
 
+/// How a rich text surface paints its links: a bubble's
+/// links open, a quote card's links are plain text in a
+/// single truncated line, because the card itself is the
+/// tap target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RichOptions {
+    pub interactive_links: bool,
+    pub single_line: bool,
+}
+
+impl RichOptions {
+    pub(crate) const BUBBLE: Self = Self { interactive_links: true, single_line: false };
+    pub(crate) const QUOTE: Self = Self { interactive_links: false, single_line: true };
+}
+
 /// The rich text element for one body or caption at the
 /// bubble body size. A click on a link run stops there and
 /// reports the link's body-order index through `on_link`;
-/// every other click passes to the bubble. The first link
-/// block carries the link role, its label, a tab stop, and
-/// Enter to open, the closest one `StyledText` gets to WA
-/// Web's per-link anchors; later links in the same body
-/// share that stop. No pointer cursor stands over the whole
-/// text: GPUI styles the cursor per element, not per run,
-/// so a link-only pointer waits on hitbox plumbing.
+/// every other click passes to the bubble. Every block
+/// carrying links is a keyboard stop with the link role:
+/// Tab, Shift+Tab and the arrow keys move the selection
+/// between the block's links (Tab past the last link leaves
+/// the block), Enter opens the selected one. No pointer
+/// cursor stands over the whole text: GPUI styles the
+/// cursor per element, not per run, so a link-only pointer
+/// waits on hitbox plumbing.
 pub(crate) fn element(
     theme: Theme,
     id: impl Into<ElementId>,
     body: &str,
-    spans: &[String],
+    spans: &[MentionSpan],
     on_link: impl Fn(usize, &mut App) + 'static,
 ) -> Stateful<Div> {
     element_sized(
@@ -1168,33 +1627,34 @@ pub(crate) fn element(
         spans,
         theme.type_scale.body,
         theme.type_scale.leading_body,
+        RichOptions::BUBBLE,
         on_link,
     )
 }
 
-/// [`element`] at a caller's size and leading, for the quote
-/// card's caption-sized preview.
+/// [`element`] at a caller's size, leading and link
+/// behaviour, for the quote card's caption-sized preview.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn element_sized(
     theme: Theme,
     id: impl Into<ElementId>,
     body: &str,
-    spans: &[String],
+    spans: &[MentionSpan],
     size: f32,
     leading: f32,
+    options: RichOptions,
     on_link: impl Fn(usize, &mut App) + 'static,
 ) -> Stateful<Div> {
     let parsed = parse_cached(body, spans);
     let on_link: LinkHandler = Rc::new(on_link);
     let mut link_index = 0usize;
-    let mut focus_placed = false;
     let mut root = div().id(id).flex().flex_col();
-    for (block_index, block) in parsed.blocks.iter().enumerate() {
-        let paint =
-            BlockPaint { theme, size, leading, first_link: link_index, focus_here: !focus_placed };
+    let block_count =
+        if options.single_line { parsed.blocks.len().min(1) } else { parsed.blocks.len() };
+    for (block_index, block) in parsed.blocks.iter().take(block_count).enumerate() {
+        let clipped = options.single_line && parsed.blocks.len() > 1;
+        let paint = BlockPaint { theme, size, leading, first_link: link_index, options, clipped };
         let (child, links_here) = block_element(paint, block_index, block, Rc::clone(&on_link));
-        if links_here > 0 {
-            focus_placed = true;
-        }
         link_index += links_here;
         root = root.child(child);
     }
@@ -1207,14 +1667,17 @@ pub(crate) fn element_sized(
 }
 
 /// How one block paints: the theme and type size it
-/// inherits, where its links sit in body order, and whether
-/// it carries the body's one link tab stop.
+/// inherits, where its links sit in body order, and the
+/// surface's link behaviour.
 struct BlockPaint {
     theme: Theme,
     size: f32,
     leading: f32,
     first_link: usize,
-    focus_here: bool,
+    options: RichOptions,
+    /// More blocks stand below a single-line surface, so
+    /// the painted line carries an ellipsis.
+    clipped: bool,
 }
 
 /// One block's element and how many links it carries.
@@ -1224,7 +1687,7 @@ fn block_element(
     block: &Block,
     on_link: LinkHandler,
 ) -> (Stateful<Div>, usize) {
-    let BlockPaint { theme, size, leading, first_link, focus_here } = paint;
+    let BlockPaint { theme, size, leading, first_link, options, clipped } = paint;
     let segments = block.segments();
     let mut text = String::new();
     let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
@@ -1234,9 +1697,14 @@ fn block_element(
     for segment in segments {
         let range = text.len()..text.len() + segment.text.len();
         text.push_str(&segment.text);
-        if segment.style != Style::default() && !range.is_empty() {
-            highlights.push((range.clone(), highlight(theme, segment.style)));
-            if segment.style.has(Style::MONO) || segment.style.has(Style::CODE) {
+        let style = if options.interactive_links {
+            segment.style
+        } else {
+            segment.style.without(Style::LINK)
+        };
+        if style != Style::default() && !range.is_empty() {
+            highlights.push((range.clone(), highlight(theme, style)));
+            if style.has(Style::MONO) || style.has(Style::CODE) {
                 mono_ranges.push((range.clone(), SharedString::from(MONO_FAMILY)));
             }
         }
@@ -1245,9 +1713,14 @@ fn block_element(
             link_labels.push(&segment.text);
         }
     }
-    let links_here = link_ranges.len();
-    let styled =
-        StyledText::new(text).with_highlights(highlights).with_font_family_overrides(mono_ranges);
+    if clipped || (options.single_line && text.contains('\n')) {
+        text.push('\u{2026}');
+    }
+    let links_here = if options.interactive_links { link_ranges.len() } else { 0 };
+    let rtl = crate::composer::first_strong_direction(&text) == TextDirection::Rtl;
+    let styled = StyledText::new(text.clone())
+        .with_highlights(highlights)
+        .with_font_family_overrides(mono_ranges);
     let layout = styled.layout().clone();
     let mut body_div = div()
         .id(("rich-body", block_index))
@@ -1255,65 +1728,102 @@ fn block_element(
         .min_w(px(0.0))
         .text_size(px(size))
         .line_height(px(leading))
+        .when(rtl, |body| body.text_right())
+        .when(options.single_line, |body| body.truncate())
+        .when(text.is_empty(), |body| body.min_h(px(leading)))
         .child(styled);
     if links_here > 0 {
         let click_link = Rc::clone(&on_link);
+        let click_ranges = link_ranges.clone();
         body_div = body_div.on_click(move |event, _window, app| {
             // Only a point on a character counts: beside or
             // below the text the layout reports the closest
             // index as an error, and that click belongs to
             // the bubble, not to a link it merely nears.
             let Ok(index) = layout.index_for_position(event.position()) else { return };
-            if let Some(link) = link_ranges.iter().position(|range| range.contains(&index)) {
+            if let Some(link) = click_ranges.iter().position(|range| range.contains(&index)) {
                 app.stop_propagation();
                 click_link(first_link + link, app);
             }
         });
-        if focus_here {
-            let key_link = Rc::clone(&on_link);
-            body_div = body_div
-                .role(Role::Link)
-                .aria_label(link_labels.join(", "))
-                .tab_index(0)
-                .on_key_down(move |event: &KeyDownEvent, _window, app| {
-                    if event.keystroke.key == "enter" {
-                        app.stop_propagation();
-                        key_link(first_link, app);
+        let key_link = Rc::clone(&on_link);
+        let selected = Rc::new(Cell::new(0usize));
+        body_div =
+            body_div.role(Role::Link).aria_label(link_labels.join(", ")).tab_index(0).on_key_down(
+                move |event: &KeyDownEvent, _window, app| {
+                    let key = event.keystroke.key.as_str();
+                    let shift = event.keystroke.modifiers.shift;
+                    match key {
+                        "enter" => {
+                            app.stop_propagation();
+                            key_link(first_link + selected.get().min(links_here - 1), app);
+                        }
+                        "tab" if !shift => {
+                            if selected.get() + 1 < links_here {
+                                selected.set(selected.get() + 1);
+                                app.stop_propagation();
+                            } else {
+                                // Tab past the last link leaves
+                                // the block for the next stop.
+                                selected.set(0);
+                            }
+                        }
+                        "tab" | "left" => {
+                            if selected.get() > 0 {
+                                selected.set(selected.get() - 1);
+                                app.stop_propagation();
+                            }
+                        }
+                        "right" => {
+                            if selected.get() + 1 < links_here {
+                                selected.set(selected.get() + 1);
+                            }
+                            app.stop_propagation();
+                        }
+                        _ => {}
                     }
-                });
-        }
+                },
+            );
     }
     let element = match block {
         Block::Text(_) => body_div,
-        Block::Quote(_) => div()
-            .id(("rich-quote", block_index))
-            .flex()
-            .my(px(2.0))
-            .child(
-                div()
-                    .w(px(3.0))
-                    .flex_none()
-                    .rounded(px(1.0))
-                    .bg(theme.colors.text_secondary.gpui()),
-            )
-            .child(body_div.pl(px(12.0)).text_color(theme.colors.text_secondary.gpui())),
+        Block::Quote(_) => {
+            let bar = div()
+                .w(px(3.0))
+                .flex_none()
+                .rounded(px(1.0))
+                .bg(theme.colors.text_secondary.gpui());
+            let body = body_div
+                .when(!rtl, |body| body.pl(px(12.0)))
+                .when(rtl, |body| body.pr(px(12.0)))
+                .text_color(theme.colors.text_secondary.gpui());
+            let row = div().id(("rich-quote", block_index)).flex().my(px(2.0));
+            if rtl {
+                row.child(body).child(bar)
+            } else {
+                row.child(bar).child(body)
+            }
+        }
         Block::Item { marker, .. } => {
             // The hanging gutter: a bullet hangs in WA Web's
             // 12 px, a number in its own width plus the gap,
             // and wrapped lines align under the item text.
+            // A right-to-left item hangs its marker on the
+            // right, its start side.
             let gutter = if marker == "\u{2022}" { 12.0 } else { 12.0 + 8.0 * marker.len() as f32 };
-            div()
-                .id(("rich-item", block_index))
-                .flex()
-                .child(
-                    div()
-                        .w(px(gutter))
-                        .flex_none()
-                        .text_size(px(size))
-                        .line_height(px(leading))
-                        .child(SharedString::from(marker.clone())),
-                )
-                .child(body_div)
+            let marker_div = div()
+                .w(px(gutter))
+                .flex_none()
+                .text_size(px(size))
+                .line_height(px(leading))
+                .when(rtl, |marker| marker.text_right())
+                .child(SharedString::from(marker.clone()));
+            let row = div().id(("rich-item", block_index)).flex();
+            if rtl {
+                row.child(body_div).child(marker_div)
+            } else {
+                row.child(marker_div).child(body_div)
+            }
         }
     };
     (element, links_here)
@@ -1335,6 +1845,11 @@ mod tests {
 
     fn links(body: &str) -> Vec<String> {
         parse_body(body, &[]).links
+    }
+
+    fn span(body: &str, text: &str) -> MentionSpan {
+        let start = body.find(text).expect("span text stands in body");
+        MentionSpan::new(text.to_owned(), start..start + text.len())
     }
 
     #[test]
@@ -1372,6 +1887,31 @@ mod tests {
     }
 
     #[test]
+    fn monospace_joins_quote_and_list_blocks_without_blank_lines() {
+        // No blank line where a monospace line follows a
+        // quote or an item.
+        assert_eq!(plain_text("> q\n```x```\nafter", &[]), "q\nx\nafter");
+        assert_eq!(plain_text("- item\n```x```", &[]), "\u{2022} item\nx");
+        // Monospace as the quote or item content stands
+        // inside that block, no empty block before it.
+        let parsed = parse_body("> ```x```", &[]);
+        assert_eq!(parsed.blocks.len(), 1);
+        assert!(matches!(parsed.blocks[0], Block::Quote(_)));
+        assert_eq!(plain_text("> ```x```", &[]), "x");
+        let parsed = parse_body("- ```x``` tail", &[]);
+        assert_eq!(parsed.blocks.len(), 1);
+        assert!(matches!(parsed.blocks[0], Block::Item { .. }));
+        assert_eq!(plain_text("- ```x``` tail", &[]), "\u{2022} x tail");
+        assert_eq!(plain_text("1. ```x```", &[]), "1. x");
+        // A format wraps monospace.
+        assert_eq!(styled("*```x```*"), vec![("x".to_owned(), Style::BOLD | Style::MONO)]);
+        assert_eq!(plain_text("*```x```*", &[]), "x");
+        // Blank lines between blocks survive.
+        assert_eq!(plain_text("> q\n\nafter", &[]), "q\n\nafter");
+        assert_eq!(plain_text("a\n\nb", &[]), "a\n\nb");
+    }
+
+    #[test]
     fn block_quote_lines_carry_the_bar_block() {
         let parsed = parse_body("before\n> quoted *bold*\n> second\nafter", &[]);
         assert!(matches!(parsed.blocks[1], Block::Quote(_)));
@@ -1403,6 +1943,36 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_formats_do_not_swallow_the_sentence() {
+        assert_eq!(
+            styled("*bold*_italic_ and _italic_*bold*"),
+            vec![
+                ("bold".to_owned(), Style::BOLD),
+                ("italic".to_owned(), Style::ITALIC),
+                ("italic".to_owned(), Style::ITALIC),
+                ("bold".to_owned(), Style::BOLD),
+            ]
+        );
+        assert_eq!(
+            plain_text("*bold*_italic_ and _italic_*bold*", &[]),
+            "bolditalic and italicbold"
+        );
+        assert_eq!(
+            styled("*a*~b~`c`"),
+            vec![
+                ("a".to_owned(), Style::BOLD),
+                ("b".to_owned(), Style::STRIKE),
+                ("c".to_owned(), Style::CODE),
+            ]
+        );
+        // A closer running into a word ends the search: the
+        // opener never pairs with a distant marker.
+        assert!(styled("*a*b*").is_empty());
+        assert_eq!(plain_text("*a*b* and *c*", &[]), "*a*b* and c");
+        assert!(styled("say *bold*more* here").is_empty());
+    }
+
+    #[test]
     fn intra_word_markers_stay_literal() {
         for body in ["a_b_c", "snake_case_name", "2*3*4", "a~b~c", "x`y`z"] {
             assert!(styled(body).is_empty(), "no styled run in {body:?}: {:?}", styled(body));
@@ -1411,6 +1981,26 @@ mod tests {
         // Punctuation boundaries still format.
         assert_eq!(styled("(*bold*)!"), vec![("bold".to_owned(), Style::BOLD)]);
         assert_eq!(styled("say *bold*, ok"), vec![("bold".to_owned(), Style::BOLD)]);
+    }
+
+    #[test]
+    fn cjk_and_arabic_boundaries_follow_the_wa_regex_class() {
+        // The WA Web format regex neighbour class is
+        // whitespace, punctuation and symbols: a marker
+        // glued to CJK or Arabic letters stays literal,
+        // the same marker standing free formats.
+        let cjk = "\u{4e2d}\u{6587}";
+        assert!(styled(&format!("{cjk}*bold*{cjk}")).is_empty());
+        assert_eq!(styled(&format!("{cjk} *bold* {cjk}")), vec![("bold".to_owned(), Style::BOLD)]);
+        let arabic = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
+        assert!(styled(&format!("{arabic}*bold*{arabic}")).is_empty());
+        assert_eq!(styled(&format!("{arabic} *bold*")), vec![("bold".to_owned(), Style::BOLD)]);
+        // Link starts keep the wider boundary: a link
+        // glued to CJK or Arabic text linkifies.
+        assert_eq!(links("\u{8bf7}\u{770b}example.com"), vec!["https://example.com"]);
+        assert_eq!(links(&format!("{arabic}example.com")), vec!["https://example.com"]);
+        // ASCII words still bind.
+        assert!(styled("word*bold*word").is_empty());
     }
 
     #[test]
@@ -1423,7 +2013,8 @@ mod tests {
 
     #[test]
     fn lists_follow_whatsapp_markers() {
-        let parsed = parse_body("* star\n- dash\n1. one\n12. twelve\n123. no\n0. zero", &[]);
+        let parsed =
+            parse_body("* star\n- dash\n1. one\n12. twelve\n123. no\n0. zero\n00. zero", &[]);
         let markers: Vec<&str> = parsed
             .blocks
             .iter()
@@ -1432,7 +2023,8 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(markers, vec!["\u{2022}", "\u{2022}", "1.", "12.", "0."]);
+        assert_eq!(markers, vec!["\u{2022}", "\u{2022}", "1.", "12."]);
+        assert_eq!(plain_text("0. zero", &[]), "0. zero");
         assert_eq!(plain_text("* milk\n- bread", &[]), "\u{2022} milk\n\u{2022} bread");
         // The bullet glyph is painted, never typed syntax.
         assert!(matches!(parse_body("\u{2022} bread", &[]).blocks[0], Block::Text(_)));
@@ -1448,32 +2040,65 @@ mod tests {
     }
 
     #[test]
-    fn mentions_paint_only_from_metadata_spans() {
+    fn mentions_paint_only_at_their_exact_range() {
         // No spans: every @word is plain ink.
         assert!(styled("hi @alex and @+6283333333333").is_empty());
-        let spans = vec!["@Alex Example".to_owned(), "@+6283333333333".to_owned()];
-        let parts = parse_inline("(@Alex Example) and @+6283333333333, not @alex", &spans);
+        let body = "(@Alex Example) and @+6283333333333, not @alex";
+        let spans = vec![span(body, "@Alex Example"), span(body, "@+6283333333333")];
+        let parts = parse_inline(body, &spans);
         let mentions: Vec<&str> =
             parts.iter().filter(|p| p.style.has(Style::MENTION)).map(|p| p.text.as_str()).collect();
         assert_eq!(mentions, vec!["@Alex Example", "@+6283333333333"]);
-        // Longest span wins whole; a span running into a word
-        // character does not half-paint.
-        let spans = vec!["@Samantha".to_owned(), "@Samantha Exampleton".to_owned()];
-        let parts = parse_inline("@Samantha Exampleton ok", &spans);
-        assert_eq!(parts[0].text, "@Samantha Exampleton");
-        assert!(parse_inline("@Samantha2 ok", &spans).iter().all(|p| !p.style.has(Style::MENTION)));
+        // A typed lookalike elsewhere does not paint; only
+        // the recorded occurrence does.
+        let body = "@Alex Example typed, @Alex Example tagged";
+        let start = body.rfind("@Alex Example").expect("second occurrence");
+        let spans = vec![MentionSpan::new(
+            "@Alex Example".to_owned(),
+            start..start + "@Alex Example".len(),
+        )];
+        let parts = parse_inline(body, &spans);
+        let mentions: Vec<&str> =
+            parts.iter().filter(|p| p.style.has(Style::MENTION)).map(|p| p.text.as_str()).collect();
+        assert_eq!(mentions, vec!["@Alex Example"]);
+        assert_eq!(parts[0].text, "@Alex Example typed, ");
+        // A display name carrying a marker paints whole,
+        // asterisks inside the mention run.
+        let body = "hi @Al*ex Example ok";
+        let spans = vec![span(body, "@Al*ex Example")];
+        let parts = parse_inline(body, &spans);
+        assert!(parts.iter().any(|p| p.style.has(Style::MENTION) && p.text == "@Al*ex Example"));
+        // A stale span whose range no longer holds its text
+        // paints nothing.
+        let spans = vec![MentionSpan::new("@Alex Example".to_owned(), 0..13)];
+        assert!(parse_inline("hello world ok", &spans)
+            .iter()
+            .all(|p| !p.style.has(Style::MENTION)));
+        // A mention inside bold keeps the bold.
+        let body = "*@Alex Example*";
+        let spans = vec![span(body, "@Alex Example")];
+        let parts = parse_body(body, &spans);
+        assert!(parts.blocks[0]
+            .segments()
+            .iter()
+            .any(|p| p.style.has(Style::MENTION) && p.style.has(Style::BOLD)));
     }
 
     #[test]
     fn linkify_matches_whatsapp_forms() {
-        assert_eq!(links("see www.example.com/x."), vec!["http://www.example.com/x"]);
-        assert_eq!(links("see example.com, ok"), vec!["http://example.com"]);
+        assert_eq!(links("see www.example.com/x."), vec!["https://www.example.com/x"]);
+        assert_eq!(links("see example.com, ok"), vec!["https://example.com"]);
         assert_eq!(links("mail alex@example.co.id!"), vec!["mailto:alex@example.co.id"]);
         assert_eq!(links("call +62 851-9651-9731 ok"), vec!["tel:+6285196519731"]);
+        assert_eq!(links("call +1 (415) 555-0132 ok"), vec!["tel:+14155550132"]);
         assert_eq!(links("go https://example.com/a_(b))"), vec!["https://example.com/a_(b)"]);
-        // Trailing quotes and brackets stay outside.
+        // Trailing quotes, brackets and format markers stay
+        // outside.
         assert_eq!(links("she said \"https://example.com/x\""), vec!["https://example.com/x"]);
-        assert_eq!(links("see 'example.com/x'"), vec!["http://example.com/x"]);
+        assert_eq!(links("see 'example.com/x'"), vec!["https://example.com/x"]);
+        assert_eq!(links("see example.com* ok"), vec!["https://example.com"]);
+        assert_eq!(links("see example.com~ ok"), vec!["https://example.com"]);
+        assert_eq!(links("(example.com)"), vec!["https://example.com"]);
         // No TLD, no link; a filename is not a domain.
         assert!(links("visit example today").is_empty());
         assert!(links("open report.pdf now").is_empty());
@@ -1482,17 +2107,46 @@ mod tests {
         // A link in a quote or list resolves by body index.
         assert_eq!(
             links("> example.com\n- www.example.org"),
-            vec!["http://example.com", "http://www.example.org"]
+            vec!["https://example.com", "https://www.example.org"]
         );
-        assert_eq!(link_href("a example.com b", &[], 0).as_deref(), Some("http://example.com"));
+        assert_eq!(link_href("a example.com b", &[], 0).as_deref(), Some("https://example.com"));
         assert_eq!(link_href("no links", &[], 0), None);
         // A mention display name carrying a domain is not a
         // link and does not shift the real link's index.
-        let spans = vec!["@Alex example.com".to_owned()];
+        let body = "@Alex example.com see example.org";
+        let spans = vec![span(body, "@Alex example.com")];
+        assert_eq!(link_href(body, &spans, 0).as_deref(), Some("https://example.org"));
+    }
+
+    #[test]
+    fn linkify_hosts_cover_ip_userinfo_localhost_and_real_tlds() {
+        assert_eq!(links("go https://192.168.1.1:8080/x"), vec!["https://192.168.1.1:8080/x"]);
+        assert_eq!(links("go http://127.0.0.1/y"), vec!["http://127.0.0.1/y"]);
+        assert_eq!(links("go 192.168.1.1/admin"), vec!["https://192.168.1.1/admin"]);
         assert_eq!(
-            link_href("@Alex example.com see example.org", &spans, 0).as_deref(),
-            Some("http://example.org")
+            links("go https://user:pass@example.com/x"),
+            vec!["https://user:pass@example.com/x"]
         );
+        assert_eq!(links("go http://localhost:3000/x"), vec!["http://localhost:3000/x"]);
+        assert_eq!(links("go http://[::1]:8080/x"), vec!["http://[::1]:8080/x"]);
+        assert_eq!(
+            links("mail mailto:alex@example.com?subject=hi"),
+            vec!["mailto:alex@example.com?subject=hi"]
+        );
+        assert_eq!(links("see example.agency"), vec!["https://example.agency"]);
+        assert_eq!(links("see example.academy"), vec!["https://example.academy"]);
+        assert_eq!(links("see m\u{fc}nchen.de"), vec!["https://m\u{fc}nchen.de"]);
+        assert_eq!(links("see example.co.id"), vec!["https://example.co.id"]);
+        // A made-up country code is not a TLD, and a bad IP
+        // or port is not a host.
+        assert!(links("see example.zz").is_empty());
+        assert!(links("see example.qq").is_empty());
+        assert!(links("go https://999.168.1.1/x").is_empty());
+        assert!(links("go https://example.com:99999/x").is_empty());
+        assert!(links("go https://example.com:080/x").is_empty());
+        // A control character ends the link instead of
+        // painting a dead one the allowlist refuses.
+        assert_eq!(links("go https://example.com/a\u{1}b"), vec!["https://example.com/a"]);
     }
 
     #[test]
@@ -1510,19 +2164,78 @@ mod tests {
     }
 
     #[test]
-    fn bracket_heavy_urls_stay_linear_and_exact() {
-        // The critic's probe shape: ten thousand unmatched
-        // closers after a URL trim in one counting pass.
-        let body = format!("https://example.com/x{}", ")".repeat(10_000));
-        assert_eq!(links(&body), vec!["https://example.com/x"]);
-        let body = format!("https://example.com/{}x", "(".repeat(10_000));
-        assert_eq!(links(&body).len(), 1);
+    fn adversarial_shapes_parse_linear_and_exact() {
+        // The critic's three quadratic shapes at full size.
+        // Completion inside the suite is the regression
+        // lock; the box probe records the timings.
+        let dotted = "a.".repeat(16_000);
+        assert!(links(&dotted).is_empty());
+        assert_eq!(plain_text(&dotted, &[]), dotted);
+        let unclosed = "*a ".repeat(16_000);
+        assert!(styled(&unclosed).is_empty());
+        assert_eq!(plain_text(&unclosed, &[]), unclosed);
+        let bracket_tail = format!("https://example.com/x{}", ").".repeat(8_000));
+        assert_eq!(links(&bracket_tail), vec!["https://example.com/x"]);
+        // Sibling shapes: other markers, other boundary
+        // punctuation, bracket floods, digit floods.
+        for body in [
+            "_a ".repeat(16_000),
+            "~a ".repeat(16_000),
+            "`a ".repeat(16_000),
+            "a-".repeat(16_000),
+            "a,".repeat(16_000),
+            "a:".repeat(16_000),
+            "a(".repeat(16_000),
+            "(".repeat(32_000),
+            ")".repeat(32_000),
+            format!("+{}", "1".repeat(32_000)),
+            format!("https://example.com/x{}", ")".repeat(10_000)),
+            format!("https://example.com/{}x", "(".repeat(10_000)),
+            "@a ".repeat(16_000),
+        ] {
+            let parsed = parse_body(&body, &[]);
+            assert_eq!(plain_text(&body, &[]).len(), body.len());
+            let _ = parsed;
+        }
+        // A fence flood still completes: monospace runs
+        // form across the spaces and the text shrinks.
+        let fences = "``` ".repeat(8_000);
+        assert!(plain_text(&fences, &[]).len() < fences.len());
+        // Ordinary formatted text with many links still
+        // parses whole.
+        let normal = "hello *world* see example.com and _friend_ ".repeat(4_000);
+        assert_eq!(links(&normal).len(), 4_000);
     }
 
     #[test]
-    fn parse_cache_returns_the_same_parse() {
+    fn parse_cache_is_bounded_and_evicts_least_recently_used() {
         let first = parse_cached("*hi* example.com", &[]);
         let second = parse_cached("*hi* example.com", &[]);
         assert!(Rc::ptr_eq(&first, &second));
+        // A working set past the old clear-whole cap keeps
+        // its hot entries: the first body still hits after
+        // 200 others stand beside it.
+        let hot = parse_cached("hot body *one*", &[]);
+        for index in 0..200 {
+            parse_cached(&format!("cold body {index} *x*"), &[]);
+            if index % 50 == 49 {
+                parse_cached("hot body *one*", &[]);
+            }
+        }
+        assert!(Rc::ptr_eq(&hot, &parse_cached("hot body *one*", &[])));
+        // Entry and byte bounds both hold under a flood.
+        for index in 0..600 {
+            parse_cached(&format!("flood {index} {}", "x".repeat(20_000)), &[]);
+        }
+        CACHE.with(|cache| {
+            let cache = cache.borrow();
+            assert!(cache.map.len() <= CACHE_CAP_ENTRIES, "entries {}", cache.map.len());
+            assert!(cache.bytes <= CACHE_CAP_BYTES, "bytes {}", cache.bytes);
+        });
+        // Differing spans never collide into one parse.
+        let body = "hi @Alex Example";
+        let with_span = parse_cached(body, &[span(body, "@Alex Example")]);
+        let without = parse_cached(body, &[]);
+        assert!(!Rc::ptr_eq(&with_span, &without));
     }
 }

@@ -969,6 +969,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.unmute", "Unmute status updates"),
     ("updates.viewed", "Viewed updates"),
     ("updates.viewed_by", "Viewed by"),
+    ("view_once.label", "View once"),
     (
         "view_once.photo",
         "View once photo. For your privacy, it opens only on your phone.",
@@ -981,6 +982,7 @@ pub const EN: &[(&str, &str)] = &[
         "view_once.voice",
         "View once voice message. For your privacy, it opens only on your phone.",
     ),
+    ("voice.record_label", "Voice message"),
 ];
 
 /// Indonesian, copied verbatim from
@@ -1777,6 +1779,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.unmute", "Bunyikan pembaruan status"),
     ("updates.viewed", "Pembaruan yang telah dilihat"),
     ("updates.viewed_by", "Dilihat oleh"),
+    ("view_once.label", "Sekali lihat"),
     (
         "view_once.photo",
         "Foto lihat sekali. Demi privasi Anda, foto ini hanya terbuka di telepon Anda.",
@@ -1789,6 +1792,7 @@ pub const ID: &[(&str, &str)] = &[
         "view_once.voice",
         "Pesan suara lihat sekali. Demi privasi Anda, pesan ini hanya terbuka di telepon Anda.",
     ),
+    ("voice.record_label", "Pesan suara"),
 ];
 
 #[cfg(test)]

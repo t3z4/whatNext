@@ -6611,70 +6611,120 @@ Main and staging are never touched. PR #624 stays draft.
   `*bold*`, `_italic_`, `~strikethrough~`, single-backtick
   inline code, inline triple-backtick monospace (content
   may span lines and stays literal, a language word is
-  content), `* `/`- ` bulleted items, `1. ` numbered items
-  (one or two digits, the author's own number paints),
-  and `> ` block quotes with the 3 px deemphasized bar.
-  Markers count only at a word boundary, so `a_b_c`,
-  `snake_case` and `2*3*4` stay literal, and formats nest
-  and combine: `*_text_*` is bold and italic at once, a
-  link or mention inside a bold run keeps the bold, code
-  content never nests. Mentions paint only from metadata:
+  content, and monospace inside a quote or list item
+  stays inside that block), `* `/`- ` bulleted items,
+  `1. ` numbered items (one or two digits, never zero,
+  the author's own number paints), and `> ` block quotes
+  with the 3 px deemphasized bar. Markers count only at
+  a word boundary in the WA Web format regex class
+  (whitespace, punctuation and symbols, read in the
+  local bundle): `a_b_c`, `snake_case`, `2*3*4`, and a
+  marker glued to CJK or Arabic letters stay literal,
+  while `_` bounds an adjacent format and a link glued
+  to CJK or Arabic text still linkifies. A closer candidate that runs into a word ends
+  the search, so adjacent formats each paint their own
+  run and no opener pairs with a distant marker; formats
+  nest and combine (`*_text_*` is bold and italic at
+  once, a link or mention inside a bold run keeps the
+  bold, code content never nests). The parse is linear
+  in the sender-controlled body: a link attempt
+  validates its authority before scanning any path and
+  only starts after whitespace, an opening bracket or
+  quote, a format marker, or a non-ASCII boundary, a
+  marker whose closer search reaches the line end is
+  not searched again in that run, and the bracket trim
+  is one backward pass, so the chat-list preview path
+  cannot freeze on a crafted latest message. Mentions
+  paint only from metadata at their exact occurrence:
   the live backend substitutes each mentioned JID's
-  `@<user>` with `@<display name>` (saved contact, roster
-  name, `@+number` for an unnamed phone JID, a masked
-  span for a LID, whole tokens only) into the message
-  `display_body`, and only the resolved `mention_spans`
-  paint as mentions; a bare `@word` is plain ink. Links
-  follow WA Web linkify: http(s) and mailto schemes,
-  `www.` and bare domains on a real TLD, email addresses,
-  and `+` international numbers as `tel:`, with trailing
-  sentence punctuation, quotes and unmatched closing
-  brackets outside; the href resolves at parse time and
-  the shell's external allowlist (http, https, tel,
-  mailto) still decides what may open, resolved from the
+  whole `@<user>` token (saved contact, roster name,
+  `@+number` for an unnamed phone JID, a masked span
+  for a LID; glued shapes like `@628111abc`,
+  `@628111_foo`, `foo@628111` and `@@628111` stand as
+  typed) in one pass into the message `display_body`,
+  recording the byte range each display name landed at,
+  and only those ranges paint as mentions; a bare
+  `@word` and a typed lookalike of a display name are
+  plain ink, and a name carrying a marker paints whole.
+  Links follow WA Web linkify: http(s) schemes with IP,
+  userinfo, bracketed IPv6 and single-label hosts,
+  mailto with its query, `www.` and bare domains on a
+  real TLD (assigned country codes only, long generic
+  names, unicode labels), email addresses, and `+`
+  international numbers, parenthesised group included,
+  as `tel:`; bare domains gain `https://`, trailing
+  sentence punctuation, format markers, quotes and
+  unmatched closing brackets stay outside, and a
+  control character ends a link instead of painting a
+  dead one. The href resolves at parse time and the
+  shell's external allowlist (http, https, tel, mailto)
+  still decides what may open, resolved from the
   display body with the same mention spans the paint
-  used, so painted text never reaches the opener and a
-  stale index opens nothing. Rendering is one GPUI
-  `StyledText` per block (text run, quote, list item) so
-  quotes paint their bar and items wrap under their own
-  text, with a parse cache per body and spans; inline
-  code wears the WA Web pill ground (GPUI highlights
-  carry no radius or padding, so the ground hugs the
-  glyphs), monospace takes the platform mono family with
-  no ground, links are the external-link ink underlined,
-  mentions the same ink at body weight, and the first
-  link block carries the link role, label, tab stop and
-  Enter. Document tiles paint the file name from
-  `document_name` with the rich caption under it.
-  Previews read the painted plain text: markers dropped,
-  mention display names in place of wire numbers. Copy
-  and search keep reading the raw body. Twelve parser
-  tests pin the grammar (markers, inline monospace,
-  quotes, nesting, intra-word literal, lists, metadata
-  mentions, linkify forms, preview plain text, bracket
-  linearity, parse cache), plus mention substitution,
-  preview and mailto allowlist tests, and the rich text
-  fixture (five bubbles: nested runs, bare mention plain,
-  www link, wrapping bullet, quote, inline mono, caption
-  mention, snake_case literal, email) joins the shot
-  surfaces in both schemes. Gate on the lane box
-  folk-upstash-richtext29 (`nearby-mosquito-16729`,
-  created fresh, patch gzip sha256 verified identical
-  local and box before applying; dev packages installed
-  on the fresh box): fmt clean, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
-  `headless-shots`, 769 gpui-app tests passed in both
-  configurations (1 ignored capture with the feature, 2
-  ignored doc tests in both), and the capture run
-  writing 122 PNG, every report at `missing_tiles=0`,
-  the rich text pair included. Still UNVERIFIED: bold
-  and italic paint in the headless capture, where the
-  inherited family resolves to a single face (the same
-  single-face limit already flattens every semibold
-  surface in these shots, so this needs a real GPU
-  window with system fonts); mention substitution and
-  document captions against a real linked account (no
-  QR scan); link tap hit testing, the allowlist open,
-  and the inline-code pill radius and padding in a real
-  window; exotic TLDs outside the vendored common set do
-  not linkify; and everything the earlier entries name.
+  used, so painted text never reaches the opener; a
+  stale index past the end opens nothing, and an index
+  left standing after an edit resolves against the
+  edited body. Rendering is one GPUI `StyledText` per
+  block (text run, quote, list item) so quotes paint
+  their bar and items wrap under their own text; a
+  block whose first strong character is right-to-left
+  puts the bar and list gutter on the right, its start
+  side, by the composer's direction rule. The parse
+  cache is bounded by entries and bytes with
+  least-recently-used eviction. Inline code wears the
+  WA Web pill ground (GPUI highlights carry no radius
+  or padding, so the ground hugs the glyphs),
+  monospace takes the platform mono family with no
+  ground, links are the external-link ink underlined,
+  and mentions the same ink at body weight with no
+  action. Every block carrying links is a keyboard
+  stop with the link role: Tab, Shift+Tab and the
+  arrow keys move between its links and Enter opens
+  the selected one. A quote card paints one truncated
+  line with an ellipsis and its links as plain text,
+  because the card itself is the tap target; a quoted
+  photo, video, voice note or location keeps its kind
+  label and a quoted document its file name ahead of
+  the rich caption, in the reader's locale. Document
+  tiles paint the file name from `document_name` with
+  the rich caption under it. Previews read the painted
+  plain text with kind labels in the reader's locale:
+  markers dropped, mention display names in place of
+  wire numbers. Copy and search keep reading the raw
+  body. Sixteen parser tests pin the grammar and the
+  adversarial shapes (the critic's three quadratic
+  bodies at full size and their siblings), plus
+  mention substitution, quote media label, localized
+  preview and mailto allowlist tests, and the rich
+  text fixture (five bubbles: nested runs, bare
+  mention plain, www link, wrapping bullet, quote,
+  inline mono, caption mention, snake_case literal,
+  email) joins the shot surfaces in both schemes.
+  Gate on the lane box folk-upstash-richtext29
+  (`nearby-mosquito-16729`, resumed; the adversarial
+  probe extracted the parser half and compiled it
+  `rustc -O` on the box: the dotted token `"a."*16000`
+  parses in 0.38 ms against the critic's 2.22 s, the
+  unclosed-marker line in 1.6 ms against 231 ms, and
+  the bracket-dot tail in 0.16 ms against 58 ms, with
+  ordinary formatted text unchanged): fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 774 gpui-app
+  tests passed in both configurations (1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both; one unrelated live settings test flaked under
+  parallel load and passed on rerun), and the capture
+  run writing 122 PNG, every report at
+  `missing_tiles=0`, the rich text pair included.
+  Still UNVERIFIED: bold and italic paint
+  in the headless capture, where the inherited family
+  resolves to a single face (the same single-face
+  limit already flattens every semibold surface in
+  these shots, so this needs a real GPU window with
+  system fonts); mention substitution and document
+  captions against a real linked account (no QR scan);
+  link tap hit testing, keyboard link selection, the
+  allowlist open, RTL bar and gutter geometry, and
+  the inline-code pill radius and padding in a real
+  window; exotic generic TLDs outside the vendored
+  common set do not linkify; and everything the
+  earlier entries name.

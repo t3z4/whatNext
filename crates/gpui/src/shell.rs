@@ -5848,7 +5848,7 @@ impl Shell {
             let body = if message.view_once {
                 core::model::VIEW_ONCE_PREVIEW.to_owned()
             } else {
-                message.preview()
+                message.preview_in(self.locale)
             };
             self.platform.notifications.queue(platform::NotifyRequest {
                 chat_id: u64::from(message.chat_id.0),
@@ -10769,7 +10769,7 @@ impl Shell {
                         message_id: message.id,
                         chat_name: chat.name.clone(),
                         sender_label: self.sender_label(chat, message),
-                        body: message.preview(),
+                        body: message.preview_in(self.locale),
                         date_label: crate::model::format_day_label(
                             message.sent_at,
                             self.model().now_minutes(),
@@ -12305,7 +12305,7 @@ impl Shell {
         Some(communities::GroupRow {
             id: chat.id.0.to_string(),
             title: chat.name.clone(),
-            preview: self.model().chat_preview(chat.id),
+            preview: self.model().chat_preview_in(chat.id, self.locale),
             time: self.time_label(chat.last_activity),
             unread: chat.unread_count,
             mentions: 0,
@@ -12685,7 +12685,7 @@ impl Shell {
             .map(|chat| search::LabelChat {
                 chat_id: chat.id,
                 name: chat.name.clone(),
-                preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+                preview: self.model().chat_preview_in(chat.id, self.locale).unwrap_or_default(),
                 time_label: self.time_label(chat.last_activity),
                 unread_count: chat.unread_count,
                 muted: chat.muted,
@@ -13098,7 +13098,7 @@ impl Shell {
         search::ChatHit {
             chat_id: chat.id,
             name: chat.name.clone(),
-            preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+            preview: self.model().chat_preview_in(chat.id, self.locale).unwrap_or_default(),
             time_label: self.time_label(chat.last_activity),
             unread_count: chat.unread_count,
             pinned: chat.pinned,
@@ -13121,7 +13121,7 @@ impl Shell {
                     chat.name.to_lowercase().contains(&query)
                         || self
                             .model()
-                            .chat_preview(chat.id)
+                            .chat_preview_in(chat.id, self.locale)
                             .is_some_and(|preview| preview.to_lowercase().contains(&query))
                 })
                 .map(|chat| self.chat_hit(chat))
@@ -13138,7 +13138,7 @@ impl Shell {
                     message_id: hit.message.id,
                     chat_name: hit.chat_name.clone(),
                     sender_label: self.sender_label(chat, &hit.message),
-                    snippet: hit.message.preview(),
+                    snippet: hit.message.preview_in(self.locale),
                     date_label: crate::model::format_day_label(
                         hit.message.sent_at,
                         self.model().now_minutes(),
@@ -13175,7 +13175,7 @@ impl Shell {
                 .map(|chat| search::ArchivedItem {
                     chat_id: chat.id,
                     name: chat.name.clone(),
-                    preview: self.model().chat_preview(chat.id).unwrap_or_default(),
+                    preview: self.model().chat_preview_in(chat.id, self.locale).unwrap_or_default(),
                     time_label: self.time_label(chat.last_activity),
                     unread_count: chat.unread_count,
                     muted: chat.muted,

@@ -1478,8 +1478,17 @@ mod driver {
                                 message.quoted_sender = None;
                                 message.quoted_body = None;
                                 message.display_body = Some(body.to_owned());
-                                message.mention_spans =
-                                    vec!["@Alex Example".to_owned(), "@+6283333333333".to_owned()];
+                                message.mention_spans = ["@Alex Example", "@+6283333333333"]
+                                    .iter()
+                                    .filter_map(|text| {
+                                        body.find(text).map(|start| {
+                                            crate::model::MentionSpan::new(
+                                                (*text).to_owned(),
+                                                start..start + text.len(),
+                                            )
+                                        })
+                                    })
+                                    .collect();
                                 message.reactions = Vec::new();
                                 message.my_reaction = None;
                                 message.media_bytes = None;

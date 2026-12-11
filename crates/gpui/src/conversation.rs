@@ -227,7 +227,7 @@ pub struct Quote {
     pub preview: String,
     /// The quoted message's resolved mention spans, so
     /// only tagged mentions paint in the card.
-    pub mention_spans: Vec<String>,
+    pub mention_spans: Vec<crate::model::MentionSpan>,
 }
 
 /// One message bubble's snapshot: the message plus the stream
@@ -546,20 +546,53 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
         // The loaded original as it stands now: an edited
         // target quotes its edited text, a deleted one
         // its placeholder, a view-once one its kind label
-        // alone (`preview` is sealed-safe).
-        Some(quoted) => Quote {
-            id,
-            sender: match &quoted.sender {
-                Sender::Me => i18n::t("profile.you", locale).to_owned(),
-                Sender::Other(name) => name.clone(),
-            },
-            preview: if quoted.deleted || quoted.view_once || quoted.display_text().is_empty() {
-                quoted.preview()
+        // alone (`preview_in` is sealed-safe). Media with a
+        // caption keeps its kind label, and a document its
+        // file name, ahead of the rich caption; the mention
+        // ranges shift by the label prefix.
+        Some(quoted) => {
+            let (preview, mention_spans) = if quoted.deleted
+                || quoted.view_once
+                || quoted.display_text().is_empty()
+            {
+                (quoted.preview_in(locale), Vec::new())
             } else {
-                quoted.display_text().to_owned()
-            },
-            mention_spans: quoted.mention_spans.clone(),
-        },
+                let label = match quoted.kind {
+                    MessageKind::Image => Some(i18n::t("message.photo", locale).to_owned()),
+                    MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
+                    MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
+                    MessageKind::Location => Some(i18n::t("attach.location", locale).to_owned()),
+                    MessageKind::Document => Some(match &quoted.document_name {
+                        Some(name) if !name.is_empty() => {
+                            format!("{}: {name}", i18n::t("message.document", locale))
+                        }
+                        _ => i18n::t("message.document", locale).to_owned(),
+                    }),
+                    MessageKind::Text | MessageKind::Poll | MessageKind::Event => None,
+                };
+                match label {
+                    Some(label) => {
+                        let prefix = format!("{label}: ");
+                        let spans = quoted
+                            .mention_spans
+                            .iter()
+                            .map(|span| span.shifted(prefix.len()))
+                            .collect();
+                        (format!("{prefix}{}", quoted.display_text()), spans)
+                    }
+                    None => (quoted.display_text().to_owned(), quoted.mention_spans.clone()),
+                }
+            };
+            Quote {
+                id,
+                sender: match &quoted.sender {
+                    Sender::Me => i18n::t("profile.you", locale).to_owned(),
+                    Sender::Other(name) => name.clone(),
+                },
+                preview,
+                mention_spans,
+            }
+        }
         // The original is outside the loaded window: the
         // excerpt the wire itself carried paints, and
         // only a quote with no stated excerpt says so
@@ -1253,7 +1286,7 @@ fn bubble<T: 'static>(
         bubble = bubble.rounded_tl(square);
     }
 
-    bubble = a11y::button(message.preview()).apply(bubble);
+    bubble = a11y::button(message.preview_in(locale)).apply(bubble);
     let weak_click = weak.clone();
     let id = message.id;
     let weak_press = weak.clone();
@@ -1361,6 +1394,11 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
                             &quote.mention_spans,
                             theme.type_scale.caption,
                             theme.type_scale.leading_caption,
+                            // The card is the tap target: its
+                            // links paint plain in one
+                            // truncated line, never as a dead
+                            // keyboard stop.
+                            rich_text::RichOptions::QUOTE,
                             |_index, _app| {},
                         )),
                 ),
@@ -3069,6 +3107,26 @@ mod tests {
         let messages = model.messages_for(ChatId(1));
         let rows = build_rows(&chat, &messages, model.now_minutes(), None);
         (model, rows)
+    }
+
+    #[test]
+    fn quote_preview_labels_media_and_document_file() {
+        let mut photo = Message::outgoing(1, 1, "the *caption*", 0);
+        photo.kind = MessageKind::Image;
+        let reply = Message::outgoing(2, 1, "nice", 1);
+        let quote = resolve_quote(&[&photo], &reply, MessageId(1), Locale::En);
+        assert_eq!(quote.preview, "Photo: the *caption*");
+        let mut document = Message::outgoing(3, 1, "see *this*", 0);
+        document.kind = MessageKind::Document;
+        document.document_name = Some("report.pdf".to_owned());
+        let quote = resolve_quote(&[&document], &reply, MessageId(3), Locale::En);
+        assert_eq!(quote.preview, "Document: report.pdf: see *this*");
+        // No caption: the labelled preview stands alone.
+        let mut bare = Message::outgoing(4, 1, "", 0);
+        bare.kind = MessageKind::Document;
+        bare.document_name = Some("report.pdf".to_owned());
+        let quote = resolve_quote(&[&bare], &reply, MessageId(4), Locale::Id);
+        assert_eq!(quote.preview, "Dokumen: report.pdf");
     }
 
     #[test]

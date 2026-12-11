@@ -673,28 +673,62 @@ fn is_phone_label(label: &str) -> bool {
         && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'))
 }
 
-/// Substitutes one whole `@<user>` mention token with its
-/// display text, reporting whether any landed. A token
-/// running into another digit is a longer number the wire
-/// did not tag and stands as typed.
-fn substitute_mention(body: &str, user: &str, text: &str) -> (String, bool) {
-    let needle = format!("@{user}");
-    let mut next = String::with_capacity(body.len());
+/// Substitutes every whole `@<user>` mention token in one
+/// pass, returning the display body and the exact range
+/// each substituted mention stands at there. A token is
+/// whole only when the character before `@` is not a word
+/// character or another `@` (`foo@628111` and `@@628111`
+/// stand as typed) and the character after the user is not
+/// a word character (`@628111abc`, `@628111_foo` and a
+/// longer number stand as typed). One pass over the raw
+/// body is what keeps the ranges true: no later
+/// substitution can shift an earlier span, and a typed
+/// lookalike of a display name never gains a span.
+fn substitute_mentions(
+    body: &str,
+    replacements: &[(String, String)],
+) -> (String, Vec<crate::model::MentionSpan>) {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut order: Vec<&(String, String)> = replacements.iter().collect();
+    order.sort_by_key(|(user, _)| std::cmp::Reverse(user.len()));
+    let mut display = String::with_capacity(body.len());
+    let mut spans = Vec::new();
     let mut rest = body;
-    let mut landed = false;
-    while let Some(at) = rest.find(&needle) {
-        let after = &rest[at + needle.len()..];
-        next.push_str(&rest[..at]);
-        if after.starts_with(|c: char| c.is_ascii_digit()) {
-            next.push_str(&needle);
+    let mut prev: Option<char> = None;
+    while let Some(at) = rest.find('@') {
+        let (before, tail) = rest.split_at(at);
+        display.push_str(before);
+        let before_char = before.chars().last().or(prev);
+        let after = &tail[1..];
+        let landed = if matches!(before_char, Some(c) if is_word(c) || c == '@') {
+            None
         } else {
-            next.push_str(text);
-            landed = true;
+            order.iter().find_map(|(user, text)| {
+                let rest_after = after.strip_prefix(user.as_str())?;
+                if matches!(rest_after.chars().next(), Some(c) if is_word(c)) {
+                    None
+                } else {
+                    Some((text, rest_after))
+                }
+            })
+        };
+        match landed {
+            Some((text, rest_after)) => {
+                let start = display.len();
+                display.push_str(text);
+                spans.push(crate::model::MentionSpan::new(text.clone(), start..display.len()));
+                prev = text.chars().last();
+                rest = rest_after;
+            }
+            None => {
+                display.push('@');
+                prev = Some('@');
+                rest = after;
+            }
         }
-        rest = after;
     }
-    next.push_str(rest);
-    (next, landed)
+    display.push_str(rest);
+    (display, spans)
 }
 
 /// The label for one person the wire named by address:
@@ -6431,7 +6465,11 @@ impl LiveBackend {
     /// JID, and a masked span for a LID, the egui
     /// substitution rule. No mentions, no display body, and
     /// no span ever stands for text the wire did not tag.
-    fn mention_display(&self, body: &str, mentions: &[String]) -> (Option<String>, Vec<String>) {
+    fn mention_display(
+        &self,
+        body: &str,
+        mentions: &[String],
+    ) -> (Option<String>, Vec<crate::model::MentionSpan>) {
         if mentions.is_empty() {
             return (None, Vec::new());
         }
@@ -6454,26 +6492,22 @@ impl LiveBackend {
                 None => None,
             }
         };
-        let mut order: Vec<&String> = mentions.iter().collect();
-        order.sort_by_key(|jid| std::cmp::Reverse(jid.len()));
-        let mut display = body.to_owned();
-        let mut spans: Vec<String> = Vec::new();
-        for jid in order {
+        let mut replacements: Vec<(String, String)> = Vec::new();
+        for jid in mentions {
             let user = jid.split('@').next().unwrap_or(jid);
-            let Some(text) = replacement(jid) else { continue };
-            // A span stands only where a substitution
-            // really landed.
-            let (next, landed) = substitute_mention(&display, user, &text);
-            display = next;
-            if landed {
-                spans.push(text);
+            if replacements.iter().any(|(standing, _)| standing == user) {
+                continue;
+            }
+            if let Some(text) = replacement(jid) {
+                replacements.push((user.to_owned(), text));
             }
         }
+        // A span stands only where a substitution really
+        // landed, at the exact range it landed.
+        let (display, spans) = substitute_mentions(body, &replacements);
         if spans.is_empty() {
             return (None, Vec::new());
         }
-        spans.sort_by_key(|span| std::cmp::Reverse(span.chars().count()));
-        spans.dedup();
         (Some(display), spans)
     }
 
@@ -19998,12 +20032,35 @@ mod tests {
 
     #[test]
     fn mention_substitution_takes_whole_tokens_only() {
-        let (display, landed) =
-            substitute_mention("hi @628111 and @6281112", "628111", "@Alex Example");
+        let replacements = vec![("628111".to_owned(), "@Alex Example".to_owned())];
+        let (display, spans) = substitute_mentions("hi @628111 and @6281112", &replacements);
         assert_eq!(display, "hi @Alex Example and @6281112");
-        assert!(landed);
-        let (display, landed) = substitute_mention("no tag here", "628111", "@Alex Example");
-        assert_eq!(display, "no tag here");
-        assert!(!landed);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&display[spans[0].range.clone()], "@Alex Example");
+        // Every glued shape stands as typed, no span.
+        for body in
+            ["@628111abc", "@628111_foo", "foo@628111", "@@628111", "x_@628111", "no tag here"]
+        {
+            let (display, spans) = substitute_mentions(body, &replacements);
+            assert_eq!(display, body, "glued token in {body:?}");
+            assert!(spans.is_empty(), "no span in {body:?}");
+        }
+        // Punctuation boundaries land, each occurrence its
+        // own range, and a typed lookalike gains no span.
+        let body = "(@628111), @628111. @Alex Example typed";
+        let (display, spans) = substitute_mentions(body, &replacements);
+        assert_eq!(display, "(@Alex Example), @Alex Example. @Alex Example typed");
+        assert_eq!(spans.len(), 2);
+        for span in &spans {
+            assert_eq!(&display[span.range.clone()], "@Alex Example");
+        }
+        // The longer user wins whole.
+        let replacements = vec![
+            ("628111".to_owned(), "@Alex".to_owned()),
+            ("6281112".to_owned(), "@Sam".to_owned()),
+        ];
+        let (display, spans) = substitute_mentions("@6281112 and @628111", &replacements);
+        assert_eq!(display, "@Sam and @Alex");
+        assert_eq!(spans.len(), 2);
     }
 }
