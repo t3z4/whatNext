@@ -3790,7 +3790,13 @@ mod tests {
         // element, a Cell, Rc, Arc, Mutex or
         // thread_local container, a custom Index, a
         // macro returning the key, and a key built by
-        // push_str), and a static form
+        // push_str), the byte and code point sequences
+        // and iterator accumulators a seventh round
+        // executed past the sixth guard, and the
+        // String, byte and char operations, enum
+        // payload, macro callee fragment, macro calling
+        // a macro and mpsc channel an eighth round
+        // executed past the seventh. A static form
         // the guard cannot fold fails here instead of
         // passing. Two scopes stand explicit. A format
         // key with a runtime hole cannot fold: its
@@ -3808,14 +3814,19 @@ mod tests {
         // visibility the declaration carries, plus
         // literal include targets resolved as the
         // compiler resolves them; a dynamic include or
-        // a cfg_attr path fails. The manifest surface
+        // cfg_attr path fails. The manifest surface
         // is pinned too (target discovery off, the one
         // binary target, no build script declared or
-        // present, the manifest parsed as TOML so a
-        // spaced [[ bin ]] or a quoted "build" key is
-        // the same manifest here as to Cargo), so no
-        // unscanned file compiles
-        // through a target or a build script either.
+        // present, no workspace, patch or replace
+        // table, no build-dependencies, and path
+        // dependencies only the seven workspace crates
+        // already named, whose dependency direction
+        // forbids them naming this crate's lookup;
+        // the manifest parsed as TOML so a spaced
+        // [[ bin ]] or a quoted "build" key is the
+        // same manifest here as to Cargo), so no
+        // unscanned file compiles through a target, a
+        // build script or a swapped dependency.
         check_manifest(include_str!("../Cargo.toml"))
             .unwrap_or_else(|error| panic!("manifest surface drifted: {error}"));
         assert!(
@@ -3858,12 +3869,33 @@ mod tests {
         // itself. Each allowance is an exact count: one
         // more site naming the probe key, anywhere, is
         // asserted like any other lookup and fails.
-        let mut allowance = [
+        let mut allowance: Vec<(&str, &str, &str, usize)> = vec![
             ("i18n.rs", "central", "no.such.key", 3usize),
             ("calls.rs", "calls", "no.such.key", 1),
             ("communities.rs", "communities", "no.such.key", 1),
             ("status.rs", "status", "updates.nope", 1),
         ];
+        // The module tables' disjointness probes name
+        // every module key through the central try_t
+        // to assert it is absent there. A collect now
+        // keeps its elements, so those probes
+        // enumerate like any other lookup; each key
+        // stands allowed exactly once in its own
+        // file, and one more central site naming it
+        // there is asserted and fails.
+        for (file, owner, table, module_sites) in [
+            ("calls.rs", "calls", crate::calls::EN, 2usize),
+            ("channels.rs", "channels", crate::channels::EN, 2),
+            ("communities.rs", "communities", crate::communities::EN, 2),
+            ("status.rs", "status", crate::status::EN, 0),
+        ] {
+            for (key, _) in table {
+                allowance.push((file, "central", key, 1));
+                if module_sites > 0 {
+                    allowance.push((file, owner, key, module_sites));
+                }
+            }
+        }
         let mut checked = 0;
         for (file, owner, key) in &keys {
             if let Some((_, _, _, left)) =
@@ -3892,9 +3924,14 @@ mod tests {
                 );
             }
         }
+        let unused: Vec<_> = allowance
+            .iter()
+            .filter(|(_, _, _, left)| *left > 0)
+            .map(|(file, owner, key, left)| format!("{file} {owner} {key} x{left}"))
+            .collect();
         assert!(
-            allowance.iter().all(|(_, _, _, left)| *left == 0),
-            "a fallback probe allowance went unused; update the exact counts"
+            unused.is_empty(),
+            "a fallback probe allowance went unused; update the exact counts: {unused:?}"
         );
         // The runtime format key templates, pinned
         // exact: a new one fails here until it joins
@@ -4188,6 +4225,71 @@ mod tests {
             }
         }
         assert!(missed.is_empty(), "round seven forms captured: {missed:?}");
+
+        // Round eight: a key built by an unrecognised
+        // static String, byte or char operation, an
+        // enum payload destructure, a macro callee
+        // fragment, a macro calling a macro, and a key
+        // through an mpsc channel all passed both
+        // guards naming the calls-table key through
+        // the central lookup. Each form below must
+        // fold to that key or fail closed with an
+        // error; passing as a runtime key is the gap.
+        // The sweep covers the same classes: for_each
+        // and extend building, a write hole, split and
+        // lines parts, exact range mutation, retain,
+        // drain, splice, ascii case mutation, reversed
+        // chars, a range get, a find slice, Cow and Rc
+        // conversions, a macro expression callee, a
+        // macro calling a wrapper function, and an
+        // enum payload in a match arm.
+        let xor_bytes = "54, 52, 57, 57, 123, 52, 49, 56, 60, 33";
+        let round_eight: Vec<(&str, String)> = vec![
+            ("push_char_loop", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::new(); for c in \"call", ".admit\".chars() { s.push(c); } i18n::t(&s, l); }\n").to_owned()),
+            ("format_args", "use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k = format_args!(\"call.{}\", \"admit\").to_string(); i18n::t(&k, l); }\n".to_owned()),
+            ("box_str_into", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: Box<str> = \"call", ".admit\".into(); i18n::t(&k, l); }\n").to_owned()),
+            ("xor_decode", format!("use crate::i18n::{{self, Locale}};\nfn probe8(l: Locale) {{ let k: String = [{xor_bytes}].iter().map(|b| (b ^ 0x55u8) as char).collect(); i18n::t(&k, l); }}\n")),
+            ("byte_arith", "use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: String = b\"b`kk-`clhs\".iter().map(|b| (b + 1) as char).collect(); i18n::t(&k, l); }\n".to_owned()),
+            ("enum_payload", concat!("use crate::i18n::{self, Locale};\nenum E { K(&'static str) }\nfn probe8(l: Locale) { let E::K(k) = E::K(\"call", ".admit\"); i18n::t(k, l); }\n").to_owned()),
+            ("macro_path_frag", concat!("use crate::i18n::{self, Locale};\nmacro_rules! m8 { ($f:path, $k:expr, $l:expr) => { $f($k, $l) } }\nfn probe8(l: Locale) { m8!(crate::i18n::t, \"call", ".admit\", l); }\n").to_owned()),
+            ("macro_calls_macro", concat!("use crate::i18n::{self, Locale};\nmacro_rules! inner8 { ($k:expr, $l:expr) => { i18n::t($k, $l) } }\nmacro_rules! outer8 { ($k:expr, $l:expr) => { inner8!($k, $l) } }\nfn probe8(l: Locale) { outer8!(\"call", ".admit\", l); }\n").to_owned()),
+            ("channel", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let (tx, rx) = std::sync::mpsc::channel(); tx.send(\"call", ".admit\").unwrap(); i18n::t(rx.recv().unwrap(), l); }\n").to_owned()),
+            ("chunks_collect", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: String = \"call", ".admit\".as_bytes().chunks(5).map(|c| std::str::from_utf8(c).unwrap()).collect(); i18n::t(&k, l); }\n").to_owned()),
+            ("bytes_map_char", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: String = b\"call", ".admit\".iter().map(|b| *b as char).collect(); i18n::t(&k, l); }\n").to_owned()),
+            ("encode_utf16_round", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let v: Vec<u16> = \"call", ".admit\".encode_utf16().collect(); let k = String::from_utf16(&v).unwrap(); i18n::t(&k, l); }\n").to_owned()),
+            ("push_for_each", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::new(); \"call", ".admit\".chars().for_each(|c| s.push(c)); i18n::t(&s, l); }\n").to_owned()),
+            ("extend_chars", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::new(); s.extend(\"call", ".admit\".chars()); i18n::t(&s, l); }\n").to_owned()),
+            ("write_hole", "use crate::i18n::{self, Locale};\nuse std::fmt::Write as _;\nfn probe8(l: Locale) { let mut s = String::from(\"call.\"); write!(s, \"{}\", \"admit\").unwrap(); i18n::t(&s, l); }\n".to_owned()),
+            ("lines_nth", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { i18n::t(\"x\\ncall", ".admit\".lines().nth(1).unwrap(), l); }\n").to_owned()),
+            ("split_whitespace_nth", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { i18n::t(\"x call", ".admit\".split_whitespace().nth(1).unwrap(), l); }\n").to_owned()),
+            ("splitn_nth", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { i18n::t(\"x=call", ".admit\".splitn(2, '=').nth(1).unwrap(), l); }\n").to_owned()),
+            ("replace_range_exact", "use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::from(\"callXadmit\"); s.replace_range(4..5, \".\"); i18n::t(&s, l); }\n".to_owned()),
+            ("retain_ne", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::from(\"cxall", ".admit\"); s.retain(|c| c != 'x'); i18n::t(&s, l); }\n").to_owned()),
+            ("drain_range", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::from(\"xcall", ".admit\"); let k: String = s.drain(1..).collect(); i18n::t(&k, l); }\n").to_owned()),
+            ("splice_range", "use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::from(\"callXadmit\"); s.splice(4..5, \".\".chars()); i18n::t(&s, l); }\n".to_owned()),
+            ("make_ascii_lower", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let mut s = String::from(\"CALL", ".ADMIT\"); s.make_ascii_lowercase(); i18n::t(&s, l); }\n").to_owned()),
+            ("rev_chars", "use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: String = \"timda.llac\".chars().rev().collect(); i18n::t(&k, l); }\n".to_owned()),
+            ("get_range", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { i18n::t(\"xcall", ".admit\".get(1..).unwrap(), l); }\n").to_owned()),
+            ("find_slice", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let s = \"x=call", ".admit\"; i18n::t(&s[s.find('=').unwrap() + 1..], l); }\n").to_owned()),
+            ("cow_into", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: std::borrow::Cow<'_, str> = \"call", ".admit\".into(); i18n::t(&k, l); }\n").to_owned()),
+            ("rc_str_into", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let k: std::rc::Rc<str> = \"call", ".admit\".into(); i18n::t(&k, l); }\n").to_owned()),
+            ("macro_expr_callee", concat!("use crate::i18n::{self, Locale};\nmacro_rules! m8e { ($f:expr, $k:expr, $l:expr) => { $f($k, $l) } }\nfn probe8(l: Locale) { m8e!(crate::i18n::t, \"call", ".admit\", l); }\n").to_owned()),
+            ("macro_calls_wrapper", concat!("use crate::i18n::{self, Locale};\nfn wrap8(key: &str, l: Locale) -> &str { i18n::t(key, l) }\nmacro_rules! m8w { ($k:expr, $l:expr) => { wrap8($k, $l) } }\nfn probe8(l: Locale) { m8w!(\"call", ".admit\", l); }\n").to_owned()),
+            ("enum_match_payload", concat!("use crate::i18n::{self, Locale};\nenum E8 { K(&'static str) }\nfn probe8(l: Locale) { match E8::K(\"call", ".admit\") { E8::K(k) => { i18n::t(k, l); } } }\n").to_owned()),
+            ("channel_try_recv", concat!("use crate::i18n::{self, Locale};\nfn probe8(l: Locale) { let (tx, rx) = std::sync::mpsc::channel(); tx.send(\"call", ".admit\").unwrap(); i18n::t(rx.try_recv().unwrap(), l); }\n").to_owned()),
+        ];
+        let mut missed = Vec::new();
+        for (name, source) in &round_eight {
+            if let Ok((keys, _, _)) = ast_lookup_keys(&[("info_dock.rs", source)]) {
+                if !keys
+                    .iter()
+                    .any(|(_, owner, key)| owner == "central" && key == concat!("call", ".admit"))
+                {
+                    missed.push(format!("{name}: {keys:?}"));
+                }
+            }
+        }
+        assert!(missed.is_empty(), "round eight forms captured or fail closed: {missed:?}");
         // A genuinely runtime key names nothing, and a
         // runtime format hole yields its template.
         let runtime: &[(&str, &str)] = &[(
@@ -4230,7 +4332,12 @@ mod tests {
                 ".admit\").unwrap(), l); }\n",
             ),
         )];
-        assert!(ast_lookup_keys(byte_key).is_err(), "byte string key rejected");
+        let (keys, _, _) = ast_lookup_keys(byte_key).expect("byte string key folds");
+        assert!(
+            keys.iter()
+                .any(|(_, owner, key)| owner == "central" && key == concat!("call", ".admit")),
+            "byte string key captured: {keys:?}"
+        );
         let macro_mod: &[(&str, &str)] =
             &[("info_dock.rs", concat!("macro_rules! gen { () => { mo", "d probe; } }\n",))];
         assert!(ast_lookup_keys(macro_mod).is_err(), "macro module rejected");
@@ -4320,6 +4427,66 @@ mod tests {
                     "autotests = false\nautobenches = false\n",
                     "[ lib ]\npath = \"src/probe_lib.rs\"\n",
                     "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                ),
+            ),
+            (
+                "workspace members",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[workspace]\nmembers = [\"probe-member\"]\n",
+                ),
+            ),
+            (
+                "patch path dependency",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[patch.crates-io]\nserde = { path = \"probe-serde\" }\n",
+                ),
+            ),
+            (
+                "build dependencies",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[build-dependencies]\nprobe = { path = \"probe-build\" }\n",
+                ),
+            ),
+            (
+                "new path dependency",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[dependencies]\nprobe = { path = \"../probe\" }\n",
+                ),
+            ),
+            (
+                "git dependency",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[dependencies]\nprobe = { git = \"https://example.invalid/probe\" }\n",
+                ),
+            ),
+            (
+                "target build dependencies",
+                concat!(
+                    "[package]\n",
+                    "autobins = false\nautoexamples = false\n",
+                    "autotests = false\nautobenches = false\n",
+                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[target.'cfg(unix)'.build-dependencies]\nprobe = \"1\"\n",
                 ),
             ),
             (
@@ -4492,6 +4659,12 @@ mod tests {
         // key parameter) pairs, settled at the call site
         // against the callee actually passed.
         generic: Vec<(usize, GenericKey)>,
+        // The static numeric values this binding can
+        // carry (a byte, a code point, an index), so
+        // arithmetic on a static element folds to the
+        // character it names instead of widening to
+        // runtime at the first operator.
+        num: Option<Vec<u64>>,
     }
 
     /// The bound every alternative can be: static keys
@@ -4579,6 +4752,14 @@ mod tests {
                     merged.generic.push(pair);
                 }
             }
+            if let Some(values) = bound.num {
+                let slot = merged.num.get_or_insert_with(Vec::new);
+                for value in values {
+                    if !slot.contains(&value) && slot.len() < 512 {
+                        slot.push(value);
+                    }
+                }
+            }
         }
         merged.keys = keys;
         merged.callee = if callees.is_empty() { None } else { Some(callees) };
@@ -4604,6 +4785,7 @@ mod tests {
             type_name,
             elem_type: inner.type_name.clone(),
             generic: inner.generic.clone(),
+            num: inner.num.clone(),
             inner: Some(std::sync::Arc::new(inner)),
         }
     }
@@ -6082,6 +6264,15 @@ mod tests {
         depth: usize,
         return_stack: HashSet<String>,
         self_types: Vec<Option<String>>,
+        // mpsc sender name to receiver name, from the
+        // tuple a channel constructor binds, so a key
+        // sent on one name taints the other.
+        channels: HashMap<String, String>,
+        // The loop variable whose push mutation the
+        // sequential loop walk already applied element
+        // by element; the generic body visit must not
+        // widen it back to runtime.
+        suppress_loop_push: Option<String>,
     }
 
     impl<'a> Walker<'a> {
@@ -6103,6 +6294,8 @@ mod tests {
                 depth: 0,
                 return_stack: HashSet::new(),
                 self_types: Vec::new(),
+                channels: HashMap::new(),
+                suppress_loop_push: None,
             }
         }
 
@@ -7529,6 +7722,22 @@ mod tests {
                 return;
             }
             if let Some(definition) = self.guard.macros.get(&name).cloned() {
+                if definition.wrappers.is_empty() {
+                    // A macro whose callee or inner
+                    // macro only appears after
+                    // substitution: $f:path called with
+                    // the lookup path, a macro calling
+                    // a wrapper macro or function. Scan
+                    // the expansion this invocation
+                    // actually produces, so the lookup
+                    // it names is enumerated instead
+                    // of passing as an unknown macro.
+                    if let Some(expanded) = self.expand_macro_expr(mac) {
+                        let tokens = quote::ToTokens::to_token_stream(&expanded);
+                        self.scan_tokens(&tokens);
+                        return;
+                    }
+                }
                 if !definition.wrappers.is_empty() {
                     // Every argument the wrapper metavar
                     // binds, once per repetition: a
@@ -7752,6 +7961,9 @@ mod tests {
                             | "Cow"
                             | "Borrowed"
                             | "Owned"
+                            | "Receiver"
+                            | "Result"
+                            | "Err"
                     )
                 ) {
                     return (**inner).clone();
@@ -7805,6 +8017,21 @@ mod tests {
             }
             match self.eval_key(expr) {
                 Ok(KeyEval::Keys(keys)) if keys.len() == 1 => Some(keys[0].clone()),
+                _ => None,
+            }
+        }
+
+        /// A static index: a literal, or a binding or
+        /// expression folding to one numeric value (a
+        /// find position plus one, a byte arithmetic
+        /// result).
+        fn static_index(&mut self, expr: &syn::Expr) -> Option<usize> {
+            if let Some(at) = literal_index(expr) {
+                return Some(at);
+            }
+            let bound = self.classify(expr);
+            match &bound.num {
+                Some(values) if values.len() == 1 => usize::try_from(values[0]).ok(),
                 _ => None,
             }
         }
@@ -7874,6 +8101,13 @@ mod tests {
                 syn::Expr::Lit(lit) => match &lit.lit {
                     syn::Lit::Str(value) => Ok(KeyEval::Keys(vec![value.value()])),
                     syn::Lit::Char(value) => Ok(KeyEval::Keys(vec![value.value().to_string()])),
+                    syn::Lit::ByteStr(value) => Ok(KeyEval::Keys(vec![String::from_utf8_lossy(
+                        &value.value(),
+                    )
+                    .into_owned()])),
+                    syn::Lit::Byte(value) => {
+                        Ok(KeyEval::Keys(vec![(value.value() as char).to_string()]))
+                    }
                     _ => Err("a non-string literal names a lookup key".into()),
                 },
                 syn::Expr::Paren(inner) => self.eval_key(&inner.expr),
@@ -7972,19 +8206,21 @@ mod tests {
                     // A string slice: "xcall.admit"[1..].
                     if let syn::Expr::Range(range) = &*index.index {
                         if let Ok(KeyEval::Keys(keys)) = self.eval_key(&index.expr) {
-                            let from = range
-                                .start
-                                .as_ref()
-                                .and_then(|start| literal_index(start))
-                                .unwrap_or(0);
+                            let from = match &range.start {
+                                Some(start) => match self.static_index(start) {
+                                    Some(at) => at,
+                                    None => return self.runtime_or_error(expr),
+                                },
+                                None => 0,
+                            };
+                            let end_at = match &range.end {
+                                Some(end) => self.static_index(end),
+                                None => None,
+                            };
                             let sliced: Vec<String> = keys
                                 .iter()
                                 .map(|key| {
-                                    let to = range
-                                        .end
-                                        .as_ref()
-                                        .and_then(|end| literal_index(end))
-                                        .unwrap_or(key.len());
+                                    let to = end_at.unwrap_or(key.len());
                                     key.get(from..to.min(key.len())).unwrap_or("").to_owned()
                                 })
                                 .collect();
@@ -8241,16 +8477,34 @@ mod tests {
                     self.runtime_or_error(expr)
                 }
                 syn::Expr::Macro(mac) => self.eval_macro_key(&mac.mac),
-                syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Add(_)) => {
-                    let left = self.eval_key(&binary.left)?;
-                    let right = self.eval_key(&binary.right)?;
-                    match (left, right) {
-                        (KeyEval::Keys(a), KeyEval::Keys(b)) if a.len() == 1 && b.len() == 1 => {
-                            Ok(KeyEval::Keys(vec![format!("{}{}", a[0], b[0])]))
+                syn::Expr::Binary(binary) => {
+                    // Numeric arithmetic folds through
+                    // classify's numeric values; string
+                    // addition concatenates; any other
+                    // operator on a static key fails
+                    // closed through runtime_or_error.
+                    let left_bound = self.classify(&binary.left);
+                    let right_bound = self.classify(&binary.right);
+                    if left_bound.num.is_some() && right_bound.num.is_some() {
+                        let bound = self.classify(expr);
+                        if let Some(keys) = bound.keys {
+                            return Ok(keys);
                         }
-                        (KeyEval::Runtime, _) | (_, KeyEval::Runtime) => Ok(KeyEval::Runtime),
-                        _ => Err("a concatenated key does not fold".into()),
                     }
+                    if matches!(binary.op, syn::BinOp::Add(_)) {
+                        let left = self.eval_key(&binary.left)?;
+                        let right = self.eval_key(&binary.right)?;
+                        return match (left, right) {
+                            (KeyEval::Keys(a), KeyEval::Keys(b))
+                                if a.len() == 1 && b.len() == 1 =>
+                            {
+                                Ok(KeyEval::Keys(vec![format!("{}{}", a[0], b[0])]))
+                            }
+                            (KeyEval::Runtime, _) | (_, KeyEval::Runtime) => Ok(KeyEval::Runtime),
+                            _ => Err("a concatenated key does not fold".into()),
+                        };
+                    }
+                    self.runtime_or_error(expr)
                 }
                 _ => self.runtime_or_error(expr),
             }
@@ -8296,9 +8550,53 @@ mod tests {
             // Iterator and collection element access.
             if matches!(
                 method.as_str(),
-                "next" | "first" | "last" | "pop" | "find" | "get" | "remove" | "swap_remove"
+                "next"
+                    | "first"
+                    | "last"
+                    | "pop"
+                    | "find"
+                    | "get"
+                    | "remove"
+                    | "swap_remove"
+                    | "nth"
             ) {
+                if method == "nth" && call.args.len() == 1 {
+                    if let Some(at) = self.static_index(&call.args[0]) {
+                        if let Some(elems) = &receiver_bound.elems {
+                            if let Some(elem) = elems.get(at) {
+                                return Ok(elem.keys.clone().unwrap_or(KeyEval::Runtime));
+                            }
+                            return Err("a static iterator index stands out of range".into());
+                        }
+                    }
+                }
                 if method == "get" && call.args.len() == 1 {
+                    if let syn::Expr::Range(range) = &call.args[0] {
+                        // A string range get slices the
+                        // static receiver; it is not an
+                        // element access.
+                        if let Ok(KeyEval::Keys(keys)) = self.eval_key(&call.receiver) {
+                            let from = match &range.start {
+                                Some(start) => match self.static_index(start) {
+                                    Some(at) => at,
+                                    None => return self.runtime_or_error(expr),
+                                },
+                                None => 0,
+                            };
+                            let end_at = match &range.end {
+                                Some(end) => self.static_index(end),
+                                None => None,
+                            };
+                            return Ok(KeyEval::Keys(
+                                keys.iter()
+                                    .map(|key| {
+                                        let to = end_at.unwrap_or(key.len());
+                                        key.get(from..to.min(key.len())).unwrap_or("").to_owned()
+                                    })
+                                    .collect(),
+                            ));
+                        }
+                    }
                     if let Some(at) = literal_index(&call.args[0]) {
                         if let Some(elems) = &receiver_bound.elems {
                             if let Some(elem) = elems.get(at) {
@@ -8510,11 +8808,17 @@ mod tests {
                                 .collect()
                         })
                     }
-                    "to_lowercase" | "to_ascii_lowercase" if call.args.is_empty() => {
+                    "to_lowercase" if call.args.is_empty() => {
                         Some(keys.iter().map(|key| key.to_lowercase()).collect())
                     }
-                    "to_uppercase" | "to_ascii_uppercase" if call.args.is_empty() => {
+                    "to_ascii_lowercase" if call.args.is_empty() => {
+                        Some(keys.iter().map(|key| key.to_ascii_lowercase()).collect())
+                    }
+                    "to_uppercase" if call.args.is_empty() => {
                         Some(keys.iter().map(|key| key.to_uppercase()).collect())
+                    }
+                    "to_ascii_uppercase" if call.args.is_empty() => {
+                        Some(keys.iter().map(|key| key.to_ascii_uppercase()).collect())
                     }
                     "repeat" if call.args.len() == 1 => literal_index(&call.args[0])
                         .map(|count| keys.iter().map(|key| key.repeat(count)).collect()),
@@ -8579,6 +8883,16 @@ mod tests {
                     });
                 }
             }
+            // A drained or spliced-out range, and a
+            // string find position, fold through
+            // classify's bound for the call.
+            if matches!(method.as_str(), "drain" | "splice") {
+                let bound = self.classify(expr);
+                if let Some(keys) = bound.keys {
+                    return Ok(keys);
+                }
+                return self.runtime_or_error(expr);
+            }
             // Container and identity unwraps keep the
             // receiver's static value.
             if matches!(
@@ -8612,6 +8926,9 @@ mod tests {
                     | "leak"
                     | "into_boxed_str"
                     | "filter"
+                    | "recv"
+                    | "try_recv"
+                    | "recv_timeout"
                     | "iter"
                     | "iter_mut"
                     | "into_iter"
@@ -8699,6 +9016,7 @@ mod tests {
                         if let Some(init) = &local.init {
                             let bound = self.classify_binding(&init.expr);
                             self.apply_mutation(&init.expr);
+                            self.record_channel_pair(&local.pat, &init.expr);
                             self.bind_pattern(&local.pat, bound);
                         }
                     }
@@ -9299,7 +9617,7 @@ mod tests {
                     }
                     Ok(KeyEval::Keys(vec![folded]))
                 }
-                "format" => {
+                "format" | "format_args" => {
                     let Some(first) = chunks.first() else {
                         return Err("format key without a template".into());
                     };
@@ -9535,6 +9853,92 @@ mod tests {
             }
         }
 
+        /// Record an mpsc pair a local binds:
+        /// let (tx, rx) = mpsc::channel(); and the
+        /// sync_channel and oneshot spellings. A key
+        /// sent on the sender then taints the receiver
+        /// binding instead of passing as runtime.
+        fn record_channel_pair(&mut self, pat: &syn::Pat, init: &syn::Expr) {
+            let syn::Expr::Call(call) = init else {
+                return;
+            };
+            let syn::Expr::Path(path) = &*call.func else {
+                return;
+            };
+            let segments = path_segments_expr(path);
+            if !matches!(
+                segments.last().map(String::as_str),
+                Some("channel" | "sync_channel" | "oneshot")
+            ) {
+                return;
+            }
+            let syn::Pat::Tuple(tuple) = pat else {
+                return;
+            };
+            let names: Vec<Option<String>> = tuple
+                .elems
+                .iter()
+                .map(|pat| match pat {
+                    syn::Pat::Ident(pat) => Some(ident_name(&pat.ident)),
+                    syn::Pat::Type(typed) => match &*typed.pat {
+                        syn::Pat::Ident(pat) => Some(ident_name(&pat.ident)),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect();
+            if let [Some(sender), Some(receiver)] = names.as_slice() {
+                self.channels.insert(sender.clone(), receiver.clone());
+            }
+        }
+
+        /// Apply a loop body's push mutation once per
+        /// known element, in order, so building a key
+        /// character by character folds the string it
+        /// builds. Returns the loop variable name when
+        /// the sequential walk ran, so the generic
+        /// body visit can suppress its widening push.
+        fn apply_loop_pushes(
+            &mut self,
+            pat: &syn::Pat,
+            elems: &[Bound],
+            body: &syn::Block,
+        ) -> Option<String> {
+            let syn::Pat::Ident(pat) = pat else {
+                return None;
+            };
+            let name = ident_name(&pat.ident);
+            let mut pushes: Vec<syn::Expr> = Vec::new();
+            for stmt in &body.stmts {
+                if let syn::Stmt::Expr(expr, Some(_)) = stmt {
+                    if let syn::Expr::MethodCall(call) = expr {
+                        let method = ident_name(&call.method);
+                        if matches!(method.as_str(), "push" | "push_str")
+                            && matches!(
+                                call.args.first(),
+                                Some(syn::Expr::Path(path))
+                                    if path_segments_expr(path) == [name.clone()]
+                            )
+                        {
+                            pushes.push(expr.clone());
+                        }
+                    }
+                }
+            }
+            if pushes.is_empty() || elems.len() > 512 {
+                return None;
+            }
+            for elem in elems {
+                self.env.push(HashMap::new());
+                self.bind(name.clone(), elem.clone());
+                for push in &pushes {
+                    self.apply_mutation(push);
+                }
+                self.env.pop();
+            }
+            Some(name)
+        }
+
         /// A mutation statement's effect on the static
         /// value it mutates: string building
         /// (push_str, insert, replace_range, +=, write!),
@@ -9571,6 +9975,23 @@ mod tests {
                     };
                     if self.lookup_env(&name).is_none() {
                         return;
+                    }
+                    // The sequential loop walk already
+                    // applied this push element by
+                    // element; the generic visit of the
+                    // loop body must not widen the
+                    // built value back to runtime.
+                    if matches!(method.as_str(), "push" | "push_str")
+                        && self.suppress_loop_push.is_some()
+                    {
+                        if let Some(syn::Expr::Path(path)) = call.args.first() {
+                            let segments = path_segments_expr(path);
+                            if segments.len() == 1
+                                && self.suppress_loop_push.as_deref() == Some(segments[0].as_str())
+                            {
+                                return;
+                            }
+                        }
                     }
                     match method.as_str() {
                         "push_str" | "push" | "insert_str" | "insert" => {
@@ -9653,21 +10074,188 @@ mod tests {
                         "replace_range" => {
                             let piece =
                                 call.args.get(1).and_then(|arg| self.static_string_arg(arg));
+                            let (from, to) = match call.args.first() {
+                                Some(syn::Expr::Range(range)) => (
+                                    range.start.as_ref().and_then(|start| self.static_index(start)),
+                                    range.end.as_ref().and_then(|end| self.static_index(end)),
+                                ),
+                                _ => (None, None),
+                            };
                             self.update_bound(&name, |bound| {
-                                bound.keys = match (&bound.keys, &piece) {
-                                    (Some(KeyEval::Keys(keys)), Some(piece)) => {
-                                        // The range is not folded;
-                                        // widen to both the old
-                                        // value and the piece
-                                        // joined, never narrow.
-                                        let mut widened = keys.clone();
-                                        widened
-                                            .extend(keys.iter().map(|key| format!("{key}{piece}")));
-                                        Some(KeyEval::Keys(widened))
+                                bound.keys = match (&bound.keys, &piece, from) {
+                                    (Some(KeyEval::Keys(keys)), Some(piece), Some(from)) => {
+                                        Some(KeyEval::Keys(
+                                            keys.iter()
+                                                .map(|key| {
+                                                    let end =
+                                                        to.unwrap_or(key.len()).min(key.len());
+                                                    let mut next = key
+                                                        .get(..from.min(key.len()))
+                                                        .unwrap_or("")
+                                                        .to_owned();
+                                                    next.push_str(piece);
+                                                    next.push_str(key.get(end..).unwrap_or(""));
+                                                    next
+                                                })
+                                                .collect(),
+                                        ))
+                                    }
+                                    (Some(KeyEval::Keys(_)), _, _) => {
+                                        Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]))
                                     }
                                     _ => Some(KeyEval::Runtime),
                                 };
                             });
+                        }
+                        "retain" => {
+                            // retain(|c| c != 'x') and the
+                            // equality form fold per
+                            // character; any other closure
+                            // on a static value fails
+                            // closed through the sentinel.
+                            let mut keep: Option<(bool, char)> = None;
+                            if let Some(syn::Expr::Closure(closure)) = call.args.first() {
+                                if let syn::Expr::Binary(binary) = &*closure.body {
+                                    let sides = [
+                                        (&*binary.left, &*binary.right),
+                                        (&*binary.right, &*binary.left),
+                                    ];
+                                    for (path_side, lit_side) in sides {
+                                        if let syn::Expr::Path(_) = path_side {
+                                            if let Some(piece) = self.static_string_arg(lit_side) {
+                                                let mut chars = piece.chars();
+                                                if let (Some(value), None) =
+                                                    (chars.next(), chars.next())
+                                                {
+                                                    keep = Some((
+                                                        matches!(binary.op, syn::BinOp::Ne(_)),
+                                                        value,
+                                                    ));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            self.update_bound(&name, |bound| {
+                                bound.keys = match (&bound.keys, keep) {
+                                    (Some(KeyEval::Keys(keys)), Some((ne, value))) => {
+                                        Some(KeyEval::Keys(
+                                            keys.iter()
+                                                .map(|key| {
+                                                    key.chars()
+                                                        .filter(|c| (*c != value) == ne)
+                                                        .collect()
+                                                })
+                                                .collect(),
+                                        ))
+                                    }
+                                    (Some(KeyEval::Keys(_)), None) => {
+                                        Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]))
+                                    }
+                                    _ => Some(KeyEval::Runtime),
+                                };
+                                if let Some(elems) = &bound.elems {
+                                    if keep.is_none() {
+                                        bound.elems = None;
+                                    } else {
+                                        let _ = elems;
+                                    }
+                                }
+                            });
+                        }
+                        "make_ascii_lowercase" | "make_ascii_uppercase" => {
+                            self.update_bound(&name, |bound| {
+                                if let Some(KeyEval::Keys(keys)) = &bound.keys {
+                                    bound.keys = Some(KeyEval::Keys(
+                                        keys.iter()
+                                            .map(|key| {
+                                                if method == "make_ascii_lowercase" {
+                                                    key.to_ascii_lowercase()
+                                                } else {
+                                                    key.to_ascii_uppercase()
+                                                }
+                                            })
+                                            .collect(),
+                                    ));
+                                }
+                            });
+                        }
+                        "drain" | "splice" => {
+                            // The receiver keeps what the
+                            // range did not take; splice
+                            // inserts its replacement
+                            // sequence at the cut.
+                            let (from, to) = match call.args.first() {
+                                Some(syn::Expr::Range(range)) => (
+                                    range.start.as_ref().and_then(|start| self.static_index(start)),
+                                    range.end.as_ref().and_then(|end| self.static_index(end)),
+                                ),
+                                _ => (None, None),
+                            };
+                            let piece = if method == "splice" {
+                                call.args.get(1).and_then(|arg| {
+                                    self.static_sequence_string(arg)
+                                        .and_then(|result| result.ok())
+                                        .or_else(|| self.static_string_arg(arg))
+                                })
+                            } else {
+                                Some(String::new())
+                            };
+                            self.update_bound(&name, |bound| {
+                                bound.keys = match (&bound.keys, from, &piece) {
+                                    (Some(KeyEval::Keys(keys)), Some(from), Some(piece)) => {
+                                        Some(KeyEval::Keys(
+                                            keys.iter()
+                                                .map(|key| {
+                                                    let end =
+                                                        to.unwrap_or(key.len()).min(key.len());
+                                                    let mut next = key
+                                                        .get(..from.min(key.len()))
+                                                        .unwrap_or("")
+                                                        .to_owned();
+                                                    next.push_str(piece);
+                                                    next.push_str(key.get(end..).unwrap_or(""));
+                                                    next
+                                                })
+                                                .collect(),
+                                        ))
+                                    }
+                                    (Some(KeyEval::Keys(_)), _, _) => {
+                                        Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]))
+                                    }
+                                    _ => bound.keys.clone(),
+                                };
+                            });
+                        }
+                        "send" => {
+                            // A key sent on a paired
+                            // channel taints the receiver
+                            // binding; a key-shaped static
+                            // value sent on an unpaired
+                            // receiver fails closed,
+                            // because the receiving lookup
+                            // stands outside this walk.
+                            if let Some(arg) = call.args.first() {
+                                let value = self.classify_binding(arg);
+                                match self.channels.get(&name).cloned() {
+                                    Some(receiver) if self.lookup_env(&receiver).is_some() => {
+                                        self.update_bound(&receiver, |bound| {
+                                            *bound = wrapped_bound(value, Some("Receiver".into()));
+                                        });
+                                    }
+                                    _ => {
+                                        if let Some(KeyEval::Keys(keys)) = &value.keys {
+                                            if keys.iter().any(|key| key_shaped(key)) {
+                                                self.errors.push(format!(
+                                                    "{}: a static key sent on an unpaired channel cannot be enumerated",
+                                                    self.file
+                                                ));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         "set" | "replace" | "swap" => {
                             if let Some(arg) = call.args.first() {
@@ -9688,6 +10276,73 @@ mod tests {
                             }
                         }
                         _ => {}
+                    }
+                    if method == "extend" {
+                        if let Some(arg) = call.args.first() {
+                            let piece = self
+                                .static_sequence_string(arg)
+                                .and_then(|result| result.ok())
+                                .or_else(|| self.static_string_arg(arg));
+                            if piece.is_some()
+                                || self.lookup_env(&name).is_some_and(|bound| {
+                                    matches!(&bound.keys, Some(KeyEval::Keys(_)))
+                                })
+                            {
+                                self.update_bound(&name, |bound| {
+                                    bound.keys = match (&bound.keys, &piece) {
+                                        (Some(KeyEval::Keys(keys)), Some(piece)) => {
+                                            Some(KeyEval::Keys(
+                                                keys.iter()
+                                                    .map(|key| format!("{key}{piece}"))
+                                                    .collect(),
+                                            ))
+                                        }
+                                        (Some(KeyEval::Keys(_)), None) => {
+                                            Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]))
+                                        }
+                                        _ => bound.keys.clone(),
+                                    };
+                                });
+                            }
+                        }
+                    }
+                    // An unrecognised mutating method on
+                    // a static value fails closed: the
+                    // old value no longer names what the
+                    // binding paints, and widening to
+                    // runtime let the new key pass.
+                    if matches!(
+                        method.as_str(),
+                        "dedup"
+                            | "resize"
+                            | "fill"
+                            | "copy_from_slice"
+                            | "clone_from"
+                            | "swap_remove"
+                            | "insert_many"
+                            | "split_off"
+                            | "append"
+                    ) {
+                        self.update_bound(&name, |bound| {
+                            if matches!(&bound.keys, Some(KeyEval::Keys(_))) {
+                                bound.keys = Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]));
+                            }
+                            bound.elems = None;
+                        });
+                    }
+                    if method == "reverse" {
+                        self.update_bound(&name, |bound| {
+                            if let Some(elems) = &bound.elems {
+                                let mut reversed = (**elems).clone();
+                                reversed.reverse();
+                                bound.elems = Some(std::sync::Arc::new(reversed));
+                            }
+                            if let Some(KeyEval::Keys(keys)) = &bound.keys {
+                                bound.keys = Some(KeyEval::Keys(
+                                    keys.iter().map(|key| key.chars().rev().collect()).collect(),
+                                ));
+                            }
+                        });
                     }
                     // Vector growth shares the push/insert
                     // names with string building; the bound
@@ -9822,21 +10477,53 @@ mod tests {
                                 let template = syn::parse2::<syn::Expr>(chunks[1].clone())
                                     .ok()
                                     .and_then(|expr| self.static_string_arg(&expr));
-                                let holes_static = chunks[2..].iter().all(|chunk| {
-                                    syn::parse2::<syn::Expr>(chunk.clone())
-                                        .ok()
-                                        .is_some_and(|expr| self.static_string_arg(&expr).is_some())
-                                });
+                                let mut positional: Vec<Option<String>> = Vec::new();
+                                let mut named: HashMap<String, Option<String>> = HashMap::new();
+                                for chunk in &chunks[2..] {
+                                    match syn::parse2::<syn::Expr>(chunk.clone()) {
+                                        Ok(expr) => {
+                                            if let syn::Expr::Assign(assign) = &expr {
+                                                if let syn::Expr::Path(path) = &*assign.left {
+                                                    let segments = path_segments_expr(path);
+                                                    if segments.len() == 1 {
+                                                        named.insert(
+                                                            segments[0].clone(),
+                                                            self.static_string_arg(&assign.right),
+                                                        );
+                                                        continue;
+                                                    }
+                                                }
+                                            }
+                                            positional.push(self.static_string_arg(&expr));
+                                        }
+                                        Err(_) => positional.push(None),
+                                    }
+                                }
+                                let folded =
+                                    template.as_ref().and_then(
+                                        |template| match fold_format_template(
+                                            template,
+                                            &positional,
+                                            &named,
+                                            self,
+                                        ) {
+                                            Ok(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                                                Some(keys[0].clone())
+                                            }
+                                            _ => None,
+                                        },
+                                    );
                                 self.update_bound(&name, |bound| {
-                                    bound.keys = match (&bound.keys, &template) {
-                                        (Some(KeyEval::Keys(keys)), Some(template))
-                                            if holes_static =>
-                                        {
+                                    bound.keys = match (&bound.keys, &folded) {
+                                        (Some(KeyEval::Keys(keys)), Some(piece)) => {
                                             Some(KeyEval::Keys(
                                                 keys.iter()
-                                                    .map(|key| format!("{key}{template}"))
+                                                    .map(|key| format!("{key}{piece}"))
                                                     .collect(),
                                             ))
+                                        }
+                                        (Some(KeyEval::Keys(_)), None) => {
+                                            Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()]))
                                         }
                                         _ => Some(KeyEval::Runtime),
                                     };
@@ -9889,8 +10576,57 @@ mod tests {
                         "iter"
                             | "iter_mut"
                             | "into_iter"
-                            | "cloned"
+                            | "into"
+                            | "to_string"
+                            | "as_str"
+                            | "to_str"
+                            | "into_boxed_str"
+                            | "into_string"
+                            | "as_bytes"
+                            | "encode_utf16"
+                            | "chunks"
+                            | "chunks_exact"
+                            | "rchunks"
+                            | "windows"
+                            | "nth"
+                            | "lines"
+                            | "split"
+                            | "split_inclusive"
+                            | "split_terminator"
+                            | "split_whitespace"
+                            | "split_ascii_whitespace"
+                            | "rsplit"
+                            | "splitn"
+                            | "rsplitn"
+                            | "trim"
+                            | "trim_start"
+                            | "trim_end"
+                            | "trim_matches"
+                            | "trim_start_matches"
+                            | "trim_end_matches"
+                            | "to_lowercase"
+                            | "to_uppercase"
+                            | "to_ascii_lowercase"
+                            | "to_ascii_uppercase"
+                            | "replacen"
+                            | "recv"
+                            | "try_recv"
+                            | "recv_timeout"
+                            | "drain"
+                            | "splice"
                             | "copied"
+                            | "cloned"
+                            | "as_deref"
+                            | "deref"
+                            | "borrow"
+                            | "expect"
+                            | "leak"
+                            | "into_inner"
+                            | "take"
+                            | "get_mut"
+                            | "lock"
+                            | "read"
+                            | "write"
                             | "filter"
                             | "map"
                             | "filter_map"
@@ -9902,17 +10638,9 @@ mod tests {
                             | "get"
                             | "pop"
                             | "unwrap"
-                            | "expect"
                             | "clone"
                             | "to_owned"
                             | "as_ref"
-                            | "as_deref"
-                            | "deref"
-                            | "borrow"
-                            | "lock"
-                            | "read"
-                            | "into_inner"
-                            | "take"
                             | "with"
                             | "with_borrow"
                             | "collect"
@@ -9985,6 +10713,20 @@ mod tests {
                     let (type_name, elem_type) = type_names(&inner.ty);
                     bound.type_name = type_name.or(bound.type_name);
                     bound.elem_type = elem_type.or(bound.elem_type);
+                    // A numeric cast names the
+                    // character its value computes:
+                    // (b ^ 0x55) as char, (b + 1) as
+                    // char.
+                    if let Some(values) = &bound.num {
+                        let chars: Vec<String> = values
+                            .iter()
+                            .filter_map(|value| u32::try_from(*value).ok().and_then(char::from_u32))
+                            .map(|value| value.to_string())
+                            .collect();
+                        if !chars.is_empty() {
+                            bound.keys = Some(KeyEval::Keys(chars));
+                        }
+                    }
                     bound
                 }
                 syn::Expr::Await(inner) => self.classify(&inner.base),
@@ -10625,6 +11367,37 @@ mod tests {
                 syn::Expr::Lit(lit) => match &lit.lit {
                     syn::Lit::Char(value) => Bound {
                         keys: Some(KeyEval::Keys(vec![value.value().to_string()])),
+                        num: Some(vec![value.value() as u64]),
+                        ..Bound::default()
+                    },
+                    syn::Lit::ByteStr(value) => {
+                        // A byte string is its byte
+                        // elements and the string they
+                        // name, so a map over its bytes
+                        // folds element by element.
+                        let bytes = value.value();
+                        Bound {
+                            keys: Some(KeyEval::Keys(vec![
+                                String::from_utf8_lossy(&bytes).into_owned()
+                            ])),
+                            elems: Some(std::sync::Arc::new(
+                                bytes
+                                    .iter()
+                                    .map(|byte| Bound {
+                                        keys: Some(KeyEval::Keys(
+                                            vec![(*byte as char).to_string()],
+                                        )),
+                                        num: Some(vec![*byte as u64]),
+                                        ..Bound::default()
+                                    })
+                                    .collect(),
+                            )),
+                            ..Bound::default()
+                        }
+                    }
+                    syn::Lit::Byte(value) => Bound {
+                        keys: Some(KeyEval::Keys(vec![(value.value() as char).to_string()])),
+                        num: Some(vec![value.value() as u64]),
                         ..Bound::default()
                     },
                     syn::Lit::Str(value) => Bound {
@@ -10636,17 +11409,94 @@ mod tests {
                     // character it names, so a byte or
                     // code point sequence folds element
                     // by element into the key it builds.
-                    syn::Lit::Int(_) | syn::Lit::Byte(_) => Bound {
+                    syn::Lit::Int(_) => Bound {
                         keys: literal_int_value(expr)
                             .and_then(|value| u32::try_from(value).ok())
                             .and_then(char::from_u32)
                             .map(|value| KeyEval::Keys(vec![value.to_string()])),
+                        num: literal_int_value(expr).map(|value| vec![value]),
                         ..Bound::default()
                     },
                     _ => Bound { keys: self.eval_key(expr).ok(), ..Bound::default() },
                 },
-                syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Add(_)) => {
-                    Bound { keys: self.eval_key(expr).ok(), ..Bound::default() }
+                syn::Expr::Binary(binary) => {
+                    // Arithmetic on static numeric
+                    // elements (a byte xor, a byte plus
+                    // one) folds to the values it
+                    // computes; string addition folds
+                    // through eval as before. An
+                    // operator on a static numeric value
+                    // this cannot fold carries the
+                    // fail-closed sentinel, never a
+                    // silent runtime widening.
+                    let left = self.classify(&binary.left);
+                    let right = self.classify(&binary.right);
+                    if let (Some(a), Some(b)) = (&left.num, &right.num) {
+                        let mut values: Vec<u64> = Vec::new();
+                        for x in a {
+                            for y in b {
+                                let value = match binary.op {
+                                    syn::BinOp::Add(_) => x.checked_add(*y),
+                                    syn::BinOp::Sub(_) => x.checked_sub(*y),
+                                    syn::BinOp::Mul(_) => x.checked_mul(*y),
+                                    syn::BinOp::Div(_) if *y != 0 => Some(x / y),
+                                    syn::BinOp::Rem(_) if *y != 0 => Some(x % y),
+                                    syn::BinOp::BitXor(_) => Some(x ^ y),
+                                    syn::BinOp::BitAnd(_) => Some(x & y),
+                                    syn::BinOp::BitOr(_) => Some(x | y),
+                                    syn::BinOp::Shl(_) if *y < 64 => Some(x << y),
+                                    syn::BinOp::Shr(_) if *y < 64 => Some(x >> y),
+                                    _ => None,
+                                };
+                                match value {
+                                    Some(value) => {
+                                        if !values.contains(&value) {
+                                            values.push(value);
+                                        }
+                                    }
+                                    None => {
+                                        return Bound {
+                                            keys: Some(KeyEval::Keys(vec![
+                                                "\u{0}tainted".to_owned()
+                                            ])),
+                                            ..Bound::default()
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                        if values.len() > 512 {
+                            return Bound {
+                                keys: Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()])),
+                                ..Bound::default()
+                            };
+                        }
+                        return Bound {
+                            keys: Some(KeyEval::Keys(
+                                values
+                                    .iter()
+                                    .filter_map(|value| {
+                                        u32::try_from(*value).ok().and_then(char::from_u32)
+                                    })
+                                    .map(|value| value.to_string())
+                                    .collect(),
+                            )),
+                            num: Some(values),
+                            ..Bound::default()
+                        };
+                    }
+                    if matches!(binary.op, syn::BinOp::Add(_)) {
+                        Bound { keys: self.eval_key(expr).ok(), ..Bound::default() }
+                    } else if left.num.is_some() || right.num.is_some() {
+                        // One static numeric side and a
+                        // runtime other: genuinely
+                        // runtime, unless a key-shaped
+                        // literal stands inside, which
+                        // eval's runtime check judges.
+                        Bound { keys: Some(KeyEval::Runtime), ..Bound::default() }
+                    } else {
+                        Bound::default()
+                    }
                 }
                 _ => Bound::default(),
             }
@@ -10663,6 +11513,7 @@ mod tests {
                         if let Some(init) = &local.init {
                             let bound = self.classify_binding(&init.expr);
                             self.apply_mutation(&init.expr);
+                            self.record_channel_pair(&local.pat, &init.expr);
                             self.bind_pattern(&local.pat, bound);
                         }
                     }
@@ -10711,6 +11562,32 @@ mod tests {
                             return merged;
                         }
                     }
+                    if method == "get" {
+                        if let Some(syn::Expr::Range(range)) = call.args.first() {
+                            if let Some(KeyEval::Keys(keys)) = &receiver.keys {
+                                let from = match &range.start {
+                                    Some(start) => self.static_index(start).unwrap_or(0),
+                                    None => 0,
+                                };
+                                let end_at = match &range.end {
+                                    Some(end) => self.static_index(end),
+                                    None => None,
+                                };
+                                let sliced: Vec<String> = keys
+                                    .iter()
+                                    .map(|key| {
+                                        let to = end_at.unwrap_or(key.len());
+                                        key.get(from..to.min(key.len())).unwrap_or("").to_owned()
+                                    })
+                                    .collect();
+                                return Bound {
+                                    keys: Some(KeyEval::Keys(sliced)),
+                                    type_name: Some("str".into()),
+                                    ..Bound::default()
+                                };
+                            }
+                        }
+                    }
                     if method == "get" && receiver.elems.is_some() {
                         let at = call.args.first().and_then(literal_index);
                         return match at {
@@ -10755,6 +11632,39 @@ mod tests {
                                     })
                                     .collect(),
                             ));
+                        }
+                    }
+                    if method == "rev" {
+                        if let Some(elems) = &bound.elems {
+                            let mut reversed = (**elems).clone();
+                            reversed.reverse();
+                            bound.elems = Some(std::sync::Arc::new(reversed));
+                        }
+                    }
+                    if method == "zip" {
+                        // A zip pairs its elements, so a
+                        // destructure over two tables
+                        // binds each side instead of
+                        // widening to runtime: the
+                        // disjointness probes iterate
+                        // EN.zip(ID) exactly this way.
+                        if let (Some(elems), Some(arg)) = (bound.elems.clone(), call.args.first()) {
+                            let other = self.classify(arg);
+                            if let Some(other_elems) = &other.elems {
+                                bound.elems = Some(std::sync::Arc::new(
+                                    elems
+                                        .iter()
+                                        .zip(other_elems.iter())
+                                        .map(|(left, right)| Bound {
+                                            elems: Some(std::sync::Arc::new(vec![
+                                                left.clone(),
+                                                right.clone(),
+                                            ])),
+                                            ..Bound::default()
+                                        })
+                                        .collect(),
+                                ));
+                            }
                         }
                     }
                     if method == "values" {
@@ -10864,6 +11774,268 @@ mod tests {
                         };
                     }
                     receiver
+                }
+                "as_bytes" | "encode_utf16" => {
+                    // The byte or code unit elements of
+                    // a static string, each carrying its
+                    // numeric value, so a chunks map or
+                    // a from_utf16 round trip folds.
+                    match &receiver.keys {
+                        Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                            let elems: Vec<Bound> = if method == "as_bytes" {
+                                keys[0]
+                                    .bytes()
+                                    .map(|byte| Bound {
+                                        keys: Some(KeyEval::Keys(vec![(byte as char).to_string()])),
+                                        num: Some(vec![byte as u64]),
+                                        ..Bound::default()
+                                    })
+                                    .collect()
+                            } else {
+                                keys[0]
+                                    .encode_utf16()
+                                    .map(|unit| Bound {
+                                        keys: Some(KeyEval::Keys(vec![char::from_u32(
+                                            unit as u32,
+                                        )
+                                        .unwrap_or('\0')
+                                        .to_string()])),
+                                        num: Some(vec![unit as u64]),
+                                        ..Bound::default()
+                                    })
+                                    .collect()
+                            };
+                            Bound {
+                                keys: receiver.keys.clone(),
+                                elems: Some(std::sync::Arc::new(elems)),
+                                ..Bound::default()
+                            }
+                        }
+                        _ => Bound { keys: receiver.keys.clone(), ..Bound::default() },
+                    }
+                }
+                "chunks" | "chunks_exact" | "rchunks" | "windows" => {
+                    let size = call.args.first().and_then(|arg| self.static_index(arg));
+                    match (&receiver.elems, size) {
+                        (Some(elems), Some(size)) if size > 0 => {
+                            let groups: Vec<Vec<Bound>> = if method == "windows" {
+                                elems.windows(size).map(|window| window.to_vec()).collect()
+                            } else if method == "rchunks" {
+                                let mut groups: Vec<Vec<Bound>> =
+                                    elems.rchunks(size).map(|chunk| chunk.to_vec()).collect();
+                                groups.reverse();
+                                groups
+                            } else {
+                                elems.chunks(size).map(|chunk| chunk.to_vec()).collect()
+                            };
+                            let chunk_bounds: Vec<Bound> = groups
+                                .into_iter()
+                                .map(|group| {
+                                    let joined: Option<String> = group
+                                        .iter()
+                                        .map(|elem| match &elem.keys {
+                                            Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                                                Some(keys[0].clone())
+                                            }
+                                            _ => None,
+                                        })
+                                        .collect();
+                                    Bound {
+                                        keys: joined.map(|value| KeyEval::Keys(vec![value])),
+                                        elems: Some(std::sync::Arc::new(group)),
+                                        ..Bound::default()
+                                    }
+                                })
+                                .collect();
+                            Bound {
+                                elems: Some(std::sync::Arc::new(chunk_bounds)),
+                                ..Bound::default()
+                            }
+                        }
+                        _ => Bound { keys: receiver.keys.clone(), ..Bound::default() },
+                    }
+                }
+                "split"
+                | "split_inclusive"
+                | "split_terminator"
+                | "split_whitespace"
+                | "split_ascii_whitespace"
+                | "rsplit"
+                | "splitn"
+                | "rsplitn"
+                | "lines" => {
+                    // The parts of a static string, in
+                    // order, so nth, next and collect
+                    // over them fold exactly.
+                    let separator = if matches!(method.as_str(), "splitn" | "rsplitn") {
+                        call.args.get(1).and_then(|arg| self.static_string_arg(arg))
+                    } else {
+                        call.args.first().and_then(|arg| self.static_string_arg(arg))
+                    };
+                    let count = if matches!(method.as_str(), "splitn" | "rsplitn") {
+                        call.args.first().and_then(|arg| self.static_index(arg))
+                    } else {
+                        None
+                    };
+                    match &receiver.keys {
+                        Some(KeyEval::Keys(keys)) => {
+                            let mut parts: Vec<Bound> = Vec::new();
+                            for key in keys {
+                                let pieces: Vec<String> = match method.as_str() {
+                                    "lines" => key.lines().map(str::to_owned).collect(),
+                                    "split_whitespace" => {
+                                        key.split_whitespace().map(str::to_owned).collect()
+                                    }
+                                    "split_ascii_whitespace" => {
+                                        key.split_ascii_whitespace().map(str::to_owned).collect()
+                                    }
+                                    _ => match (&separator, count) {
+                                        (Some(separator), Some(count)) => {
+                                            if method == "splitn" {
+                                                key.splitn(count, separator.as_str())
+                                                    .map(str::to_owned)
+                                                    .collect()
+                                            } else {
+                                                key.rsplitn(count, separator.as_str())
+                                                    .map(str::to_owned)
+                                                    .collect()
+                                            }
+                                        }
+                                        (Some(separator), None) => match method.as_str() {
+                                            "split_inclusive" => key
+                                                .split_inclusive(separator.as_str())
+                                                .map(str::to_owned)
+                                                .collect(),
+                                            "split_terminator" => key
+                                                .split_terminator(separator.as_str())
+                                                .map(str::to_owned)
+                                                .collect(),
+                                            "rsplit" => key
+                                                .rsplit(separator.as_str())
+                                                .map(str::to_owned)
+                                                .collect(),
+                                            _ => key
+                                                .split(separator.as_str())
+                                                .map(str::to_owned)
+                                                .collect(),
+                                        },
+                                        _ => vec![key.clone()],
+                                    },
+                                };
+                                parts.extend(pieces.into_iter().map(|piece| Bound {
+                                    keys: Some(KeyEval::Keys(vec![piece])),
+                                    ..Bound::default()
+                                }));
+                            }
+                            Bound { elems: Some(std::sync::Arc::new(parts)), ..Bound::default() }
+                        }
+                        _ => Bound { keys: receiver.keys.clone(), ..Bound::default() },
+                    }
+                }
+                "nth" => {
+                    let at = call.args.first().and_then(|arg| self.static_index(arg));
+                    match (&receiver.elems, at) {
+                        (Some(elems), Some(at)) => match elems.get(at) {
+                            Some(elem) => wrapped_bound(elem.clone(), Some("Option".into())),
+                            None => Bound {
+                                keys: Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()])),
+                                type_name: Some("Option".into()),
+                                ..Bound::default()
+                            },
+                        },
+                        _ => {
+                            let element = Self::element_bound(&receiver);
+                            wrapped_bound(element, Some("Option".into()))
+                        }
+                    }
+                }
+                "recv" | "try_recv" | "recv_timeout" => {
+                    let element = Self::element_bound(&receiver);
+                    wrapped_bound(element, Some("Result".into()))
+                }
+                "find" if !matches!(call.args.first(), Some(syn::Expr::Closure(_))) => {
+                    // A string find position: the
+                    // numeric index, so a slice from it
+                    // folds. An iterator find with a
+                    // closure takes the element arm
+                    // below.
+                    let needle = call.args.first().and_then(|arg| self.static_string_arg(arg));
+                    match (&receiver.keys, &needle) {
+                        (Some(KeyEval::Keys(keys)), Some(needle)) if keys.len() == 1 => {
+                            match keys[0].find(needle.as_str()) {
+                                Some(at) => Bound {
+                                    num: Some(vec![at as u64]),
+                                    keys: Some(KeyEval::Keys(vec![char::from_u32(at as u32)
+                                        .unwrap_or('\0')
+                                        .to_string()])),
+                                    type_name: Some("Option".into()),
+                                    inner: Some(std::sync::Arc::new(Bound {
+                                        num: Some(vec![at as u64]),
+                                        ..Bound::default()
+                                    })),
+                                    ..Bound::default()
+                                },
+                                None => {
+                                    Bound { type_name: Some("Option".into()), ..Bound::default() }
+                                }
+                            }
+                        }
+                        _ => Bound { keys: receiver.keys.clone(), ..Bound::default() },
+                    }
+                }
+                "drain" | "splice" => {
+                    // The drained range of a static
+                    // string or element list.
+                    let range = match call.args.first() {
+                        Some(syn::Expr::Range(range)) => Some(range.clone()),
+                        _ => None,
+                    };
+                    let from = range
+                        .as_ref()
+                        .and_then(|range| range.start.as_ref())
+                        .and_then(|start| self.static_index(start))
+                        .unwrap_or(0);
+                    let to = range
+                        .as_ref()
+                        .and_then(|range| range.end.as_ref())
+                        .and_then(|end| self.static_index(end));
+                    if let Some(KeyEval::Keys(keys)) = &receiver.keys {
+                        let drained: Vec<String> = keys
+                            .iter()
+                            .map(|key| {
+                                key.get(from..to.unwrap_or(key.len()).min(key.len()))
+                                    .unwrap_or("")
+                                    .to_owned()
+                            })
+                            .collect();
+                        let elems: Vec<Bound> = drained
+                            .first()
+                            .map(|value| {
+                                value
+                                    .chars()
+                                    .map(|value| Bound {
+                                        keys: Some(KeyEval::Keys(vec![value.to_string()])),
+                                        num: Some(vec![value as u64]),
+                                        ..Bound::default()
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        return Bound {
+                            keys: Some(KeyEval::Keys(drained)),
+                            elems: Some(std::sync::Arc::new(elems)),
+                            ..Bound::default()
+                        };
+                    }
+                    if let Some(elems) = &receiver.elems {
+                        let end = to.unwrap_or(elems.len()).min(elems.len());
+                        let drained: Vec<Bound> = elems[from.min(end)..end].to_vec();
+                        return Bound {
+                            elems: Some(std::sync::Arc::new(drained)),
+                            ..Bound::default()
+                        };
+                    }
+                    Bound { keys: receiver.keys.clone(), ..Bound::default() }
                 }
                 "split_once" | "rsplit_once" => {
                     // The parts of a static literal,
@@ -11135,40 +12307,14 @@ mod tests {
                 }
                 "collect" | "join" | "replace" | "replacen" | "strip_prefix" | "strip_suffix"
                 | "trim" | "trim_start" | "trim_end" | "to_lowercase" | "to_uppercase"
-                | "repeat" | "split" | "split_whitespace" => {
+                | "to_ascii_lowercase" | "to_ascii_uppercase" | "repeat" => {
                     let keys = self.eval_key(expr).ok();
-                    let elems = if matches!(method.as_str(), "split" | "split_whitespace") {
-                        match &receiver.keys {
-                            Some(KeyEval::Keys(keys)) => {
-                                let separator =
-                                    call.args.first().and_then(|arg| self.static_string_arg(arg));
-                                Some(std::sync::Arc::new(
-                                    keys.iter()
-                                        .flat_map(|key| {
-                                            let parts: Vec<&str> = match &separator {
-                                                Some(separator) => {
-                                                    key.split(separator.as_str()).collect()
-                                                }
-                                                None => key.split_whitespace().collect(),
-                                            };
-                                            parts
-                                                .into_iter()
-                                                .map(|part| Bound {
-                                                    keys: Some(KeyEval::Keys(
-                                                        vec![part.to_owned()],
-                                                    )),
-                                                    ..Bound::default()
-                                                })
-                                                .collect::<Vec<_>>()
-                                        })
-                                        .collect(),
-                                ))
-                            }
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    };
+                    // A collect keeps its elements:
+                    // encode_utf16().collect::<Vec<_>>()
+                    // then from_utf16 folds through
+                    // them, and a char collect keeps
+                    // the characters it joined.
+                    let elems = if method == "collect" { receiver.elems.clone() } else { None };
                     Bound { keys, elems, type_name: Some("String".into()), ..Bound::default() }
                 }
                 _ => {
@@ -11278,6 +12424,23 @@ mod tests {
                         Some(inner) => (**inner).clone(),
                         None => bound.clone(),
                     };
+                    // An enum or tuple-struct payload
+                    // carries its arguments as elements:
+                    // E::K(k) binds k to the argument,
+                    // not to the whole variant value,
+                    // whose own keys are empty. A wrapped
+                    // value (Some, Ok) binds through its
+                    // inner value instead, above.
+                    if bound.inner.is_none() {
+                        if let Some(elems) = &bound.elems {
+                            if elems.len() == tuple.elems.len() && !elems.is_empty() {
+                                for (pat, elem) in tuple.elems.iter().zip(elems.iter()) {
+                                    self.bind_pattern(pat, elem.clone());
+                                }
+                                return;
+                            }
+                        }
+                    }
                     if tuple.elems.len() == 1 {
                         self.bind_pattern(&tuple.elems[0], inner);
                     } else if let Some(elems) = &inner.elems {
@@ -11533,7 +12696,38 @@ mod tests {
                     },
                     _ => false,
                 };
-                let pre_bound = if displaced && !self.flow_mode {
+                // A mutating method bound here
+                // (drain, splice, pop, take and kin)
+                // classifies against the receiver
+                // before the visit applies its
+                // mutation, for the same reason.
+                let mutating_init = {
+                    struct Scan(bool);
+                    impl<'ast> syn::visit::Visit<'ast> for Scan {
+                        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+                            if matches!(
+                                ident_name(&call.method).as_str(),
+                                "drain"
+                                    | "splice"
+                                    | "pop"
+                                    | "remove"
+                                    | "swap_remove"
+                                    | "take"
+                                    | "replace"
+                                    | "split_off"
+                                    | "recv"
+                                    | "try_recv"
+                            ) {
+                                self.0 = true;
+                            }
+                            syn::visit::visit_expr_method_call(self, call);
+                        }
+                    }
+                    let mut scan = Scan(false);
+                    syn::visit::visit_expr(&mut scan, &init.expr);
+                    scan.0
+                };
+                let pre_bound = if (displaced || mutating_init) && !self.flow_mode {
                     Some(self.classify_binding(&init.expr))
                 } else {
                     None
@@ -11571,6 +12765,7 @@ mod tests {
                 }
                 if !self.flow_mode {
                     let bound = pre_bound.unwrap_or_else(|| self.classify_binding(&init.expr));
+                    self.record_channel_pair(&local.pat, &init.expr);
                     self.bind_pattern(&local.pat, bound);
                 }
             }
@@ -11679,6 +12874,27 @@ mod tests {
                         } else {
                             self.classify(&call.receiver)
                         };
+                        // A for_each building a key
+                        // element by element applies
+                        // sequentially, like the for
+                        // loop form.
+                        let sequential = if method == "for_each" && !self.flow_mode {
+                            match (&receiver.elems, closure.inputs.first()) {
+                                (Some(elems), Some(pat)) => {
+                                    let body = syn::Block {
+                                        brace_token: Default::default(),
+                                        stmts: vec![syn::Stmt::Expr(
+                                            (*closure.body).clone(),
+                                            Some(Default::default()),
+                                        )],
+                                    };
+                                    self.apply_loop_pushes(pat, elems, &body)
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        };
                         let bound = if method == "with" || method == "try_with" {
                             receiver.clone()
                         } else {
@@ -11709,7 +12925,9 @@ mod tests {
                             };
                             self.bind_pattern(pat, bound);
                         }
+                        let saved = std::mem::replace(&mut self.suppress_loop_push, sequential);
                         syn::visit::visit_expr(self, &closure.body);
+                        self.suppress_loop_push = saved;
                         self.env.pop();
                         continue;
                     }
@@ -11813,10 +13031,18 @@ mod tests {
         fn visit_expr_for_loop(&mut self, loop_expr: &'ast syn::ExprForLoop) {
             syn::visit::visit_expr(self, &loop_expr.expr);
             let bound = self.classify_binding(&loop_expr.expr);
+            let sequential = match &bound.elems {
+                Some(elems) if !self.flow_mode => {
+                    self.apply_loop_pushes(&loop_expr.pat, elems, &loop_expr.body)
+                }
+                _ => None,
+            };
             let element = Self::element_bound(&bound);
             self.env.push(HashMap::new());
             self.bind_pattern(&loop_expr.pat, element);
+            let saved = std::mem::replace(&mut self.suppress_loop_push, sequential);
             syn::visit::visit_block(self, &loop_expr.body);
+            self.suppress_loop_push = saved;
             self.env.pop();
         }
 
@@ -12126,6 +13352,81 @@ mod tests {
         let parsed: toml::Value =
             manifest.parse().map_err(|error| format!("the manifest does not parse: {error}"))?;
         let table = parsed.as_table().ok_or_else(|| "the manifest is not a table".to_owned())?;
+        // The dependency and workspace surface is
+        // pinned with the target surface. A workspace
+        // table here would detach this crate and
+        // compile member crates the guard never
+        // scans; a patch or replace table swaps a
+        // dependency's source for unscanned code,
+        // which a proc-macro dependency turns into
+        // generated lookup code in this crate; a
+        // build-dependencies table only serves a
+        // build script, which stands rejected above
+        // and absent on disk, so it has no standing
+        // use here. Path dependencies are the seven
+        // workspace crates this manifest already
+        // names: they compile unscanned, but the
+        // dependency direction forbids them naming
+        // this crate's lookup (a cycle), and none is
+        // a proc-macro crate. A new path or git
+        // dependency fails here until it joins the
+        // list on purpose with that checked.
+        if table.contains_key("workspace") {
+            return Err("a workspace table detaches the crate unscanned".into());
+        }
+        for table_name in ["patch", "replace"] {
+            if table.contains_key(table_name) {
+                return Err(format!("a [{table_name}] table swaps in unscanned source"));
+            }
+        }
+        fn check_dependency_table(
+            table: &toml::map::Map<String, toml::Value>,
+            section: &str,
+        ) -> Result<(), String> {
+            const PATH_DEPENDENCIES: [&str; 7] =
+                ["core", "camera", "video", "passkey", "spell", "backend", "store"];
+            for (name, spec) in table {
+                let Some(spec) = spec.as_table() else {
+                    continue;
+                };
+                if spec.contains_key("git") {
+                    return Err(format!(
+                        "a git dependency {name} in [{section}] compiles unscanned"
+                    ));
+                }
+                if spec.contains_key("path") && !PATH_DEPENDENCIES.contains(&name.as_str()) {
+                    return Err(format!(
+                        "a path dependency {name} in [{section}] stands outside the pinned set"
+                    ));
+                }
+            }
+            Ok(())
+        }
+        for section in ["dependencies", "dev-dependencies"] {
+            if let Some(deps) = table.get(section).and_then(toml::Value::as_table) {
+                check_dependency_table(deps, section)?;
+            }
+        }
+        if table.contains_key("build-dependencies") {
+            return Err("a build-dependencies table stands without a build script".into());
+        }
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+            for (target, value) in targets {
+                let Some(value) = value.as_table() else {
+                    continue;
+                };
+                if value.contains_key("build-dependencies") {
+                    return Err(format!(
+                        "a build-dependencies table for {target} stands without a build script"
+                    ));
+                }
+                for section in ["dependencies", "dev-dependencies"] {
+                    if let Some(deps) = value.get(section).and_then(toml::Value::as_table) {
+                        check_dependency_table(deps, section)?;
+                    }
+                }
+            }
+        }
         for target in ["lib", "example", "test", "bench"] {
             if table.contains_key(target) {
                 return Err(format!("an unscanned [{target}] target stands"));

@@ -7101,3 +7101,88 @@ Main and staging are never touched. PR #624 stays draft.
   paint in a real GPU window with a screen reader and
   IME, live QR pairing, Windows and macOS, and the
   runtime values of the two pinned format templates.
+  An eighth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built by an unrecognised static String, byte
+  or char operation (a push loop over chars,
+  `format_args!` rendered to a string, a `Box<str>`
+  conversion, bytes decoded by xor or by adding one,
+  byte chunks and byte iteration collected as chars,
+  and an `encode_utf16` and `from_utf16` round trip),
+  a key bound by destructuring an enum payload, a
+  `macro_rules` callee fragment and a macro calling
+  another macro, and a key sent through an mpsc
+  channel all named a calls-only key through a
+  central lookup and passed both guards, twelve
+  planted forms in a real file included, while no
+  paint was wrong. Closed here with no paint change.
+  The guard now folds static numeric values through
+  arithmetic and casts, runs a push loop and a
+  `for_each` building a key element by element in
+  order, folds the parts of a static split, lines,
+  chunks and drain or splice range exactly, applies
+  exact range mutation, retain, extend and ascii
+  case mutation to the binding it changes, binds an
+  enum or tuple-struct payload to its arguments,
+  scans the expansion a macro invocation actually
+  produces when its callee or inner macro only
+  appears after substitution, and pairs an mpsc
+  sender with its receiver so a sent key taints the
+  receiving binding, while a static key sent on an
+  unpaired channel fails closed. The same-class
+  sweep (a write hole, exact replace, retain, drain
+  and splice forms, reversed chars, a range get, a
+  find slice, `Cow` and `Rc` conversions, a macro
+  expression callee, a macro calling a wrapper
+  function, an enum payload in a match arm and a
+  `try_recv` channel) stands in the guard regression
+  probes beside the twelve. A collect now keeps its
+  elements and a zip pairs them, so the module
+  tables' disjointness probes enumerate like any
+  other lookup; each module key stands allowed
+  exactly once through the central `try_t` and, where
+  the probe also paints it through the module lookup,
+  exactly twice there, and one more site naming it
+  in its own file is asserted and fails. The
+  manifest pin also covers the dependency and
+  workspace surface: no workspace, patch or replace
+  table, no build-dependencies with or without a
+  target table, no git dependency, and path
+  dependencies only the seven workspace crates this
+  manifest already names, whose dependency direction
+  forbids them naming this crate's lookup and none
+  of which is a proc-macro crate; a new path or git
+  dependency fails the guard until it joins the list
+  on purpose with that checked. That manifest
+  surface stands proven by the synthetic manifest
+  probes in the guard tests, not by compiling a
+  real member or patched crate. The enumeration
+  still counts 2762 statically named lookup keys,
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals. The two explicit scopes stand: a
+  `format!` key with a runtime hole joins the pinned
+  template inventory with its runtime value
+  unverified, and a genuinely runtime key is asserted
+  only where its literal is named, in some table, by
+  the dotted inventory, not against the table its
+  lookup searches. Gate once on the lane box
+  (delicate-goat-60139, patch gzip sha256 verified
+  identical local and box before applying, formatted
+  file sha256-identical back, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 766 gpui-app tests passed in both
+  configurations (1 ignored capture with the feature,
+  2 ignored doc tests in both). The thirty-two round
+  eight forms in the guard regression probes name the
+  calls-only key through the central lookup and are
+  captured or fail closed in the new guard, and the
+  twelve core forms planted in `info_dock.rs` on the
+  box fail the new literal guard naming that key,
+  where the same forms passed both guards in the
+  critic's execution. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, and the
+  runtime values of the two pinned format templates.
