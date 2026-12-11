@@ -7546,7 +7546,12 @@ report at `missing_tiles=0` in both. A fourth fix
   exits beside the root panels are unchanged,
   and the drawer now closes beside the new-chat
   root as it already did beside the other roots,
-  so nothing is over-released or over-guarded. The header Back control stays
+  so nothing beside a root panel is over-released
+  or over-guarded for the bar standing for the
+  open chat; a bar standing for another chat was
+  still answered there and beside the drawer, as
+  the nineteenth round below records and closes.
+  The header Back control stays
   the panel's own explicit door and navigates
   beside the standing search bar. The seam is
   locked by one headless shell test collecting
@@ -7577,6 +7582,71 @@ report at `missing_tiles=0` in both. A fourth fix
   Tab order, click ring and focus return with a
   screen reader and IME), a live send of an
   edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
+
+  A nineteenth fix round closed the round
+  seventeen critic's last gap, the in-chat peel
+  answering for a bar no frame paints. The bar
+  paints only while it stands for the open chat
+  beside the painted conversation column, but
+  the peel read only that the bar was open beside
+  that column, so a bar standing for another
+  chat ate the press ahead of the painted
+  surface: beside the Channels and NewChat roots
+  it stood the panel instead of landing on
+  Chats, and beside Chats with the drawer open
+  it stood the drawer instead of closing it. One
+  painted predicate now names the bar everywhere
+  it answers, the render's own rule shared by
+  the typing target, the Escape peel and the
+  search funnel's in-chat arms, so the focus arm
+  sets no typing target and the stepping arms
+  move and reveal no match while the bar paints
+  nowhere, closed bar included. No door found
+  today creates the mismatch, the bar opens only
+  for the open chat and switching, deleting,
+  archiving, bulk actions and account reset all
+  close or replace it, so this closes a
+  standing-state predicate defect, not a
+  door-reachable regression. The bar for the
+  open chat still peels ahead of the landing and
+  the drawer and answers its arms, a drilled
+  panel still steps ahead of the mismatched bar,
+  and closing or clearing that bar still answers
+  anywhere, so nothing is over-released or
+  over-guarded. One existing mouse-exit face now
+  opens the bar before clicking its field, the
+  state the click exists in. The seam is locked
+  by one headless shell test collecting 21 faces
+  across the five root landings, the drawer, the
+  recording beside a root, the single-pane and
+  portrait conversation pages, the focus and
+  stepping arms, and the painted-bar, drilled,
+  close and clear guards, failing at `26587a6`
+  with the 13 defect faces false (the five root
+  landings, the drawer close, the recording
+  beside a root, the two conversation-page peels
+  and the four focus and stepping arms) and the
+  8 guards true, passing with the fix. Gate once
+  on the lane box: fmt clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 821 with
+  `headless-shots` (820 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor per
+  zone, Tab order, click ring and focus return
+  with a screen reader and IME), a live send of
+  an edited or pasted photo through the worker
   against a real linked account (no QR scan),
   sticker packs beyond the empty state, Windows
   and macOS, and the native screenshot pair; the

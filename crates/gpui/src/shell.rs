@@ -5535,6 +5535,20 @@ impl Shell {
             )
     }
 
+    /// Whether the in-chat search bar paints as it
+    /// stands: open for the open chat beside the
+    /// painted conversation column, the render's own
+    /// rule. A bar standing for another chat paints
+    /// nowhere, so it neither peels on Escape nor
+    /// answers its focus and stepping arms ahead of
+    /// the surface the frame shows; closing and
+    /// clearing it stay allowed anywhere.
+    fn in_chat_search_painted(&self) -> bool {
+        self.search_state.in_chat.open
+            && self.search_state.in_chat.chat_id == self.open_chat
+            && self.conversation_painted()
+    }
+
     /// Whether the info drawer paints as it stands:
     /// beside the two-pane column or as the
     /// single-pane page, never behind the Status
@@ -5715,11 +5729,7 @@ impl Shell {
             TextTarget::SearchPage => {
                 panel && self.destination == Destination::Surface(Surface::Search)
             }
-            TextTarget::InChatSearch => {
-                self.conversation_painted()
-                    && self.search_state.in_chat.open
-                    && self.search_state.in_chat.chat_id == self.open_chat
-            }
+            TextTarget::InChatSearch => self.in_chat_search_painted(),
             TextTarget::Media(field) => self.media_field_painted(field),
             TextTarget::GroupInfo(_) => self.drawer_painted(),
             TextTarget::PhoneNumber | TextTarget::CountrySearch | TextTarget::PasskeyPin => {
@@ -14451,7 +14461,8 @@ impl Shell {
 
     fn on_search_action(&mut self, action: SearchAction, cx: &mut Context<Self>) {
         // Search panel arms answer only as the
-        // Search panel and in-chat arms only beside
+        // Search panel and in-chat arms only while
+        // the bar paints for the open chat beside
         // the painted column; the closing and
         // clearing arms dismiss standing state
         // anywhere, and a root Back navigates only
@@ -14473,7 +14484,7 @@ impl Shell {
         );
         if !search_closing
             && !(if search_in_chat {
-                self.conversation_painted()
+                self.in_chat_search_painted()
             } else {
                 self.panel_is(Destination::Surface(Surface::Search))
             })
@@ -14505,10 +14516,10 @@ impl Shell {
                 return;
             }
             SearchAction::FocusInChatSearch => {
-                // The bar paints in the conversation
-                // column; its typing target stands
-                // only while the column does.
-                if self.conversation_painted() {
+                // The bar paints for the open chat in
+                // the conversation column; its typing
+                // target stands only while it does.
+                if self.in_chat_search_painted() {
                     self.text_target = TextTarget::InChatSearch;
                 }
                 self.pending_focus = PendingFocus::Shell;
@@ -14579,7 +14590,7 @@ impl Shell {
                 _ => cx.notify(),
             },
             SearchAction::InChatNext | SearchAction::InChatPrevious => {
-                if self.conversation_painted() {
+                if self.in_chat_search_painted() {
                     self.reveal_in_chat_match();
                 }
                 cx.notify();
@@ -19994,8 +20005,9 @@ impl Shell {
     /// overlay, sheet, confirmation, drilled page, in that
     /// order, before Escape leaves the destination itself.
     /// Only the painted halves answer: the status overlay
-    /// and the in-chat search paint over the conversation
-    /// wherever they stand, while a drilled page, sheet or
+    /// paints over the conversation wherever it stands
+    /// and the in-chat search only while it stands for
+    /// the open chat, while a drilled page, sheet or
     /// confirmation answers only beside its painted panel,
     /// so Escape from the single-pane conversation page
     /// peels that page instead of stepping the unpainted
@@ -20063,7 +20075,7 @@ impl Shell {
         {
             peeled = self.search_state.apply(&SearchAction::CancelConfirm);
         }
-        if !peeled && self.search_state.in_chat.open && self.conversation_painted() {
+        if !peeled && self.in_chat_search_painted() {
             peeled = self.search_state.apply(&SearchAction::CloseInChatSearch);
         }
         if !peeled
@@ -27808,6 +27820,7 @@ mod tests {
             assert!(ended(shell), "the filter chip ends the edit");
             assert_eq!(shell.text_target, TextTarget::None, "typing leaves the caption");
             arm_caption_edit(shell);
+            shell.search_state.in_chat.open(chat);
             shell.on_search_action(SearchAction::FocusInChatSearch, cx);
             assert!(ended(shell), "the in-chat search field ends the edit");
             assert_eq!(shell.text_target, TextTarget::InChatSearch);
@@ -31128,6 +31141,267 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "escape beside a root panel peels the in-chat search: {faces:?}"
+            );
+        });
+    }
+
+    /// The in-chat search peel and its focus and
+    /// stepping arms name the chat the bar paints
+    /// for: a bar standing for another chat beside
+    /// the painted conversation column paints
+    /// nowhere, so Escape answers the painted
+    /// landing, drawer or recording instead of
+    /// closing the invisible bar, and the bar's own
+    /// arms stand down. The same bar for the open
+    /// chat still peels first and answers its arms,
+    /// a drilled panel still steps ahead of it, and
+    /// closing or clearing the mismatched bar stays
+    /// allowed anywhere, so nothing is over-guarded.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn unpainted_in_chat_search_answers_nothing() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.text_target = TextTarget::None;
+                shell.media_focused = None;
+                shell.chat_selection = None;
+                shell.search_text.clear();
+                shell.search_query.clear();
+                shell.gallery_state.clear_selection();
+                shell.gallery_state.menu_for = None;
+                shell.gallery_state.close_viewer();
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.confirm = None;
+                shell.search_state.in_chat.close();
+                shell.status_state.viewer = None;
+                shell.status_state.composer = None;
+                shell.status_state.picker = None;
+                shell.status_state.delete_confirm = None;
+                shell.status_state.create_menu_open = false;
+                shell.status_state.kebab_open = false;
+                shell.status_state.context_author = None;
+                shell.business_state.page = business::BusinessPage::Tools;
+                shell.business_browse_chat = None;
+                shell.channels_state.page = channels::ChannelsPage::Followed;
+                shell.channels_state.sheet = channels::Sheet::None;
+                shell.communities_state.page = communities::Page::Overview;
+                shell.communities_state.sheet = communities::Sheet::None;
+                shell.calls_state.page = calls::CallsPage::List;
+                shell.calls_state.sheet = calls::Sheet::None;
+                shell.new_chat_state.page = new_chat::NewChatPage::Picker;
+                shell.new_chat_state.confirm = None;
+                shell.settings_state.page = SettingsPage::Root;
+                shell.gradient_editor = None;
+                shell.profile_editor.editing = None;
+                shell.reply_targets.clear();
+                shell.recording = None;
+                shell.editing = None;
+                shell.staged.clear();
+                shell.staged_chat = None;
+                shell.return_destination = None;
+                shell.gate = None;
+                shell.close_menu();
+            };
+            let chats = Destination::Chats;
+            let channels = Destination::Surface(Surface::Channels);
+            // Beside a root panel the press lands on
+            // Chats and the mismatched bar stands for
+            // its own chat, instead of the invisible
+            // bar eating the press.
+            for (name, destination) in [
+                ("escape channels root lands over the mismatched search", channels),
+                (
+                    "escape communities root lands over the mismatched search",
+                    Destination::Surface(Surface::Communities),
+                ),
+                (
+                    "escape calls root lands over the mismatched search",
+                    Destination::Surface(Surface::Calls),
+                ),
+                ("escape new chat root lands over the mismatched search", Destination::NewChat),
+                (
+                    "escape search root lands over the mismatched search",
+                    Destination::Surface(Surface::Search),
+                ),
+            ] {
+                reset(shell, destination);
+                shell.search_state.in_chat.open(other);
+                shell.escape(cx);
+                faces.push((
+                    name,
+                    shell.destination == chats
+                        && shell.search_state.in_chat.open
+                        && shell.search_state.in_chat.chat_id == Some(other)
+                        && shell.open_chat == Some(chat),
+                ));
+            }
+            // Beside Chats with the drawer open the
+            // press closes the painted drawer.
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            shell.search_state.in_chat.open(other);
+            shell.escape(cx);
+            faces.push((
+                "escape chats closes the drawer over the mismatched search",
+                !shell.platform.drawer_open
+                    && shell.destination == chats
+                    && shell.search_state.in_chat.open,
+            ));
+            // A painted conversation layer beside a
+            // root panel answers ahead of the landing.
+            reset(shell, channels);
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.search_state.in_chat.open(other);
+            shell.escape(cx);
+            faces.push((
+                "escape channels root cancels the recording over the mismatched search",
+                shell.recording.is_none()
+                    && shell.destination == channels
+                    && shell.search_state.in_chat.open,
+            ));
+            // On the single-pane and portrait
+            // conversation page the press peels the
+            // page and stands the destination behind
+            // it, the mismatched bar included.
+            reset(shell, channels);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.search_state.in_chat.open(other);
+            shell.escape(cx);
+            faces.push((
+                "escape conversation page peels over the mismatched search",
+                shell.mobile_page == MobilePage::Panel
+                    && shell.destination == channels
+                    && shell.search_state.in_chat.open,
+            ));
+            reset(shell, Destination::NewChat);
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.search_state.in_chat.open(other);
+            shell.escape(cx);
+            faces.push((
+                "escape portrait conversation page peels over the mismatched search",
+                shell.mobile_page == MobilePage::Panel
+                    && shell.destination == Destination::NewChat
+                    && shell.search_state.in_chat.open,
+            ));
+            // The bar's own arms stand down while it
+            // paints nowhere: focus sets no typing
+            // target and stepping moves no match.
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.on_search_action(SearchAction::FocusInChatSearch, cx);
+            faces.push((
+                "focus mismatched in-chat search sets no typing target",
+                shell.text_target != TextTarget::InChatSearch,
+            ));
+            reset(shell, chats);
+            shell.on_search_action(SearchAction::FocusInChatSearch, cx);
+            faces.push((
+                "focus closed in-chat search sets no typing target",
+                shell.text_target != TextTarget::InChatSearch,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.search_state.in_chat.matches = vec![MessageId(1), MessageId(2)];
+            shell.search_state.in_chat.current = Some(0);
+            shell.on_search_action(SearchAction::InChatNext, cx);
+            faces.push((
+                "next mismatched in-chat search steps nothing",
+                shell.search_state.in_chat.current == Some(0),
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.search_state.in_chat.matches = vec![MessageId(1), MessageId(2)];
+            shell.search_state.in_chat.current = Some(1);
+            shell.on_search_action(SearchAction::InChatPrevious, cx);
+            faces.push((
+                "previous mismatched in-chat search steps nothing",
+                shell.search_state.in_chat.current == Some(1),
+            ));
+            // Guards: the bar for the open chat still
+            // peels ahead of the landing and the
+            // drawer, and its arms still answer.
+            reset(shell, channels);
+            shell.search_state.in_chat.open(chat);
+            shell.escape(cx);
+            faces.push((
+                "escape channels root peels the painted in-chat search",
+                !shell.search_state.in_chat.open && shell.destination == channels,
+            ));
+            reset(shell, chats);
+            shell.platform.drawer_open = true;
+            shell.search_state.in_chat.open(chat);
+            shell.escape(cx);
+            faces.push((
+                "escape chats peels the painted search before the drawer",
+                !shell.search_state.in_chat.open && shell.platform.drawer_open,
+            ));
+            reset(shell, channels);
+            shell.channels_state.page = channels::ChannelsPage::Directory;
+            shell.search_state.in_chat.open(other);
+            shell.escape(cx);
+            faces.push((
+                "escape drilled channels steps over the mismatched search",
+                shell.channels_state.page == channels::ChannelsPage::Followed
+                    && shell.search_state.in_chat.open,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.on_search_action(SearchAction::FocusInChatSearch, cx);
+            faces.push((
+                "focus painted in-chat search sets the typing target",
+                shell.text_target == TextTarget::InChatSearch,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.search_state.in_chat.matches = vec![MessageId(1), MessageId(2)];
+            shell.search_state.in_chat.current = Some(0);
+            shell.on_search_action(SearchAction::InChatNext, cx);
+            faces.push((
+                "next painted in-chat search steps",
+                shell.search_state.in_chat.current == Some(1),
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.search_state.in_chat.matches = vec![MessageId(1), MessageId(2)];
+            shell.search_state.in_chat.current = Some(1);
+            shell.on_search_action(SearchAction::InChatPrevious, cx);
+            faces.push((
+                "previous painted in-chat search steps",
+                shell.search_state.in_chat.current == Some(0),
+            ));
+            // Closing and clearing dismiss standing
+            // state anywhere, mismatched bar included.
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.on_search_action(SearchAction::CloseInChatSearch, cx);
+            faces.push((
+                "close mismatched in-chat search still closes",
+                !shell.search_state.in_chat.open,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.search_state.in_chat.query = "slice".to_owned();
+            shell.on_search_action(SearchAction::ClearInChatSearch, cx);
+            faces.push((
+                "clear mismatched in-chat search still clears",
+                shell.search_state.in_chat.open && shell.search_state.in_chat.query.is_empty(),
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "unpainted in-chat search answers nothing: {faces:?}"
             );
         });
     }
