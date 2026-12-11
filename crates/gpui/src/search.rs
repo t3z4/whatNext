@@ -27,13 +27,13 @@
 //! Starred, labels, blocked and archived are destinations,
 //! not chips: a back chevron and title header, their own
 //! search pill where the native page searches itself, then
-//! rows. Wording ports the shipping locale catalogs: keys the
-//! core `i18n` subset already carries are looked up there, and
-//! the handful it has not copied yet (starred and labels
-//! empty states, the blocked caption, the label delete title)
-//! live in [`Strings`] copied verbatim from
-//! `crates/app/locales` and its Indonesian twin, so a surface
-//! never re-translates. Label colors resolve through
+//! rows. Wording resolves through [`Strings`]: fields that
+//! name a catalog key (the starred and labels empty
+//! states, the blocked caption, the label delete title,
+//! the starred kind labels) look it up in the central
+//! `i18n` catalog, so no copy here can drift from the
+//! catalogs, and the rest carry WhatsApp's own wording in
+//! both locales. Label colors resolve through
 //! `business::label_color`, the one palette table, and a label
 //! row's chat count goes through the catalog's plural pair.
 //!
@@ -277,9 +277,9 @@ impl KindFilter {
         }
     }
 
-    /// The chip's label. The catalogs carry no kind-chip keys
-    /// yet, so these rest in [`Strings`] with the rest of the
-    /// copied wording.
+    /// The chip's label. The catalogs carry no kind-chip
+    /// keys yet, so these rest in [`Strings`] as local
+    /// wording.
     #[must_use]
     pub fn label(self, strings: &Strings) -> &'static str {
         match self {
@@ -342,8 +342,9 @@ impl HitKind {
         }
     }
 
-    /// The kind label key where the core subset carries one,
-    /// else `None` and [`Strings`] supplies the copied value.
+    /// The kind label key where the central catalog
+    /// carries one, else `None` and [`Strings`] supplies
+    /// the value.
     #[must_use]
     pub const fn label_key(self) -> Option<&'static str> {
         match self {
@@ -629,19 +630,17 @@ impl SearchProps {
 }
 
 // ----------------------------------------------------------------
-// Strings the core subset has not copied yet
+// Strings
 // ----------------------------------------------------------------
 
-/// Wording for keys the core `i18n` subset does not carry
-/// yet, copied verbatim from the shipping catalogs
-/// (`crates/app/locales/*.toml` and `id/*.toml`) so this
-/// surface never re-translates. When the subset grows these
-/// keys, the lookups move there and this table shrinks; the
-/// values must not drift from the catalogs in the meantime.
-/// A few entries (kind chips, section titles, recent-search
-/// rows) have no catalog key at all yet: they carry
-/// WhatsApp's own English and Indonesian wording for the
-/// same rows and are marked as such.
+/// Page wording in one locale. Catalog-backed fields name
+/// their key and resolve through the central `i18n`
+/// catalog in [`Strings::for_locale`]. The rest (kind
+/// chips, section titles, recent-search rows) have no
+/// catalog key yet: they carry WhatsApp's own English and
+/// Indonesian wording for the same rows and are marked as
+/// such, so the eventual catalog copy is a move, not a
+/// re-translation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `starred.empty`.
@@ -695,6 +694,12 @@ pub struct Strings {
     pub remove_recent: &'static str,
     /// No catalog key yet: the date-filter chip's name.
     pub search_by_date: &'static str,
+    /// No catalog key yet: the date picker's previous
+    /// month disc's accessible name.
+    pub prev_month: &'static str,
+    /// No catalog key yet: the date picker's next month
+    /// disc's accessible name.
+    pub next_month: &'static str,
     /// No catalog key yet: archived selection bar verb.
     pub unarchive_selected: &'static str,
     /// No catalog key yet: select-mode entry on Archived.
@@ -703,7 +708,7 @@ pub struct Strings {
     pub remove_from_label: &'static str,
     /// No catalog key yet: a label page with no chats.
     pub label_no_chats: &'static str,
-    /// No catalog key yet: the archived page with no chats.
+    /// `chats.archived_empty`.
     pub archived_empty: &'static str,
     /// No catalog key yet: loading rows' status line.
     pub loading: &'static str,
@@ -712,88 +717,62 @@ pub struct Strings {
 }
 
 impl Strings {
-    /// The table for a locale.
+    /// The table for a locale: catalog fields resolve
+    /// through their keys, the rest pick between the
+    /// two wordings below.
     #[must_use]
-    pub const fn for_locale(locale: Locale) -> Self {
-        match locale {
-            Locale::En => Self::EN,
-            Locale::Id => Self::ID,
+    pub fn for_locale(locale: Locale) -> Self {
+        Self {
+            starred_empty: i18n::t("starred.empty", locale),
+            starred_empty_caption: i18n::t("starred.empty_caption", locale),
+            labels_empty: i18n::t("labels.empty", locale),
+            labels_empty_caption: i18n::t("labels.empty_caption", locale),
+            labels_edit: i18n::t("labels.edit", locale),
+            labels_delete_title: i18n::t("labels.delete_title", locale),
+            blocked_empty_caption: i18n::t("privacy.blocked_none_caption", locale),
+            kind_voice: i18n::t("starred.kind_voice", locale),
+            kind_poll: i18n::t("starred.kind_poll", locale),
+            kind_sticker: i18n::t("starred.kind_sticker", locale),
+            kind_event: i18n::t("starred.kind_event", locale),
+            kind_link: pick(locale, "Link", "Tautan"),
+            kind_location: pick(locale, "Location", "Lokasi"),
+            kind_all: pick(locale, "All", "Semua"),
+            kind_media: pick(locale, "Photos & videos", "Foto & video"),
+            kind_links: pick(locale, "Links", "Tautan"),
+            kind_documents: pick(locale, "Documents", "Dokumen"),
+            kind_audio: pick(locale, "Audio", "Audio"),
+            section_chats: pick(locale, "Chats", "Chat"),
+            section_messages: pick(locale, "Messages", "Pesan"),
+            recent_searches: pick(locale, "Recent searches", "Pencarian terakhir"),
+            clear_recent: pick(locale, "Clear recent searches", "Hapus pencarian terakhir"),
+            recent_chats: pick(locale, "Recent chats", "Chat terbaru"),
+            remove_recent: pick(locale, "Remove recent search", "Hapus pencarian terakhir"),
+            search_by_date: pick(locale, "Search by date", "Cari berdasarkan tanggal"),
+            prev_month: pick(locale, "Previous month", "Bulan sebelumnya"),
+            next_month: pick(locale, "Next month", "Bulan berikutnya"),
+            unarchive_selected: pick(locale, "Unarchive", "Buka arsip"),
+            select: pick(locale, "Select", "Pilih"),
+            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
+            label_no_chats: pick(
+                locale,
+                "No chats with this label",
+                "Tidak ada chat dengan label ini",
+            ),
+            archived_empty: i18n::t("chats.archived_empty", locale),
+            loading: pick(locale, "Loading…", "Memuat…"),
+            retry: pick(locale, "Retry", "Coba lagi"),
         }
     }
+}
 
-    /// English, copied from the catalogs.
-    pub const EN: Self = Self {
-        starred_empty: "Nothing starred yet",
-        starred_empty_caption: "Star a message and it shows up here.",
-        labels_empty: "No labels yet",
-        labels_empty_caption:
-            "Labels keep chats and messages organized, synced across your devices.",
-        labels_edit: "Edit label",
-        labels_delete_title: "Delete label?",
-        blocked_empty_caption: "When you block someone, they will appear here.",
-        kind_voice: "Voice message",
-        kind_poll: "Poll",
-        kind_sticker: "Sticker",
-        kind_event: "Event",
-        kind_link: "Link",
-        kind_location: "Location",
-        kind_all: "All",
-        kind_media: "Photos & videos",
-        kind_links: "Links",
-        kind_documents: "Documents",
-        kind_audio: "Audio",
-        section_chats: "Chats",
-        section_messages: "Messages",
-        recent_searches: "Recent searches",
-        clear_recent: "Clear recent searches",
-        recent_chats: "Recent chats",
-        remove_recent: "Remove recent search",
-        search_by_date: "Search by date",
-        unarchive_selected: "Unarchive",
-        select: "Select",
-        remove_from_label: "Remove from label",
-        label_no_chats: "No chats with this label",
-        archived_empty: "No archived chats",
-        loading: "Loading…",
-        retry: "Retry",
-    };
-
-    /// Indonesian, copied from the catalogs.
-    pub const ID: Self = Self {
-        starred_empty: "Belum ada yang dibintangi",
-        starred_empty_caption: "Bintangi pesan dan pesan itu akan muncul di sini.",
-        labels_empty: "Belum ada label",
-        labels_empty_caption:
-            "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda.",
-        labels_edit: "Edit label",
-        labels_delete_title: "Hapus label?",
-        blocked_empty_caption: "Saat Anda memblokir seseorang, mereka akan muncul di sini.",
-        kind_voice: "Pesan suara",
-        kind_poll: "Jajak pendapat",
-        kind_sticker: "Stiker",
-        kind_event: "Acara",
-        kind_link: "Tautan",
-        kind_location: "Lokasi",
-        kind_all: "Semua",
-        kind_media: "Foto & video",
-        kind_links: "Tautan",
-        kind_documents: "Dokumen",
-        kind_audio: "Audio",
-        section_chats: "Chat",
-        section_messages: "Pesan",
-        recent_searches: "Pencarian terakhir",
-        clear_recent: "Hapus pencarian terakhir",
-        recent_chats: "Chat terbaru",
-        remove_recent: "Hapus pencarian terakhir",
-        search_by_date: "Cari berdasarkan tanggal",
-        unarchive_selected: "Buka arsip",
-        select: "Pilih",
-        remove_from_label: "Hapus dari label",
-        label_no_chats: "Tidak ada chat dengan label ini",
-        archived_empty: "Tidak ada chat yang diarsipkan",
-        loading: "Memuat…",
-        retry: "Coba lagi",
-    };
+/// One line with no catalog key yet, in the locale
+/// asked for: WhatsApp's own wording in both, kept
+/// side by side so the pair cannot drift apart.
+fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
+    match locale {
+        Locale::En => en,
+        Locale::Id => id,
+    }
 }
 
 // ----------------------------------------------------------------
@@ -2046,7 +2025,7 @@ fn chat_row<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned);
+    let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned, locale);
     let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()
@@ -3572,34 +3551,6 @@ pub fn month_shape(year: i64, month: u32) -> (u32, u32) {
     (leading, days)
 }
 
-const MONTHS_EN: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const MONTHS_ID: [&str; 12] = [
-    "Januari",
-    "Februari",
-    "Maret",
-    "April",
-    "Mei",
-    "Juni",
-    "Juli",
-    "Agustus",
-    "September",
-    "Oktober",
-    "November",
-    "Desember",
-];
 const MONTHS_SHORT_EN: [&str; 12] =
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -3609,7 +3560,7 @@ pub fn date_label(day: i64, locale: Locale) -> String {
     let (year, month, date) = civil_from_days(day);
     let name = match locale {
         Locale::En => MONTHS_SHORT_EN[(month - 1) as usize],
-        Locale::Id => MONTHS_ID[(month - 1) as usize],
+        Locale::Id => i18n::month_name(locale, month),
     };
     format!("{date} {name} {year}")
 }
@@ -3634,10 +3585,7 @@ fn date_picker_overlay<T: 'static>(
     let colors = theme.colors;
     let (year, month) = state.date_shown;
     let (leading, days) = month_shape(year, month);
-    let month_name = match locale {
-        Locale::En => MONTHS_EN[(month - 1) as usize],
-        Locale::Id => MONTHS_ID[(month - 1) as usize],
-    };
+    let month_name = i18n::month_name(locale, month);
     let weekdays: [&str; 7] = match locale {
         Locale::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         Locale::Id => ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
@@ -3764,7 +3712,7 @@ fn date_picker_overlay<T: 'static>(
                     theme,
                     "search-date-prev",
                     Icon::ChevronLeft,
-                    "Previous month".to_owned(),
+                    strings.prev_month.to_owned(),
                     colors.text_secondary,
                     false,
                     SearchAction::DatePrevMonth,
@@ -3785,7 +3733,7 @@ fn date_picker_overlay<T: 'static>(
                         theme,
                         "search-date-next",
                         Icon::ChevronRight,
-                        "Next month".to_owned(),
+                        strings.next_month.to_owned(),
                         colors.text_secondary,
                         false,
                         SearchAction::DateNextMonth,
@@ -3798,7 +3746,7 @@ fn date_picker_overlay<T: 'static>(
                         theme,
                         "search-date-next",
                         Icon::ChevronRight,
-                        "Next month".to_owned(),
+                        strings.next_month.to_owned(),
                     )
                     .into_any_element()
                 }),
@@ -4084,7 +4032,7 @@ mod tests {
         // single chip still fits one line.
         let theme = Theme::dark();
         let inset = WIDTH - 2.0 * theme.spacing.s4;
-        for strings in [Strings::EN, Strings::ID] {
+        for strings in [Strings::for_locale(Locale::En), Strings::for_locale(Locale::Id)] {
             let labels: Vec<&str> = KindFilter::CHIPS
                 .iter()
                 .map(|kind| kind.label(&strings))
@@ -4484,6 +4432,10 @@ mod tests {
         assert_eq!(HitKind::Photo.icon(), Some(Icon::Image));
         assert_eq!(SearchFilter::Groups.chat_filter(), ChatFilter::Groups);
         assert_eq!(i18n::t(SearchFilter::Unread.label_key(), Locale::Id), "Belum dibaca");
+        assert_eq!(en.prev_month, "Previous month");
+        assert_eq!(id.prev_month, "Bulan sebelumnya");
+        assert_eq!(en.next_month, "Next month");
+        assert_eq!(id.next_month, "Bulan berikutnya");
     }
 
     #[test]
@@ -4509,5 +4461,56 @@ mod tests {
         // The highlight wash is the theme selection token in
         // both schemes, never a raw color.
         assert_ne!(Theme::dark().colors.selection, Theme::light().colors.selection);
+    }
+
+    /// Every field that names a catalog key is wired to
+    /// that key in both locales, so a swapped mapping
+    /// paints the wrong line here instead of passing
+    /// silently; the pinned lines below hold the
+    /// catalog wording itself for this surface.
+    #[test]
+    fn catalog_fields_resolve_through_their_keys() {
+        for locale in Locale::ALL {
+            let strings = Strings::for_locale(locale);
+            for (value, key) in [
+                (strings.starred_empty, "starred.empty"),
+                (strings.starred_empty_caption, "starred.empty_caption"),
+                (strings.labels_empty, "labels.empty"),
+                (strings.labels_empty_caption, "labels.empty_caption"),
+                (strings.labels_edit, "labels.edit"),
+                (strings.labels_delete_title, "labels.delete_title"),
+                (strings.blocked_empty_caption, "privacy.blocked_none_caption"),
+                (strings.kind_voice, "starred.kind_voice"),
+                (strings.kind_poll, "starred.kind_poll"),
+                (strings.kind_sticker, "starred.kind_sticker"),
+                (strings.kind_event, "starred.kind_event"),
+                (strings.archived_empty, "chats.archived_empty"),
+            ] {
+                assert_eq!(
+                    i18n::try_t(key, locale),
+                    Some(value),
+                    "{key} does not resolve in the central catalog"
+                );
+                assert_ne!(value, key, "{key} resolves to itself");
+            }
+        }
+        assert_eq!(
+            Strings::for_locale(Locale::En).labels_empty_caption,
+            "Labels keep chats and messages organized, synced across your devices."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::Id).labels_empty_caption,
+            "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::En).blocked_empty_caption,
+            "When you block someone, they will appear here."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::Id).blocked_empty_caption,
+            "Saat Anda memblokir seseorang, mereka akan muncul di sini."
+        );
+        assert_eq!(Strings::for_locale(Locale::En).kind_voice, "Voice message");
+        assert_eq!(Strings::for_locale(Locale::Id).kind_voice, "Pesan suara");
     }
 }

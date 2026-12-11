@@ -45,14 +45,15 @@
 //! shared, so the two panels cannot drift); they live here too
 //! because the kebab entries that open them sit beside New
 //! group, and a caller wiring the kebab should not need two
-//! state machines for one menu. Wording ports the shipping
-//! locale catalogs: keys the core `i18n` subset already carries
-//! are looked up there, and the rest live in [`Strings`] copied
-//! verbatim from `crates/app/locales` and its Indonesian twin
-//! where a catalog key exists, so a surface never
-//! re-translates. Strings with no catalog key yet (the
-//! broadcast family, the picker section titles) are marked as
-//! such in [`Strings`] and follow WhatsApp's own wording.
+//! state machines for one menu. Wording resolves through
+//! [`Strings`]: fields that name a catalog key look it up
+//! in the central `i18n` catalog (the two `chats.*` lookup
+//! lines through the `calls` module table, where those
+//! keys live), so no copy here can drift from the
+//! catalogs. Strings with no catalog key yet (the
+//! broadcast family, the picker section titles) are marked
+//! as such in [`Strings`] and follow WhatsApp's own
+//! wording in both locales.
 //!
 //! Stateless, like `search` and `business`: the caller entity
 //! owns [`NewChatState`] plus the resolved data in
@@ -488,13 +489,15 @@ impl NewChatProps {
 }
 
 // ----------------------------------------------------------------
-// Strings the core i18n subset has not copied yet
+// Strings
 // ----------------------------------------------------------------
 
-/// Page wording the core `i18n` subset does not carry yet.
-/// Catalog-backed fields name their key; the rest are marked
-/// "No catalog key yet" and follow WhatsApp's own wording, so
-/// the eventual catalog copy is a move, not a re-translation.
+/// Page wording in one locale. Catalog-backed fields name
+/// their key and resolve through it in
+/// [`Strings::for_locale`]; the rest are marked "No
+/// catalog key yet" and follow WhatsApp's own wording, so
+/// the eventual catalog copy is a move, not a
+/// re-translation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `groups.add_participants`.
@@ -616,144 +619,124 @@ pub struct Strings {
     pub loading: &'static str,
     /// No catalog key yet: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the failed load's line.
-    pub load_failed: &'static str,
 }
 
 impl Strings {
-    /// The table for a locale.
+    /// The table for a locale: catalog fields resolve
+    /// through their keys, the rest pick between the
+    /// two wordings below.
     #[must_use]
-    pub const fn for_locale(locale: Locale) -> Self {
-        match locale {
-            Locale::En => Self::EN,
-            Locale::Id => Self::ID,
+    pub fn for_locale(locale: Locale) -> Self {
+        Self {
+            add_participants: i18n::t("groups.add_participants", locale),
+            group_subject: i18n::t("groups.name_label", locale),
+            group_add_photo: i18n::t("groups.add_photo", locale),
+            group_name_required: i18n::t("groups.name_required", locale),
+            first_name: i18n::t("chats.first_name", locale),
+            last_name: i18n::t("chats.last_name", locale),
+            country: i18n::t("chats.country", locale),
+            phone: i18n::t("chats.phone", locale),
+            select_country: i18n::t("chats.select_country", locale),
+            search_country: i18n::t("connect.search_country", locale),
+            sync_contact: i18n::t("chats.sync_contact_to_phone", locale),
+            saving_contact: i18n::t("chats.saving_contact", locale),
+            save_name_required: i18n::t("chats.save_name_required", locale),
+            enter_phone_start: crate::calls::s("chats.enter_phone_start", locale),
+            checking_number: crate::calls::s("chats.checking_number", locale),
+            checking_username: i18n::t("chats.checking_username", locale),
+            username_not_found: i18n::t("chats.username_not_found", locale),
+            username_key_required: i18n::t("chats.username_key_required", locale),
+            starred_empty: i18n::t("starred.empty", locale),
+            starred_empty_caption: i18n::t("starred.empty_caption", locale),
+            labels_empty: i18n::t("labels.empty", locale),
+            labels_empty_caption: i18n::t("labels.empty_caption", locale),
+            labels_edit: i18n::t("labels.edit", locale),
+            labels_name: i18n::t("labels.name", locale),
+            labels_color: i18n::t("labels.color", locale),
+            labels_delete_title: i18n::t("labels.delete_title", locale),
+            labels_color_number: i18n::t("labels.color_number", locale),
+            blocked_empty_caption: i18n::t("privacy.blocked_none_caption", locale),
+            block_picker_none: i18n::t("privacy.block_picker_none", locale),
+            block_named: i18n::t("profile.block_named", locale),
+            new_broadcast: pick(locale, "New broadcast list", "Daftar siaran baru"),
+            broadcast_lists: pick(locale, "Broadcast lists", "Daftar siaran"),
+            broadcast_recipients: pick(locale, "Add recipients", "Tambah penerima"),
+            broadcast_count: pick(
+                locale,
+                "{count} of {max} recipients",
+                "{count} dari {max} penerima",
+            ),
+            broadcast_empty: pick(locale, "No broadcast lists yet", "Belum ada daftar siaran"),
+            broadcast_empty_caption: pick(
+                locale,
+                "Send a message to many people at once. Only people who have saved your number will receive it.",
+                "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya.",
+            ),
+            broadcast_edit: pick(locale, "Edit broadcast list", "Edit daftar siaran"),
+            broadcast_delete_title: pick(locale, "Delete broadcast list?", "Hapus daftar siaran?"),
+            recipient_one: pick(locale, "1 recipient", "1 penerima"),
+            recipient_many: pick(locale, "{count} recipients", "{count} penerima"),
+            contacts_section: pick(locale, "Contacts on WhatsApp", "Kontak di WhatsApp"),
+            participants_count: pick(
+                locale,
+                "{count} of {max} participants",
+                "{count} dari {max} peserta",
+            ),
+            group_full: pick(
+                locale,
+                "A group can have up to {max} participants.",
+                "Grup dapat memiliki hingga {max} peserta.",
+            ),
+            broadcast_full: pick(
+                locale,
+                "A broadcast list can have up to {max} recipients.",
+                "Daftar siaran dapat memiliki hingga {max} penerima.",
+            ),
+            discard_title: pick(locale, "Discard changes?", "Buang perubahan?"),
+            discard_body: pick(
+                locale,
+                "Your picks on this page will be lost.",
+                "Pilihan Anda di halaman ini akan hilang.",
+            ),
+            report_contact: pick(locale, "Report contact", "Laporkan kontak"),
+            block_body: pick(
+                locale,
+                "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified.",
+                "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu.",
+            ),
+            unblock_body: pick(
+                locale,
+                "This contact will be able to call you and send you messages again.",
+                "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi.",
+            ),
+            unstar: pick(locale, "Unstar", "Hapus bintang"),
+            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
+            label_no_chats: pick(
+                locale,
+                "No chats with this label",
+                "Tidak ada chat dengan label ini",
+            ),
+            phone_invalid: pick(
+                locale,
+                "Enter a valid phone number.",
+                "Masukkan nomor telepon yang valid.",
+            ),
+            next: pick(locale, "Next", "Berikutnya"),
+            create_group: pick(locale, "Create group", "Buat grup"),
+            loading: pick(locale, "Loading...", "Memuat..."),
+            retry: pick(locale, "Retry", "Coba lagi"),
         }
     }
+}
 
-    /// English, copied from the catalogs where a key exists.
-    pub const EN: Self = Self {
-        add_participants: "Add participants",
-        group_subject: "Group subject",
-        group_add_photo: "Add photo",
-        group_name_required: "Give the group a name first.",
-        first_name: "First name",
-        last_name: "Last name",
-        country: "Country",
-        phone: "Phone",
-        select_country: "Select country",
-        search_country: "Search country",
-        sync_contact: "Sync contact to phone",
-        saving_contact: "Saving the contact...",
-        save_name_required: "Enter a first name to save the contact.",
-        enter_phone_start: "Enter a phone number to start a chat",
-        checking_number: "Checking the number...",
-        checking_username: "Checking the username...",
-        username_not_found: "No WhatsApp account uses {username}.",
-        username_key_required: "{username} asks for a username key before it can be found.",
-        starred_empty: "Nothing starred yet",
-        starred_empty_caption: "Star a message and it shows up here.",
-        labels_empty: "No labels yet",
-        labels_empty_caption: "Labels keep chats and messages organized, synced across your devices.",
-        labels_edit: "Edit label",
-        labels_name: "Name",
-        labels_color: "Color",
-        labels_delete_title: "Delete label?",
-        labels_color_number: "Color {number}",
-        blocked_empty_caption: "When you block someone, they will appear here.",
-        block_picker_none: "No direct chats left to block",
-        block_named: "Block {name}",
-        new_broadcast: "New broadcast list",
-        broadcast_lists: "Broadcast lists",
-        broadcast_recipients: "Add recipients",
-        broadcast_count: "{count} of {max} recipients",
-        broadcast_empty: "No broadcast lists yet",
-        broadcast_empty_caption: "Send a message to many people at once. Only people who have saved your number will receive it.",
-        broadcast_edit: "Edit broadcast list",
-        broadcast_delete_title: "Delete broadcast list?",
-        recipient_one: "1 recipient",
-        recipient_many: "{count} recipients",
-        contacts_section: "Contacts on WhatsApp",
-        participants_count: "{count} of {max} participants",
-        group_full: "A group can have up to {max} participants.",
-        broadcast_full: "A broadcast list can have up to {max} recipients.",
-        discard_title: "Discard changes?",
-        discard_body: "Your picks on this page will be lost.",
-        report_contact: "Report contact",
-        block_body: "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified.",
-        unblock_body: "This contact will be able to call you and send you messages again.",
-        unstar: "Unstar",
-        remove_from_label: "Remove from label",
-        label_no_chats: "No chats with this label",
-        phone_invalid: "Enter a valid phone number.",
-        next: "Next",
-        create_group: "Create group",
-        loading: "Loading...",
-        retry: "Retry",
-        load_failed: "Could not load. Check your connection and try again.",
-    };
-
-    /// Indonesian, copied from the catalogs where a key
-    /// exists, WhatsApp's Indonesian wording elsewhere.
-    pub const ID: Self = Self {
-        add_participants: "Tambah peserta",
-        group_subject: "Subjek grup",
-        group_add_photo: "Tambah foto",
-        group_name_required: "Beri nama grup terlebih dahulu.",
-        first_name: "Nama depan",
-        last_name: "Nama belakang",
-        country: "Negara",
-        phone: "Telepon",
-        select_country: "Pilih negara",
-        search_country: "Cari negara",
-        sync_contact: "Sinkronkan kontak ke telepon",
-        saving_contact: "Menyimpan kontak...",
-        save_name_required: "Masukkan nama depan untuk menyimpan kontak.",
-        enter_phone_start: "Masukkan nomor telepon untuk memulai chat",
-        checking_number: "Memeriksa nomor...",
-        checking_username: "Memeriksa nama pengguna...",
-        username_not_found: "Tidak ada akun WhatsApp yang menggunakan {username}.",
-        username_key_required: "{username} meminta kunci nama pengguna sebelum dapat ditemukan.",
-        starred_empty: "Belum ada yang dibintangi",
-        starred_empty_caption: "Bintangi pesan dan pesan itu akan muncul di sini.",
-        labels_empty: "Belum ada label",
-        labels_empty_caption: "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda.",
-        labels_edit: "Edit label",
-        labels_name: "Nama",
-        labels_color: "Warna",
-        labels_delete_title: "Hapus label?",
-        labels_color_number: "Warna {number}",
-        blocked_empty_caption: "Saat Anda memblokir seseorang, mereka akan muncul di sini.",
-        block_picker_none: "Tidak ada chat langsung tersisa untuk diblokir",
-        block_named: "Blokir {name}",
-        new_broadcast: "Daftar siaran baru",
-        broadcast_lists: "Daftar siaran",
-        broadcast_recipients: "Tambah penerima",
-        broadcast_count: "{count} dari {max} penerima",
-        broadcast_empty: "Belum ada daftar siaran",
-        broadcast_empty_caption: "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya.",
-        broadcast_edit: "Edit daftar siaran",
-        broadcast_delete_title: "Hapus daftar siaran?",
-        recipient_one: "1 penerima",
-        recipient_many: "{count} penerima",
-        contacts_section: "Kontak di WhatsApp",
-        participants_count: "{count} dari {max} peserta",
-        group_full: "Grup dapat memiliki hingga {max} peserta.",
-        broadcast_full: "Daftar siaran dapat memiliki hingga {max} penerima.",
-        discard_title: "Buang perubahan?",
-        discard_body: "Pilihan Anda di halaman ini akan hilang.",
-        report_contact: "Laporkan kontak",
-        block_body: "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu.",
-        unblock_body: "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi.",
-        unstar: "Hapus bintang",
-        remove_from_label: "Hapus dari label",
-        label_no_chats: "Tidak ada chat dengan label ini",
-        phone_invalid: "Masukkan nomor telepon yang valid.",
-        next: "Berikutnya",
-        create_group: "Buat grup",
-        loading: "Memuat...",
-        retry: "Coba lagi",
-        load_failed: "Tidak dapat memuat. Periksa koneksi Anda dan coba lagi.",
-    };
+/// One line with no catalog key yet, in the locale
+/// asked for: WhatsApp's own wording in both, kept
+/// side by side so the pair cannot drift apart.
+fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
+    match locale {
+        Locale::En => en,
+        Locale::Id => id,
+    }
 }
 
 /// Fills `{name}`-style placeholders in a [`Strings`] line,
@@ -4641,7 +4624,7 @@ mod tests {
     /// asks before discarding.
     #[test]
     fn group_flow_draft_lifecycle() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::GroupParticipants), &strings));
         assert!(state.apply(&NewChatAction::ToggleParticipant("a".to_owned()), &strings));
@@ -4673,7 +4656,7 @@ mod tests {
     /// gate needs picks, a subject and no flight.
     #[test]
     fn group_gates() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         state.page = NewChatPage::GroupParticipants;
         assert!(state.apply(&NewChatAction::GroupNext, &strings));
@@ -4696,7 +4679,7 @@ mod tests {
     /// stands the notice, and unpicking clears it.
     #[test]
     fn broadcast_cap_refuses_and_notices() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         assert!(state.apply(&NewChatAction::NewBroadcast, &strings));
         for i in 0..BROADCAST_RECIPIENTS_MAX {
@@ -4758,7 +4741,7 @@ mod tests {
     /// dialog already closed.
     #[test]
     fn confirm_lifecycle() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         assert!(state.apply(
             &NewChatAction::AskBlock { id: "a".to_owned(), name: "Andi".to_owned() },
@@ -4779,7 +4762,7 @@ mod tests {
     /// Caller steps return false and move nothing.
     #[test]
     fn caller_steps_return_false() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         for action in [
             NewChatAction::Back,
@@ -4801,7 +4784,7 @@ mod tests {
     /// to the form with its fields intact.
     #[test]
     fn country_pick_returns_to_form() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         state.begin_contact_form("85196519731");
         state.set_first_name("Rifan");
@@ -4855,7 +4838,7 @@ mod tests {
     /// returns to the list.
     #[test]
     fn label_editor_round_trip() {
-        let strings = Strings::EN;
+        let strings = Strings::for_locale(Locale::En);
         let label =
             Label { id: "l1".to_owned(), name: "Keluarga".to_owned(), color: 3, chat_count: 2 };
         let mut state = NewChatState::new();
@@ -4903,12 +4886,14 @@ mod tests {
         assert_eq!(c.address(), "Andi");
     }
 
-    /// Both string tables carry the same shape and the
-    /// placeholder fill is one-pass.
+    /// The placeholder fill is one-pass, and the two
+    /// locales carry different wording.
     #[test]
     fn strings_fill_placeholders() {
+        let en = Strings::for_locale(Locale::En);
+        let id = Strings::for_locale(Locale::Id);
         assert_eq!(
-            fill(Strings::EN.broadcast_count, &[("count", "3"), ("max", "256")]),
+            fill(en.broadcast_count, &[("count", "3"), ("max", "256")]),
             "3 of 256 recipients"
         );
         assert_eq!(
@@ -4916,6 +4901,84 @@ mod tests {
             "{count}",
             "a value is never re-substituted"
         );
-        assert_ne!(Strings::EN.new_broadcast, Strings::ID.new_broadcast);
+        assert_ne!(en.new_broadcast, id.new_broadcast);
+    }
+
+    /// Every field that names a catalog key is wired to
+    /// that key in both locales, so a swapped mapping
+    /// paints the wrong line here instead of passing
+    /// silently; the pinned lines below hold the
+    /// catalog wording itself for this surface.
+    #[test]
+    fn catalog_fields_resolve_through_their_keys() {
+        for locale in Locale::ALL {
+            let strings = Strings::for_locale(locale);
+            for (value, key) in [
+                (strings.add_participants, "groups.add_participants"),
+                (strings.group_subject, "groups.name_label"),
+                (strings.group_add_photo, "groups.add_photo"),
+                (strings.group_name_required, "groups.name_required"),
+                (strings.first_name, "chats.first_name"),
+                (strings.last_name, "chats.last_name"),
+                (strings.country, "chats.country"),
+                (strings.phone, "chats.phone"),
+                (strings.select_country, "chats.select_country"),
+                (strings.search_country, "connect.search_country"),
+                (strings.sync_contact, "chats.sync_contact_to_phone"),
+                (strings.saving_contact, "chats.saving_contact"),
+                (strings.save_name_required, "chats.save_name_required"),
+                (strings.checking_username, "chats.checking_username"),
+                (strings.username_not_found, "chats.username_not_found"),
+                (strings.username_key_required, "chats.username_key_required"),
+                (strings.starred_empty, "starred.empty"),
+                (strings.starred_empty_caption, "starred.empty_caption"),
+                (strings.labels_empty, "labels.empty"),
+                (strings.labels_empty_caption, "labels.empty_caption"),
+                (strings.labels_edit, "labels.edit"),
+                (strings.labels_name, "labels.name"),
+                (strings.labels_color, "labels.color"),
+                (strings.labels_delete_title, "labels.delete_title"),
+                (strings.labels_color_number, "labels.color_number"),
+                (strings.blocked_empty_caption, "privacy.blocked_none_caption"),
+                (strings.block_picker_none, "privacy.block_picker_none"),
+                (strings.block_named, "profile.block_named"),
+            ] {
+                assert_eq!(value, i18n::t(key, locale), "{key}");
+                assert_ne!(value, key, "{key} resolves to itself");
+            }
+            for (value, key) in [
+                (strings.enter_phone_start, "chats.enter_phone_start"),
+                (strings.checking_number, "chats.checking_number"),
+            ] {
+                assert_eq!(value, crate::calls::s(key, locale), "{key}");
+                assert_ne!(value, key, "{key} resolves to itself");
+            }
+        }
+        assert_eq!(
+            Strings::for_locale(Locale::En).username_not_found,
+            "No WhatsApp account uses {username}."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::Id).username_not_found,
+            "Tidak ada akun WhatsApp yang menggunakan {username}."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::En).labels_empty_caption,
+            "Labels keep chats and messages organized, synced across your devices."
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::Id).labels_empty_caption,
+            "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
+        );
+        assert_eq!(Strings::for_locale(Locale::En).block_named, "Block {name}");
+        assert_eq!(Strings::for_locale(Locale::Id).block_named, "Blokir {name}");
+        assert_eq!(
+            Strings::for_locale(Locale::En).enter_phone_start,
+            "Enter a phone number to start a chat"
+        );
+        assert_eq!(
+            Strings::for_locale(Locale::Id).enter_phone_start,
+            "Masukkan nomor telepon untuk memulai chat"
+        );
     }
 }

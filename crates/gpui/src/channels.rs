@@ -50,9 +50,9 @@
 //! and their locale catalogs (`crates/app/locales/
 //! panels.toml` and its Indonesian twin, plus the shared
 //! common, search and conversation keys these pages read).
-//! Keys the core i18n subset already carries resolve
+//! Keys the central i18n catalog already carries resolve
 //! through [`crate::i18n`]; the rest are copied verbatim
-//! into the local tables below until the subset grows,
+//! into the local tables below until the catalog grows,
 //! never re-translated here. Two surfaces have no egui
 //! counterpart and say so plainly: the directory and the
 //! report flow. The egui panel carries no discovery block
@@ -160,7 +160,7 @@ pub const REACTIONS_SHOWN: usize = 6;
 // Strings
 // ----------------------------------------------------------------
 
-/// One interface string in `locale`: the core i18n subset
+/// One interface string in `locale`: the central i18n catalog
 /// first, then this module's verbatim catalog copies, then
 /// the key itself (visible in development, never a panic),
 /// the same contract as [`i18n::t`].
@@ -189,9 +189,9 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the keys
-/// the core subset has not copied yet, plus the directory
+/// the central catalog has not copied yet, plus the directory
 /// and report wording marked in the module note. Sorted by
-/// key. When the subset grows a key, delete the copy here;
+/// key. When the central catalog grows a key, delete the copy here;
 /// the parity test below fails while a key lives in both
 /// places.
 pub const EN: &[(&str, &str)] = &[
@@ -259,9 +259,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.unfollow_title", "Unfollow {name}?"),
     ("channels.unmute", "Unmute notifications"),
     ("channels.you_follow", "Channels you follow"),
-    ("notice.retry", "Retry"),
     ("profile.channel_info", "Channel info"),
-    ("profile.link_copied", "Invite link copied."),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -333,9 +331,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.unfollow_title", "Berhenti mengikuti {name}?"),
     ("channels.unmute", "Bunyikan notifikasi"),
     ("channels.you_follow", "Saluran yang Anda ikuti"),
-    ("notice.retry", "Coba lagi"),
     ("profile.channel_info", "Info saluran"),
-    ("profile.link_copied", "Tautan undangan disalin."),
 ];
 
 // ----------------------------------------------------------------
@@ -5818,7 +5814,7 @@ mod tests {
     }
 
     #[test]
-    fn local_tables_are_sorted_paired_and_not_in_core() {
+    fn local_tables_are_sorted_paired_and_not_in_central() {
         let en_keys: Vec<&str> = EN.iter().map(|(key, _)| *key).collect();
         let id_keys: Vec<&str> = ID.iter().map(|(key, _)| *key).collect();
         assert_eq!(en_keys, id_keys, "the tables carry the same keys");
@@ -5828,7 +5824,7 @@ mod tests {
         for key in &en_keys {
             assert!(
                 i18n::try_t(key, Locale::En).is_none(),
-                "{key} lives in the core subset; delete the local copy"
+                "{key} lives in the central catalog; delete the local copy"
             );
             assert_ne!(s(key, Locale::En), *key);
             assert_ne!(s(key, Locale::Id), *key);
@@ -5836,7 +5832,7 @@ mod tests {
     }
 
     #[test]
-    fn core_keys_resolve_through_the_subset() {
+    fn central_keys_resolve_through_the_catalog() {
         assert_eq!(s("nav.channels", Locale::En), "Channels");
         assert_eq!(s("nav.channels", Locale::Id), "Saluran");
         assert_eq!(s("channels.create", Locale::En), "New channel");

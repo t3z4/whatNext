@@ -14,6 +14,15 @@ repository.workspace = true
 
 # The GPUI binary keeps its own name until parity is proven and it
 # takes over the product binary name from the egui app crate.
+# Target discovery stays off: the one binary below is the
+# whole target set, so a stray file under src/bin, examples,
+# tests or benches never compiles unscanned by the i18n
+# lookup guards, which enumerate the declared modules.
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
 [[bin]]
 name = "whatNext-gpui"
 path = "src/main.rs"
@@ -155,6 +164,23 @@ opus = "0.4.0"
 # Bundled libopus: the voice-note codec builds its own C
 # sources so no platform needs a system opus package.
 opusic-sys = { version = "0.7", features = ["bundled"] }
+
+# The i18n lookup guards parse every GPUI source with syn
+# and enumerate statically named lookup keys against the
+# catalog tables. Test-only: the shipped binary carries
+# no parser.
+[dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = "1"
+# The manifest pin parses Cargo.toml as TOML, so a spaced
+# [[ bin ]] or a quoted "build" key cannot slip a target
+# or a build script past the lookup guards. Already in
+# the workspace lockfile; test-only like syn.
+toml = "0.8"
+# The lookup guard stores syn bodies as token text so
+# it can walk in parallel; quote renders them.
+# Already in the workspace lockfile; test-only.
+quote = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }

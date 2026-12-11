@@ -67,11 +67,11 @@
 //! one animated value, the loading bar's phase, arrives as a
 //! plain fraction.
 //!
-//! Strings arrive in [`ConnectStrings`], whose defaults are
-//! the English source locale (`crates/app/locales/shell.toml`
-//! and friends), so a caller with an i18n table overrides
-//! fields instead of forking render code. Pre-formatted lines
-//! (account subtitles, bug meta) ride in the view values.
+//! Strings arrive in [`ConnectStrings::for_locale`]: fields
+//! with a catalog key resolve through [`crate::i18n`], the
+//! rest carry paired English and Indonesian wording in the
+//! constructor. Pre-formatted lines (account subtitles, bug
+//! meta) ride in the view values.
 //!
 //! Honesty notes: icons paint through the vector
 //! [`crate::icons`] facade; the brand disc carries the WDS
@@ -91,6 +91,7 @@
 
 use gpui::{div, prelude::*, px, Context, Div, FontWeight, Stateful};
 
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::platform::{
     pair_code_tiles, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState, PairMode,
@@ -241,10 +242,8 @@ impl ConnectPalette {
 // Strings
 // ----------------------------------------------------------------
 
-/// Every label these surfaces paint, defaulting to the English
-/// source locale. A caller with an i18n table overrides the
-/// fields it has translations for; the rest keep the source
-/// wording rather than painting a key.
+/// Every label these surfaces paint, resolved for one locale
+/// by [`ConnectStrings::for_locale`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConnectStrings {
     /// Brand wordmark beside the mark.
@@ -428,6 +427,27 @@ pub struct ConnectStrings {
     pub update_retry: &'static str,
     /// Update checking body and busy toast.
     pub update_checking: &'static str,
+    /// Update toast offer line template, `{version}` filled
+    /// (the catalog `about_page.status_available`).
+    pub update_available: &'static str,
+    /// Update toast offer line with no version named.
+    pub update_available_generic: &'static str,
+    /// Update toast downloading template, `{percent}` filled
+    /// (the catalog `about_page.dialog_downloading`).
+    pub update_downloading: &'static str,
+    /// Update toast downloading line with no fraction known.
+    pub update_downloading_unknown: &'static str,
+    /// Update dialog ready body template, `{version}` filled
+    /// (the catalog `about_page.dialog_ready_body`).
+    pub update_ready_body: &'static str,
+    /// Update dialog ready body, staged installer template,
+    /// `{version}` filled (the catalog
+    /// `about_page.dialog_ready_body_installer`).
+    pub update_ready_body_installer: &'static str,
+    /// Update toast ready line, staged build.
+    pub update_status_ready: &'static str,
+    /// Update toast ready line, staged installer.
+    pub update_status_ready_installer: &'static str,
     /// Update up-to-date body.
     pub update_up_to_date: &'static str,
     /// System-package update body.
@@ -488,6 +508,9 @@ pub struct ConnectStrings {
     pub bug_filter_reported: &'static str,
     /// Bug filter chip and state label: fixed.
     pub bug_filter_fixed: &'static str,
+    /// Bug entry fixed-in template, `{version}` filled
+    /// (the catalog `bug_center.fixed_in`).
+    pub bug_fixed_in: &'static str,
     /// Bug severity label: low.
     pub bug_severity_low: &'static str,
     /// Bug severity label: medium.
@@ -504,306 +527,170 @@ pub struct ConnectStrings {
     pub account_not_stored: &'static str,
 }
 
-impl Default for ConnectStrings {
-    fn default() -> Self {
+impl ConnectStrings {
+    /// The table for a locale: fields with a catalog key
+    /// resolve through it, so the paint cannot drift from
+    /// the catalog the completion copied in; the rest pick
+    /// between the two wordings below, kept side by side so
+    /// the pair cannot drift apart. A field-to-key mapping
+    /// test below pins every catalog field.
+    #[must_use]
+    pub fn for_locale(locale: Locale) -> Self {
         Self {
             wordmark: "whatNext",
-            back: "Back",
-            title: "Scan to log in",
-            step_open_phone: "Open WhatsApp on your phone",
-            step_linked_devices: "Tap Menu or Settings and select Linked devices",
-            step_point_phone: "Point your phone to this screen to capture the code",
-            need_help: "Need help?",
-            link_with_number: "Log in with phone number",
-            link_with_qr: "Log in with QR code",
-            waiting_qr: "Preparing your QR code\u{2026}",
-            waiting_code: "Preparing your pairing code\u{2026}",
-            enter_phone_number: "Enter your phone number",
-            phone_subtitle: "Select your country, then enter your phone number.",
+            back: i18n::t("common.back", locale),
+            title: i18n::t("connect.title", locale),
+            step_open_phone: i18n::t("connect.step_open_phone", locale),
+            step_linked_devices: i18n::t("connect.step_linked_devices", locale),
+            step_point_phone: i18n::t("connect.step_point_phone", locale),
+            need_help: i18n::t("connect.need_help", locale),
+            link_with_number: i18n::t("connect.link_with_number", locale),
+            link_with_qr: i18n::t("connect.link_with_qr", locale),
+            waiting_qr: i18n::t("connect.waiting_qr", locale),
+            waiting_code: i18n::t("connect.waiting_code", locale),
+            enter_phone_number: i18n::t("connect.enter_phone_number", locale),
+            phone_subtitle: i18n::t("connect.phone_subtitle", locale),
             phone_placeholder: "812 3456 7890",
-            search_country: "Search country",
-            get_pairing_code: "Next",
-            enter_code_on_phone: "Enter this code on your phone",
-            demo_title: "Demo mode",
-            demo_body: "Pairing is not real in the demo, and there is no code to scan. \
-                        Run whatNext in live mode to link an account.",
-            try_demo: "Try the demo",
-            try_again: "Try again",
-            start_fresh: "Start fresh",
-            no_account: "Don't have a WhatsApp account?",
-            get_started: "Get started",
-            footer_encrypted: "Your personal messages are end-to-end encrypted",
-            terms_privacy: "Terms & Privacy Policy",
-            disclaimer: "Unofficial client. Using it may be against WhatsApp's terms of service.",
-            passkey_title: "Passkey verification",
-            passkey_waiting_body: "WhatsApp requires a passkey check for this account before \
-                                   this computer can link. Choose how to present the passkey \
-                                   saved for WhatsApp.",
-            passkey_use_key: "Use a security key",
-            passkey_use_phone: "Use my phone",
-            passkey_searching: "Looking for your security key\u{2026}",
-            passkey_touch_key: "Touch your security key to finish the check.",
-            passkey_phone_scan: "Scan this code with your phone to use it for the passkey check.",
-            passkey_phone_connecting: "Your phone is connecting\u{2026}",
-            passkey_phone_connected: "Phone connected. Approve the check on your phone.",
-            passkey_phone_authenticating: "Waiting for the approval on your phone\u{2026}",
-            passkey_uv_retry: "That attempt was not accepted. Try again.",
-            passkey_pin_title: "Enter your security key PIN",
-            passkey_pin_set_title: "Set a PIN for your security key",
-            passkey_pin_body: "Your security key asks for its PIN to finish the check. \
-                               The PIN goes only to the key; it is never stored.",
-            passkey_pin_set_body: "Your security key has no PIN yet. Choose one to finish \
-                                   the check. It is set on the key itself and never stored here.",
+            search_country: i18n::t("connect.search_country", locale),
+            get_pairing_code: i18n::t("connect.get_pairing_code", locale),
+            enter_code_on_phone: i18n::t("connect.enter_code_on_phone", locale),
+            demo_title: i18n::t("connect.demo_title", locale),
+            demo_body: i18n::t("connect.demo_body", locale),
+            try_demo: i18n::t("connect.try_demo", locale),
+            try_again: i18n::t("connect.try_again", locale),
+            start_fresh: i18n::t("connect.start_fresh", locale),
+            no_account: i18n::t("connect.no_account", locale),
+            get_started: i18n::t("connect.get_started", locale),
+            footer_encrypted: i18n::t("connect.footer_encrypted", locale),
+            terms_privacy: i18n::t("connect.terms_privacy", locale),
+            disclaimer: i18n::t("connect.disclaimer", locale),
+            passkey_title: i18n::t("connect.passkey_title", locale),
+            passkey_waiting_body: i18n::t("connect.passkey_waiting_body", locale),
+            passkey_use_key: i18n::t("connect.passkey_use_key", locale),
+            passkey_use_phone: i18n::t("connect.passkey_use_phone", locale),
+            passkey_searching: i18n::t("connect.passkey_searching", locale),
+            passkey_touch_key: i18n::t("connect.passkey_touch_key", locale),
+            passkey_phone_scan: i18n::t("connect.passkey_phone_scan", locale),
+            passkey_phone_connecting: i18n::t("connect.passkey_phone_connecting", locale),
+            passkey_phone_connected: i18n::t("connect.passkey_phone_connected", locale),
+            passkey_phone_authenticating: i18n::t("connect.passkey_phone_authenticating", locale),
+            passkey_uv_retry: i18n::t("connect.passkey_uv_retry", locale),
+            passkey_pin_title: i18n::t("connect.passkey_pin_title", locale),
+            passkey_pin_set_title: i18n::t("connect.passkey_pin_set_title", locale),
+            passkey_pin_body: i18n::t("connect.passkey_pin_body", locale),
+            passkey_pin_set_body: i18n::t("connect.passkey_pin_set_body", locale),
             passkey_pin_placeholder: "PIN",
-            passkey_pin_continue: "Continue",
-            passkey_pin_cancel: "Cancel",
-            passkey_pin_attempts: "{count} attempts left",
-            passkey_verifying: "Passkey accepted. Finishing the link\u{2026}",
-            passkey_confirm_body: "Check this code matches the one shown for this link, \
-                                   then confirm.",
-            passkey_confirm_button: "Confirm",
-            my_profile: "My profile",
-            manage_profiles: "Manage profiles",
-            add_account: "Add account",
-            lock_now: "Lock now",
-            exit_demo: "Exit demo",
-            log_out: "Log out",
-            quit: "Quit",
-            stored_account: "Stored account",
-            status_connecting: "Connecting\u{2026}",
-            status_waiting_scan: "Waiting for scan, point your phone at the code.",
-            status_code_ready: "Code ready, enter it on your phone.",
-            status_passkey_required: "Passkey verification required.",
-            status_passkey_confirm: "Confirm the passkey code to finish linking.",
-            status_linked: "Linked, this computer is connected.",
-            status_logging_out: "Logging out\u{2026}",
-            status_logged_out: "Logged out, link again to continue.",
-            status_crashed: "The connection stopped",
-            loading_title: "Loading your chats",
-            syncing: "Syncing\u{2026}",
-            sync_paused: "Sync paused",
-            sync_paused_sub: "Some chats have not finished syncing. \
-                              Sync continues when the connection returns.",
-            offline_title: "No connection",
-            offline_sub: "Check your internet connection.",
-            reconnecting: "Reconnecting\u{2026}",
-            connection_stopped: "Connection stopped.",
-            account_banned: "This account is temporarily banned.",
-            retry: "Retry",
-            close: "Close",
-            update_title_available: "Update available",
-            update_title_ready: "Update ready",
-            update_title_failed: "Update failed",
-            update_title_up_to_date: "You are up to date",
-            update_current_version: "Current version",
-            update_new_version: "New version",
-            update_notes_heading: "What's new",
-            update_later: "Later",
-            update_now: "Update now",
-            update_restart_now: "Restart now",
-            update_install_now: "Install now",
-            update_retry: "Try again",
-            update_checking: "Checking for updates\u{2026}",
-            update_up_to_date: "You are on the latest version.",
-            update_system_package_body: "This copy came from a system package, so whatNext \
-                                         cannot replace it by itself. Get the new version \
-                                         from the release page instead.",
-            update_release_page: "Open the release page",
-            crash_title: "App crash",
-            crash_restart: "Restart whatNext",
-            report: "Report",
-            copy_details: "Copy error details",
-            bug_center: "Bug center",
-            bug_search_hint: "Search issues",
-            bug_empty: "No errors yet",
-            bug_empty_caption: "When something fails, it shows up here.",
-            bug_no_matches: "No issues match.",
-            bug_report_all: "Report all",
-            bug_copy_bundle: "Copy bundle",
-            bug_export_bundle: "Export bundle",
-            bug_clear_all: "Clear all",
-            bug_privacy_note: "Reports are scrubbed first: no phone numbers, chat identifiers, \
-                               message contents, or contact names.",
-            bug_crash: "App crash",
-            bug_last: "last",
-            bug_details: "Details",
-            bug_hide_details: "Hide details",
-            bug_mark_seen: "Mark seen",
-            bug_mark_reported: "Mark reported",
-            bug_mark_fixed: "Mark fixed",
-            bug_reopen: "Reopen",
-            bug_filter_all: "All",
-            bug_filter_new: "New",
-            bug_filter_seen: "Seen",
-            bug_filter_reported: "Reported",
-            bug_filter_fixed: "Fixed",
-            bug_severity_low: "Low",
-            bug_severity_medium: "Medium",
-            bug_severity_high: "High",
-            bug_severity_critical: "Critical",
-            enter_number_first: "Enter your phone number first.",
-            code_expired: "That pairing code expired. Request a new one.",
-            account_not_stored: "That account is not stored on this device.",
+            passkey_pin_continue: i18n::t("connect.passkey_pin_continue", locale),
+            passkey_pin_cancel: i18n::t("connect.passkey_pin_cancel", locale),
+            passkey_pin_attempts: i18n::t("connect.passkey_pin_attempts", locale),
+            passkey_verifying: i18n::t("connect.passkey_verifying", locale),
+            passkey_confirm_body: i18n::t("connect.passkey_confirm_body", locale),
+            passkey_confirm_button: i18n::t("connect.passkey_confirm_button", locale),
+            my_profile: i18n::t("profile.my_title", locale),
+            manage_profiles: i18n::t("account.manage_profiles", locale),
+            add_account: i18n::t("account.add_account", locale),
+            lock_now: pick(locale, "Lock now", "Kunci sekarang"),
+            exit_demo: i18n::t("account.exit_demo", locale),
+            log_out: i18n::t("account.log_out", locale),
+            quit: i18n::t("account.quit", locale),
+            stored_account: i18n::t("account.stored_account", locale),
+            status_connecting: i18n::t("connect.status_connecting", locale),
+            status_waiting_scan: i18n::t("connect.status_waiting_scan", locale),
+            status_code_ready: i18n::t("connect.status_code_ready", locale),
+            status_passkey_required: i18n::t("connect.status_passkey_required", locale),
+            status_passkey_confirm: i18n::t("connect.status_passkey_confirm", locale),
+            status_linked: i18n::t("connect.status_linked", locale),
+            status_logging_out: i18n::t("connect.status_logging_out", locale),
+            status_logged_out: i18n::t("connect.status_logged_out", locale),
+            status_crashed: pick(locale, "The connection stopped", "Koneksi berhenti"),
+            loading_title: pick(locale, "Loading your chats", "Memuat chat Anda\u{2026}"),
+            syncing: pick(locale, "Syncing\u{2026}", "Menyinkronkan\u{2026}"),
+            sync_paused: i18n::t("settings.sync_paused", locale),
+            sync_paused_sub: i18n::t("settings.sync_paused_sub", locale),
+            offline_title: pick(locale, "No connection", "Tidak ada koneksi internet"),
+            offline_sub: pick(
+                locale,
+                "Check your internet connection.",
+                "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
+            ),
+            reconnecting: pick(locale, "Reconnecting\u{2026}", "Menyambung lagi\u{2026}"),
+            connection_stopped: i18n::t("chats.connection_stopped", locale),
+            account_banned: i18n::t("chats.account_banned", locale),
+            retry: i18n::t("notice.retry", locale),
+            close: i18n::t("common.close", locale),
+            update_title_available: i18n::t("about_page.dialog_title_available", locale),
+            update_title_ready: i18n::t("about_page.dialog_title_ready", locale),
+            update_title_failed: i18n::t("about_page.dialog_title_failed", locale),
+            update_title_up_to_date: i18n::t("about_page.dialog_title_up_to_date", locale),
+            update_current_version: i18n::t("about_page.dialog_current_version", locale),
+            update_new_version: i18n::t("about_page.dialog_new_version", locale),
+            update_notes_heading: i18n::t("about_page.dialog_notes_heading", locale),
+            update_later: i18n::t("about_page.dialog_later", locale),
+            update_now: i18n::t("about_page.update_now", locale),
+            update_restart_now: i18n::t("about_page.restart_now", locale),
+            update_install_now: i18n::t("about_page.install_now", locale),
+            update_retry: i18n::t("about_page.dialog_retry", locale),
+            update_checking: i18n::t("about_page.status_checking", locale),
+            update_available: i18n::t("about_page.status_available", locale),
+            update_available_generic: i18n::t("about_page.status_available_generic", locale),
+            update_downloading: i18n::t("about_page.dialog_downloading", locale),
+            update_downloading_unknown: i18n::t("about_page.dialog_downloading_unknown", locale),
+            update_ready_body: i18n::t("about_page.dialog_ready_body", locale),
+            update_ready_body_installer: i18n::t("about_page.dialog_ready_body_installer", locale),
+            update_status_ready: i18n::t("about_page.status_ready", locale),
+            update_status_ready_installer: i18n::t("about_page.status_ready_installer", locale),
+            update_up_to_date: i18n::t("about_page.status_up_to_date", locale),
+            update_system_package_body: i18n::t("about_page.system_package_body", locale),
+            update_release_page: i18n::t("about_page.release_page", locale),
+            crash_title: i18n::t("bug_center.crash", locale),
+            crash_restart: pick(locale, "Restart whatNext", "Mulai ulang whatNext"),
+            report: i18n::t("error.report", locale),
+            copy_details: i18n::t("error.copy_details", locale),
+            bug_center: i18n::t("nav.bug_center", locale),
+            bug_search_hint: i18n::t("bug_center.search_hint", locale),
+            bug_empty: i18n::t("bug_center.empty", locale),
+            bug_empty_caption: i18n::t("bug_center.empty_caption", locale),
+            bug_no_matches: i18n::t("bug_center.no_matches", locale),
+            bug_report_all: i18n::t("bug_center.report_all", locale),
+            bug_copy_bundle: i18n::t("bug_center.copy_bundle", locale),
+            bug_export_bundle: i18n::t("bug_center.export_bundle", locale),
+            bug_clear_all: i18n::t("bug_center.clear_all", locale),
+            bug_privacy_note: i18n::t("bug_center.privacy_note", locale),
+            bug_crash: i18n::t("bug_center.crash", locale),
+            bug_last: i18n::t("bug_center.last", locale),
+            bug_details: i18n::t("bug_center.details", locale),
+            bug_hide_details: i18n::t("bug_center.hide_details", locale),
+            bug_mark_seen: i18n::t("bug_center.mark_seen", locale),
+            bug_mark_reported: i18n::t("bug_center.mark_reported", locale),
+            bug_mark_fixed: i18n::t("bug_center.mark_fixed", locale),
+            bug_reopen: i18n::t("bug_center.reopen", locale),
+            bug_filter_all: i18n::t("bug_center.filter_all", locale),
+            bug_filter_new: i18n::t("bug_center.state_new", locale),
+            bug_filter_seen: i18n::t("bug_center.state_seen", locale),
+            bug_filter_reported: i18n::t("bug_center.state_reported", locale),
+            bug_filter_fixed: i18n::t("bug_center.state_fixed", locale),
+            bug_fixed_in: i18n::t("bug_center.fixed_in", locale),
+            bug_severity_low: i18n::t("bug_center.severity_low", locale),
+            bug_severity_medium: i18n::t("bug_center.severity_medium", locale),
+            bug_severity_high: i18n::t("bug_center.severity_high", locale),
+            bug_severity_critical: i18n::t("bug_center.severity_critical", locale),
+            enter_number_first: i18n::t("connect.enter_number_first", locale),
+            code_expired: i18n::t("connect.code_expired", locale),
+            account_not_stored: pick(
+                locale,
+                "That account is not stored on this device.",
+                "Akun itu tidak tersimpan di perangkat ini.",
+            ),
         }
     }
 }
 
-impl ConnectStrings {
-    /// The Indonesian table: the egui catalogs'
-    /// `id/shell.toml` and `id/common.toml` wording
-    /// copied verbatim where a key exists, authored in
-    /// the same voice where the GPUI surface paints a
-    /// string the egui shell folds elsewhere (update
-    /// dialog, bug actions), the deep-settings rule.
-    #[must_use]
-    pub fn indonesian() -> Self {
-        Self {
-            back: "Kembali",
-            title: "Pindai untuk masuk",
-            step_open_phone: "Buka WhatsApp di telepon Anda",
-            step_linked_devices: "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut",
-            step_point_phone: "Arahkan telepon Anda ke layar ini untuk menangkap kode",
-            need_help: "Butuh bantuan?",
-            link_with_number: "Masuk dengan nomor telepon",
-            link_with_qr: "Masuk dengan kode QR",
-            waiting_qr: "Menyiapkan kode QR Anda\u{2026}",
-            waiting_code: "Menyiapkan kode penautan Anda\u{2026}",
-            enter_phone_number: "Masukkan nomor telepon Anda",
-            phone_subtitle: "Pilih negara Anda, lalu masukkan nomor telepon Anda.",
-            search_country: "Cari negara",
-            get_pairing_code: "Berikutnya",
-            enter_code_on_phone: "Masukkan kode ini di telepon Anda",
-            demo_title: "Mode demo",
-            demo_body: "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. \
-                        Jalankan whatNext dalam mode live untuk menautkan akun.",
-            try_demo: "Coba demo",
-            try_again: "Coba lagi",
-            start_fresh: "Mulai dari awal",
-            no_account: "Belum punya akun WhatsApp?",
-            get_started: "Mulai",
-            footer_encrypted: "Pesan pribadi Anda terenkripsi secara end-to-end",
-            terms_privacy: "Ketentuan & Kebijakan Privasi",
-            disclaimer: "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan \
-                         layanan WhatsApp.",
-            passkey_title: "Verifikasi passkey",
-            passkey_waiting_body: "WhatsApp memerlukan pemeriksaan passkey untuk akun ini \
-                                   sebelum komputer ini dapat ditautkan. Pilih cara \
-                                   menampilkan passkey yang tersimpan untuk WhatsApp.",
-            passkey_use_key: "Gunakan kunci keamanan",
-            passkey_use_phone: "Gunakan telepon saya",
-            passkey_searching: "Mencari kunci keamanan Anda\u{2026}",
-            passkey_touch_key: "Sentuh kunci keamanan Anda untuk menyelesaikan pemeriksaan.",
-            passkey_phone_scan: "Pindai kode ini dengan telepon Anda untuk menggunakannya \
-                                 dalam pemeriksaan passkey.",
-            passkey_phone_connecting: "Telepon Anda sedang terhubung\u{2026}",
-            passkey_phone_connected: "Telepon terhubung. Setujui pemeriksaan di telepon Anda.",
-            passkey_phone_authenticating: "Menunggu persetujuan di telepon Anda\u{2026}",
-            passkey_uv_retry: "Percobaan itu tidak diterima. Coba lagi.",
-            passkey_pin_title: "Masukkan PIN kunci keamanan Anda",
-            passkey_pin_set_title: "Atur PIN untuk kunci keamanan Anda",
-            passkey_pin_body: "Kunci keamanan Anda meminta PIN-nya untuk menyelesaikan \
-                               pemeriksaan. PIN hanya dikirim ke kunci tersebut; PIN \
-                               tidak pernah disimpan.",
-            passkey_pin_set_body: "Kunci keamanan Anda belum memiliki PIN. Pilih PIN untuk \
-                                   menyelesaikan pemeriksaan. PIN diatur pada kunci itu \
-                                   sendiri dan tidak pernah disimpan di sini.",
-            passkey_pin_continue: "Lanjutkan",
-            passkey_pin_cancel: "Batal",
-            passkey_pin_attempts: "{count} percobaan tersisa",
-            passkey_verifying: "Passkey diterima. Menyelesaikan penautan\u{2026}",
-            passkey_confirm_body: "Periksa kode ini cocok dengan kode yang ditampilkan \
-                                   untuk penautan ini, lalu konfirmasikan.",
-            passkey_confirm_button: "Konfirmasi",
-            my_profile: "Profil saya",
-            manage_profiles: "Kelola profil",
-            add_account: "Tambah akun",
-            lock_now: "Kunci sekarang",
-            exit_demo: "Keluar demo",
-            log_out: "Keluar dari akun",
-            quit: "Keluar",
-            stored_account: "Akun tersimpan",
-            status_connecting: "Menghubungkan\u{2026}",
-            status_waiting_scan: "Menunggu pemindaian, arahkan telepon Anda ke kode tersebut.",
-            status_code_ready: "Kode siap, masukkan di telepon Anda.",
-            status_passkey_required: "Verifikasi passkey diperlukan.",
-            status_passkey_confirm: "Konfirmasikan kode passkey untuk menyelesaikan penautan.",
-            status_linked: "Tertaut, komputer ini terhubung.",
-            status_logging_out: "Logout\u{2026}",
-            status_logged_out: "Sudah keluar, tautkan lagi untuk melanjutkan.",
-            status_crashed: "Koneksi berhenti",
-            loading_title: "Memuat chat Anda\u{2026}",
-            syncing: "Menyinkronkan\u{2026}",
-            sync_paused: "Sinkronisasi dijeda",
-            sync_paused_sub: "Kami akan melanjutkan saat koneksi kembali.",
-            offline_title: "Tidak ada koneksi internet",
-            offline_sub: "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
-            reconnecting: "Menyambung lagi\u{2026}",
-            connection_stopped: "Koneksi berhenti",
-            account_banned: "Akun ini diblokir sementara.",
-            retry: "Coba lagi",
-            close: "Tutup",
-            update_title_available: "Pembaruan tersedia",
-            update_title_ready: "Pembaruan siap",
-            update_title_failed: "Pembaruan gagal",
-            update_title_up_to_date: "Sudah versi terbaru",
-            update_current_version: "Versi saat ini",
-            update_new_version: "Versi baru",
-            update_notes_heading: "Yang baru",
-            update_later: "Nanti",
-            update_now: "Perbarui sekarang",
-            update_restart_now: "Mulai ulang sekarang",
-            update_install_now: "Pasang sekarang",
-            update_retry: "Coba lagi",
-            update_checking: "Memeriksa pembaruan\u{2026}",
-            update_up_to_date: "whatNext sudah versi terbaru.",
-            update_system_package_body: "Salinan ini berasal dari paket sistem dan tidak \
-                                         dapat memperbarui dirinya sendiri. Perbarui \
-                                         lewat pengelola paket Anda, atau unduh dari \
-                                         halaman rilis.",
-            update_release_page: "Buka halaman rilis",
-            crash_title: "Crash aplikasi",
-            crash_restart: "Mulai ulang whatNext",
-            report: "Laporkan",
-            copy_details: "Salin detail error",
-            bug_center: "Pusat bug",
-            bug_search_hint: "Cari issue",
-            bug_empty: "Belum ada error",
-            bug_empty_caption: "Kalau ada yang gagal, muncul di sini.",
-            bug_no_matches: "Tidak ada issue yang cocok.",
-            bug_report_all: "Laporkan semua",
-            bug_copy_bundle: "Salin bundle",
-            bug_export_bundle: "Ekspor bundle",
-            bug_clear_all: "Hapus semua",
-            bug_privacy_note: "Laporan dibersihkan dulu: tanpa nomor telepon, identitas \
-                               chat, isi pesan, atau nama kontak.",
-            bug_crash: "Crash aplikasi",
-            bug_last: "terakhir",
-            bug_details: "Detail",
-            bug_hide_details: "Sembunyikan detail",
-            bug_mark_seen: "Tandai terlihat",
-            bug_mark_reported: "Tandai terlapor",
-            bug_mark_fixed: "Tandai beres",
-            bug_reopen: "Buka lagi",
-            bug_filter_all: "Semua",
-            bug_filter_new: "Baru",
-            bug_filter_seen: "Terlihat",
-            bug_filter_reported: "Terlapor",
-            bug_filter_fixed: "Beres",
-            bug_severity_low: "Rendah",
-            bug_severity_medium: "Sedang",
-            bug_severity_high: "Tinggi",
-            bug_severity_critical: "Kritis",
-            enter_number_first: "Masukkan nomor telepon Anda terlebih dahulu.",
-            code_expired: "Kode penautan itu kedaluwarsa. Minta yang baru.",
-            account_not_stored: "Akun itu tidak tersimpan di perangkat ini.",
-            // The wordmark and the numeric placeholders
-            // read the same in both locales; naming them
-            // here keeps the table exhaustive, so a new
-            // field cannot silently paint English.
-            wordmark: "whatNext",
-            phone_placeholder: "812 3456 7890",
-            passkey_pin_placeholder: "PIN",
-        }
+/// One line with no catalog key yet, in the locale asked
+/// for, kept side by side so the pair cannot drift apart.
+fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
+    match locale {
+        Locale::En => en,
+        Locale::Id => id,
     }
 }
 
@@ -3638,12 +3525,9 @@ fn update_dialog_body<T: 'static>(
         UpdatePresentation::Ready => {
             let version = view.state.offered_version.as_deref().unwrap_or_default();
             body_text(if view.staged_installer {
-                format!(
-                    "The version {version} installer is downloaded and verified. \
-                     Run it to finish updating; whatNext will close while it installs."
-                )
+                strings.update_ready_body_installer.replace("{version}", version)
             } else {
-                format!("Version {version} is installed. Restart whatNext to use it.")
+                strings.update_ready_body.replace("{version}", version)
             })
         }
         UpdatePresentation::Failed => match &view.state.phase {
@@ -3699,26 +3583,25 @@ pub fn update_toast<T: 'static>(
         UpdatePhase::UpToDate => (strings.update_up_to_date.to_owned(), None, false, false),
         UpdatePhase::Available => {
             let text = match &view.state.offered_version {
-                Some(version) => format!("Version {version} is available."),
-                None => "A new version is available.".to_owned(),
+                Some(version) => strings.update_available.replace("{version}", version),
+                None => strings.update_available_generic.to_owned(),
             };
             (text, Some(strings.update_now), false, false)
         }
         UpdatePhase::Downloading => {
             let text = match view.state.fraction() {
-                Some(fraction) => format!(
-                    "Downloading the new version\u{2026} {}%",
-                    (fraction * 100.0).round() as u32
-                ),
-                None => "Downloading the new version\u{2026}".to_owned(),
+                Some(fraction) => strings
+                    .update_downloading
+                    .replace("{percent}", &((fraction * 100.0).round() as u32).to_string()),
+                None => strings.update_downloading_unknown.to_owned(),
             };
             (text, None, true, false)
         }
         UpdatePhase::Ready => (
             if view.staged_installer {
-                "The installer is downloaded and verified. Run it to finish updating.".to_owned()
+                strings.update_status_ready_installer.to_owned()
             } else {
-                "The update is installed. Restart whatNext to finish.".to_owned()
+                strings.update_status_ready.to_owned()
             },
             Some(if view.staged_installer {
                 strings.update_install_now
@@ -4248,7 +4131,7 @@ fn bug_entry_row<T: 'static>(
         Severity::Critical => strings.bug_severity_critical,
     };
     let state_label = match (&entry.state, &entry.fixed_in) {
-        (IssueState::Fixed, Some(version)) => format!("Fixed in {version}"),
+        (IssueState::Fixed, Some(version)) => strings.bug_fixed_in.replace("{version}", version),
         (IssueState::New, _) => strings.bug_filter_new.to_owned(),
         (IssueState::Seen, _) => strings.bug_filter_seen.to_owned(),
         (IssueState::Reported, _) => strings.bug_filter_reported.to_owned(),
@@ -4512,7 +4395,7 @@ mod tests {
 
     #[test]
     fn focus_stops_walk_the_painted_controls() {
-        let strings = ConnectStrings::default();
+        let strings = ConnectStrings::for_locale(Locale::En);
         let ids = |stops: &[ConnectFocusStop]| {
             stops.iter().map(|stop| stop.entry.id.clone()).collect::<Vec<_>>()
         };
@@ -4704,11 +4587,11 @@ mod tests {
     #[test]
     fn passkey_attempts_speak_the_catalog_template() {
         assert_eq!(
-            ConnectStrings::default().passkey_pin_attempts.replace("{count}", "2"),
+            ConnectStrings::for_locale(Locale::En).passkey_pin_attempts.replace("{count}", "2"),
             "2 attempts left"
         );
         assert_eq!(
-            ConnectStrings::indonesian().passkey_pin_attempts.replace("{count}", "2"),
+            ConnectStrings::for_locale(Locale::Id).passkey_pin_attempts.replace("{count}", "2"),
             "2 percobaan tersisa"
         );
     }
@@ -4752,7 +4635,7 @@ mod tests {
 
     #[test]
     fn phase_labels_and_failure_voice() {
-        let strings = ConnectStrings::default();
+        let strings = ConnectStrings::for_locale(Locale::En);
         assert_eq!(
             phase_label(&ConnectPhase::Linked, &strings),
             "Linked, this computer is connected."
@@ -4775,7 +4658,7 @@ mod tests {
 
     #[test]
     fn default_strings_are_the_source_locale() {
-        let strings = ConnectStrings::default();
+        let strings = ConnectStrings::for_locale(Locale::En);
         assert_eq!(strings.title, "Scan to log in");
         assert_eq!(strings.link_with_number, "Log in with phone number");
         assert_eq!(strings.passkey_title, "Passkey verification");
@@ -4785,13 +4668,507 @@ mod tests {
 
     #[test]
     fn indonesian_strings_cover_the_connect_surface() {
-        let en = ConnectStrings::default();
-        let id = ConnectStrings::indonesian();
+        let en = ConnectStrings::for_locale(Locale::En);
+        let id = ConnectStrings::for_locale(Locale::Id);
         assert_ne!(en.title, id.title);
         assert_ne!(en.enter_number_first, id.enter_number_first);
         assert_ne!(en.code_expired, id.code_expired);
         assert!(!id.passkey_title.is_empty());
         assert!(!id.crash_title.is_empty());
         assert!(!id.add_account.is_empty());
+    }
+
+    #[test]
+    fn catalog_fields_resolve_through_their_keys() {
+        // Every field with a catalog key paints the catalog
+        // value in both locales; a swapped mapping or a
+        // struct copy drifting from the catalog fails here.
+        let en = ConnectStrings::for_locale(Locale::En);
+        let id = ConnectStrings::for_locale(Locale::Id);
+        let entries = [
+            ("back", "common.back", en.back, id.back),
+            ("title", "connect.title", en.title, id.title),
+            ("step_open_phone", "connect.step_open_phone", en.step_open_phone, id.step_open_phone),
+            (
+                "step_linked_devices",
+                "connect.step_linked_devices",
+                en.step_linked_devices,
+                id.step_linked_devices,
+            ),
+            (
+                "step_point_phone",
+                "connect.step_point_phone",
+                en.step_point_phone,
+                id.step_point_phone,
+            ),
+            ("need_help", "connect.need_help", en.need_help, id.need_help),
+            (
+                "link_with_number",
+                "connect.link_with_number",
+                en.link_with_number,
+                id.link_with_number,
+            ),
+            ("link_with_qr", "connect.link_with_qr", en.link_with_qr, id.link_with_qr),
+            ("waiting_qr", "connect.waiting_qr", en.waiting_qr, id.waiting_qr),
+            ("waiting_code", "connect.waiting_code", en.waiting_code, id.waiting_code),
+            (
+                "enter_phone_number",
+                "connect.enter_phone_number",
+                en.enter_phone_number,
+                id.enter_phone_number,
+            ),
+            ("phone_subtitle", "connect.phone_subtitle", en.phone_subtitle, id.phone_subtitle),
+            ("search_country", "connect.search_country", en.search_country, id.search_country),
+            (
+                "get_pairing_code",
+                "connect.get_pairing_code",
+                en.get_pairing_code,
+                id.get_pairing_code,
+            ),
+            (
+                "enter_code_on_phone",
+                "connect.enter_code_on_phone",
+                en.enter_code_on_phone,
+                id.enter_code_on_phone,
+            ),
+            ("demo_title", "connect.demo_title", en.demo_title, id.demo_title),
+            ("demo_body", "connect.demo_body", en.demo_body, id.demo_body),
+            ("try_demo", "connect.try_demo", en.try_demo, id.try_demo),
+            ("try_again", "connect.try_again", en.try_again, id.try_again),
+            ("start_fresh", "connect.start_fresh", en.start_fresh, id.start_fresh),
+            ("no_account", "connect.no_account", en.no_account, id.no_account),
+            ("get_started", "connect.get_started", en.get_started, id.get_started),
+            (
+                "footer_encrypted",
+                "connect.footer_encrypted",
+                en.footer_encrypted,
+                id.footer_encrypted,
+            ),
+            ("terms_privacy", "connect.terms_privacy", en.terms_privacy, id.terms_privacy),
+            ("disclaimer", "connect.disclaimer", en.disclaimer, id.disclaimer),
+            ("passkey_title", "connect.passkey_title", en.passkey_title, id.passkey_title),
+            (
+                "passkey_waiting_body",
+                "connect.passkey_waiting_body",
+                en.passkey_waiting_body,
+                id.passkey_waiting_body,
+            ),
+            ("passkey_use_key", "connect.passkey_use_key", en.passkey_use_key, id.passkey_use_key),
+            (
+                "passkey_use_phone",
+                "connect.passkey_use_phone",
+                en.passkey_use_phone,
+                id.passkey_use_phone,
+            ),
+            (
+                "passkey_searching",
+                "connect.passkey_searching",
+                en.passkey_searching,
+                id.passkey_searching,
+            ),
+            (
+                "passkey_touch_key",
+                "connect.passkey_touch_key",
+                en.passkey_touch_key,
+                id.passkey_touch_key,
+            ),
+            (
+                "passkey_phone_scan",
+                "connect.passkey_phone_scan",
+                en.passkey_phone_scan,
+                id.passkey_phone_scan,
+            ),
+            (
+                "passkey_phone_connecting",
+                "connect.passkey_phone_connecting",
+                en.passkey_phone_connecting,
+                id.passkey_phone_connecting,
+            ),
+            (
+                "passkey_phone_connected",
+                "connect.passkey_phone_connected",
+                en.passkey_phone_connected,
+                id.passkey_phone_connected,
+            ),
+            (
+                "passkey_phone_authenticating",
+                "connect.passkey_phone_authenticating",
+                en.passkey_phone_authenticating,
+                id.passkey_phone_authenticating,
+            ),
+            (
+                "passkey_uv_retry",
+                "connect.passkey_uv_retry",
+                en.passkey_uv_retry,
+                id.passkey_uv_retry,
+            ),
+            (
+                "passkey_pin_title",
+                "connect.passkey_pin_title",
+                en.passkey_pin_title,
+                id.passkey_pin_title,
+            ),
+            (
+                "passkey_pin_set_title",
+                "connect.passkey_pin_set_title",
+                en.passkey_pin_set_title,
+                id.passkey_pin_set_title,
+            ),
+            (
+                "passkey_pin_body",
+                "connect.passkey_pin_body",
+                en.passkey_pin_body,
+                id.passkey_pin_body,
+            ),
+            (
+                "passkey_pin_set_body",
+                "connect.passkey_pin_set_body",
+                en.passkey_pin_set_body,
+                id.passkey_pin_set_body,
+            ),
+            (
+                "passkey_pin_continue",
+                "connect.passkey_pin_continue",
+                en.passkey_pin_continue,
+                id.passkey_pin_continue,
+            ),
+            (
+                "passkey_pin_cancel",
+                "connect.passkey_pin_cancel",
+                en.passkey_pin_cancel,
+                id.passkey_pin_cancel,
+            ),
+            (
+                "passkey_pin_attempts",
+                "connect.passkey_pin_attempts",
+                en.passkey_pin_attempts,
+                id.passkey_pin_attempts,
+            ),
+            (
+                "passkey_verifying",
+                "connect.passkey_verifying",
+                en.passkey_verifying,
+                id.passkey_verifying,
+            ),
+            (
+                "passkey_confirm_body",
+                "connect.passkey_confirm_body",
+                en.passkey_confirm_body,
+                id.passkey_confirm_body,
+            ),
+            (
+                "passkey_confirm_button",
+                "connect.passkey_confirm_button",
+                en.passkey_confirm_button,
+                id.passkey_confirm_button,
+            ),
+            ("my_profile", "profile.my_title", en.my_profile, id.my_profile),
+            ("manage_profiles", "account.manage_profiles", en.manage_profiles, id.manage_profiles),
+            ("add_account", "account.add_account", en.add_account, id.add_account),
+            ("exit_demo", "account.exit_demo", en.exit_demo, id.exit_demo),
+            ("log_out", "account.log_out", en.log_out, id.log_out),
+            ("quit", "account.quit", en.quit, id.quit),
+            ("stored_account", "account.stored_account", en.stored_account, id.stored_account),
+            (
+                "status_connecting",
+                "connect.status_connecting",
+                en.status_connecting,
+                id.status_connecting,
+            ),
+            (
+                "status_waiting_scan",
+                "connect.status_waiting_scan",
+                en.status_waiting_scan,
+                id.status_waiting_scan,
+            ),
+            (
+                "status_code_ready",
+                "connect.status_code_ready",
+                en.status_code_ready,
+                id.status_code_ready,
+            ),
+            (
+                "status_passkey_required",
+                "connect.status_passkey_required",
+                en.status_passkey_required,
+                id.status_passkey_required,
+            ),
+            (
+                "status_passkey_confirm",
+                "connect.status_passkey_confirm",
+                en.status_passkey_confirm,
+                id.status_passkey_confirm,
+            ),
+            ("status_linked", "connect.status_linked", en.status_linked, id.status_linked),
+            (
+                "status_logging_out",
+                "connect.status_logging_out",
+                en.status_logging_out,
+                id.status_logging_out,
+            ),
+            (
+                "status_logged_out",
+                "connect.status_logged_out",
+                en.status_logged_out,
+                id.status_logged_out,
+            ),
+            ("sync_paused", "settings.sync_paused", en.sync_paused, id.sync_paused),
+            ("sync_paused_sub", "settings.sync_paused_sub", en.sync_paused_sub, id.sync_paused_sub),
+            (
+                "connection_stopped",
+                "chats.connection_stopped",
+                en.connection_stopped,
+                id.connection_stopped,
+            ),
+            ("account_banned", "chats.account_banned", en.account_banned, id.account_banned),
+            ("retry", "notice.retry", en.retry, id.retry),
+            ("close", "common.close", en.close, id.close),
+            (
+                "update_title_available",
+                "about_page.dialog_title_available",
+                en.update_title_available,
+                id.update_title_available,
+            ),
+            (
+                "update_title_ready",
+                "about_page.dialog_title_ready",
+                en.update_title_ready,
+                id.update_title_ready,
+            ),
+            (
+                "update_title_failed",
+                "about_page.dialog_title_failed",
+                en.update_title_failed,
+                id.update_title_failed,
+            ),
+            (
+                "update_title_up_to_date",
+                "about_page.dialog_title_up_to_date",
+                en.update_title_up_to_date,
+                id.update_title_up_to_date,
+            ),
+            (
+                "update_current_version",
+                "about_page.dialog_current_version",
+                en.update_current_version,
+                id.update_current_version,
+            ),
+            (
+                "update_new_version",
+                "about_page.dialog_new_version",
+                en.update_new_version,
+                id.update_new_version,
+            ),
+            (
+                "update_notes_heading",
+                "about_page.dialog_notes_heading",
+                en.update_notes_heading,
+                id.update_notes_heading,
+            ),
+            ("update_later", "about_page.dialog_later", en.update_later, id.update_later),
+            ("update_now", "about_page.update_now", en.update_now, id.update_now),
+            (
+                "update_restart_now",
+                "about_page.restart_now",
+                en.update_restart_now,
+                id.update_restart_now,
+            ),
+            (
+                "update_install_now",
+                "about_page.install_now",
+                en.update_install_now,
+                id.update_install_now,
+            ),
+            ("update_retry", "about_page.dialog_retry", en.update_retry, id.update_retry),
+            (
+                "update_checking",
+                "about_page.status_checking",
+                en.update_checking,
+                id.update_checking,
+            ),
+            (
+                "update_available",
+                "about_page.status_available",
+                en.update_available,
+                id.update_available,
+            ),
+            (
+                "update_available_generic",
+                "about_page.status_available_generic",
+                en.update_available_generic,
+                id.update_available_generic,
+            ),
+            (
+                "update_downloading",
+                "about_page.dialog_downloading",
+                en.update_downloading,
+                id.update_downloading,
+            ),
+            (
+                "update_downloading_unknown",
+                "about_page.dialog_downloading_unknown",
+                en.update_downloading_unknown,
+                id.update_downloading_unknown,
+            ),
+            (
+                "update_ready_body",
+                "about_page.dialog_ready_body",
+                en.update_ready_body,
+                id.update_ready_body,
+            ),
+            (
+                "update_ready_body_installer",
+                "about_page.dialog_ready_body_installer",
+                en.update_ready_body_installer,
+                id.update_ready_body_installer,
+            ),
+            (
+                "update_status_ready",
+                "about_page.status_ready",
+                en.update_status_ready,
+                id.update_status_ready,
+            ),
+            (
+                "update_status_ready_installer",
+                "about_page.status_ready_installer",
+                en.update_status_ready_installer,
+                id.update_status_ready_installer,
+            ),
+            (
+                "update_up_to_date",
+                "about_page.status_up_to_date",
+                en.update_up_to_date,
+                id.update_up_to_date,
+            ),
+            (
+                "update_system_package_body",
+                "about_page.system_package_body",
+                en.update_system_package_body,
+                id.update_system_package_body,
+            ),
+            (
+                "update_release_page",
+                "about_page.release_page",
+                en.update_release_page,
+                id.update_release_page,
+            ),
+            ("crash_title", "bug_center.crash", en.crash_title, id.crash_title),
+            ("report", "error.report", en.report, id.report),
+            ("copy_details", "error.copy_details", en.copy_details, id.copy_details),
+            ("bug_center", "nav.bug_center", en.bug_center, id.bug_center),
+            ("bug_search_hint", "bug_center.search_hint", en.bug_search_hint, id.bug_search_hint),
+            ("bug_empty", "bug_center.empty", en.bug_empty, id.bug_empty),
+            (
+                "bug_empty_caption",
+                "bug_center.empty_caption",
+                en.bug_empty_caption,
+                id.bug_empty_caption,
+            ),
+            ("bug_no_matches", "bug_center.no_matches", en.bug_no_matches, id.bug_no_matches),
+            ("bug_report_all", "bug_center.report_all", en.bug_report_all, id.bug_report_all),
+            ("bug_copy_bundle", "bug_center.copy_bundle", en.bug_copy_bundle, id.bug_copy_bundle),
+            (
+                "bug_export_bundle",
+                "bug_center.export_bundle",
+                en.bug_export_bundle,
+                id.bug_export_bundle,
+            ),
+            ("bug_clear_all", "bug_center.clear_all", en.bug_clear_all, id.bug_clear_all),
+            (
+                "bug_privacy_note",
+                "bug_center.privacy_note",
+                en.bug_privacy_note,
+                id.bug_privacy_note,
+            ),
+            ("bug_crash", "bug_center.crash", en.bug_crash, id.bug_crash),
+            ("bug_last", "bug_center.last", en.bug_last, id.bug_last),
+            ("bug_details", "bug_center.details", en.bug_details, id.bug_details),
+            (
+                "bug_hide_details",
+                "bug_center.hide_details",
+                en.bug_hide_details,
+                id.bug_hide_details,
+            ),
+            ("bug_mark_seen", "bug_center.mark_seen", en.bug_mark_seen, id.bug_mark_seen),
+            (
+                "bug_mark_reported",
+                "bug_center.mark_reported",
+                en.bug_mark_reported,
+                id.bug_mark_reported,
+            ),
+            ("bug_mark_fixed", "bug_center.mark_fixed", en.bug_mark_fixed, id.bug_mark_fixed),
+            ("bug_reopen", "bug_center.reopen", en.bug_reopen, id.bug_reopen),
+            ("bug_filter_all", "bug_center.filter_all", en.bug_filter_all, id.bug_filter_all),
+            ("bug_filter_new", "bug_center.state_new", en.bug_filter_new, id.bug_filter_new),
+            ("bug_filter_seen", "bug_center.state_seen", en.bug_filter_seen, id.bug_filter_seen),
+            (
+                "bug_filter_reported",
+                "bug_center.state_reported",
+                en.bug_filter_reported,
+                id.bug_filter_reported,
+            ),
+            (
+                "bug_filter_fixed",
+                "bug_center.state_fixed",
+                en.bug_filter_fixed,
+                id.bug_filter_fixed,
+            ),
+            ("bug_fixed_in", "bug_center.fixed_in", en.bug_fixed_in, id.bug_fixed_in),
+            (
+                "bug_severity_low",
+                "bug_center.severity_low",
+                en.bug_severity_low,
+                id.bug_severity_low,
+            ),
+            (
+                "bug_severity_medium",
+                "bug_center.severity_medium",
+                en.bug_severity_medium,
+                id.bug_severity_medium,
+            ),
+            (
+                "bug_severity_high",
+                "bug_center.severity_high",
+                en.bug_severity_high,
+                id.bug_severity_high,
+            ),
+            (
+                "bug_severity_critical",
+                "bug_center.severity_critical",
+                en.bug_severity_critical,
+                id.bug_severity_critical,
+            ),
+            (
+                "enter_number_first",
+                "connect.enter_number_first",
+                en.enter_number_first,
+                id.enter_number_first,
+            ),
+            ("code_expired", "connect.code_expired", en.code_expired, id.code_expired),
+        ];
+        let mut checked = 0;
+        for (field, key, en_value, id_value) in entries {
+            checked += 1;
+            // `try_t` first: comparing against `t` alone
+            // cannot catch a key that lives in a module table
+            // instead of the central catalog, because both
+            // sides would be the raw key itself.
+            assert_eq!(
+                i18n::try_t(key, Locale::En),
+                Some(en_value),
+                "{field} {key} does not resolve in the central catalog"
+            );
+            assert_eq!(
+                i18n::try_t(key, Locale::Id),
+                Some(id_value),
+                "{field} {key} does not resolve in the central catalog"
+            );
+            assert_ne!(en_value, key, "{field} resolves to itself");
+            assert_ne!(id_value, key, "{field} resolves to itself");
+        }
+        // The count is pinned so a catalog field added to
+        // the struct without a mapping row fails here
+        // instead of standing outside the guard.
+        assert_eq!(checked, 124, "catalog field mapping rows");
     }
 }

@@ -8419,3 +8419,779 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.
+- Batch 29 i18n lane (lane `feat/gpui-i18n29` over batch
+  28 `b4c069a`): the GPUI catalogs now carry every egui
+  key. Measured before: 1029 unique keys across the
+  central table (790) and the calls, channels,
+  communities and status module tables (242 entries,
+  with `notice.retry` in three tables and
+  `profile.link_copied` in two), so 645 of the 1482 egui
+  keys resolved nowhere and an Indonesian surface fell
+  back to English or the raw key. The missing keys
+  (about_page, bug_center, business, connect, editor,
+  voice, empty, profile, attach, custom_theme and the
+  long tail) were copied verbatim, English and
+  Indonesian, from `crates/app/locales/*.toml` and
+  `id/*.toml` into the central catalog, the one table
+  every `label(key, fallback)` site reaches; the two
+  duplicated keys moved there too and their module
+  copies were deleted. Measured after: 1674 unique keys
+  (1437 central, 237 module, no key in two tables),
+  which is all 1482 egui keys plus 192 GPUI-only keys,
+  key-identical English and Indonesian in every table.
+  Of the 317 literal-key `label(key, fallback)` sites
+  (255 unique keys; an earlier count of 318/256 was off by
+  one in both), the two that
+  fell back before (`conversation.editing_message`,
+  now catalogued, and `chat.you`, rekeyed to the
+  catalogued `common.you`) now resolve in Indonesian,
+  so no label site falls back. The status module table
+  also carried English values on its Indonesian side
+  for 19 keys under a stale partial-catalog note; those
+  now carry the locale files' Indonesian verbatim, and
+  `notice.retry` resolves for the status surface that
+  already asked for it. Keys for surfaces GPUI has not
+  painted yet (the photo editor's 28 `editor.*` keys
+  among them) stand in the catalog ahead of the paint,
+  and the business and voice keys are catalogued while
+  those surfaces keep their standing string wiring.
+  Two tests pin the counts and the disjoint module
+  tables; the value guards named at the end of this entry
+  pin the wording. The
+  capture run gained the About dialog and the bug
+  center (over an empty log, no fabricated entry) in
+  both schemes and both locales. Gate once on the lane
+  box (busy-heron-62096, resumed, fresh checkout at
+  `b4c069a`, patch gzip sha256 verified identical local
+  and box before applying, formatted tree transferred
+  back with its gzip sha256 verified identical): fmt
+  clean, clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 757 gpui-app
+  tests passed in both configurations (755 before, 2
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests in both), and the capture run writing 128
+  PNG (120 before, the About dialog and bug center
+  pairs 8), every report at `missing_tiles=0`, the
+  Indonesian settings, connect, About dialog and bug
+  center shots among them. The critic round then closed
+  the duplication this lane left standing: `new_chat`
+  and `search` still carried verbatim copies of the 41
+  catalogued fields their `Strings` structs name (30 in
+  `new_chat`, 28 central plus the two `chats.*` lookup
+  lines in the `calls` table; 11 in `search`, all
+  central) under notes claiming the catalog had not
+  copied them yet. Both structs now resolve those fields
+  through their keys in `for_locale`, the fields with no
+  catalog key yet (28 in `new_chat`, 21 in `search`)
+  keep their paired local wording, and the stale notes
+  say so. The value guard grew with it: two keys per
+  completed group pinned with the locale files' wording
+  in both locales, every pinned key one the completion
+  itself copied in, two keys per module table pinned to
+  that table's own wording (not every module key came
+  from the locale files; `calls.clear_history` and
+  `channels.post_hint` are GPUI-only), and a
+  field-to-key mapping test in each rewired module, so a
+  swapped mapping or a one-sided value edit fails a test
+  instead of painting. A re-critic round then caught the
+  guard as first written pinning keys the completion had
+  not copied (the GPUI-only `about_page.auto_check_caption`
+  and `common.you`, plus pre-existing `common.cancel` and
+  seven more catalogued before the lane) under that claim;
+  the pins now name only completion-copied keys, the
+  `common` pair replaced by an `attach` pair, still 24
+  pins over 12 groups, each verified against the locale
+  files and the pre-lane catalog. Gate once on the critic box
+  (heroic-guppy-05228, resumed at `eba9ea3`, patch gzip
+  sha256 verified identical local and box before
+  applying, paused after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 760 gpui-app tests passed in
+  both configurations (757 before, 3 new; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture rerun: no shot or value changed, the
+  rewired fields resolve to the same strings the copies
+  carried, verified verbatim field by field before the
+  move. Gate for the pin correction once on the same box
+  (heroic-guppy-05228, resumed, patch gzip sha256 verified
+  identical local and box before applying, paused after):
+  fmt clean, the 11 i18n tests passed, and the full 760
+  gpui-app tests passed with 2 ignored doc tests; no
+  clippy or capture rerun, the change is test pins and
+  comments only. A lane audit then re-measured the
+  catalog against the locale files (all 1482 egui keys
+  present, 1674 unique, no key in two tables, the 317
+  literal-key `label` sites all resolving) and found the
+  search
+  date picker's month discs still carrying English-only
+  accessible names outside `Strings`, plus full month
+  names duplicated in local tables beside the catalog's
+  `time.month_*` keys. The discs now resolve through
+  paired `prev_month` and `next_month` fields (23
+  no-key fields in `search`), and the picker title and
+  the Indonesian date chip read `i18n::month_name`, the
+  local full-month tables deleted with identical
+  values. An independent critic then returned BELUM on
+  five gaps, closed in this round. (1) Chat-row accessible
+  names hardcoded English state words (`pinned`, `muted`,
+  unread counts) in `a11y::chat_row_label` with no locale,
+  heard on search, chat-list and communities rows; the
+  helper and its callers now thread the locale, pinned and
+  muted resolve through two new GPUI-only keys
+  (`chats.row_pinned`, `chats.row_muted`, catalog passive
+  forms in label case, since no egui key carries the
+  adjective) and unread through `conversation.unread_*`,
+  so the catalog stands at 1676 unique keys (1439 central,
+  194 GPUI-only). The shell's hardcoded `Back to chats`
+  and `Close` accessible names resolve through
+  `settings.back_chats` and `common.close` the same way.
+  (2) The value guard pinned only 24 of the roughly 647
+  completion-copied keys plus 8 module keys, and the
+  placeholder and empty checks iterated the central table
+  alone. It now locks every value: all 1482 egui keys are
+  checked against the locale files themselves
+  (`include_str!` of `crates/app/locales`, both locales,
+  the four documented deviations pinned exact), a pinned
+  FNV-1a snapshot hash folds every key and value in all
+  five tables so the 194 GPUI-only values are locked too,
+  and the empty and placeholder checks iterate all five
+  tables. Any one-sided edit, swap, emptying or dropped
+  placeholder in any table fails a test. (3) Stale notes
+  the lane left standing (the status partial-catalog note,
+  two "core catalog subset" mentions) now say what the
+  catalog is. (4) Catalogued is not wired, measured: 621
+  of 1676 keys still have no literal reference outside
+  their table definitions and tests, by group about_page
+  65 of 90, profile 63 of 195, business 54 of 63, attach
+  51 of 53, editor 28 of 28, bug_center 27 of 53,
+  conversation 25 of 41, custom_theme 24 of 52, notice 23
+  of 30, voice 20 of 20, the rest in smaller groups.
+  Those keys stand ahead of paint or behind standing
+  struct wiring in other lanes (business, voice, attach,
+  editor) and are not claimed as wired. What this lane
+  painted no longer duplicates the catalog: the connect,
+  update-dialog, account-menu, crash and bug-center
+  surfaces paint from `ConnectStrings`, whose 115 catalog
+  fields now resolve through their keys in `for_locale`
+  (a mapping test pins every field in both locales; six
+  fields whose struct Indonesian had drifted from the
+  catalog now paint the catalog wording), leaving 12
+  paired no-key fields. The About dialog already painted
+  through `label` sites; its unreferenced keys are dialog
+  states GPUI has not painted. `new_chat`'s unread
+  `load_failed` field is deleted, the failed state paints
+  the caller's reason; 27 paired no-key fields remain
+  there. Literal-key `label` sites now measure 314 over
+  254 unique keys (five shell connect overrides deleted
+  as redundant, two accessible names added), all
+  resolving. Gate once on the lane box
+  (classic-seagull-36892, resumed, patch gzip sha256
+  verified identical local and box before applying, paused
+  after): fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  763 gpui-app tests passed in both configurations (760
+  before, 3 new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run writing
+  128 PNG, every report at `missing_tiles=0`. Still
+  UNVERIFIED: the Indonesian paint
+  in a real GPU window with a screen reader and IME, and
+  every catalogued key whose surface GPUI has not painted
+  yet, counted above.
+  A second critic round then returned BELUM on three
+  gaps in that fix round, closed here. (1) The connect
+  Starting line resolved `connect.status_connecting`
+  through the central catalog while the key lived in the
+  calls table, so it painted the raw key in both locales;
+  the key now lives in the central catalog (the calls
+  `s()` falls back to central first, so call paint is
+  unchanged), the connect mapping test asserts `try_t`
+  is `Some` for every one of its rows instead of comparing
+  against `t` alone, and a new guard enumerates the
+  literal lookups in the crate and asserts each key
+  resolves in the table that lookup searches. (2) The update
+  dialog and toast and the bug center still painted
+  English literals beside catalog keys that existed:
+  the dialog Ready bodies, the toast Available,
+  Downloading and Ready lines, and `Fixed in {version}`
+  now paint through their nine catalog keys as new
+  `ConnectStrings` fields (136 fields, 124 catalog, the
+  same 12 paired no-key fields), templates filled at
+  the paint site. (3) The chat-list archived empty state
+  painted a hardcoded English title; it and the search
+  archived page now share the GPUI-only central key
+  `chats.archived_empty` (the egui catalogs carry no
+  such line), and the filter empty state's unreachable
+  English fallback is an exhaustive match over the
+  filter enum. The catalog now stands at 1677 unique
+  keys (1441 central, calls 50, channels 65,
+  communities 54, status 67; 195 GPUI-only), and the
+  catalogued-but-unwired count drops to 613 of 1677
+  (about_page 58 of 90, bug_center 26 of 53, the other
+  groups as counted above), still ahead of paint or
+  behind standing struct wiring, not claimed wired.
+  Gate once on the lane box
+  (classic-seagull-36892, resumed, patch gzip sha256
+  verified identical local and box before applying, paused
+  after): fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  764 gpui-app tests passed in both configurations (763
+  before, 1 new literal-lookup guard; 1 ignored capture
+  with the feature, 2 ignored doc tests in both), and
+  the capture run writing 128 PNG, every report at
+  `missing_tiles=0`. Still UNVERIFIED: the Indonesian paint
+  in a real GPU window with a screen reader and IME.
+  A third critic round then returned BELUM on the
+  guard's scope alone, closed here with no paint change.
+  The literal guard now also scans the `tr` wrappers
+  (the generic surfaces helper and the info-dock helper,
+  key in either position or a branch), the bare imported
+  `t` / `tf` / `try_t` / `plural` forms, whitespace
+  before the parenthesis, and raw-string keys: 1299
+  literal lookup sites, each resolving in the table it
+  names. Its source list is pinned against the `lib.rs`
+  module declarations, so a new module file fails the
+  guard until it joins the list, and the fallback-probe
+  allowances are exact counts, so one more site naming a
+  probe key fails instead of standing exempt. A second
+  guard inventories every key-shaped string literal in
+  the crate (5504 sites), so a key named away from its
+  lookup, in a const, a match arm or a chip table,
+  resolves in some table; filenames, domains and the
+  fallback probes are allowlisted by exact count. Gate
+  once on the lane box (classic-seagull-36892, resumed,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical back,
+  paused after): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 765 gpui-app tests passed in both
+  configurations (764 before, 1 new inventory guard; 1
+  ignored capture with the feature, 2 ignored doc tests
+  in both). No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME.
+  A fourth critic round then returned BELUM on the
+  guard's enumeration again, proven by execution on its
+  own box: import aliases, a function-pointer binding,
+  escaped and dotless literal keys, a `pub(crate) mod`
+  file, dynamic central keys and a comment parenthesis
+  in a `tr` list all named a calls-only key through a
+  central lookup and passed both guards, while no paint
+  was wrong. Closed here with no paint change. The
+  literal guard now scans the aliased and bound forms
+  beside the qualified and bare ones, unescapes literal
+  keys and asserts dotless ones, folds same-file consts,
+  `concat!` and fully literal `format!` arguments
+  against the table their lookup searches (both plural
+  keys, each on its own), and blanks comments before
+  scanning: still 1299 statically named lookup sites.
+  Its source list is pinned against every module
+  declaration whatever its visibility, submodule paths
+  and `include!` targets, and target discovery is off
+  in the crate manifest, so a new module file fails the
+  guard until it joins the list and no stray target file
+  compiles unscanned. The dotted inventory unescapes
+  before checking and allowlists filenames, domains and
+  fallback probes by exact count per file (5504 sites),
+  so a removed filename site cannot offset a new one in
+  another file, and a non-catalog const feeding a lookup
+  fails the literal guard whatever the allowance says.
+  Two scopes stand explicit. A `format!` key with a
+  runtime hole cannot fold: its template joins a pinned
+  inventory (the month and weekday templates in
+  `i18n.rs` today) and its runtime value is not
+  verified against any table. A key reaching a lookup
+  through a runtime variable is asserted only where it
+  is named, in some table, by the dotted inventory, not
+  against the table its lookup searches. Regression
+  probes in the guard tests pin each bypass form the
+  critic executed.
+  Gate once on the lane box (classic-seagull-36892,
+  resumed, patch gzip sha256 verified identical local
+  and box before applying, formatted file
+  sha256-identical back, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  766 gpui-app tests passed in both configurations (765
+  before, 1 new bypass-forms probe; 1 ignored capture
+  with the feature, 2 ignored doc tests in both; one
+  default-configuration run in the gate sequence failed
+  a single test whose name the log filter dropped, and
+  three reruns passed 766). The bypass probes were also
+  executed against the pre-fix guards on the box, where
+  they passed, and against the fixed guards, where they
+  fail. No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME.
+  A fifth critic round then returned BELUM on the guard's
+  enumeration again, executed on its own box: the plain
+  module-path form already used 47 times in the tree
+  (`calls::s` in shell, `status::s`/`sf` in video_stage)
+  was not scanned at all, and alias chains, cross-file
+  `pub use` re-exports, a `macro_rules!` wrapper,
+  parenthesised, block and cast arguments, `self::t`
+  inside `i18n.rs`, statically named keys reaching a
+  lookup indirectly (let, lowercase and chained and
+  cross-file and scoped and type-alias consts, array
+  index, closure, wrapper function and method, branch,
+  function-pointer array, `concat!(..).into()`), a
+  dynamic `include!`, a `cfg_attr` path, a new `build.rs`
+  and an explicit extra `[[bin]]` all passed both guards,
+  while no paint was wrong and the 47 plain sites all
+  resolved. Closed here with no paint change. The text
+  scan is replaced by an AST guard: every scanned source
+  is parsed with `syn` (a test-only dev-dependency, the
+  shipped binary carries no parser), every call's callee
+  is resolved through imports, alias chains, re-exports,
+  glob imports, function-pointer and closure bindings and
+  crate-defined wrappers (a parameter flowing into a
+  lookup, free function, method or `macro_rules!`), and
+  every statically named key argument folds (literal in
+  any spelling, let/const/static binding in any file,
+  branch, array, tuple or struct field, `concat!`, fully
+  literal `format!`, string constructors, a crate
+  function or method returning a static key, resolved
+  against the receiver's impl type). A static form the
+  guard cannot fold is an error, never a silent pass.
+  The enumeration now counts 2312 statically named lookup
+  keys, each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped literals
+  resolving in some table with per-file exact allowances;
+  the allowance swap through a let fails the literal
+  guard against the lookup's own table. The source list
+  is pinned against the files the scanned sources
+  declare, with `#[path]` and literal `include!` targets
+  resolved as the compiler resolves them (against the
+  declaring file's directory) and a dynamic include, a
+  `cfg_attr` path or a macro declaring a module rejected;
+  the manifest surface is pinned (target discovery off,
+  exactly the one binary target at `src/main.rs`, no
+  build script declared or present, no cargo config
+  redirecting compilation), so no unscanned file compiles
+  through a target, a build script or a generated
+  include. The two explicit scopes stand as the critic
+  accepted them: a `format!` key with a runtime hole
+  joins the pinned template inventory (the month and
+  weekday templates) with its runtime value unverified,
+  and a genuinely runtime key (a parameter, a field, an
+  external function or macro expansion) is asserted only
+  where its literal is named, in some table, by the
+  dotted inventory, not against the table its lookup
+  searches. Regression probes in the guard tests pin each
+  bypass form the critic executed, and the combined
+  real-file probe fails the new guards on the box where
+  it passed the old ones in the critic's execution. Gate
+  once on the lane box (classic-seagull-36892, resumed,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical back,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 766 gpui-app tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture run:
+  no paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, and the runtime values of the two pinned format
+  templates.
+  A sixth critic round then returned BELUM on the guard's
+  enumeration again, executed on its own box: callee
+  indirection (a `Box<dyn Fn>` holding the lookup, a
+  generic wrapper function and struct, a closure
+  returning the lookup, a Deref callable, a trait method
+  on `&str`, a raw-identifier alias), key indirection (an
+  associated function, a trait associated const, an
+  if-let, an iterator element, `Cell`, `Rc` and
+  `thread_local!` containers, a custom `Index`, a macro
+  returning the key, and a key built by `push_str`), and
+  two manifest spellings (a spaced `[[ bin ]]` extra
+  target and a quoted `"build"` key) all named a
+  calls-only key through a central lookup, or compiled
+  unscanned, and passed both guards, while no paint was
+  wrong. Closed here with no paint change. The guard now
+  taints both sides of a lookup: the callee resolves
+  through containers, Deref, generic wrappers settled
+  against the callable actually passed, and trait
+  methods on the key itself, and every statically named
+  key folds through associated functions and consts,
+  pattern and iterator bindings, containers, custom
+  `Index`, macro expansion and string mutation, with a
+  static form it cannot fold an error rather than a
+  silent pass. The twelve further forms the critic
+  queued (`use` inside a function, an inline module
+  reaching through `super`, `AsRef`, `Mutex`, `Arc`,
+  `replace`, an enum match, a table find, a function
+  type alias, `Box<dyn FnOnce>`, an async key and
+  `strip_prefix`) are swept into the same regression
+  probes. The manifest pin parses TOML (a test-only
+  dev-dependency, already in the lockfile), so every
+  spelling Cargo accepts for an extra target or a build
+  script is the same manifest here. The enumeration now
+  counts 2755 statically named lookup keys (2312 at the
+  fifth round: the taint enumeration also folds the
+  mapping-table loops in connect, search and new_chat,
+  the entry tables in settings_deep, the
+  completed-group pins in `i18n.rs` and the `search_pill`
+  key parameter its handler flow used to shadow, less
+  duplicate match arms and dead precisely-typed
+  `label_key` arms the old widening counted more than
+  once), each resolving in the table its lookup
+  searches, beside the dotted inventory's 5504
+  key-shaped literals. The two explicit scopes stand:
+  a `format!` key with a runtime hole joins the pinned
+  template inventory with its runtime value unverified,
+  and a genuinely runtime key is asserted only where its
+  literal is named, in some table, by the dotted
+  inventory, not against the table its lookup searches.
+  Gate once on the lane box (delicate-goat-60139, patch
+  gzip sha256 verified identical local and box before
+  applying, formatted file sha256-identical back,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 766 gpui-app tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). The combined
+  real-file probe (a boxed lookup and a `push_str` key
+  naming the calls-only key in `info_dock.rs`, and the
+  spaced `[[ bin ]]` and quoted `"build"` manifest
+  spellings) fails the new guards on the box where the
+  same forms passed the old guards in the critic's
+  execution. No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME, live QR pairing,
+  Windows and macOS, and the runtime values of the two
+  pinned format templates.
+  A seventh critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built from numeric bytes or code points
+  (`str::from_utf8` and `String::from_utf8` over a byte
+  array, `char::from_u32` collected), the parts of
+  `split_once` and `rsplit_once` on a literal that is
+  not key-shaped, an iterator accumulator (`fold`,
+  `reduce` and `scan`, and a `chars` collect), a
+  `macro_rules` repetition wrapping the lookup, and
+  `mem::replace` and `mem::swap` moving the new key
+  into the binding that paints all named a calls-only
+  key through a central lookup and passed both guards,
+  eleven planted forms in a real file included, while
+  no paint was wrong. Closed here with no paint
+  change. The guard now folds a static byte or code
+  point sequence into the string it names and fails
+  closed on a static sequence it cannot fold, cuts a
+  static literal at a static split separator, runs an
+  accumulator over the known element list in order
+  (an empty `String` seed folds as the empty key, and
+  `scan` carries its state binding through each step),
+  expands a macro repetition once per argument it
+  binds, and stores the new value of a
+  `mem::replace`, `mem::swap` or `mem::take` into the
+  destination binding it paints through. The
+  enumeration now counts 2762 statically named lookup
+  keys (2755 at the sixth round: the element-wise
+  iterator flow also enumerates the seven
+  `ROOT_WHATSAPP` subtitle keys in settings_deep
+  through the filter and collect into the root rows,
+  measured as the only change in the enumerated key
+  list against the sixth round), each resolving in
+  the table its lookup searches, beside the dotted
+  inventory's 5504 key-shaped literals. The two
+  explicit scopes stand: a `format!` key with a
+  runtime hole joins the pinned template inventory
+  with its runtime value unverified, and a genuinely
+  runtime key is asserted only where its literal is
+  named, in some table, by the dotted inventory, not
+  against the table its lookup searches. Gate once on
+  the lane box (delicate-goat-60139, file sha256
+  verified identical local and box before the gate,
+  formatted file sha256-identical back, paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 766 gpui-app tests
+  passed in both configurations (1 ignored capture
+  with the feature, 2 ignored doc tests in both). The
+  thirteen round seven forms in the guard
+  regression probes name the calls-only key through
+  the central lookup and are captured by the new
+  guard on the box where the same forms passed the
+  old guard in the critic's and the fixer's execution,
+  and the combined real-file probe fails the new
+  literal guard naming that key. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, and the
+  runtime values of the two pinned format templates.
+  An eighth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built by an unrecognised static String, byte
+  or char operation (a push loop over chars,
+  `format_args!` rendered to a string, a `Box<str>`
+  conversion, bytes decoded by xor or by adding one,
+  byte chunks and byte iteration collected as chars,
+  and an `encode_utf16` and `from_utf16` round trip),
+  a key bound by destructuring an enum payload, a
+  `macro_rules` callee fragment and a macro calling
+  another macro, and a key sent through an mpsc
+  channel all named a calls-only key through a
+  central lookup and passed both guards, twelve
+  planted forms in a real file included, while no
+  paint was wrong. Closed here with no paint change.
+  The guard now folds static numeric values through
+  arithmetic and casts, runs a push loop and a
+  `for_each` building a key element by element in
+  order, folds the parts of a static split, lines,
+  chunks and drain or splice range exactly, applies
+  exact range mutation, retain, extend and ascii
+  case mutation to the binding it changes, binds an
+  enum or tuple-struct payload to its arguments,
+  scans the expansion a macro invocation actually
+  produces when its callee or inner macro only
+  appears after substitution, and pairs an mpsc
+  sender with its receiver so a sent key taints the
+  receiving binding, while a static key sent on an
+  unpaired channel fails closed. The same-class
+  sweep (a write hole, exact replace, retain, drain
+  and splice forms, reversed chars, a range get, a
+  find slice, `Cow` and `Rc` conversions, a macro
+  expression callee, a macro calling a wrapper
+  function, an enum payload in a match arm and a
+  `try_recv` channel) stands in the guard regression
+  probes beside the twelve. A collect now keeps its
+  elements and a zip pairs them, so the module
+  tables' disjointness probes enumerate like any
+  other lookup; each module key stands allowed
+  exactly once through the central `try_t` and, where
+  the probe also paints it through the module lookup,
+  exactly twice there, and one more site naming it
+  in its own file is asserted and fails. The
+  manifest pin also covers the dependency and
+  workspace surface: no workspace, patch or replace
+  table, no build-dependencies with or without a
+  target table, no git dependency, and path
+  dependencies only the seven workspace crates this
+  manifest already names, whose dependency direction
+  forbids them naming this crate's lookup and none
+  of which is a proc-macro crate; a new path or git
+  dependency fails the guard until it joins the list
+  on purpose with that checked. That manifest
+  surface stands proven by the synthetic manifest
+  probes in the guard tests, not by compiling a
+  real member or patched crate. The enumeration
+  still counts 2762 statically named lookup keys,
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals. The two explicit scopes stand: a
+  `format!` key with a runtime hole joins the pinned
+  template inventory with its runtime value
+  unverified, and a genuinely runtime key is asserted
+  only where its literal is named, in some table, by
+  the dotted inventory, not against the table its
+  lookup searches. Gate once on the lane box
+  (delicate-goat-60139, patch gzip sha256 verified
+  identical local and box before applying, formatted
+  file sha256-identical back, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 766 gpui-app tests passed in both
+  configurations (1 ignored capture with the feature,
+  2 ignored doc tests in both). The thirty-two round
+  eight forms in the guard regression probes name the
+  calls-only key through the central lookup and are
+  captured or fail closed in the new guard, and the
+  twelve core forms planted in `info_dock.rs` on the
+  box fail the new literal guard naming that key,
+  where the same forms passed both guards in the
+  critic's execution. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, and the
+  runtime values of the two pinned format templates.
+  A ninth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built by an iterator, container or thread
+  form the guard did not recognise (an `encode_utf8`
+  into a buffer, a slice `concat`, an `iter::once`
+  chain, a `cycle` and `take`, a `step_by`, an
+  `enumerate` and `filter_map`, an `array::from_fn`,
+  a `VecDeque` pop, a `split_off` and a scoped
+  thread) named a calls-only key through the central
+  lookup and passed both guards in a real file, six
+  more forms folded to the wrong key, a key literal
+  in a workspace crate reached the central lookup
+  through a runtime variable with no enumeration at
+  all, and the manifest pin checked a path
+  dependency's name but not its target, while no
+  paint was wrong. Closed here with no paint change.
+  The guard now folds iterator adapters exact where
+  the count or predicate is static (take, skip,
+  step, cycle, chain, once, repeat, enumerate pairs,
+  filter, filter_map, take_while, skip_while,
+  intersperse, flatten, partition and unzip), folds
+  container and thread forms exact (slice and vector
+  concat, append, insert and remove, dedup, rotate,
+  swap_remove, retain, insert_str, split_at,
+  split_off, VecDeque ends, an `encode_utf8` buffer
+  and a thread scope or spawn through its join), and
+  applies a static format spec (precision, width,
+  alignment and debug) instead of folding the raw
+  value, so the trim chain, filter, skip and take,
+  insert and remove, append and format precision
+  forms fold to the key they build. A key-shaped
+  literal in the seven path dependencies now stands
+  enumerated against the central catalog, the table
+  the shell lookup searches with the key core's
+  error text returns: 105 such literals, the eleven
+  central keys among them, and filenames, domains
+  and test data allowlisted by exact count per file,
+  so one more site naming one fails; none of the
+  seven is a proc-macro crate, none declares a build
+  script, the one build script on disk declares a
+  cfg name and generates nothing, and none exports
+  a macro. The manifest pin now pins each path
+  dependency's target exact in every dependency
+  table, rejects a workspace dependency, a renamed
+  package outside the standing renames, a registry
+  and any unpinned spec key, and reads the root
+  manifest, where no patch or replace table stands
+  and the workspace dependencies stand pinned to
+  the three registry crates already named, with no
+  path or git definition to inherit. The enumeration
+  now counts 2752 statically named lookup keys,
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals: the exact fold drops duplicate copies
+  the old widening counted in channels and search
+  and enumerates fifteen distinct keys it missed,
+  measured as the whole change in the enumerated
+  key list against the eighth round, with no
+  distinct key lost. The two explicit scopes stand:
+  a `format!` key with a runtime hole joins the
+  pinned template inventory with its runtime value
+  unverified, and a genuinely runtime key is asserted
+  only where its literal is named, in some table, by
+  the dotted inventory, not against the table its
+  lookup searches. Gate once on the lane box
+  (delicate-goat-60139, patch gzip sha256 verified
+  identical local and box before applying, formatted
+  file sha256-identical back, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 767 gpui-app tests passed in both
+  configurations (1 ignored capture with the feature,
+  2 ignored doc tests in both). The thirty-five round nine forms
+  in the guard regression probes name the calls-only
+  key through the central lookup and are captured or
+  fail closed in the new guard, and the ten core
+  forms planted in `info_dock.rs` on the box, with
+  one core error-text key renamed to that key, fail
+  the new guards, the workspace guard naming it and
+  the literal guard failing closed, where the same forms
+  passed both guards in the critic's execution; a
+  path dependency spelled to another directory and
+  a workspace dependency planted in the real
+  manifest fail the manifest pin, with every planted
+  file restored sha256-identical. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, the
+  runtime values of the two pinned format templates,
+  and a real member, patched or path-elsewhere crate
+  compiling against this manifest, which the
+  synthetic manifest probes and the planted spelling
+  stand in for.
+  A tenth critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key bound through a let by a method, iterator,
+  container or synchronisation form the guard did not
+  recognise (an `as_mut_str`, a `Cow` `into_owned`, a
+  `Result` `ok`, a map `into_keys`, a set `pop_first`,
+  an iterator `max` or `nth_back`, a `OnceLock`
+  `get_or_init`, a channel `try_iter`, a `parse`, a
+  byte `to_vec` and `from_utf8`, a `stringify!`, a
+  xor byte sequence, a closure or function parameter
+  destructure, a macro ident with `stringify!`, an
+  `iter::successors`, a thread `Builder` spawn, a
+  UFCS `Index` or `from_iter`, a map `keys` loop, a
+  `split_at_mut` and an `escape_default` collect)
+  named a calls-only key through a central lookup and
+  passed both guards in a real file, a key built by
+  `concat!` in the core error text passed the
+  workspace guard once its pins were bumped, and
+  further manifest spellings stood unproven either
+  way, while no paint was wrong. Closed here with no
+  paint change. The guard now fails closed
+  generically: a static value passed through an
+  unknown method, call, macro or operator, however it
+  is bound, carries a sentinel key no table carries
+  instead of widening to runtime, a `stringify!`
+  folds to the key it names, a destructuring closure
+  or function parameter binds its parts from the
+  argument actually passed, and an unknown UFCS or
+  external form over a static argument fails the
+  same way. The enumeration covers shipped code only:
+  a `cfg(test)` item cannot paint in the shipped
+  binary, so the test probes and the guard's own
+  verification lookups over the keys it enumerated
+  stand outside it. The workspace guard folds the
+  forms that build a key in a path dependency
+  without naming it as one literal (a `concat!`,
+  `stringify!` or fully literal `format!`, a byte or
+  char array, and string literals inside macro
+  tokens) into the same enumeration against the
+  central catalog, and fails closed on a `concat!`
+  part it cannot fold, an include outside the pinned
+  spell dictionaries and media fixtures, an
+  environment read beyond the package version, an
+  exported macro, a module path escaping the scanned
+  tree, a library target moved out of that tree and
+  the one core build script changed from its pinned
+  content. The manifest pin now also names every
+  top-level, package and binary target key, pins the
+  feature set exact, rejects a public dependency,
+  and reads the root manifest's member and default
+  member sets, workspace package and lints keys,
+  profile keys and workspace dependency feature sets
+  exact, with a cargo config in the crates directory
+  rejected beside the crate and root ones. The
+  enumeration now counts 2189 statically named
+  lookup keys in shipped code (2752 at the ninth
+  round, which also counted the `cfg(test)` probes),
+  each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped
+  literals and the workspace guard's 136 key-shaped
+  literals in the path dependencies, the sixteen
+  central keys among them. The two explicit scopes
+  stand: a `format!` key with a runtime hole joins
+  the pinned template inventory with its runtime
+  value unverified, and a genuinely runtime key is
+  asserted only where its literal is named, in some
+  table, by the dotted inventory, not against the
+  table its lookup searches. Registry proc-macro
+  expansion, a derive among it, likewise stands in
+  that runtime scope: the manifest pins name the
+  dependencies and their feature sets, and no guard
+  enumerates the code a registry macro generates.
+  Gate once on the lane box (delicate-goat-60139,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical
+  back, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 767
+  gpui-app tests passed in both configurations
+  (1 ignored capture with the feature, 2 ignored doc
+  tests in both). The forty-three round ten forms in
+  the guard regression probes name the calls-only
+  key through the central lookup and are captured or
+  fail closed in the new guard, and the same forms
+  planted in `info_dock.rs` on the box fail the new
+  literal guard, with a `concat!`, `stringify!`,
+  fully literal `format!` and byte array key planted
+  in the core error text failing the workspace guard
+  naming that key, where the same forms passed both
+  guards in the critic's execution; every planted
+  file restored sha256-identical. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader
+  and IME, live QR pairing, Windows and macOS, the
+  runtime values of the two pinned format
+  templates, and a real member, patched or
+  path-elsewhere crate compiling against this
+  manifest, which the synthetic manifest probes
+  stand in for.

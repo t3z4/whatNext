@@ -60,13 +60,10 @@
 //! Wording ports the settled locale catalogs
 //! (`crates/app/locales/panels.toml` and
 //! `settings.toml`, plus their Indonesian twins). Keys the
-//! core i18n subset already carries resolve through
-//! [`crate::i18n`]; the rest are copied verbatim into the
-//! local tables below until the subset grows, never
-//! re-translated here. The Indonesian panels catalog is
-//! partial by its own header note, so the keys it has not
-//! translated yet carry the English value here too, exactly
-//! the fallback the egui shell shows. Feed grouping (one
+//! central i18n catalog already carries resolve through
+//! [`crate::i18n`]; the rest are copied verbatim, English
+//! and Indonesian, into the local tables below, never
+//! re-translated here. Feed grouping (one
 //! row per author, newest first, recent before viewed,
 //! muted behind Hidden, the ring's viewed flags oldest
 //! first, the viewer opening at the first unviewed item),
@@ -268,7 +265,7 @@ const STAGE_INK_SECONDARY: Color = Color::with_alpha(0xFF_FFFF, 180);
 // Strings
 // ----------------------------------------------------------------
 
-/// One interface string in `locale`: the core i18n subset
+/// One interface string in `locale`: the central i18n catalog
 /// first, then this module's verbatim catalog copies, then
 /// the key itself (visible in development, never a panic),
 /// the same contract as [`i18n::t`].
@@ -297,8 +294,8 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the keys
-/// the core subset has not copied yet. Sorted by key. When
-/// the subset grows a key, delete the copy here; the parity
+/// the central catalog has not copied yet. Sorted by key. When
+/// the central catalog grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
     ("privacy.status_close_friends_include", "Include people"),
@@ -376,10 +373,8 @@ pub const EN: &[(&str, &str)] = &[
     ("viewer.seek", "Seek"),
 ];
 
-/// Indonesian copies from `crates/app/locales/id/`, same
-/// keys as [`EN`]. The panels catalog is partial, so keys
-/// it has not translated carry the English value, the
-/// fallback the egui shell shows.
+/// Indonesian copies from `crates/app/locales/id/`, the
+/// same keys in the same order as [`EN`].
 pub const ID: &[(&str, &str)] = &[
     ("privacy.status_close_friends_include", "Sertakan orang"),
     ("privacy.status_cross_post_caption", "Bagikan juga status saya ke"),
@@ -393,37 +388,43 @@ pub const ID: &[(&str, &str)] = &[
     ("privacy.status_shared_count", "Hanya bagikan kepada {count} kontak"),
     ("updates.age_today", "Hari Ini Pukul {time}"),
     ("updates.age_yesterday", "Kemarin Pukul {time}"),
-    ("updates.background_color", "Background color"),
-    ("updates.delete_body", "This status update will be deleted for everyone who received it."),
-    ("updates.delete_title", "Delete this status update?"),
-    ("updates.deleting", "Deleting…"),
+    ("updates.background_color", "Warna latar"),
+    (
+        "updates.delete_body",
+        "Pembaruan status ini akan dihapus untuk semua orang yang menerimanya.",
+    ),
+    ("updates.delete_title", "Hapus pembaruan status ini?"),
+    ("updates.deleting", "Menghapus…"),
     ("updates.emoji", "Emoji"),
-    ("updates.empty_error", "Type a status first."),
-    ("updates.font_style", "Font style"),
-    ("updates.hidden", "Hidden"),
-    ("updates.instagram_story", "Instagram story"),
+    ("updates.empty_error", "Ketik status terlebih dahulu."),
+    ("updates.font_style", "Gaya huruf"),
+    ("updates.hidden", "Disembunyikan"),
+    ("updates.instagram_story", "Cerita Instagram"),
     ("updates.media", "Media"),
-    ("updates.media_kind_error", "That file is not a photo or a video."),
-    ("updates.media_read_error", "That file could not be read."),
+    ("updates.media_kind_error", "File tersebut bukan foto atau video."),
+    ("updates.media_read_error", "File tersebut tidak dapat dibaca."),
     ("updates.menu_photos_videos", "Foto & Video"),
     ("updates.menu_text", "Teks"),
-    ("updates.no_recipients", "Nobody to post to yet. Your status goes to your saved contacts."),
-    ("updates.photo", "Photo"),
-    ("updates.photo_failed", "This photo could not be loaded. Tap to try again."),
-    ("updates.picker_search", "Search contacts"),
-    ("updates.posting", "Posting…"),
+    (
+        "updates.no_recipients",
+        "Belum ada penerima untuk posting. Status Anda akan dikirim ke kontak yang tersimpan.",
+    ),
+    ("updates.photo", "Foto"),
+    ("updates.photo_failed", "Foto ini tidak dapat dimuat. Ketuk untuk mencoba lagi."),
+    ("updates.picker_search", "Cari kontak"),
+    ("updates.posting", "Memposting…"),
     ("updates.privacy_none_caption", "Kontak yang bisa dipilih akan muncul di sini."),
     ("updates.react", "Beri reaksi"),
-    ("updates.reply_send", "Send reply"),
-    ("updates.selected_count", "{count} selected"),
-    ("updates.send_status", "Send status"),
+    ("updates.reply_send", "Kirim balasan"),
+    ("updates.selected_count", "{count} dipilih"),
+    ("updates.send_status", "Kirim status"),
     ("updates.share_media", "Foto dan video"),
     ("updates.share_subtitle", "Bagikan foto, video, dan teks yang hilang setelah 24 jam."),
     ("updates.share_text", "Status teks"),
     ("updates.share_title", "Bagikan status"),
     ("updates.video", "Video"),
     ("updates.viewer_menu", "Opsi lainnya"),
-    ("updates.voice", "Voice message"),
+    ("updates.voice", "Pesan suara"),
     ("video.audio_codec_type", "audio MPEG-4 (tipe {type})"),
     (
         "video.audio_codec_unsupported",
@@ -5818,14 +5819,14 @@ mod tests {
     }
 
     #[test]
-    fn string_tables_are_sorted_paired_and_not_in_the_core_subset() {
+    fn string_tables_are_sorted_paired_and_not_in_the_central_catalog() {
         for table in [EN, ID] {
             assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
         }
         assert_eq!(EN.len(), ID.len());
         for ((en_key, _), (id_key, _)) in EN.iter().zip(ID.iter()) {
             assert_eq!(en_key, id_key);
-            assert!(i18n::try_t(en_key, Locale::En).is_none(), "{en_key} in core subset");
+            assert!(i18n::try_t(en_key, Locale::En).is_none(), "{en_key} in central catalog");
         }
         assert_eq!(s("updates.hidden", Locale::En), "Hidden");
         assert_eq!(s("updates.title", Locale::Id), "Status");

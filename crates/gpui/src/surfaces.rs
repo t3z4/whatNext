@@ -21,11 +21,11 @@
 //!
 //! Colors come from [`crate::theme::Theme`] tokens, glyphs from the
 //! [`crate::icons`] facade (filled when selected, outline at rest), and
-//! strings from [`crate::i18n`] wherever the core catalog subset carries
+//! strings from [`crate::i18n`] wherever the central catalog carries
 //! the key. The public API carries no locale yet, so lookups resolve at
 //! [`Locale::En`], the catalog source locale, until the shell passes one;
-//! the remaining literals are strings with no key in that subset yet, kept
-//! verbatim rather than re-translated here.
+//! the remaining literals are strings with no key in that catalog yet,
+//! kept verbatim rather than re-translated here.
 
 use gpui::{div, prelude::*, px, Context, Div, FontWeight};
 
@@ -170,7 +170,7 @@ impl Surface {
         }
     }
 
-    /// Catalog key for the panel title, where the core subset carries
+    /// Catalog key for the panel title, where the central catalog carries
     /// one; `None` falls back to the English [`Surface::title`].
     const fn title_key(self) -> Option<&'static str> {
         match self {

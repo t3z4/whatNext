@@ -52,9 +52,9 @@
 //! Wording ports the settled locale catalogs
 //! (`crates/app/locales/panels.toml` and its Indonesian
 //! twin, plus the handful of shared keys these pages
-//! read). Keys the core i18n subset already carries
+//! read). Keys the central i18n catalog already carries
 //! resolve through [`crate::i18n`]; the rest are copied
-//! verbatim into the local tables below until the subset
+//! verbatim into the local tables below until the catalog
 //! grows, never re-translated here. Row order and rules
 //! port the egui surfaces rule for rule: the announcement
 //! group opens Groups you're in rather than standing in a
@@ -158,7 +158,7 @@ pub const EXAMPLES_URL: &str = "https://faq.whatsapp.com/495856382464992";
 // Strings
 // ----------------------------------------------------------------
 
-/// One interface string in `locale`: the core i18n subset
+/// One interface string in `locale`: the central i18n catalog
 /// first, then this module's verbatim catalog copies,
 /// then the key itself (visible in development, never a
 /// panic), the same contract as [`i18n::t`].
@@ -188,8 +188,8 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the
-/// keys the core subset has not copied yet. Sorted by
-/// key. When the subset grows a key, delete the copy
+/// keys the central catalog has not copied yet. Sorted by
+/// key. When the central catalog grows a key, delete the copy
 /// here; the parity test below fails while a key lives
 /// in both places.
 pub const EN: &[(&str, &str)] = &[
@@ -264,12 +264,10 @@ pub const EN: &[(&str, &str)] = &[
     ("groups.join_preview_creator", "Created by {name}"),
     ("groups.join_preview_members", "{count} members"),
     ("groups.join_title", "Join group"),
-    ("notice.retry", "Retry"),
     ("profile.and_more", "\u{2026} and {count} more"),
     ("profile.community_info", "Community info"),
     ("profile.exit_community", "Exit community"),
     ("profile.group_admin", "Group admin"),
-    ("profile.link_copied", "Invite link copied."),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -358,12 +356,10 @@ pub const ID: &[(&str, &str)] = &[
     ("groups.join_preview_creator", "Dibuat oleh {name}"),
     ("groups.join_preview_members", "{count} anggota"),
     ("groups.join_title", "Gabung grup"),
-    ("notice.retry", "Coba lagi"),
     ("profile.and_more", "\u{2026} dan {count} lainnya"),
     ("profile.community_info", "Info komunitas"),
     ("profile.exit_community", "Keluar dari komunitas"),
     ("profile.group_admin", "Admin grup"),
-    ("profile.link_copied", "Tautan undangan disalin."),
 ];
 
 // ----------------------------------------------------------------
@@ -1623,7 +1619,7 @@ fn group_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let label = a11y::chat_row_label(&group.title, group.unread, group.muted, group.pinned);
+    let label = a11y::chat_row_label(&group.title, group.unread, group.muted, group.pinned, locale);
     let node = a11y::list_item(label, false, position, total);
     let leading: AnyElement = if announcement {
         // The announcement group wears the community's
@@ -3570,7 +3566,7 @@ mod tests {
             assert_eq!(en_key, id_key, "key order matches across locales");
             assert!(
                 i18n::try_t(en_key, Locale::En).is_none(),
-                "{en_key} must not live in both the core subset and here"
+                "{en_key} must not live in both the central catalog and here"
             );
             assert_ne!(s(en_key, Locale::En), *en_key);
             assert_ne!(s(en_key, Locale::Id), *en_key);

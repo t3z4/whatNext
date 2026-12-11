@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 130 shots, the shell in both schemes on desktop
+//! report: 138 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,10 +62,11 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 41
+//! shell list in both schemes, 43
 //! module surfaces in both schemes, and the
-//! ten deep settings pages plus the connect screen and
-//! the info drawer root, media sub-page and group root
+//! ten deep settings pages plus the connect screen, the
+//! About dialog, the bug center, and the info drawer
+//! root, media sub-page and group root
 //! again in Indonesian in both schemes at the same
 //! 440 pt panel framing (chat list,
 //! conversation, the rich text bubbles, settings root and
@@ -80,8 +81,9 @@
 //! composer with its emoji picker and attach menu standing
 //! over the conversation, a
 //! primitives sheet, the account switcher, the update dialog
-//! in its up-to-date state, and the deep location picker over
-//! its empty state). The video transport seek pair
+//! in its up-to-date state, the deep location picker over
+//! its empty state, the About dialog over the demo
+//! profile, and the bug center over an empty log). The video transport seek pair
 //! stands unshot: the demo model carries no video item, and
 //! inventing one would paint fixture data as if it were real.
 //! The test platform window has a fixed scale factor
@@ -1075,11 +1077,12 @@ mod driver {
     use crate::model::{ChatKind, DemoModel, MessageKind, Sender};
     use crate::new_chat::{self, NewChatAction, NewChatState};
     use crate::photo_editor::{self, EditorAction};
-    use crate::platform::{ConnectState, UpdatePhase, UpdateState};
+    use crate::platform::{BugLog, ConnectState, IssueFilter, UpdatePhase, UpdateState};
     use crate::primitives;
     use crate::search::{self, SearchAction, SearchState};
     use crate::settings_deep::{
-        self, SettingsAction, SettingsDeepProps, SettingsDeepState, SettingsPage,
+        self, ProfileEditorState, SettingsAction, SettingsDeepProps, SettingsDeepState,
+        SettingsPage,
     };
     use crate::shell;
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
@@ -1139,10 +1142,12 @@ mod driver {
         Location,
         PhotoEditor,
         PhotoEditorNarrow,
+        AboutDialog,
+        BugCenter,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 41] = [
+        const ALL: [(Self, &'static str, f32); 43] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
@@ -1182,15 +1187,21 @@ mod driver {
             (Self::AccountSwitcher, "account-switcher", 440.0),
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
-            (Self::PhotoEditor, "photo-editor", 1440.0),
-            (Self::PhotoEditorNarrow, "photo-editor-narrow", 320.0),
+        PhotoEditor,
+        PhotoEditorNarrow,
+        AboutDialog,
+        BugCenter,
+    }
+
+    impl ShotKind {
+        const ALL: [(Self, &'static str, f32); 43] = [
         ];
 
         /// The surfaces the Indonesian pass repaints at
         /// the English framing: the deep settings pages
-        /// (root plus every sub-page), the connect screen
-        /// and the info drawer root, media sub-page and
-        /// group root.
+        /// (root plus every sub-page), the connect screen,
+        /// the About dialog, the bug center, and the info
+        /// drawer root, media sub-page and group root.
         const fn is_id_repaint(self) -> bool {
             matches!(
                 self,
@@ -1205,6 +1216,8 @@ mod driver {
                     | Self::SettingsHelp
                     | Self::SettingsTheme
                     | Self::SettingsAppLock
+                    | Self::AboutDialog
+                    | Self::BugCenter
                     | Self::InfoDock
                     | Self::InfoDockMedia
                     | Self::InfoDockGroup
@@ -1417,6 +1430,8 @@ mod driver {
         connect_state: ConnectState,
         phone_form: connect::PhoneForm,
         ceremony: connect::PasskeyCeremony,
+        profile_editor: ProfileEditorState,
+        bug_log: BugLog,
         composer: Entity<ComposerView>,
         photo_editor: photo_editor::PhotoEditor,
     }
@@ -1909,6 +1924,11 @@ mod driver {
                 }
                 editor
             };
+            // The About dialog over the demo profile, seeded
+            // the way the shell seeds it on open.
+            let mut profile_editor = ProfileEditorState::default();
+            profile_editor.seed(&model.settings.profile_name, &model.settings.about);
+            profile_editor.open_about_dialog();
             let composer = cx.new(ComposerView::new);
             composer.update(cx, |composer, cx| {
                 composer.set_scheme(scheme, cx);
@@ -1977,6 +1997,10 @@ mod driver {
                     ..connect::PhoneForm::default()
                 },
                 ceremony: connect::PasskeyCeremony::default(),
+                profile_editor,
+                // An empty log paints the honest empty
+                // state; no entry is fabricated for the shot.
+                bug_log: BugLog::new(),
                 composer,
                 photo_editor,
             }
@@ -2223,7 +2247,7 @@ mod driver {
         /// applies, at panel width.
         fn account_switcher_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let current = connect::AccountSlotView {
                 id: "demo".to_owned(),
                 label: self.model.settings.profile_name.clone(),
@@ -2259,7 +2283,7 @@ mod driver {
         /// scrubbed the same way.
         fn crash_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let message = "worker stopped unexpectedly";
             let view = connect::CrashView { message, details: None, can_restart: true };
             div()
@@ -2272,6 +2296,58 @@ mod driver {
                 .into_any_element()
         }
 
+        /// The About dialog as the shell anchors it over
+        /// the scrim, at the shell's dialog width, in the
+        /// shot locale.
+        fn about_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let mut props = SettingsDeepProps::new(theme, &self.settings_state);
+            props.locale = self.locale;
+            props.profile_name = &self.model.settings.profile_name;
+            props.about = &self.model.settings.about;
+            props.profile_editor = Some(&self.profile_editor);
+            let about_duration = settings_deep::about_duration_line(
+                self.profile_editor.about_expiry_secs,
+                self.model.now_minutes(),
+                self.locale,
+            );
+            props.about_duration = &about_duration;
+            let dialog = settings_deep::render_about_dialog(&props, 460.0, cx, ignore_settings)
+                .expect("about dialog paints");
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.colors.modal_backdrop.gpui())
+                .child(dialog)
+                .into_any_element()
+        }
+
+        /// The bug center panel as the shell anchors it,
+        /// over an empty log, in the shot locale.
+        fn bug_center_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let strings = ConnectStrings::for_locale(self.locale);
+            let view = connect::BugCenterView {
+                log: &self.bug_log,
+                filter: IssueFilter::All,
+                query: "",
+                visible: &[],
+                expanded: None,
+                width: 560.0,
+                height: 520.0,
+            };
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.colors.modal_backdrop.gpui())
+                .child(connect::bug_center(theme, &view, &strings, cx, ignore_connect))
+                .into_any_element()
+        }
+
         /// The update dialog in the one state that needs no
         /// invented release: the running build is current, so
         /// the dialog paints its up-to-date wording over the
@@ -2279,7 +2355,7 @@ mod driver {
         /// have to fabricate a version and notes.
         fn update_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
-            let strings = ConnectStrings::default();
+            let strings = ConnectStrings::for_locale(Locale::En);
             let state = UpdateState { phase: UpdatePhase::UpToDate, ..UpdateState::default() };
             let view = connect::UpdateView {
                 state: &state,
@@ -2513,10 +2589,7 @@ mod driver {
                 | ShotKind::ConnectCode
                 | ShotKind::ConnectPasskey
                 | ShotKind::ConnectAccounts => {
-                    let strings = match self.locale {
-                        Locale::Id => ConnectStrings::indonesian(),
-                        Locale::En => ConnectStrings::default(),
-                    };
+                    let strings = ConnectStrings::for_locale(self.locale);
                     let view = connect::ConnectView {
                         state: &self.connect_state,
                         qr: None,
@@ -2587,6 +2660,8 @@ mod driver {
                 ShotKind::AccountSwitcher => self.account_switcher_element(cx),
                 ShotKind::CrashDialog => self.crash_dialog_element(cx),
                 ShotKind::UpdateDialog => self.update_dialog_element(cx),
+                ShotKind::AboutDialog => self.about_dialog_element(cx),
+                ShotKind::BugCenter => self.bug_center_element(cx),
                 // The deep location picker over its empty
                 // state: no pin, no places, no tile image, so
                 // the shot paints the search field, the map
@@ -3099,7 +3174,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 130);
+        assert_eq!(reports.len(), 138);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
