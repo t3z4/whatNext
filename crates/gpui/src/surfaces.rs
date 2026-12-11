@@ -170,7 +170,7 @@ impl Surface {
         }
     }
 
-    /// Catalog key for the panel title, where the core subset carries
+    /// Catalog key for the panel title, where the central catalog carries
     /// one; `None` falls back to the English [`Surface::title`].
     const fn title_key(self) -> Option<&'static str> {
         match self {

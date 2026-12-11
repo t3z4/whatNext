@@ -55,9 +55,9 @@
 //! Wording ports the settled locale catalogs
 //! (`crates/app/locales/calls.toml` and its Indonesian
 //! twin, plus the handful of shared keys the panel reads).
-//! Keys the core i18n subset already carries resolve
+//! Keys the central i18n catalog already carries resolve
 //! through [`crate::i18n`]; the rest are copied verbatim
-//! into the local tables below until the subset grows,
+//! into the local tables below until the catalog grows,
 //! never re-translated here. Row order, grouping (same
 //! peer, kind, direction and outcome fold into one counted
 //! row), the missed subtitle (red Missed label, then the
@@ -174,7 +174,7 @@ pub const REACTIONS: [&str; 6] =
 // Strings
 // ----------------------------------------------------------------
 
-/// One interface string in `locale`: the core i18n subset
+/// One interface string in `locale`: the central i18n catalog
 /// first, then this module's verbatim catalog copies, then
 /// the key itself (visible in development, never a panic),
 /// the same contract as [`i18n::t`].
@@ -203,8 +203,8 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the keys
-/// the core subset has not copied yet. Sorted by key. When
-/// the subset grows a key, delete the copy here; the parity
+/// the central catalog has not copied yet. Sorted by key. When
+/// the central catalog grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
     ("call.admit", "Admit"),
@@ -258,7 +258,6 @@ pub const EN: &[(&str, &str)] = &[
     ("empty.calls_dial", "Call a number"),
     ("empty.calls_link", "New call link"),
     ("empty.calls_start", "Start a call"),
-    ("notice.retry", "Retry"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -327,7 +326,6 @@ pub const ID: &[(&str, &str)] = &[
     ("empty.calls_dial", "Telepon nomor"),
     ("empty.calls_link", "Tautan panggilan baru"),
     ("empty.calls_start", "Mulai panggilan"),
-    ("notice.retry", "Coba lagi"),
 ];
 
 // ----------------------------------------------------------------
@@ -6163,7 +6161,7 @@ mod tests {
     }
 
     #[test]
-    fn string_tables_are_sorted_paired_and_not_in_the_core_subset() {
+    fn string_tables_are_sorted_paired_and_not_in_the_central_catalog() {
         let en: Vec<&str> = EN.iter().map(|(k, _)| *k).collect();
         let id: Vec<&str> = ID.iter().map(|(k, _)| *k).collect();
         assert_eq!(en, id, "the two tables carry the same keys");
@@ -6173,12 +6171,12 @@ mod tests {
         for key in &en {
             assert!(
                 i18n::try_t(key, Locale::En).is_none(),
-                "{key} now lives in the core subset; delete the local copy"
+                "{key} now lives in the central catalog; delete the local copy"
             );
             assert_ne!(s(key, Locale::En), *key);
             assert_ne!(s(key, Locale::Id), *key);
         }
-        // Core keys still resolve through the subset.
+        // Core keys still resolve through the catalog.
         assert_eq!(s("calls.favorites", Locale::Id), "Favorit");
         assert_eq!(s("call.accept", Locale::En), "Accept");
         assert_eq!(s("no.such.key", Locale::En), "no.such.key");

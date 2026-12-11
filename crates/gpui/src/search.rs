@@ -28,7 +28,7 @@
 //! not chips: a back chevron and title header, their own
 //! search pill where the native page searches itself, then
 //! rows. Wording ports the shipping locale catalogs: keys the
-//! core `i18n` subset already carries are looked up there, and
+//! central `i18n` catalog already carries are looked up there, and
 //! the handful it has not copied yet (starred and labels
 //! empty states, the blocked caption, the label delete title)
 //! live in [`Strings`] copied verbatim from
@@ -342,7 +342,7 @@ impl HitKind {
         }
     }
 
-    /// The kind label key where the core subset carries one,
+    /// The kind label key where the central catalog carries one,
     /// else `None` and [`Strings`] supplies the copied value.
     #[must_use]
     pub const fn label_key(self) -> Option<&'static str> {
@@ -629,13 +629,13 @@ impl SearchProps {
 }
 
 // ----------------------------------------------------------------
-// Strings the core subset has not copied yet
+// Strings the central catalog has not copied yet
 // ----------------------------------------------------------------
 
-/// Wording for keys the core `i18n` subset does not carry
+/// Wording for keys the central `i18n` catalog does not carry
 /// yet, copied verbatim from the shipping catalogs
 /// (`crates/app/locales/*.toml` and `id/*.toml`) so this
-/// surface never re-translates. When the subset grows these
+/// surface never re-translates. When the central catalog grows these
 /// keys, the lookups move there and this table shrinks; the
 /// values must not drift from the catalogs in the meantime.
 /// A few entries (kind chips, section titles, recent-search

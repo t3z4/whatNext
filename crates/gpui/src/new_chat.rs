@@ -46,7 +46,7 @@
 //! because the kebab entries that open them sit beside New
 //! group, and a caller wiring the kebab should not need two
 //! state machines for one menu. Wording ports the shipping
-//! locale catalogs: keys the core `i18n` subset already carries
+//! locale catalogs: keys the central `i18n` catalog already carries
 //! are looked up there, and the rest live in [`Strings`] copied
 //! verbatim from `crates/app/locales` and its Indonesian twin
 //! where a catalog key exists, so a surface never
@@ -488,10 +488,10 @@ impl NewChatProps {
 }
 
 // ----------------------------------------------------------------
-// Strings the core i18n subset has not copied yet
+// Strings the central catalog has not copied yet
 // ----------------------------------------------------------------
 
-/// Page wording the core `i18n` subset does not carry yet.
+/// Page wording the central `i18n` catalog does not carry yet.
 /// Catalog-backed fields name their key; the rest are marked
 /// "No catalog key yet" and follow WhatsApp's own wording, so
 /// the eventual catalog copy is a move, not a re-translation.

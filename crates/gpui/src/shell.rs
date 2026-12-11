@@ -4849,7 +4849,7 @@ impl Shell {
     }
 
     /// A catalog label in the shell locale, falling back to
-    /// the source wording for keys the core subset lacks.
+    /// the source wording for keys the central catalog lacks.
     fn label(&self, key: &str, fallback: &'static str) -> &'static str {
         i18n::try_t(key, self.locale).unwrap_or(fallback)
     }
@@ -10773,7 +10773,7 @@ impl Shell {
         message: &crate::model::Message,
     ) -> Option<String> {
         match &message.sender {
-            Sender::Me => Some(self.label("chat.you", "You").to_owned()),
+            Sender::Me => Some(self.label("common.you", "You").to_owned()),
             Sender::Other(name) if chat.is_group() => Some(name.clone()),
             Sender::Other(_) => None,
         }
@@ -15939,7 +15939,7 @@ impl Shell {
     // -- connect ------------------------------------------------------------
 
     /// Connect strings with the catalog's wording where the
-    /// core subset carries the key.
+    /// central catalog carries the key.
     fn connect_strings(&self) -> ConnectStrings {
         let mut strings = match self.locale {
             Locale::Id => ConnectStrings::indonesian(),

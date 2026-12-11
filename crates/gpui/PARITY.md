@@ -6602,3 +6602,60 @@ Main and staging are never touched. PR #624 stays draft.
   the four lane entries above name, none of it
   re-proven by this gate, which proves the seams
   and the paint layout only.
+- Batch 29 i18n lane (lane `feat/gpui-i18n29` over batch
+  28 `b4c069a`): the GPUI catalogs now carry every egui
+  key. Measured before: 1029 unique keys across the
+  central table (790) and the calls, channels,
+  communities and status module tables (242 entries,
+  with `notice.retry` in three tables and
+  `profile.link_copied` in two), so 645 of the 1482 egui
+  keys resolved nowhere and an Indonesian surface fell
+  back to English or the raw key. The missing keys
+  (about_page, bug_center, business, connect, editor,
+  voice, empty, profile, attach, custom_theme and the
+  long tail) were copied verbatim, English and
+  Indonesian, from `crates/app/locales/*.toml` and
+  `id/*.toml` into the central catalog, the one table
+  every `label(key, fallback)` site reaches; the two
+  duplicated keys moved there too and their module
+  copies were deleted. Measured after: 1674 unique keys
+  (1437 central, 237 module, no key in two tables),
+  which is all 1482 egui keys plus 192 GPUI-only keys,
+  key-identical English and Indonesian in every table.
+  Of the 318 `label(key, fallback)` sites, the two that
+  fell back before (`conversation.editing_message`,
+  now catalogued, and `chat.you`, rekeyed to the
+  catalogued `common.you`) now resolve in Indonesian,
+  so no label site falls back. The status module table
+  also carried English values on its Indonesian side
+  for 19 keys under a stale partial-catalog note; those
+  now carry the locale files' Indonesian verbatim, and
+  `notice.retry` resolves for the status surface that
+  already asked for it. Keys for surfaces GPUI has not
+  painted yet (the photo editor's 28 `editor.*` keys
+  among them) stand in the catalog ahead of the paint,
+  and the business and voice keys are catalogued while
+  those surfaces keep their standing string wiring.
+  Two tests pin the counts, the disjoint module tables
+  and one Indonesian value per completed group. The
+  capture run gained the About dialog and the bug
+  center (over an empty log, no fabricated entry) in
+  both schemes and both locales. Gate once on the lane
+  box (busy-heron-62096, resumed, fresh checkout at
+  `b4c069a`, patch gzip sha256 verified identical local
+  and box before applying, formatted tree transferred
+  back with its gzip sha256 verified identical): fmt
+  clean, clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 757 gpui-app
+  tests passed in both configurations (755 before, 2
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests in both), and the capture run writing 128
+  PNG (120 before, the About dialog and bug center
+  pairs 8), every report at `missing_tiles=0`, the
+  Indonesian settings, connect, About dialog and bug
+  center shots among them. Still UNVERIFIED: the
+  Indonesian paint in a real GPU window with a screen
+  reader and IME, every catalogued key whose surface
+  GPUI has not painted yet, and the struct-carried
+  connect, business and voice strings, which this lane
+  catalogued by key but did not rewire.
