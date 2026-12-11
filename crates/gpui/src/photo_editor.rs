@@ -28,9 +28,11 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    canvas, div, img, point, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource,
-    MouseButton, ObjectFit, PathBuilder, Role, Stateful,
+    canvas, div, img, point, prelude::*, px, AnyElement, Context, CursorStyle, Div, FontWeight,
+    ImageSource, MouseButton, ObjectFit, PathBuilder, Role, Stateful,
 };
+
+use crate::a11y;
 
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
@@ -169,6 +171,10 @@ pub enum OverlayElement {
         center: [f32; 2],
         /// Width as a fraction of the image width.
         width: f32,
+        /// Height over width of the sticker image, so the
+        /// preview paints the same rectangle the composite
+        /// stamps (a portrait sticker is not squared).
+        aspect: f32,
     },
 }
 
@@ -214,9 +220,9 @@ enum CropMode {
 /// movement answers the press's own decision.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StageDrag {
-    Crop { mode: CropMode, anchor: [f32; 2], start: [f32; 4] },
+    Crop { mode: CropMode, anchor: [f32; 2], start: [f32; 4], snapshot: bool },
     Pen,
-    Element { last: [f32; 2] },
+    Element { last: [f32; 2], snapshot: bool },
 }
 
 /// The photo editor session: one staged photo being
@@ -269,12 +275,16 @@ pub struct PhotoEditor {
     pub text_draft: String,
     /// Text height as a fraction of the image height.
     text_size: f32,
-    /// Sticker files offered by the sticker tool, read once
-    /// when the editor opens (the local packs, the same set
+    /// Sticker files offered by the sticker tool with each
+    /// image's height-over-width aspect, read once when
+    /// the editor opens (the local packs, the same set
     /// the composer picker offers).
-    sticker_files: Vec<PathBuf>,
+    sticker_files: Vec<(PathBuf, f32)>,
     /// The standing stage drag, while the pointer is down.
     drag: Option<StageDrag>,
+    /// The pointer's normalized place over the preview,
+    /// for the stage cursor; `None` in the letterbox.
+    hover: Option<[f32; 2]>,
 }
 
 impl PhotoEditor {
@@ -286,7 +296,7 @@ impl PhotoEditor {
         staged_id: u64,
         chat_id: ChatId,
         image: image::DynamicImage,
-        sticker_files: Vec<PathBuf>,
+        sticker_files: Vec<(PathBuf, f32)>,
     ) -> Self {
         let mut editor = Self {
             staged_id,
@@ -307,6 +317,7 @@ impl PhotoEditor {
             text_size: 0.08,
             sticker_files,
             drag: None,
+            hover: None,
         };
         editor.refresh_preview();
         editor
@@ -477,11 +488,16 @@ impl PhotoEditor {
     /// Places one offered sticker at the centre for
     /// dragging into place.
     pub fn place_sticker(&mut self, index: usize) {
-        let Some(path) = self.sticker_files.get(index).cloned() else {
+        let Some((path, aspect)) = self.sticker_files.get(index).cloned() else {
             return;
         };
         self.push_undo();
-        self.elements.push(OverlayElement::Sticker { path, center: [0.5, 0.5], width: 0.3 });
+        self.elements.push(OverlayElement::Sticker {
+            path,
+            center: [0.5, 0.5],
+            width: 0.3,
+            aspect,
+        });
         self.selected = Some(self.elements.len() - 1);
     }
 
@@ -554,18 +570,22 @@ impl PhotoEditor {
     }
 
     /// A stage press at a normalized point: the active
-    /// tool decides what the drag becomes. Crop records
-    /// one undo snapshot for the whole drag; the pen
-    /// starts its stroke; text and sticker select the
-    /// topmost element under the pointer.
+    /// tool decides what the drag becomes. Crop and
+    /// element presses record no undo snapshot yet: the
+    /// egui stage snapshots on `drag_started`, so a plain
+    /// click (selecting an element, touching the crop
+    /// frame) neither dirties undo nor clears redo. The
+    /// pen press is itself the dot, so it snapshots at
+    /// once, the egui clicked rule.
     pub fn stage_down(&mut self, point: [f32; 2]) {
+        self.hover = Some(point);
         match self.tool {
             EditorTool::Crop => {
-                self.push_undo();
                 self.drag = Some(StageDrag::Crop {
                     mode: crop_mode_at(self.crop, point),
                     anchor: point,
                     start: self.crop,
+                    snapshot: false,
                 });
             }
             EditorTool::Pen => {
@@ -579,22 +599,34 @@ impl PhotoEditor {
                 self.drag = Some(StageDrag::Pen);
             }
             EditorTool::Text | EditorTool::Sticker => {
-                let hit = self.elements.iter().rposition(|element| element_hit(element, point));
+                let aspect = self.image_aspect();
+                let hit =
+                    self.elements.iter().rposition(|element| element_hit(element, point, aspect));
                 self.selected = hit;
                 if hit.is_some() {
-                    self.push_undo();
-                    self.drag = Some(StageDrag::Element { last: point });
+                    self.drag = Some(StageDrag::Element { last: point, snapshot: false });
                 }
             }
         }
     }
 
     /// Stage movement to a normalized point, answering the
-    /// press's own drag decision.
+    /// press's own drag decision. The first real travel
+    /// of a crop or element drag records the one undo
+    /// snapshot for the whole drag, before the frame or
+    /// element moves.
     pub fn stage_drag(&mut self, point: [f32; 2]) {
+        self.hover = Some(point);
         match self.drag {
-            Some(StageDrag::Crop { mode, anchor, start }) => {
+            Some(StageDrag::Crop { mode, anchor, start, snapshot }) => {
                 let dn = [point[0] - anchor[0], point[1] - anchor[1]];
+                if dn == [0.0, 0.0] {
+                    return;
+                }
+                if !snapshot {
+                    self.push_undo();
+                    self.drag = Some(StageDrag::Crop { mode, anchor, start, snapshot: true });
+                }
                 let (w, h) = self.image_size();
                 let ratio = self.aspect.ratio(w as f32 / h.max(1) as f32);
                 self.crop = clamped_crop(crop_drag_rect(mode, start, anchor, dn, ratio, (w, h)));
@@ -609,14 +641,20 @@ impl PhotoEditor {
                     }
                 }
             }
-            Some(StageDrag::Element { last }) => {
+            Some(StageDrag::Element { last, snapshot }) => {
+                let delta = [point[0] - last[0], point[1] - last[1]];
+                if delta == [0.0, 0.0] {
+                    return;
+                }
+                if !snapshot {
+                    self.push_undo();
+                }
                 if let Some(index) = self.selected {
-                    let delta = [point[0] - last[0], point[1] - last[1]];
                     if let Some(element) = self.elements.get_mut(index) {
                         move_element(element, delta);
                     }
                 }
-                self.drag = Some(StageDrag::Element { last: point });
+                self.drag = Some(StageDrag::Element { last: point, snapshot: true });
             }
             None => {}
         }
@@ -625,9 +663,90 @@ impl PhotoEditor {
     /// The stage press ends. A pen press that never
     /// travelled already stamped its dot at the press; a
     /// click on empty image in the text and sticker tools
-    /// deselected at the press. Nothing else settles here.
+    /// deselected at the press, and a click that never
+    /// travelled recorded no snapshot. Nothing else
+    /// settles here.
     pub fn stage_up(&mut self) {
         self.drag = None;
+    }
+
+    /// The pointer moved over the stage without a press:
+    /// only the cursor's zone follows it. True when the
+    /// painted cursor changes, so the caller repaints
+    /// then and not on every pixel of travel.
+    pub fn stage_hover(&mut self, point: Option<[f32; 2]>) -> bool {
+        let before = self.stage_cursor();
+        self.hover = point;
+        self.stage_cursor() != before
+    }
+
+    /// The working image's width over height.
+    fn image_aspect(&self) -> f32 {
+        let (w, h) = self.image_size();
+        w as f32 / h.max(1) as f32
+    }
+
+    /// The cursor the stage wears for the active tool at
+    /// the hover point, the egui `editor_cursor` rule:
+    /// crop corners resize on their diagonal, crop edges
+    /// on their axis, the crop body grabs (grabbing while
+    /// it drags), empty image and the pen crosshair, and
+    /// a placed element grabs. The letterbox and the
+    /// text and sticker tools over empty image rest on
+    /// the arrow.
+    #[must_use]
+    pub fn stage_cursor(&self) -> CursorStyle {
+        let dragging = self.drag.is_some();
+        match self.tool {
+            EditorTool::Pen => {
+                if self.hover.is_some() {
+                    CursorStyle::Crosshair
+                } else {
+                    CursorStyle::Arrow
+                }
+            }
+            EditorTool::Text | EditorTool::Sticker => {
+                let over = self.hover.is_some_and(|point| {
+                    let aspect = self.image_aspect();
+                    self.elements.iter().any(|element| element_hit(element, point, aspect))
+                });
+                if over && dragging {
+                    CursorStyle::ClosedHand
+                } else if over {
+                    CursorStyle::OpenHand
+                } else {
+                    CursorStyle::Arrow
+                }
+            }
+            EditorTool::Crop => {
+                let Some([x, y]) = self.hover else {
+                    return CursorStyle::Arrow;
+                };
+                let crop = self.crop;
+                let near = 0.07_f32;
+                let near_x0 = (x - crop[0]).abs() < near;
+                let near_x1 = (x - crop[2]).abs() < near;
+                let near_y0 = (y - crop[1]).abs() < near;
+                let near_y1 = (y - crop[3]).abs() < near;
+                if (near_x0 && near_y0) || (near_x1 && near_y1) {
+                    CursorStyle::ResizeUpLeftDownRight
+                } else if (near_x1 && near_y0) || (near_x0 && near_y1) {
+                    CursorStyle::ResizeUpRightDownLeft
+                } else if (near_x0 || near_x1) && y >= crop[1] && y <= crop[3] {
+                    CursorStyle::ResizeLeftRight
+                } else if (near_y0 || near_y1) && x >= crop[0] && x <= crop[2] {
+                    CursorStyle::ResizeUpDown
+                } else if x >= crop[0] && x <= crop[2] && y >= crop[1] && y <= crop[3] {
+                    if dragging {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    }
+                } else {
+                    CursorStyle::Crosshair
+                }
+            }
+        }
     }
 }
 
@@ -715,21 +834,28 @@ fn move_element(element: &mut OverlayElement, delta: [f32; 2]) {
 /// sized to the element instead of one fixed rectangle
 /// that long text overflowed and small stickers rattled
 /// in.
-fn element_half_extent(element: &OverlayElement) -> Option<[f32; 2]> {
+fn element_half_extent(element: &OverlayElement, image_aspect: f32) -> Option<[f32; 2]> {
     match element {
         OverlayElement::Stroke { .. } => None,
         OverlayElement::Text { text, size, .. } => {
             Some([0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
         }
-        OverlayElement::Sticker { width, .. } => {
-            Some([(width / 2.0).max(0.05), (width / 2.0).max(0.05)])
-        }
+        OverlayElement::Sticker { width, aspect, .. } => Some([
+            (width / 2.0).max(0.05),
+            // The sticker's height as a fraction of the
+            // image height: its width fraction times its
+            // own aspect times the image aspect, the same
+            // rectangle the composite stamps.
+            (width / 2.0 * aspect * image_aspect).max(0.05),
+        ]),
     }
 }
 
 /// Whether a normalized point lands on a movable element.
-fn element_hit(element: &OverlayElement, point: [f32; 2]) -> bool {
-    let (Some(center), Some(half)) = (element_center(element), element_half_extent(element)) else {
+fn element_hit(element: &OverlayElement, point: [f32; 2], image_aspect: f32) -> bool {
+    let (Some(center), Some(half)) =
+        (element_center(element), element_half_extent(element, image_aspect))
+    else {
         return false;
     };
     (point[0] - center[0]).abs() <= half[0] && (point[1] - center[1]).abs() <= half[1]
@@ -1012,7 +1138,7 @@ fn composite(
                 let center_px = [center[0] * full[0] - origin[0], center[1] * full[1] - origin[1]];
                 composite_text(&mut image, text, center_px, size * full[1], *color);
             }
-            OverlayElement::Sticker { path, center, width } => {
+            OverlayElement::Sticker { path, center, width, .. } => {
                 let decoded = image::ImageReader::open(path)
                     .ok()
                     .and_then(|r| r.with_guessed_format().ok())
@@ -1209,6 +1335,112 @@ pub enum EditorAction {
     StageDrag([f32; 2]),
     /// The stage press ended.
     StageUp,
+    /// The pointer hovers the stage at a normalized
+    /// point, or left the preview for the letterbox.
+    StageHover(Option<[f32; 2]>),
+}
+
+/// One keyboard focus stop the editor paints, in painted
+/// order: the shell registry traps Tab on these while
+/// the stage stands, Enter and Space dispatch `action`,
+/// and the stop under the ring paints it. The settings
+/// registry's shape, batch 28.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorFocusStop {
+    /// Stable stop id, the element's own id key.
+    pub id: String,
+    /// Accessible name for the registry.
+    pub label: String,
+    /// What Enter and Space dispatch.
+    pub action: EditorAction,
+}
+
+thread_local! {
+    /// Stops the editor under construction painted, in
+    /// order, while the shell collects them. Rendering
+    /// is single-threaded per window; the collector
+    /// stands only for the one render call.
+    static FOCUS_STOPS: std::cell::RefCell<Option<Vec<EditorFocusStop>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run one editor render collecting the focus stops it
+/// paints, in painted order, deduplicated by id.
+pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<EditorFocusStop>) {
+    FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    let rendered = render();
+    let stops = FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (rendered, stops)
+}
+
+fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
+    FOCUS_STOPS.with(|cell| {
+        if let Some(stops) = cell.borrow_mut().as_mut() {
+            if !stops.iter().any(|standing| standing.id == id) {
+                stops.push(EditorFocusStop { id: id.to_owned(), label: label.to_owned(), action });
+            }
+        }
+    });
+}
+
+/// The stop id one editor action's control paints, so a
+/// click lands the ring on the control it pressed and
+/// the next Tab walks from there. Stage gestures paint
+/// no stop.
+#[must_use]
+pub fn stop_id_for_action(action: EditorAction) -> Option<String> {
+    Some(match action {
+        EditorAction::Cancel => "photo-editor-cancel".to_owned(),
+        EditorAction::Apply => "photo-editor-apply".to_owned(),
+        EditorAction::Rotate => "photo-editor-rotate".to_owned(),
+        EditorAction::Undo => "photo-editor-undo".to_owned(),
+        EditorAction::Redo => "photo-editor-redo".to_owned(),
+        EditorAction::ToggleHd => "photo-editor-hd".to_owned(),
+        EditorAction::SelectTool(tool) => format!(
+            "photo-editor-tool-{}",
+            match tool {
+                EditorTool::Crop => 0,
+                EditorTool::Pen => 1,
+                EditorTool::Text => 2,
+                EditorTool::Sticker => 3,
+            }
+        ),
+        EditorAction::SelectAspect(aspect) => format!(
+            "photo-editor-aspect-{}",
+            match aspect {
+                CropAspect::Free => 0,
+                CropAspect::Original => 1,
+                CropAspect::Square => 2,
+                CropAspect::FourThree => 3,
+                CropAspect::ThreeFour => 4,
+                CropAspect::SixteenNine => 5,
+                CropAspect::NineSixteen => 6,
+            }
+        ),
+        EditorAction::SelectColor(index) => format!("photo-editor-color-{index}"),
+        EditorAction::SetPenWidth(width) => format!(
+            "photo-editor-pen-width-{}",
+            [0.006_f32, 0.012, 0.024]
+                .iter()
+                .position(|candidate| (candidate - width).abs() < 0.0001)
+                .unwrap_or(1)
+        ),
+        EditorAction::SetTextSize(size) => format!(
+            "photo-editor-text-size-{}",
+            [0.05_f32, 0.08, 0.13]
+                .iter()
+                .position(|candidate| (candidate - size).abs() < 0.0001)
+                .unwrap_or(1)
+        ),
+        EditorAction::FocusText => "photo-editor-text-draft".to_owned(),
+        EditorAction::AddText => "photo-editor-add-text".to_owned(),
+        EditorAction::DeleteSelected => "photo-editor-delete-element".to_owned(),
+        EditorAction::PlaceSticker(index) => format!("photo-editor-sticker-{index}"),
+        EditorAction::StageDown(_)
+        | EditorAction::StageDrag(_)
+        | EditorAction::StageUp
+        | EditorAction::StageHover(_) => return None,
+    })
 }
 
 /// The editor action sink: a plain function pointer wired
@@ -1229,6 +1461,9 @@ pub struct EditorProps<'a> {
     pub hd: bool,
     /// Whether the text draft field holds the keyboard.
     pub text_focused: bool,
+    /// The registry stop under the ring, when one stands
+    /// on this stage: that control paints its focus ring.
+    pub focused_stop: Option<&'a str>,
     /// Sticker thumbnails by file, for the sticker row
     /// and placed stickers.
     pub sticker_thumbs: &'a [(PathBuf, ImageSource)],
@@ -1247,42 +1482,140 @@ const TOOL_ROW_H: f32 = 32.0;
 const CONTROLS_ROW_H: f32 = 36.0;
 /// The sticker thumbnail row.
 const STICKER_ROW_H: f32 = 48.0;
-/// The window width below which the toolbar actions wrap
-/// onto their own row, the egui threshold.
-const NARROW_W: f32 = 640.0;
 
-/// The chrome heights for one window width and tool: the
-/// toolbar, tool row and controls row the render paints
-/// at exactly these heights, so the stage rectangle
-/// below them is arithmetic, never measured.
-fn chrome_heights(window_w: f32, tool: EditorTool) -> (f32, f32, f32) {
-    let toolbar = if window_w < NARROW_W { TOOLBAR_ROW_H * 2.0 + 8.0 } else { TOOLBAR_ROW_H };
-    let tool_row = if window_w < 460.0 { TOOL_ROW_H * 2.0 + 8.0 } else { TOOL_ROW_H };
+/// The painted width a label takes at the body size,
+/// generously: medium 14 pt text averages well under
+/// 8 pt a character, so the wrap arithmetic below
+/// never undercounts a row the real flex wrap paints.
+/// Overcounting only leaves air under the chrome; the
+/// stage rectangle reads the same allocated heights
+/// the render paints, so paint and pointer agree.
+fn label_w(label: &str) -> f32 {
+    label.chars().count() as f32 * 8.0
+}
+
+/// One toolbar button's painted width: its label plus
+/// the horizontal padding both sides and a slack, so
+/// a boundary row (the text field plus Add at 320 pt)
+/// allocates the row the real wrap paints.
+fn button_w(label: &str) -> f32 {
+    label_w(label) + 40.0
+}
+
+/// One chip's painted width: its label plus the chip
+/// padding both sides and the same slack.
+fn chip_w(label: &str) -> f32 {
+    label_w(label) + 28.0
+}
+
+/// Rows a flex-wrapped row of item widths paints inside
+/// `avail`, gaps between items only: the same greedy
+/// wrap the render's `flex_wrap` performs, so the
+/// allocated chrome height matches the painted wrap at
+/// every window width, the 320 pt minimum included.
+fn wrap_rows(widths: &[f32], avail: f32, gap: f32) -> usize {
+    let mut rows = 1_usize;
+    let mut used = 0.0_f32;
+    for width in widths {
+        let needed = if used > 0.0 { used + gap + width } else { *width };
+        if used > 0.0 && needed > avail {
+            rows += 1;
+            used = *width;
+        } else {
+            used = needed;
+        }
+    }
+    rows
+}
+
+/// The toolbar action widths in painted order: the HD
+/// chip, undo, redo, rotate, Cancel, Apply.
+fn toolbar_action_widths(locale: Locale) -> [f32; 6] {
+    [
+        chip_w(i18n::t("editor.hd", locale)),
+        button_w(i18n::t("editor.undo", locale)),
+        button_w(i18n::t("editor.redo", locale)),
+        button_w(i18n::t("editor.rotate", locale)),
+        button_w(i18n::t("common.cancel", locale)),
+        button_w(i18n::t("editor.apply", locale)),
+    ]
+}
+
+/// Whether the toolbar paints on one row at this window
+/// width: close, title and every action side by side.
+/// Below that the actions wrap onto their own rows
+/// under the title, the egui narrow rule.
+fn toolbar_one_row(window_w: f32, locale: Locale) -> bool {
+    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let title = 26.0 + 8.0 + label_w(i18n::t("editor.title", locale)) * 1.5;
+    let actions: f32 = toolbar_action_widths(locale).iter().sum::<f32>() + 8.0 * 5.0;
+    title + 8.0 + actions <= avail
+}
+
+/// The chrome heights for one window width, tool and
+/// locale: the toolbar, tool row and controls the
+/// render paints at exactly these heights, each row
+/// count read off the same item widths the flex wrap
+/// lays out, so the stage rectangle below them is
+/// arithmetic that matches the paint, never a guess
+/// that clips a wrapped row at the minimum width.
+fn chrome_heights(
+    window_w: f32,
+    tool: EditorTool,
+    locale: Locale,
+    selected: bool,
+) -> (f32, f32, f32) {
+    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let gap = 8.0;
+    let toolbar = if toolbar_one_row(window_w, locale) {
+        TOOLBAR_ROW_H
+    } else {
+        let rows = wrap_rows(&toolbar_action_widths(locale), avail, gap);
+        TOOLBAR_ROW_H + gap + rows as f32 * TOOLBAR_ROW_H + (rows - 1) as f32 * gap
+    };
+    let mut tool_widths: Vec<f32> =
+        ["editor.tool_crop", "editor.tool_pen", "editor.tool_text", "editor.tool_sticker"]
+            .iter()
+            .map(|key| chip_w(i18n::t(key, locale)))
+            .collect();
+    if selected {
+        tool_widths.push(button_w(i18n::t("editor.delete_element", locale)));
+    }
+    let tool_rows = wrap_rows(&tool_widths, avail, gap);
+    // The Delete button beside the tool chips is a
+    // toolbar-height button, so a selected element
+    // raises each tool row to its height.
+    let tool_row_h = if selected { TOOLBAR_ROW_H } else { TOOL_ROW_H };
+    let tool_row = tool_rows as f32 * tool_row_h + (tool_rows - 1) as f32 * gap;
+    let palette: Vec<f32> = vec![24.0; PALETTE.len()];
     let controls = match tool {
         EditorTool::Crop => {
-            if window_w >= 560.0 {
-                CONTROLS_ROW_H
-            } else if window_w >= 360.0 {
-                CONTROLS_ROW_H * 2.0 + 8.0
-            } else {
-                CONTROLS_ROW_H * 3.0 + 16.0
-            }
+            let widths: Vec<f32> = [
+                chip_w(i18n::t("editor.aspect_free", locale)),
+                chip_w(i18n::t("editor.aspect_original", locale)),
+                chip_w("1:1"),
+                chip_w("4:3"),
+                chip_w("3:4"),
+                chip_w("16:9"),
+                chip_w("9:16"),
+            ]
+            .into();
+            let rows = wrap_rows(&widths, avail, gap);
+            rows as f32 * CONTROLS_ROW_H + (rows - 1) as f32 * gap
         }
         EditorTool::Pen => {
-            if window_w >= 400.0 {
-                CONTROLS_ROW_H
-            } else {
-                CONTROLS_ROW_H * 2.0 + 8.0
-            }
+            let mut widths = palette;
+            widths.extend(["S", "M", "L"].iter().map(|label| chip_w(label)));
+            let rows = wrap_rows(&widths, avail, gap);
+            rows as f32 * CONTROLS_ROW_H + (rows - 1) as f32 * gap
         }
         EditorTool::Text => {
-            if window_w >= 780.0 {
-                CONTROLS_ROW_H
-            } else if window_w >= 440.0 {
-                CONTROLS_ROW_H * 2.0 + 8.0
-            } else {
-                CONTROLS_ROW_H * 3.0 + 16.0
-            }
+            let mut widths = palette;
+            widths.extend(["S", "M", "L"].iter().map(|label| chip_w(label)));
+            widths.push(220.0);
+            widths.push(button_w(i18n::t("editor.add_text", locale)));
+            let rows = wrap_rows(&widths, avail, gap);
+            rows as f32 * CONTROLS_ROW_H + (rows - 1) as f32 * gap
         }
         EditorTool::Sticker => STICKER_ROW_H,
     };
@@ -1292,16 +1625,22 @@ fn chrome_heights(window_w: f32, tool: EditorTool) -> (f32, f32, f32) {
 /// The stage rectangle (x, y, w, h) inside the window:
 /// the area under the toolbar and tool rows the working
 /// image fits into, centred on its binding axis.
-fn stage_rect(window: (f32, f32), tool: EditorTool, gap: f32) -> [f32; 4] {
-    let (toolbar, tool_row, controls) = chrome_heights(window.0, tool);
+fn stage_rect(
+    window: (f32, f32),
+    tool: EditorTool,
+    locale: Locale,
+    selected: bool,
+    gap: f32,
+) -> [f32; 4] {
+    let (toolbar, tool_row, controls) = chrome_heights(window.0, tool, locale, selected);
     let top = PAD_Y + toolbar + gap + tool_row + gap + controls;
     [PAD_X, top, (window.0 - PAD_X * 2.0).max(0.0), (window.1 - top - PAD_Y).max(0.0)]
 }
 
 /// The preview rectangle (x, y, w, h) the working image
 /// paints at inside the stage.
-fn preview_rect(window: (f32, f32), editor: &PhotoEditor, gap: f32) -> [f32; 4] {
-    let stage = stage_rect(window, editor.tool, gap);
+fn preview_rect(window: (f32, f32), editor: &PhotoEditor, locale: Locale, gap: f32) -> [f32; 4] {
+    let stage = stage_rect(window, editor.tool, locale, editor.selected.is_some(), gap);
     let (iw, ih) = editor.image_size();
     let disp = editor_preview_size((iw as f32, ih as f32), (stage[2], stage[3]));
     [stage[0] + (stage[2] - disp.0) / 2.0, stage[1] + (stage[3] - disp.1) / 2.0, disp.0, disp.1]
@@ -1314,6 +1653,12 @@ fn normalized_at(rect: [f32; 4], x: f32, y: f32) -> [f32; 2] {
         if rect[2] > 0.0 { ((x - rect[0]) / rect[2]).clamp(0.0, 1.0) } else { 0.0 },
         if rect[3] > 0.0 { ((y - rect[1]) / rect[3]).clamp(0.0, 1.0) } else { 0.0 },
     ]
+}
+
+/// Whether the registry's standing stop names `id`:
+/// that control paints its focus ring.
+fn stop_focused(props: &EditorProps<'_>, id: &str) -> bool {
+    props.focused_stop == Some(id)
 }
 
 fn rgb_color(color: [u8; 3]) -> Color {
@@ -1330,10 +1675,14 @@ fn editor_button<T: 'static>(
     kind: ButtonKind,
     enabled: bool,
     action: EditorAction,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: EditorHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    if enabled {
+        register_focus_stop(id, &label, action);
+    }
     let (bg, fg) = match (kind, enabled) {
         (ButtonKind::Primary, true) => (Some(colors.accent), colors.on_accent),
         (ButtonKind::Primary, false) => (Some(colors.bg_search), colors.text_faint),
@@ -1356,6 +1705,7 @@ fn editor_button<T: 'static>(
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg.gpui())
+        .when(focused && enabled, |button| button.border_1().border_color(colors.focus_ring.gpui()))
         .child(label);
     if let Some(bg) = bg {
         button = button.bg(bg.gpui());
@@ -1386,14 +1736,16 @@ enum ButtonKind {
 #[allow(clippy::too_many_arguments)]
 fn editor_chip<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: String,
     label: String,
     selected: bool,
     action: EditorAction,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: EditorHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    register_focus_stop(&id, &label, action);
     div()
         .id(id)
         .role(Role::Button)
@@ -1411,6 +1763,7 @@ fn editor_chip<T: 'static>(
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .when(focused, |chip| chip.border_1().border_color(colors.focus_ring.gpui()))
         .child(label)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
@@ -1434,8 +1787,11 @@ fn palette_row<T: 'static>(
         .map(|(index, color)| {
             let selected = props.editor.color == *color;
             let label = i18n::t(COLOR_KEYS[index], props.locale).to_owned();
+            let stop_id = format!("photo-editor-color-{index}");
+            register_focus_stop(&stop_id, &label, EditorAction::SelectColor(index));
+            let focused = stop_focused(props, &stop_id);
             div()
-                .id(("photo-editor-color", index))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(label)
                 .aria_selected(selected)
@@ -1445,7 +1801,11 @@ fn palette_row<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(selected, |swatch| swatch.border_2().border_color(colors.accent.gpui()))
+                .when(selected || focused, |swatch| {
+                    swatch.border_2().border_color(
+                        if focused { colors.focus_ring } else { colors.accent }.gpui(),
+                    )
+                })
                 .cursor_pointer()
                 .child(
                     div()
@@ -1494,10 +1854,11 @@ fn controls_row<T: 'static>(
                 .children(aspects.into_iter().enumerate().map(|(index, (label, aspect))| {
                     editor_chip(
                         theme,
-                        ("photo-editor-aspect", index),
+                        format!("photo-editor-aspect-{index}"),
                         label,
                         editor.aspect == aspect,
                         EditorAction::SelectAspect(aspect),
+                        stop_focused(props, &format!("photo-editor-aspect-{index}")),
                         cx,
                         on_action,
                     )
@@ -1515,10 +1876,11 @@ fn controls_row<T: 'static>(
                 |(index, (label, width))| {
                     editor_chip(
                         theme,
-                        ("photo-editor-pen-width", index),
+                        format!("photo-editor-pen-width-{index}"),
                         label.to_owned(),
                         (editor.pen_width - width).abs() < 0.0001,
                         EditorAction::SetPenWidth(width),
+                        stop_focused(props, &format!("photo-editor-pen-width-{index}")),
                         cx,
                         on_action,
                     )
@@ -1528,39 +1890,56 @@ fn controls_row<T: 'static>(
             .into_any_element(),
         EditorTool::Text => {
             let empty = editor.text_draft.is_empty();
-            let field = div()
-                .id("photo-editor-text-draft")
-                .role(Role::Button)
-                .aria_label(i18n::t("editor.text_hint", props.locale))
-                .w(px(220.0))
-                .flex_none()
-                .h(px(CONTROLS_ROW_H))
-                .px(px(theme.spacing.s3))
-                .flex()
-                .items_center()
-                .rounded(px(theme.radius.small))
-                .bg(colors.bg_search.gpui())
-                .border_1()
-                .border_color(if props.text_focused { colors.accent } else { colors.border }.gpui())
-                .cursor_pointer()
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(
-                            if empty { colors.text_secondary } else { colors.text_primary }.gpui(),
-                        )
-                        .child(if empty {
-                            i18n::t("editor.text_hint", props.locale).to_owned()
-                        } else {
-                            editor.text_draft.clone()
-                        }),
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, EditorAction::FocusText, cx);
-                }));
+            register_focus_stop(
+                "photo-editor-text-draft",
+                i18n::t("editor.text_hint", props.locale),
+                EditorAction::FocusText,
+            );
+            let field_focused = stop_focused(props, "photo-editor-text-draft");
+            let field = a11y::text_input(
+                i18n::t("editor.text_hint", props.locale).to_owned(),
+                editor.text_draft.clone(),
+                i18n::t("editor.text_hint", props.locale).to_owned(),
+            )
+            .apply(div().id("photo-editor-text-draft"))
+            .w(px(220.0))
+            .flex_none()
+            .h(px(CONTROLS_ROW_H))
+            .px(px(theme.spacing.s3))
+            .flex()
+            .items_center()
+            .rounded(px(theme.radius.small))
+            .bg(colors.bg_search.gpui())
+            .border_1()
+            .border_color(
+                if field_focused {
+                    colors.focus_ring
+                } else if props.text_focused {
+                    colors.accent
+                } else {
+                    colors.border
+                }
+                .gpui(),
+            )
+            .cursor_text()
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(
+                        if empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                    )
+                    .child(if empty {
+                        i18n::t("editor.text_hint", props.locale).to_owned()
+                    } else {
+                        editor.text_draft.clone()
+                    }),
+            )
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, EditorAction::FocusText, cx);
+            }));
             div()
                 .flex()
                 .flex_wrap()
@@ -1571,10 +1950,11 @@ fn controls_row<T: 'static>(
                     |(index, (label, size))| {
                         editor_chip(
                             theme,
-                            ("photo-editor-text-size", index),
+                            format!("photo-editor-text-size-{index}"),
                             label.to_owned(),
                             (editor.text_size - size).abs() < 0.0001,
                             EditorAction::SetTextSize(size),
+                            stop_focused(props, &format!("photo-editor-text-size-{index}")),
                             cx,
                             on_action,
                         )
@@ -1589,6 +1969,7 @@ fn controls_row<T: 'static>(
                     ButtonKind::Secondary,
                     true,
                     EditorAction::AddText,
+                    stop_focused(props, "photo-editor-add-text"),
                     cx,
                     on_action,
                 ))
@@ -1613,39 +1994,51 @@ fn controls_row<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s1))
-                .children(editor.sticker_files.iter().enumerate().map(|(index, path)| {
-                    let thumb = props
-                        .sticker_thumbs
-                        .iter()
-                        .find(|(file, _)| file == path)
-                        .map(|(_, source)| source.clone());
-                    let mut tile = div()
-                        .id(("photo-editor-sticker", index))
-                        .role(Role::Button)
-                        .aria_label(i18n::t("editor.tool_sticker", props.locale))
-                        .size(px(44.0))
-                        .flex_none()
-                        .rounded(px(theme.radius.micro))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, EditorAction::PlaceSticker(index), cx);
-                        }));
-                    if let Some(source) = thumb {
-                        tile = tile.child(
-                            img(source)
-                                .w(px(40.0))
-                                .h(px(40.0))
-                                .object_fit(ObjectFit::Contain)
-                                .with_loading(|| div().size(px(40.0)).into_any_element())
-                                .with_fallback(|| div().size(px(40.0)).into_any_element()),
+                .children(editor.sticker_files.iter().enumerate().map(
+                    |(index, (path, _aspect))| {
+                        let thumb = props
+                            .sticker_thumbs
+                            .iter()
+                            .find(|(file, _)| file == path)
+                            .map(|(_, source)| source.clone());
+                        let stop_id = format!("photo-editor-sticker-{index}");
+                        register_focus_stop(
+                            &stop_id,
+                            i18n::t("editor.tool_sticker", props.locale),
+                            EditorAction::PlaceSticker(index),
                         );
-                    }
-                    tile.into_any_element()
-                }))
+                        let tile_focused = stop_focused(props, &stop_id);
+                        let mut tile = div()
+                            .id(stop_id)
+                            .role(Role::Button)
+                            .aria_label(i18n::t("editor.tool_sticker", props.locale))
+                            .size(px(44.0))
+                            .flex_none()
+                            .rounded(px(theme.radius.micro))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .when(tile_focused, |tile| {
+                                tile.border_1().border_color(colors.focus_ring.gpui())
+                            })
+                            .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, EditorAction::PlaceSticker(index), cx);
+                            }));
+                        if let Some(source) = thumb {
+                            tile = tile.child(
+                                img(source)
+                                    .w(px(40.0))
+                                    .h(px(40.0))
+                                    .object_fit(ObjectFit::Contain)
+                                    .with_loading(|| div().size(px(40.0)).into_any_element())
+                                    .with_fallback(|| div().size(px(40.0)).into_any_element()),
+                            );
+                        }
+                        tile.into_any_element()
+                    },
+                ))
                 .into_any_element()
         }
     }
@@ -1719,10 +2112,13 @@ fn crop_overlay(theme: Theme, rect: [f32; 4], crop: [f32; 4]) -> Vec<AnyElement>
 }
 
 /// The overlay elements over the preview, in paint order,
-/// with the selected element outlined. Rectangles are
-/// stage-local points; strokes paint through one canvas
-/// clipped to the preview by construction.
-fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
+/// with the selected element outlined, clipped to the
+/// preview rectangle the way the egui painter clips to
+/// the image and the composite clips to the crop: an
+/// element at the edge never paints the letterbox.
+/// `rect` is the stage-local preview rectangle; the
+/// parts inside paint preview-local.
+fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
     let theme = props.theme;
     let colors = theme.colors;
     let editor = props.editor;
@@ -1747,10 +2143,7 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
                 move |bounds, _state, window, _cx| {
                     let origin = bounds.origin;
                     let at = |p: [f32; 2]| {
-                        point(
-                            origin.x + px(rect[0] + p[0] * rect[2]),
-                            origin.y + px(rect[1] + p[1] * rect[3]),
-                        )
+                        point(origin.x + px(p[0] * rect[2]), origin.y + px(p[1] * rect[3]))
                     };
                     for (points, color, width) in &strokes {
                         let paint = rgb_color(*color).gpui();
@@ -1806,19 +2199,25 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
                 // in Roboto. The composite uses the same
                 // ratio.
                 let font = size * rect[3] / 0.71;
-                let half = element_half_extent(element).unwrap_or([0.1, 0.1]);
-                let w = half[0] * 2.0 * rect[2];
+                // The composite stamps the whole line
+                // centred on the point, however long: the
+                // preview paints the same single line at
+                // the same centre (a preview-wide box
+                // centred on the point, no wrap, no
+                // truncation), and the preview clip above
+                // is the only thing that can cut it, as
+                // the crop cuts the composite.
                 parts.push(
                     div()
                         .absolute()
-                        .left(px(rect[0] + center[0] * rect[2] - w / 2.0))
-                        .top(px(rect[1] + center[1] * rect[3] - font / 2.0))
-                        .w(px(w))
+                        .left(px(center[0] * rect[2] - rect[2] / 2.0))
+                        .top(px(center[1] * rect[3] - font / 2.0))
+                        .w(px(rect[2]))
                         .h(px(font))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .text_size(px(font))
                         .line_height(px(font))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -1827,23 +2226,34 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
                         .into_any_element(),
                 );
             }
-            OverlayElement::Sticker { path, center, width } => {
+            OverlayElement::Sticker { path, center, width, aspect } => {
                 if let Some((_, source)) =
                     props.sticker_thumbs.iter().find(|(file, _)| file == path)
                 {
+                    // The composite stamps width by
+                    // width-times-aspect; the preview
+                    // paints that rectangle, not a square
+                    // the sticker is contained in.
                     let w = width * rect[2];
+                    let h = w * aspect;
                     parts.push(
                         div()
                             .absolute()
-                            .left(px(rect[0] + center[0] * rect[2] - w / 2.0))
-                            .top(px(rect[1] + center[1] * rect[3] - w / 2.0))
-                            .size(px(w))
+                            .left(px(center[0] * rect[2] - w / 2.0))
+                            .top(px(center[1] * rect[3] - h / 2.0))
+                            .w(px(w))
+                            .h(px(h))
                             .child(
                                 img(source.clone())
-                                    .size(px(w))
-                                    .object_fit(ObjectFit::Contain)
-                                    .with_loading(move || div().size(px(w)).into_any_element())
-                                    .with_fallback(move || div().size(px(w)).into_any_element()),
+                                    .w(px(w))
+                                    .h(px(h))
+                                    .object_fit(ObjectFit::Fill)
+                                    .with_loading(move || {
+                                        div().w(px(w)).h(px(h)).into_any_element()
+                                    })
+                                    .with_fallback(move || {
+                                        div().w(px(w)).h(px(h)).into_any_element()
+                                    }),
                             )
                             .into_any_element(),
                     );
@@ -1852,15 +2262,15 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
         }
         if editor.selected == Some(index) {
             if let (Some(center), Some(extent)) =
-                (element_center(element), element_half_extent(element))
+                (element_center(element), element_half_extent(element, editor.image_aspect()))
             {
                 let w = extent[0] * 2.0 * rect[2];
                 let h = extent[1] * 2.0 * rect[3];
                 parts.push(
                     div()
                         .absolute()
-                        .left(px(rect[0] + center[0] * rect[2] - w / 2.0))
-                        .top(px(rect[1] + center[1] * rect[3] - h / 2.0))
+                        .left(px(center[0] * rect[2] - w / 2.0))
+                        .top(px(center[1] * rect[3] - h / 2.0))
                         .w(px(w))
                         .h(px(h))
                         .rounded(px(theme.radius.tiny))
@@ -1871,7 +2281,15 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> Vec<AnyElement> {
             }
         }
     }
-    parts
+    div()
+        .absolute()
+        .left(px(rect[0]))
+        .top(px(rect[1]))
+        .w(px(rect[2]))
+        .h(px(rect[3]))
+        .overflow_hidden()
+        .children(parts)
+        .into_any_element()
 }
 
 /// Render the photo editor as the full-window stage: the
@@ -1889,12 +2307,19 @@ pub fn render<T: 'static>(
     let colors = theme.colors;
     let editor = props.editor;
     let gap = theme.spacing.s2_5;
-    let (toolbar_h, tool_row_h, controls_h) = chrome_heights(props.window.0, editor.tool);
-    let stage = stage_rect(props.window, editor.tool, gap);
-    let preview = preview_rect(props.window, editor, gap);
+    let (toolbar_h, tool_row_h, controls_h) =
+        chrome_heights(props.window.0, editor.tool, props.locale, editor.selected.is_some());
+    let stage = stage_rect(props.window, editor.tool, props.locale, editor.selected.is_some(), gap);
+    let preview = preview_rect(props.window, editor, props.locale, gap);
     // Stage-local preview rectangle for the overlays.
     let local = [preview[0] - stage[0], preview[1] - stage[1], preview[2], preview[3]];
 
+    register_focus_stop(
+        "photo-editor-close",
+        i18n::t("common.close", props.locale),
+        EditorAction::Cancel,
+    );
+    let close_focused = stop_focused(props, "photo-editor-close");
     let close = div()
         .id("photo-editor-close")
         .role(Role::Button)
@@ -1906,6 +2331,7 @@ pub fn render<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(close_focused, |close| close.border_1().border_color(colors.focus_ring.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(icons::element_resting(Icon::X, icons::SIZE_CONTROL, colors.text_primary))
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -1923,10 +2349,11 @@ pub fn render<T: 'static>(
     // description.
     let hd_chip = editor_chip(
         theme,
-        "photo-editor-hd",
+        "photo-editor-hd".to_owned(),
         i18n::t("editor.hd", props.locale).to_owned(),
         props.hd,
         EditorAction::ToggleHd,
+        stop_focused(props, "photo-editor-hd"),
         cx,
         on_action,
     )
@@ -1945,6 +2372,7 @@ pub fn render<T: 'static>(
             ButtonKind::Quiet,
             editor.can_undo(),
             EditorAction::Undo,
+            stop_focused(props, "photo-editor-undo"),
             cx,
             on_action,
         ))
@@ -1955,6 +2383,7 @@ pub fn render<T: 'static>(
             ButtonKind::Quiet,
             editor.can_redo(),
             EditorAction::Redo,
+            stop_focused(props, "photo-editor-redo"),
             cx,
             on_action,
         ))
@@ -1965,6 +2394,7 @@ pub fn render<T: 'static>(
             ButtonKind::Secondary,
             true,
             EditorAction::Rotate,
+            stop_focused(props, "photo-editor-rotate"),
             cx,
             on_action,
         ))
@@ -1975,6 +2405,7 @@ pub fn render<T: 'static>(
             ButtonKind::Quiet,
             true,
             EditorAction::Cancel,
+            stop_focused(props, "photo-editor-cancel"),
             cx,
             on_action,
         ))
@@ -1985,14 +2416,17 @@ pub fn render<T: 'static>(
             ButtonKind::Primary,
             true,
             EditorAction::Apply,
+            stop_focused(props, "photo-editor-apply"),
             cx,
             on_action,
         ));
     // The window can narrow to 320 pt, where close, title
-    // and six actions cannot share one row: below the
-    // threshold the actions wrap onto their own row under
-    // the title instead of clipping off the stage edge.
-    let toolbar = if props.window.0 < NARROW_W {
+    // and six actions cannot share one row: when the
+    // painted widths do not fit one row the actions wrap
+    // onto their own rows under the title instead of
+    // clipping off the stage edge, at the height
+    // `chrome_heights` allocated for that wrap.
+    let toolbar = if !toolbar_one_row(props.window.0, props.locale) {
         div()
             .h(px(toolbar_h))
             .flex_none()
@@ -2038,10 +2472,11 @@ pub fn render<T: 'static>(
         .children(tools.into_iter().enumerate().map(|(index, (label, tool))| {
             editor_chip(
                 theme,
-                ("photo-editor-tool", index),
+                format!("photo-editor-tool-{index}"),
                 label.to_owned(),
                 editor.tool == tool,
                 EditorAction::SelectTool(tool),
+                stop_focused(props, &format!("photo-editor-tool-{index}")),
                 cx,
                 on_action,
             )
@@ -2055,6 +2490,7 @@ pub fn render<T: 'static>(
             ButtonKind::Quiet,
             true,
             EditorAction::DeleteSelected,
+            stop_focused(props, "photo-editor-delete-element"),
             cx,
             on_action,
         ));
@@ -2089,6 +2525,7 @@ pub fn render<T: 'static>(
         .w(px(stage[2]))
         .h(px(stage[3]))
         .overflow_hidden()
+        .cursor(editor.stage_cursor())
         .child(
             div()
                 .absolute()
@@ -2101,7 +2538,7 @@ pub fn render<T: 'static>(
     if editor.tool == EditorTool::Crop {
         stage_div = stage_div.children(crop_overlay(theme, local, editor.crop));
     }
-    stage_div = stage_div.children(element_overlay(props, local));
+    stage_div = stage_div.child(element_overlay(props, local));
     let stage_div = stage_div
         .on_mouse_down(
             MouseButton::Left,
@@ -2124,13 +2561,19 @@ pub fn render<T: 'static>(
             }),
         )
         .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, _window, cx| {
+            let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
             if event.pressed_button == Some(MouseButton::Left) {
-                let at = normalized_at(
-                    preview,
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                );
-                on_action(this, EditorAction::StageDrag(at), cx);
+                on_action(this, EditorAction::StageDrag(normalized_at(preview, x, y)), cx);
+            } else {
+                // Hover only names the cursor zone: inside
+                // the preview the tool's cursor, in the
+                // letterbox the arrow.
+                let inside = x >= preview[0]
+                    && x <= preview[0] + preview[2]
+                    && y >= preview[1]
+                    && y <= preview[1] + preview[3];
+                let at = inside.then(|| normalized_at(preview, x, y));
+                on_action(this, EditorAction::StageHover(at), cx);
             }
         }))
         .on_mouse_up(
@@ -2364,8 +2807,8 @@ mod tests {
         let OverlayElement::Text { center, size, .. } = &elements[0] else { panic!("text") };
         assert_eq!(*center, [0.5, 0.25], "centre turns clockwise");
         assert!((size - 0.05).abs() < 1e-6, "size rescales by the aspect swap: {size}");
-        assert!(element_hit(&elements[0], [0.5, 0.25]));
-        assert!(!element_hit(&elements[0], [0.05, 0.95]));
+        assert!(element_hit(&elements[0], [0.5, 0.25], 0.5));
+        assert!(!element_hit(&elements[0], [0.05, 0.95], 0.5));
         move_element(&mut elements[0], [2.0, -2.0]);
         let OverlayElement::Text { center, .. } = &elements[0] else { panic!("text") };
         assert_eq!(*center, [1.0, 0.0], "moving clamps inside the frame");
@@ -2458,19 +2901,23 @@ mod tests {
             color: [255, 255, 255],
             size: 0.08,
         };
-        let short_half = element_half_extent(&short).expect("text extent");
-        let long_half = element_half_extent(&long).expect("text extent");
+        let short_half = element_half_extent(&short, 1.0).expect("text extent");
+        let long_half = element_half_extent(&long, 1.0).expect("text extent");
         assert!(long_half[0] > short_half[0] * 2.0, "{short_half:?} vs {long_half:?}");
         assert_eq!(short_half[1], 0.08);
+        // A portrait sticker (aspect 2) on a landscape
+        // image (aspect 2) outlines taller than wide: the
+        // rectangle the composite stamps, not a square.
         let sticker = OverlayElement::Sticker {
             path: PathBuf::from("s.webp"),
             center: [0.5, 0.5],
             width: 0.3,
+            aspect: 2.0,
         };
-        assert_eq!(element_half_extent(&sticker), Some([0.15, 0.15]));
+        assert_eq!(element_half_extent(&sticker, 2.0), Some([0.15, 0.6]));
         let stroke =
             OverlayElement::Stroke { points: vec![[0.5, 0.5]], color: [255, 0, 0], width: 0.012 };
-        assert_eq!(element_half_extent(&stroke), None);
+        assert_eq!(element_half_extent(&stroke, 1.0), None);
     }
 
     /// The press decides the crop mode by zone, on the
@@ -2540,6 +2987,115 @@ mod tests {
         let decoded = image::load_from_memory(&out).expect("jpeg decodes");
         assert_eq!((decoded.width(), decoded.height()), (1600, 400));
         assert!(standard_photo_bytes(b"not an image").is_none());
+    }
+
+    /// A plain click never dirties undo or clears redo:
+    /// touching the crop frame and selecting an element
+    /// record no snapshot, the egui drag_started rule.
+    /// The first real travel records exactly one.
+    #[test]
+    fn plain_clicks_record_no_snapshot() {
+        let mut editor =
+            PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(100, 100), Vec::new());
+        editor.rotate();
+        editor.undo();
+        assert!(editor.can_redo(), "redo stands after the undo");
+        // Crop click, no travel.
+        editor.stage_down([0.5, 0.5]);
+        editor.stage_up();
+        assert!(editor.undo.is_empty(), "crop click records nothing");
+        assert!(editor.can_redo(), "crop click keeps redo");
+        // Element selection click, no travel.
+        editor.text_draft = "hi".to_owned();
+        assert!(editor.add_text());
+        editor.undo();
+        assert!(editor.can_redo());
+        editor.select_tool(EditorTool::Text);
+        editor.stage_down([0.5, 0.5]);
+        editor.stage_up();
+        assert!(editor.undo.is_empty(), "selection click records nothing");
+        assert!(editor.can_redo(), "selection click keeps redo");
+        // Real travel: one snapshot for the whole drag.
+        editor.redo();
+        editor.select_tool(EditorTool::Crop);
+        editor.stage_down([0.0, 0.0]);
+        editor.stage_drag([0.2, 0.2]);
+        editor.stage_drag([0.3, 0.3]);
+        editor.stage_up();
+        assert_eq!(editor.undo.len(), 2, "placement plus one crop drag snapshot");
+        assert!(!editor.can_redo(), "a real edit clears redo");
+    }
+
+    /// At the 320 pt minimum window every chrome row the
+    /// flex wrap paints is allocated: the toolbar actions
+    /// wrap to two rows under the title, the text tool's
+    /// controls take four rows (palette, sizes, field,
+    /// Add) so Add is never clipped, and the stage below
+    /// still stands inside the window.
+    #[test]
+    fn chrome_at_minimum_width_allocates_every_wrapped_row() {
+        for locale in [Locale::En, Locale::Id] {
+            let (toolbar, tool_row, crop) = chrome_heights(320.0, EditorTool::Crop, locale, false);
+            assert_eq!(
+                toolbar,
+                TOOLBAR_ROW_H + 8.0 + 2.0 * TOOLBAR_ROW_H + 8.0,
+                "title row plus two action rows: {locale:?}"
+            );
+            assert!(
+                tool_row >= TOOL_ROW_H,
+                "tool chips allocate their wrap: {locale:?} {tool_row}"
+            );
+            assert_eq!(crop, 2.0 * CONTROLS_ROW_H + 8.0, "aspects wrap to two: {locale:?}");
+            let (_, _, pen) = chrome_heights(320.0, EditorTool::Pen, locale, false);
+            assert_eq!(pen, 2.0 * CONTROLS_ROW_H + 8.0, "palette then sizes: {locale:?}");
+            let (_, _, text) = chrome_heights(320.0, EditorTool::Text, locale, false);
+            assert_eq!(
+                text,
+                4.0 * CONTROLS_ROW_H + 24.0,
+                "palette, sizes, field and Add each get a row: {locale:?}"
+            );
+            let stage = stage_rect((320.0, 900.0), EditorTool::Text, locale, false, 10.0);
+            assert!(stage[3] > 0.0, "stage stands below the chrome: {stage:?}");
+            assert_eq!(stage[2], 288.0, "stage spans the padded width");
+            // A selected element raises the tool row to
+            // the Delete button's height.
+            let (_, tool_row, _) = chrome_heights(320.0, EditorTool::Text, locale, true);
+            assert!(tool_row >= TOOLBAR_ROW_H, "delete button fits its row: {tool_row}");
+        }
+        // Wide windows keep the single-row toolbar.
+        assert!(toolbar_one_row(1440.0, Locale::En));
+        assert!(!toolbar_one_row(320.0, Locale::En));
+    }
+
+    /// The stage cursor names the drag a press would
+    /// start, per tool and zone, the egui editor_cursor
+    /// table.
+    #[test]
+    fn stage_cursor_names_the_drag_per_tool_and_zone() {
+        let mut editor =
+            PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(100, 100), Vec::new());
+        editor.crop = [0.2, 0.2, 0.8, 0.8];
+        let at = |editor: &mut PhotoEditor, point: Option<[f32; 2]>| {
+            editor.stage_hover(point);
+            editor.stage_cursor()
+        };
+        assert_eq!(at(&mut editor, Some([0.2, 0.2])), CursorStyle::ResizeUpLeftDownRight);
+        assert_eq!(at(&mut editor, Some([0.8, 0.2])), CursorStyle::ResizeUpRightDownLeft);
+        assert_eq!(at(&mut editor, Some([0.2, 0.5])), CursorStyle::ResizeLeftRight);
+        assert_eq!(at(&mut editor, Some([0.5, 0.8])), CursorStyle::ResizeUpDown);
+        assert_eq!(at(&mut editor, Some([0.5, 0.5])), CursorStyle::OpenHand);
+        assert_eq!(at(&mut editor, Some([0.05, 0.5])), CursorStyle::Crosshair);
+        assert_eq!(at(&mut editor, None), CursorStyle::Arrow, "letterbox rests");
+        editor.select_tool(EditorTool::Pen);
+        assert_eq!(at(&mut editor, Some([0.5, 0.5])), CursorStyle::Crosshair);
+        editor.text_draft = "hi".to_owned();
+        assert!(editor.add_text());
+        editor.select_tool(EditorTool::Text);
+        assert_eq!(at(&mut editor, Some([0.5, 0.5])), CursorStyle::OpenHand);
+        assert_eq!(at(&mut editor, Some([0.05, 0.05])), CursorStyle::Arrow);
+        editor.stage_down([0.5, 0.5]);
+        assert_eq!(editor.stage_cursor(), CursorStyle::ClosedHand, "dragging grabs");
+        editor.stage_up();
     }
 
     /// Pasted temp names never collide within one second,

@@ -6631,23 +6631,48 @@ Main and staging are never touched. PR #624 stays draft.
   bytes stay verbatim). One dependency joins the crate:
   `ab_glyph` 0.2, the same crate and major line the egui
   app carries, for placed-text rasterization in the
-  composite. Gate once on the lane box
-  (pet-joey-22339, fresh clone at `b4c069a`, patch gzip
-  sha256 verified identical local and box before
-  applying, formatted patch sha256 verified identical on
-  the way back; system packages for dbus, fontconfig,
-  wayland and xkbcommon installed on the fresh box
-  first): fmt clean, clippy
+  composite. The independent critic returned BELUM and
+  the fix round closed its gaps: the stage paints
+  keyboard focus stops in painted order and traps Tab
+  on them (close, HD, undo, redo, rotate, Cancel, Apply,
+  tools, Delete, aspect presets, swatches, sizes, the
+  text draft as a text input carrying its value, Add and
+  sticker tiles), with the ring on the standing stop and
+  Enter and Space dispatching its click action; the
+  chrome heights are computed from the wrapped item
+  widths per locale instead of width thresholds, so at
+  the 320 pt minimum the toolbar actions wrap to two
+  rows and the text controls allocate four rows with Add
+  inside the stage; the stage cursor follows the egui
+  table per tool and zone (diagonal and axis resize,
+  grab and grabbing, crosshair, arrow in the letterbox);
+  a plain crop or selection click records no undo
+  snapshot and keeps redo, the snapshot landing on the
+  first real drag travel; staged reads and the
+  standard-quality transform run on the background
+  executor, the egui worker shape, with the tray resting
+  disabled while a send stands and a reset dropping the
+  in-flight album; element preview matches the composite
+  (stickers paint their own aspect, long text paints the
+  whole centred line, both clipped to the preview); and
+  the staged tray carries the HD chip on each editable
+  photo tile, flipping the same choice as the editor
+  chip. Gate once on the lane box (pet-joey-22339,
+  resumed, patch gzip sha256 verified identical local
+  and box before applying, formatted files sha256
+  verified identical on the way back): fmt clean, clippy
   `-p gpui-app --all-targets -D warnings` clean with
-  and without `headless-shots`, 774 gpui-app tests
-  passed in both configurations (755 at batch 28, 19
-  net new; 1 ignored capture with the feature, 2
-  ignored doc tests in both), and the capture run
-  writing 122 PNG (120 at batch 28, the photo editor
-  in both schemes), every report at `missing_tiles=0`.
-  Still UNVERIFIED: the stage in a real GPU window
-  (pointer drags, text field IME, Tab order and screen
-  reader over the editor controls), a live send of an
-  edited or pasted photo, sticker packs beyond the
-  empty state, and the native screenshot pair; the
-  1:1 verdict belongs to the independent critic.
+  and without `headless-shots`, 778 gpui-app tests
+  passed in both configurations (774 before the fix
+  round, 4 net new; 1 ignored capture with the feature,
+  2 ignored doc tests in both), and the capture run
+  writing 124 PNG (122 before, the photo editor at the
+  320 pt minimum width on the text tool in both
+  schemes), every report at `missing_tiles=0`. Still
+  UNVERIFIED: the stage in a real GPU window (pointer
+  drags, the painted cursor per zone, Tab order, click
+  ring and focus return with a screen reader and IME),
+  a live send of an edited or pasted photo through the
+  worker, sticker packs beyond the empty state, and the
+  native screenshot pair; the 1:1 verdict belongs to
+  the independent critic on re-review.

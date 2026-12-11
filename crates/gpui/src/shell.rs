@@ -291,6 +291,24 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
     }
 }
 
+/// Read one staged file for sending, on the worker:
+/// verbatim bytes, or the standard-quality transform
+/// (decode, cap, re-encode) for a photo sent without
+/// HD, answering the JPEG mime when it transformed.
+/// Bytes that do not decode send as they stand rather
+/// than dropping the photo, the egui worker's rule.
+type StagedReadResult = Result<(Vec<u8>, Option<String>), String>;
+
+fn read_staged_for_send(path: &std::path::Path, standard_photo: bool) -> StagedReadResult {
+    let read = std::fs::read(path).map_err(|error| error.to_string())?;
+    if standard_photo {
+        if let Some(transformed) = photo_editor::standard_photo_bytes(&read) {
+            return Ok((transformed, Some("image/jpeg".to_owned())));
+        }
+    }
+    Ok((read, None))
+}
+
 /// A staged file's size label, one decimal past bytes.
 /// One standing event as draft fields, the cancel
 /// dispatch's whole payload: every field rides, the
@@ -1522,10 +1540,6 @@ struct StagedEntry {
     item: media::StagedItem,
     path: PathBuf,
     mime: String,
-    /// Send in HD quality: off sends standard quality,
-    /// capped at 1600 px, the editor toggle's choice.
-    /// Only a photo reads it; a GIF is never capped.
-    hd: bool,
 }
 
 /// A live camera capture session behind the attach Camera
@@ -2335,6 +2349,15 @@ pub struct Shell {
     staged: Vec<StagedEntry>,
     staged_caption: String,
     next_staged_id: u64,
+    /// A staged send's reads and standard-quality
+    /// transforms stand on the worker: the tray rests
+    /// disabled and a second send refuses, the egui
+    /// still-sending rule.
+    staged_sending: bool,
+    /// Staged-send generation: an account reset bumps
+    /// it, so a worker answer for the ended account is
+    /// dropped instead of sending into the new one.
+    staged_send_seq: u64,
     /// The photo editor session while its full-window
     /// stage stands over the conversation.
     photo_editor: Option<photo_editor::PhotoEditor>,
@@ -2431,6 +2454,10 @@ pub struct Shell {
     /// painted, in order: the registry's dialog stops
     /// while the modal stands, trapping Tab inside it.
     about_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    /// Photo editor controls the last stage render
+    /// painted, in order: the registry's dialog stops
+    /// while the stage stands, trapping Tab inside it.
+    editor_focus_stops: Vec<photo_editor::EditorFocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Group settings drafts, seeded from the open
@@ -2816,6 +2843,8 @@ impl Shell {
             staged: Vec::new(),
             staged_caption: String::new(),
             next_staged_id: 1,
+            staged_sending: false,
+            staged_send_seq: 0,
             photo_editor: None,
             photo_editor_sticker_thumbs: Vec::new(),
             sticker_packs: Vec::new(),
@@ -2861,6 +2890,7 @@ impl Shell {
             focus_stop: Some("nav-chats".to_owned()),
             settings_focus_stops: Vec::new(),
             about_focus_stops: Vec::new(),
+            editor_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             group_subject_draft: String::new(),
@@ -3459,7 +3489,10 @@ impl Shell {
         }
         self.staged_caption.clear();
         self.next_staged_id = 1;
+        self.staged_sending = false;
+        self.staged_send_seq += 1;
         self.photo_editor = None;
+        self.editor_focus_stops.clear();
         self.sticker_packs.clear();
         self.sticker_files.clear();
         self.sticker_recents.clear();
@@ -14361,6 +14394,14 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::EditStaged(id) => self.open_photo_editor(id, cx),
+            MediaAction::ToggleStagedHd(id) => {
+                if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
+                    if media::staged_photo_editable(&entry.item) {
+                        entry.item.hd = !entry.item.hd;
+                    }
+                }
+                cx.notify();
+            }
             MediaAction::ToggleStagedViewOnce => {
                 if self.staged.len() == 1 {
                     self.staged[0].item.view_once = !self.staged[0].item.view_once;
@@ -14880,10 +14921,10 @@ impl Shell {
                     thumb,
                     size_label: file.size_bytes.map_or_else(String::new, format_bytes),
                     view_once: false,
+                    hd: false,
                 },
                 mime: attach_mime(&file.path, kind),
                 path: file.path,
-                hd: false,
             });
         }
         if let Some(refused) = selection.refused.first() {
@@ -14906,23 +14947,94 @@ impl Shell {
 
     /// Send every staged file through the port, the
     /// caption riding the first photo, video or
-    /// document, the egui staged send's shape. A file
-    /// that cannot be read or sent stays staged with
-    /// its refusal named; sent files leave the tray.
+    /// document, the egui staged send's shape. The reads
+    /// and the standard-quality transform run on the
+    /// background executor, the egui `run_staged_reads`
+    /// worker: a large photo's decode, cap and re-encode
+    /// never park the UI thread. The chat and caption
+    /// are captured at dispatch, so a chat switch while
+    /// the worker reads cannot reroute the album; a
+    /// file that cannot be read or sent returns to the
+    /// tray with its refusal named, sent files leave.
     fn send_staged(&mut self, cx: &mut Context<Self>) {
         let Some(chat_id) = self.open_chat else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
+        if self.staged_sending {
+            self.toast(ToastKind::Info, "Still sending the staged files", None, cx);
+            return;
+        }
         if self.staged.is_empty() {
             cx.notify();
             return;
         }
         let caption = self.staged_caption.trim().to_owned();
+        self.staged_send_seq += 1;
+        let seq = self.staged_send_seq;
+        let entries = std::mem::take(&mut self.staged);
+        self.staged_caption.clear();
+        self.staged_sending = true;
+        // Only the path and the quality choice cross to
+        // the worker; the tray items stay on this side,
+        // paired with the results by position.
+        let jobs: Vec<(PathBuf, bool)> = entries
+            .iter()
+            .map(|entry| {
+                // A photo sent without HD rides at
+                // standard quality, capped and re-encoded
+                // like native; HD photos, GIFs, videos
+                // and documents read verbatim.
+                let standard_photo = entry.item.kind == media::StagedKind::Photo
+                    && !entry.item.hd
+                    && entry.mime != "image/gif";
+                (entry.path.clone(), standard_photo)
+            })
+            .collect();
+        cx.spawn(async move |this, cx| {
+            let results = cx
+                .background_executor()
+                .spawn(async move {
+                    jobs.iter()
+                        .map(|(path, standard_photo)| read_staged_for_send(path, *standard_photo))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |shell, cx| {
+                if shell.staged_send_seq != seq {
+                    // The account ended while the worker
+                    // read: the album dies with it, temps
+                    // included, and nothing sends.
+                    for entry in &entries {
+                        photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+                    }
+                    return;
+                }
+                shell.finish_staged_send(chat_id, caption, entries, results, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Land one staged send whose bytes the worker read:
+    /// send each file in staging order, return the
+    /// refused to the tray ahead of anything staged
+    /// while the worker ran, and name the first refusal.
+    fn finish_staged_send(
+        &mut self,
+        chat_id: ChatId,
+        caption: String,
+        entries: Vec<StagedEntry>,
+        results: Vec<StagedReadResult>,
+        cx: &mut Context<Self>,
+    ) {
+        self.staged_sending = false;
         let mut caption_pending = !caption.is_empty();
         let mut remaining = Vec::new();
         let mut failure: Option<String> = None;
-        for entry in std::mem::take(&mut self.staged) {
+        for (entry, result) in entries.into_iter().zip(results) {
             let kind = match entry.item.kind {
                 media::StagedKind::Photo => OutgoingMediaKind::Photo,
                 media::StagedKind::Video => OutgoingMediaKind::Video,
@@ -14934,27 +15046,14 @@ impl Shell {
                 kind,
                 OutgoingMediaKind::Photo | OutgoingMediaKind::Video | OutgoingMediaKind::Document
             );
-            let read = match std::fs::read(&entry.path) {
-                Ok(data) => data,
+            let (data, mime) = match result {
+                Ok((data, mime)) => (data, mime.unwrap_or_else(|| entry.mime.clone())),
                 Err(error) => {
                     failure = Some(format!("Could not read {}: {error}", entry.item.name));
                     remaining.push(entry);
                     continue;
                 }
             };
-            // A photo sent without HD rides at standard
-            // quality, capped and re-encoded like native;
-            // HD photos, GIFs, videos and documents read
-            // verbatim. Bytes that do not decode send as
-            // they stand rather than dropping the photo.
-            let standard_photo = entry.item.kind == media::StagedKind::Photo
-                && !entry.hd
-                && entry.mime != "image/gif";
-            let (data, mime) =
-                match standard_photo.then(|| photo_editor::standard_photo_bytes(&read)).flatten() {
-                    Some(transformed) => (transformed, "image/jpeg".to_owned()),
-                    None => (read, entry.mime.clone()),
-                };
             let media = OutgoingMedia {
                 kind,
                 data,
@@ -14986,9 +15085,15 @@ impl Shell {
                 }
             }
         }
-        self.staged = remaining;
-        if self.staged.is_empty() {
-            self.staged_caption.clear();
+        if !remaining.is_empty() {
+            // Refused files return ahead of anything
+            // staged during the send, caption included
+            // when the tray caption stands empty.
+            remaining.append(&mut self.staged);
+            self.staged = remaining;
+            if self.staged_caption.is_empty() && caption_pending {
+                self.staged_caption = caption;
+            }
         }
         self.drain_backend_events();
         self.refresh_rows(RowsRefresh::Append);
@@ -15097,8 +15202,8 @@ impl Shell {
             .and_then(|reader| reader.decode().map_err(|error| error.to_string()));
         match decoded {
             Ok(image) => {
-                let stickers = self.editor_sticker_files();
-                self.photo_editor_sticker_thumbs = stickers
+                let sticker_paths = self.editor_sticker_files();
+                self.photo_editor_sticker_thumbs = sticker_paths
                     .iter()
                     .map(|path| {
                         (
@@ -15110,10 +15215,31 @@ impl Shell {
                         )
                     })
                     .collect();
+                // Each sticker's aspect rides into the
+                // session so its preview rectangle is the
+                // composite's; an unreadable header rests
+                // square and the composite skips it.
+                let stickers: Vec<(PathBuf, f32)> = sticker_paths
+                    .into_iter()
+                    .map(|path| {
+                        let aspect = image::image_dimensions(&path)
+                            .map(|(w, h)| h as f32 / w.max(1) as f32)
+                            .unwrap_or(1.0);
+                        (path, aspect)
+                    })
+                    .collect();
                 self.photo_editor =
                     Some(photo_editor::PhotoEditor::new(id, chat_id, image, stickers));
                 self.text_target = TextTarget::None;
                 self.pending_focus = PendingFocus::Shell;
+                // The stage traps Tab on its own stops:
+                // remember where the ring stood and land
+                // it on the first painted control.
+                if !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("photo-editor-"))
+                {
+                    self.focus_return = self.focus_stop.clone();
+                }
+                self.focus_stop = Some("photo-editor-close".to_owned());
                 cx.notify();
             }
             Err(_) => {
@@ -15124,6 +15250,18 @@ impl Shell {
                     cx,
                 );
             }
+        }
+    }
+
+    /// Close the editor stage without applying, landing
+    /// the ring back where it stood before the open.
+    fn close_photo_editor(&mut self) {
+        self.photo_editor = None;
+        self.editor_focus_stops.clear();
+        self.text_target = TextTarget::None;
+        self.pending_focus = PendingFocus::Composer;
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("photo-editor-")) {
+            self.focus_stop = self.focus_return.take();
         }
     }
 
@@ -15139,8 +15277,12 @@ impl Shell {
         let Some(editor) = self.photo_editor.take() else {
             return;
         };
+        self.editor_focus_stops.clear();
         self.text_target = TextTarget::None;
         self.pending_focus = PendingFocus::Composer;
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("photo-editor-")) {
+            self.focus_stop = self.focus_return.take();
+        }
         let valid = self.open_chat == Some(editor.chat_id)
             && self.staged.iter().any(|entry| entry.item.id == editor.staged_id);
         if !valid {
@@ -15199,11 +15341,26 @@ impl Shell {
     /// HD toggle flips the staged item's own quality
     /// choice, and only Cancel or Apply closes the stage.
     fn on_editor_action(&mut self, action: EditorAction, cx: &mut Context<Self>) {
+        // Hover only names the cursor zone: repaint when
+        // the painted cursor changes, not per pixel.
+        if let EditorAction::StageHover(at) = action {
+            if let Some(editor) = &mut self.photo_editor {
+                if editor.stage_hover(at) {
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        // A pressed control takes the ring, so the next
+        // Tab walks from the control the pointer used.
+        if !matches!(action, EditorAction::Cancel | EditorAction::Apply) {
+            if let Some(stop) = photo_editor::stop_id_for_action(action) {
+                self.focus_stop = Some(stop);
+            }
+        }
         match action {
             EditorAction::Cancel => {
-                self.photo_editor = None;
-                self.text_target = TextTarget::None;
-                self.pending_focus = PendingFocus::Composer;
+                self.close_photo_editor();
             }
             EditorAction::Apply => {
                 self.apply_photo_editor(cx);
@@ -15214,7 +15371,7 @@ impl Shell {
                     if let Some(entry) =
                         self.staged.iter_mut().find(|entry| entry.item.id == editor.staged_id)
                     {
-                        entry.hd = !entry.hd;
+                        entry.item.hd = !entry.item.hd;
                     }
                 }
             }
@@ -15292,6 +15449,7 @@ impl Shell {
                     editor.stage_up();
                 }
             }
+            EditorAction::StageHover(_) => {}
         }
         cx.notify();
     }
@@ -18081,9 +18239,7 @@ impl Shell {
                     // the staged photo as it stood, the
                     // egui editor rule; the press reaches
                     // nothing behind the stage.
-                    self.photo_editor = None;
-                    self.text_target = TextTarget::None;
-                    self.pending_focus = PendingFocus::Composer;
+                    self.close_photo_editor();
                 }
                 EscapeLayer::ChannelsSheet => {
                     // The sheet paints full-window over
@@ -18454,12 +18610,16 @@ impl Shell {
         // it stands on top: Escape cancels, Ctrl+Z,
         // Ctrl+Shift+Z and Ctrl+Y walk the snapshot
         // stacks, Delete removes the selected element,
-        // and every other press holds behind the stage.
+        // Tab walks the stage's own painted stops in
+        // order (trapped, the registry's dialog group),
+        // and Enter and Space dispatch the stop under
+        // the ring, the same action its click fires.
         // While the text draft holds the keyboard those
         // shortcuts belong to the field instead, so one
         // press never undoes both a word and a placed
-        // element; typing then falls through to the
-        // painted-field branch below.
+        // element; typing, Enter to place and Tab to
+        // walk on fall through to the painted-field
+        // branch below, whose Tab now walks the trap.
         if top_layer == Some(EscapeLayer::PhotoEditor) {
             let modifiers = event.keystroke.modifiers;
             let command = modifiers.control || modifiers.platform;
@@ -18474,6 +18634,16 @@ impl Shell {
                 "z" if command && modifiers.shift && !text_focused => Some(EditorAction::Redo),
                 "y" if command && !text_focused => Some(EditorAction::Redo),
                 "delete" | "backspace" if !text_focused => Some(EditorAction::DeleteSelected),
+                "tab" if !text_focused => {
+                    self.walk_focus(event.keystroke.modifiers.shift, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" | "space" if !text_focused => self
+                    .focus_stop
+                    .as_deref()
+                    .and_then(|id| self.editor_focus_stops.iter().find(|stop| stop.id == id))
+                    .map(|stop| stop.action),
                 _ => None,
             };
             if let Some(action) = action {
@@ -19135,7 +19305,11 @@ impl Shell {
                     cx.notify();
                     cx.stop_propagation();
                 }
-                "tab" if answers && tab_registry_answers(top_layer) => {
+                "tab"
+                    if answers
+                        && (tab_registry_answers(top_layer)
+                            || top_layer == Some(EscapeLayer::PhotoEditor)) =>
+                {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
@@ -19288,7 +19462,19 @@ impl Shell {
             // the standing settings field edit, so the
             // stop's Enter and Space dispatch instead of
             // typing into the field behind the ring.
-            if let Some(target) = settings_field_text_target(&id) {
+            if id == "photo-editor-text-draft" {
+                // Landing on the editor's draft field
+                // edits it, so typing works from the
+                // keyboard alone.
+                self.text_target = TextTarget::PhotoEditorText;
+            } else if id.starts_with("photo-editor-") {
+                // Landing on any other editor stop ends
+                // the draft edit, so Enter and Space
+                // dispatch the stop instead of typing.
+                if self.text_target == TextTarget::PhotoEditorText {
+                    self.text_target = TextTarget::None;
+                }
+            } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
             } else {
                 self.text_target = match id.as_str() {
@@ -20828,7 +21014,7 @@ impl Shell {
                     locale: self.locale,
                     items: &items,
                     caption: &self.staged_caption,
-                    sending: false,
+                    sending: self.staged_sending,
                     caption_focused: self.media_focused == Some(media::FieldId::Caption),
                 };
                 column = column.child(
@@ -22018,21 +22204,22 @@ impl Shell {
             .staged
             .iter()
             .find(|entry| entry.item.id == editor.staged_id)
-            .is_some_and(|entry| entry.hd);
+            .is_some_and(|entry| entry.item.hd);
         let props = photo_editor::EditorProps {
             theme,
             locale: self.locale,
             editor,
             hd,
             text_focused: self.text_target == TextTarget::PhotoEditorText,
+            focused_stop: self.focus_stop.as_deref(),
             sticker_thumbs: &self.photo_editor_sticker_thumbs,
             window: (self.platform.window.width, self.platform.window.height),
         };
-        Some(
-            deferred(photo_editor::render(&props, cx, Self::on_editor_action))
-                .with_priority(3)
-                .into_any_element(),
-        )
+        let (element, stops) = photo_editor::collect_focus_stops(|| {
+            photo_editor::render(&props, cx, Self::on_editor_action)
+        });
+        self.editor_focus_stops = stops;
+        Some(deferred(element).with_priority(3).into_any_element())
     }
 
     /// The camera capture dialog over the conversation,
@@ -22518,14 +22705,24 @@ impl Shell {
             && self.destination == Destination::Surface(Surface::Settings);
         let about_stops: &[settings_deep::SettingsFocusStop] =
             if self.profile_editor.about_dialog.is_some() { &self.about_focus_stops } else { &[] };
-        let (entries, resolved) = frame_focus_entries(
-            base,
-            &self.settings_focus_stops,
-            about_stops,
-            settings_painted,
-            setup_active,
-            self.focus_stop.as_deref(),
-        );
+        // The photo editor stage is a full-window modal:
+        // while it stands the walk traps on its painted
+        // stops alone, in painted order, and a ring
+        // stranded off them (an undo that just disabled
+        // its own stop) resolves into the trap.
+        let (entries, resolved) =
+            if self.photo_editor.is_some() && !self.editor_focus_stops.is_empty() {
+                editor_frame_entries(&self.editor_focus_stops, self.focus_stop.as_deref())
+            } else {
+                frame_focus_entries(
+                    base,
+                    &self.settings_focus_stops,
+                    about_stops,
+                    settings_painted,
+                    setup_active,
+                    self.focus_stop.as_deref(),
+                )
+            };
         let ring_moved = resolved.is_some();
         if let Some(resolved) = resolved {
             self.focus_stop = Some(resolved);
@@ -23991,6 +24188,29 @@ fn compose_focus_entries(
 /// is also what the next frame over the same painted
 /// stops returns once a resolve landed, so the
 /// repaint a resolve owes cannot loop.
+/// One editor frame's registry entries and the stop
+/// its ring resolves to: the stage's painted stops in
+/// dialog group, trapping Tab inside the stage, and a
+/// ring naming no standing stop resolving to the first
+/// painted control. `None` keeps the standing ring.
+fn editor_frame_entries(
+    stops: &[photo_editor::EditorFocusStop],
+    focus_stop: Option<&str>,
+) -> (Vec<FocusEntry>, Option<String>) {
+    let entries: Vec<FocusEntry> = stops
+        .iter()
+        .enumerate()
+        .map(|(order, stop)| {
+            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
+        })
+        .collect();
+    let resolved = match focus_stop {
+        Some(id) if entries.iter().any(|entry| entry.id == id) => None,
+        _ => stops.first().map(|stop| stop.id.clone()),
+    };
+    (entries, resolved)
+}
+
 fn frame_focus_entries(
     base: Vec<FocusEntry>,
     settings_stops: &[settings_deep::SettingsFocusStop],
@@ -26525,6 +26745,51 @@ mod tests {
         assert!(answers(caption, None, false, false));
         assert!(!answers(caption, Some(EmojiPanel), false, false));
         assert!(!answers(TextTarget::None, None, false, false));
+    }
+
+    /// The editor stage traps Tab on its painted stops
+    /// in painted order, wrapping at both ends, and a
+    /// ring stranded off the standing stops resolves
+    /// into the trap instead of behind the stage.
+    #[test]
+    fn editor_tab_order_walks_the_painted_stops_and_traps() {
+        let stop = |id: &str, action: EditorAction| photo_editor::EditorFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+        };
+        let stops = vec![
+            stop("photo-editor-close", EditorAction::Cancel),
+            stop("photo-editor-hd", EditorAction::ToggleHd),
+            stop("photo-editor-undo", EditorAction::Undo),
+            stop("photo-editor-apply", EditorAction::Apply),
+            stop("photo-editor-tool-0", EditorAction::SelectTool(photo_editor::EditorTool::Crop)),
+            stop("photo-editor-text-draft", EditorAction::FocusText),
+            stop("photo-editor-add-text", EditorAction::AddText),
+        ];
+        let (entries, resolved) = editor_frame_entries(&stops, Some("nav-chats"));
+        assert_eq!(resolved.as_deref(), Some("photo-editor-close"), "stranded ring traps");
+        let (_, resolved) = editor_frame_entries(&stops, Some("photo-editor-hd"));
+        assert_eq!(resolved, None, "a standing stop keeps the ring");
+        let mut registry = FocusRegistry::new();
+        for entry in entries {
+            registry.register(entry).expect("editor stop registers");
+        }
+        let mut walked = Vec::new();
+        let mut current: Option<String> = None;
+        for _ in 0..stops.len() + 1 {
+            let next = registry.next(current.as_deref()).expect("walk answers");
+            walked.push(next.id.clone());
+            current = Some(next.id.clone());
+        }
+        let painted: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            walked,
+            painted.iter().chain(painted.first()).map(|id| (*id).to_owned()).collect::<Vec<_>>(),
+            "Tab walks painted order and wraps inside the stage"
+        );
+        let back = registry.previous(Some("photo-editor-close")).expect("back walk answers");
+        assert_eq!(back.id, "photo-editor-add-text", "Shift+Tab wraps to the last stop");
     }
 
     #[test]

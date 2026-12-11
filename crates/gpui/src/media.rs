@@ -1202,6 +1202,12 @@ pub struct StagedItem {
     pub size_label: String,
     /// View-once armed for this item.
     pub view_once: bool,
+    /// Send in HD quality: off sends standard quality,
+    /// capped at 1600 px. Only an editable photo reads
+    /// it; a GIF is never capped. The tray chip and the
+    /// editor chip flip the same choice, the egui stage
+    /// rule.
+    pub hd: bool,
 }
 
 impl std::fmt::Debug for StagedItem {
@@ -1213,6 +1219,7 @@ impl std::fmt::Debug for StagedItem {
             .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
             .field("size_label", &self.size_label)
             .field("view_once", &self.view_once)
+            .field("hd", &self.hd)
             .finish()
     }
 }
@@ -2235,6 +2242,9 @@ pub enum MediaAction {
     EditStaged(u64),
     /// Flip view-once on the single staged photo or video.
     ToggleStagedViewOnce,
+    /// Flip the HD quality choice on one staged photo,
+    /// the tray chip the egui stage preview carries.
+    ToggleStagedHd(u64),
     /// Send the staged attachments with the caption.
     SendStaged,
     /// Switch picker tab.
@@ -4432,7 +4442,52 @@ pub fn render_staged<T: 'static>(
                                     cx.stop_propagation();
                                     on_action(this, MediaAction::RemoveStaged(id), cx);
                                 })),
-                        ),
+                        )
+                        .when(editable, |tile_div| {
+                            // The HD chip on the staged
+                            // photo itself, the egui stage
+                            // preview's top-bar pill at tray
+                            // scale: on rests on the accent,
+                            // off on the scrim, and its hint
+                            // rides the description. A GIF
+                            // never offers it; only an
+                            // editable photo is capped.
+                            tile_div.child(
+                                div()
+                                    .id(("media-staged-hd", index))
+                                    .role(Role::Button)
+                                    .aria_label(i18n::t("editor.hd", props.locale))
+                                    .aria_description(i18n::t("editor.hd_hint", props.locale))
+                                    .aria_selected(item.hd)
+                                    .absolute()
+                                    .bottom(px(theme.spacing.s1))
+                                    .right(px(theme.spacing.s1))
+                                    .w(px(36.0))
+                                    .h(px(22.0))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(if item.hd {
+                                        theme.colors.accent
+                                    } else {
+                                        theme.colors.modal_backdrop
+                                    }
+                                    .gpui())
+                                    .text_size(px(theme.type_scale.caption))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(
+                                        if item.hd { theme.colors.on_accent } else { ON_SCRIM }
+                                            .gpui(),
+                                    )
+                                    .cursor_pointer()
+                                    .child(i18n::t("editor.hd", props.locale))
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        cx.stop_propagation();
+                                        on_action(this, MediaAction::ToggleStagedHd(id), cx);
+                                    })),
+                            )
+                        }),
                 )
                 .child(
                     div()
@@ -6831,6 +6886,7 @@ mod tests {
             thumb: None,
             size_label: String::new(),
             view_once: false,
+            hd: false,
         };
         assert!(view_once_offered(&[staged(StagedKind::Photo)]));
         assert!(!view_once_offered(&[staged(StagedKind::Document)]));
@@ -6847,6 +6903,7 @@ mod tests {
             thumb: None,
             size_label: String::new(),
             view_once: false,
+            hd: false,
         };
         assert!(staged_photo_editable(&staged(StagedKind::Photo)));
         assert!(

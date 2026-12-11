@@ -54,13 +54,13 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 122 shots, the shell in both schemes on desktop
+//! report: 124 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 39
+//! shell list in both schemes, 40
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen and
 //! the info drawer root, media sub-page and group root
@@ -1134,10 +1134,11 @@ mod driver {
         UpdateDialog,
         Location,
         PhotoEditor,
+        PhotoEditorNarrow,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 39] = [
+        const ALL: [(Self, &'static str, f32); 40] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1177,6 +1178,7 @@ mod driver {
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
             (Self::PhotoEditor, "photo-editor", 1440.0),
+            (Self::PhotoEditorNarrow, "photo-editor-narrow", 320.0),
         ];
 
         /// The surfaces the Indonesian pass repaints at
@@ -1817,6 +1819,13 @@ mod driver {
                 let mut editor =
                     photo_editor::PhotoEditor::new(1, crate::model::ChatId(1), image, Vec::new());
                 editor.seed_tools_for_qa();
+                if kind == ShotKind::PhotoEditorNarrow {
+                    // The minimum-width framing stands on
+                    // the text tool, whose controls wrap
+                    // the most rows at 320 pt.
+                    editor.select_tool(photo_editor::EditorTool::Text);
+                    editor.text_draft = "whatNext".to_owned();
+                }
                 editor
             };
             let composer = cx.new(ComposerView::new);
@@ -2517,15 +2526,18 @@ mod driver {
                     };
                     media::render_location(&props, cx, ignore_media)
                 }
-                ShotKind::PhotoEditor => {
+                ShotKind::PhotoEditor | ShotKind::PhotoEditorNarrow => {
+                    let width =
+                        if self.kind == ShotKind::PhotoEditorNarrow { 320.0 } else { 1440.0 };
                     let props = photo_editor::EditorProps {
                         theme,
                         locale: self.locale,
                         editor: &self.photo_editor,
                         hd: true,
                         text_focused: false,
+                        focused_stop: Some("photo-editor-close"),
                         sticker_thumbs: &[],
-                        window: (1440.0, 900.0),
+                        window: (width, 900.0),
                     };
                     photo_editor::render(&props, cx, ignore_editor).into_any_element()
                 }
@@ -2599,7 +2611,7 @@ mod driver {
     /// `out_dir` and returns the measured report for each:
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait), chat
-    /// row menu and Select chats in both schemes, 39
+    /// row menu and Select chats in both schemes, 40
     /// surfaces times 2 schemes, and 14 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2771,7 +2783,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 122);
+        assert_eq!(reports.len(), 124);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
