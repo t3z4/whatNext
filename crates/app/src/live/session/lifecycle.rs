@@ -691,9 +691,20 @@ impl crate::state::App {
         }
         self.session.known_accounts = slots;
         let _ = std::fs::create_dir_all(&data_dir);
+        // The registry is shared with the GPUI binary:
+        // its slot lines ride through this rewrite
+        // verbatim, even though this roster never lists
+        // them.
+        let registry = super::accounts::registry_path(&data_dir);
+        let preserved = std::fs::read_to_string(&registry)
+            .map(|text| super::accounts::preserved_gpui_registry_lines(&text))
+            .unwrap_or_default();
         let _ = std::fs::write(
-            super::accounts::registry_path(&data_dir),
-            super::accounts::format_registry(&self.session.known_accounts),
+            &registry,
+            format!(
+                "{}{preserved}",
+                super::accounts::format_registry(&self.session.known_accounts)
+            ),
         );
     }
 
@@ -757,6 +768,11 @@ impl crate::state::App {
     /// the current account parks untouched, the chosen one
     /// resumes from its own store and archive.
     pub(crate) fn switch_account(&mut self, ctx: &egui::Context, account_id: &str) {
+        // The GPUI binary's slots are never this shell's
+        // to open, however the id arrived.
+        if super::accounts::is_gpui_slot_id(account_id) {
+            return;
+        }
         if account_id == self.session.account_id && self.session.live.is_some() {
             self.shell.screen = crate::state::Screen::Chats;
             return;

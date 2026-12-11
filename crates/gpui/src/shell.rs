@@ -160,11 +160,11 @@ use gpui::{
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::app_lock::{GatePurpose, GateState, LockAction};
 use crate::backend::{
-    BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
-    BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
-    CallPhase as BackendCallPhase, ChannelActionKind, CommunityActionKind, ContactLookup,
-    DemoBackend, GroupActionKind, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
-    PrivacyCategory,
+    next_gpui_slot, same_gpui_slot, taken_gpui_slots, AccountRestrictionKind, BackendError,
+    BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
+    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase,
+    ChannelActionKind, CommunityActionKind, ContactLookup, DemoBackend, GroupActionKind,
+    OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -531,10 +531,11 @@ fn releases_url() -> String {
 /// Fold the backend's standing pairing QR payload
 /// ([`BackendPort::qr_payload`]) into the connect state
 /// machine. Returns whether anything moved, so the poll
-/// timer knows to repaint: the wire `QrCode` and
-/// `QrExpired` events produce no port event, so this
-/// comparison on the drain cadence is the only signal
-/// that a payload arrived, rotated or died.
+/// timer knows to repaint: the wire `QrCode` produces
+/// no port event, so this comparison on the drain
+/// cadence is the signal that a payload arrived or
+/// rotated; `QrExpired` answers its own port event and
+/// settles the attempt there.
 ///
 /// The rules keep the platform gate honest: a payload is
 /// refused once linked, settled or passkey-gated (the
@@ -561,6 +562,328 @@ fn typing_for_change(user_edit: bool, text: &str) -> Option<bool> {
 
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
     awaiting && session_ended && has_factory
+}
+
+/// Pairing codes die after about three minutes, the
+/// egui `PAIR_CODE_TTL`.
+const PAIR_CODE_TTL: Duration = Duration::from_secs(180);
+
+/// The phone form seeded from the shared country
+/// table: the device locale's country preselected
+/// (Indonesia where the locale names none, the egui
+/// fallback), the full roster behind the picker.
+fn phone_form_seed() -> connect::PhoneForm {
+    let country = core::countries::default_country();
+    connect::PhoneForm {
+        country_name: country.name.to_owned(),
+        flag: core::countries::flag_emoji(country.iso),
+        dial_code: country.dial.to_owned(),
+        national_number: String::new(),
+        picker_open: false,
+        picker_query: String::new(),
+        countries: country_options(""),
+        selected_iso: country.iso.to_owned(),
+        code_shown: false,
+    }
+}
+
+/// The phone form as a landed link leaves it: the
+/// code tiles retire and the country picker closes,
+/// so no picker stands invisible behind the chats
+/// painting open on a later connect landing. The
+/// typed number and country stand; only the pairing
+/// surfaces settle.
+fn settle_phone_form_on_link(form: &mut connect::PhoneForm) {
+    form.code_shown = false;
+    form.picker_open = false;
+}
+
+/// Open or close the country picker, the egui selector
+/// rule: opening clears the standing search, so a query
+/// typed before an Escape, a toggle close or a failed
+/// dispatch never filters the reopened picker; the full
+/// roster stands behind the cleared query. Closing
+/// leaves the query standing for the next open to clear.
+/// Returns whether the picker now stands open, so the
+/// caller can land the keyboard in the search field,
+/// the egui combobox rule.
+fn toggle_country_picker(form: &mut connect::PhoneForm) -> bool {
+    form.picker_open = !form.picker_open;
+    if form.picker_open {
+        form.picker_query.clear();
+        form.countries = country_options("");
+    }
+    form.picker_open
+}
+
+/// The connect text target that may stand after a
+/// transition, pure for its tests: a connect field keeps
+/// the keyboard only while it paints. The phone number
+/// stands while the code form paints, the country search
+/// while the picker stands open over it, and a search
+/// whose picker closed under the standing form re-homes
+/// to the number field, the Escape and pick rule. The
+/// PIN stands only while its prompt paints on the
+/// passkey gate. Every other connect target retires to
+/// none, so typing and Enter never edit or dispatch a
+/// form the transition already took off screen; a target
+/// outside the connect screen is not this seam's to move.
+/// A covered form counts as off screen: a modal over the
+/// connect screen (the crash dialog, the account
+/// switcher, the bug center, the update dialog) or the
+/// failed-start prompt replacing the form owns the
+/// keyboard, so no connect field edits or dispatches
+/// behind it.
+fn connect_text_target_after(
+    target: TextTarget,
+    state: &platform::ConnectState,
+    form: &connect::PhoneForm,
+    on_connect: bool,
+    pin_shown: bool,
+    covered: bool,
+) -> TextTarget {
+    let form_shown = on_connect
+        && !covered
+        && state.passkey.is_none()
+        && state.pair_mode == platform::PairMode::Code
+        && !form.code_shown;
+    match target {
+        TextTarget::PhoneNumber if form_shown => TextTarget::PhoneNumber,
+        TextTarget::CountrySearch if form_shown && form.picker_open => TextTarget::CountrySearch,
+        TextTarget::CountrySearch if form_shown => TextTarget::PhoneNumber,
+        TextTarget::PasskeyPin
+            if on_connect && !covered && state.passkey.is_some() && pin_shown =>
+        {
+            TextTarget::PasskeyPin
+        }
+        TextTarget::PhoneNumber | TextTarget::CountrySearch | TextTarget::PasskeyPin => {
+            TextTarget::None
+        }
+        other => other,
+    }
+}
+
+/// The picker rows matching `query`, from the shared
+/// table, flags as regional-indicator pairs.
+fn country_options(query: &str) -> Vec<connect::CountryOption> {
+    core::countries::COUNTRIES
+        .iter()
+        .filter(|country| core::countries::matches(country, query))
+        .map(|country| connect::CountryOption {
+            iso: country.iso.to_owned(),
+            name: country.name.to_owned(),
+            dial: country.dial.to_owned(),
+            flag: core::countries::flag_emoji(country.iso),
+        })
+        .collect()
+}
+
+/// The ceremony snapshot the connect surface paints,
+/// mapped from the shared ceremony slot one for one.
+fn ceremony_snapshot(slot: &passkey::CeremonySlot) -> connect::PasskeyCeremony {
+    connect::PasskeyCeremony {
+        phase: slot.phase.map(|phase| match phase {
+            passkey::CeremonyPhase::Starting => connect::CeremonyPhase::Starting,
+            passkey::CeremonyPhase::SearchingKey => connect::CeremonyPhase::SearchingKey,
+            passkey::CeremonyPhase::TouchKey => connect::CeremonyPhase::TouchKey,
+            passkey::CeremonyPhase::PhoneQr => connect::CeremonyPhase::PhoneQr,
+            passkey::CeremonyPhase::PhoneConnecting => connect::CeremonyPhase::PhoneConnecting,
+            passkey::CeremonyPhase::PhoneConnected => connect::CeremonyPhase::PhoneConnected,
+            passkey::CeremonyPhase::PhoneAuthenticating => {
+                connect::CeremonyPhase::PhoneAuthenticating
+            }
+            passkey::CeremonyPhase::UvRetry { attempts_left } => {
+                connect::CeremonyPhase::UvRetry { attempts_left }
+            }
+        }),
+        pin_prompt: slot.pin_prompt.as_ref().map(|pending| connect::PinPrompt {
+            set_new: pending.prompt.set_new,
+            attempts_left: pending.prompt.attempts_left,
+            draft_len: slot.pin_draft.chars().count(),
+        }),
+        submitted: slot.submitted,
+        hybrid_qr: slot.hybrid_qr.clone().map(connect::QrMatrix::from_backend),
+    }
+}
+
+/// The account-switch decision, pure for its test:
+/// switching to the running slot is a no-op return to
+/// the chats (the egui rule); any other registered
+/// slot parks and respawns; an unregistered id never
+/// spawns a session store by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwitchDecision {
+    AlreadyCurrent,
+    Respawn,
+    Refused,
+}
+
+/// The way back a switch or add-account leaves behind:
+/// the slot being parked, unless that slot's own start
+/// already failed behind an earlier way back, which
+/// stands instead. A failed switch must never strand
+/// the user on the failed slot with the working
+/// account unreachable, and chaining switches from a
+/// failure keeps pointing at the last working slot.
+fn way_back(
+    current: Option<String>,
+    existing: Option<String>,
+    current_failed: bool,
+) -> Option<String> {
+    if current_failed && existing.is_some() {
+        existing
+    } else {
+        current.or(existing)
+    }
+}
+
+fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -> SwitchDecision {
+    if current.is_some_and(|current| same_gpui_slot(current, target)) {
+        SwitchDecision::AlreadyCurrent
+    } else if registered.iter().any(|id| same_gpui_slot(id, target)) {
+        SwitchDecision::Respawn
+    } else {
+        SwitchDecision::Refused
+    }
+}
+
+/// What Escape does on the connect screen, pure for its
+/// test: the country picker closes first while the
+/// connect screen stands (a picker left open behind a
+/// move to the chats or the demo is invisible and must
+/// never eat an Escape there), and a plain
+/// pairing gate then holds with no exit, the native
+/// rule the connect Back already keeps. Only a linked
+/// connect screen (or the demo one) falls through to
+/// the shell's ordinary Escape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectEscape {
+    CloseCountryPicker,
+    HoldGate,
+    Pass,
+}
+
+fn connect_escape(
+    picker_open: bool,
+    live: bool,
+    gate_holds: bool,
+    on_connect: bool,
+) -> ConnectEscape {
+    if picker_open && on_connect {
+        ConnectEscape::CloseCountryPicker
+    } else if on_connect && live && gate_holds {
+        ConnectEscape::HoldGate
+    } else {
+        ConnectEscape::Pass
+    }
+}
+
+/// Whether navigation may leave for `destination`: while
+/// a live pairing gate holds, no destination but the
+/// connect screen itself stands, so no shortcut, row or
+/// Escape can walk out of pairing into the chats or
+/// settings before linking.
+fn gate_blocks(live: bool, gate_holds: bool, to_connect: bool) -> bool {
+    live && gate_holds && !to_connect
+}
+
+/// The add-account plan, pure for its test: the fresh
+/// slot to pair and the parked slot Back returns to.
+/// From the demo the backend owns no roster (its slots
+/// are empty and its current slot is none), so the mint
+/// reads the taken slots refreshed from disk, the egui
+/// `refresh_known_accounts` rule, and the demo's parked
+/// live slot is the way back; minting from the demo
+/// roster alone would name `gpui-2` over a stored
+/// account. Live, the backend mints over its own disk
+/// roster and [`way_back`] decides.
+fn add_account_plan(
+    demo: bool,
+    demo_return: Option<String>,
+    current: Option<String>,
+    existing_return: Option<String>,
+    current_failed: bool,
+    backend_next: String,
+    disk_taken: &[String],
+) -> (String, Option<String>) {
+    if demo {
+        (next_gpui_slot(disk_taken), demo_return)
+    } else {
+        (backend_next, way_back(current, existing_return, current_failed))
+    }
+}
+
+/// What the manage-profiles row does, pure for its
+/// test: the connect brand-bar pill opens the account
+/// switcher, and the same row inside the standing
+/// switcher opens the Settings home, the egui account
+/// menu rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ManageProfiles {
+    OpenSwitcher,
+    SettingsHome,
+}
+
+fn manage_profiles(account_open: bool) -> ManageProfiles {
+    if account_open {
+        ManageProfiles::SettingsHome
+    } else {
+        ManageProfiles::OpenSwitcher
+    }
+}
+
+/// The localized restriction notice, the egui
+/// `restriction_message`: the catalog sentence for the
+/// kind, with the end day named in the reader's locale
+/// when the server reported one (today and yesterday in
+/// words, else the full date), and no claim about the
+/// end when it did not. `ends_at` is the server's unix
+/// instant; `now_minutes` is the model's wall-clock
+/// grid, already local, so today reads straight off
+/// it and no zone offset is applied to now a second
+/// time. Feeding the grid back through a unix-shaped
+/// value would shift today by the offset and name a
+/// tomorrow end as today east of UTC.
+fn restriction_notice(
+    kind: AccountRestrictionKind,
+    ends_at: Option<i64>,
+    now_minutes: i64,
+    locale: Locale,
+    utc_offset_seconds: impl Fn(i64) -> i64,
+) -> String {
+    let (until_key, plain_key) = match kind {
+        AccountRestrictionKind::ReachoutTimelock => {
+            ("notice.account_restricted_until", "notice.account_restricted")
+        }
+        AccountRestrictionKind::NewChatCap => ("notice.new_chat_cap_until", "notice.new_chat_cap"),
+    };
+    match ends_at {
+        Some(ends_at) => {
+            // The end day on the reader's local grid,
+            // the egui `fmt_day_in_zone` rule: each
+            // instant reads its own zone offset, so an
+            // end at 17:30 UTC is already tomorrow at
+            // UTC+8 and names that day, never the UTC
+            // one.
+            let local_day = |unix: i64| {
+                let offset_minutes =
+                    i32::try_from(utc_offset_seconds(unix).div_euclid(60)).unwrap_or(0);
+                calls::local_day(unix, offset_minutes)
+            };
+            let day = local_day(ends_at);
+            let today = now_minutes.div_euclid(24 * 60);
+            let date = match day - today {
+                0 => i18n::t("time.today", locale).to_owned(),
+                -1 => i18n::t("time.yesterday", locale).to_owned(),
+                _ => {
+                    let (year, month, date) = calls::civil_from_days(day);
+                    format!("{date} {} {year}", i18n::month_name(locale, month))
+                }
+            };
+            i18n::tf(until_key, locale, &[("date", &date)])
+        }
+        None => i18n::t(plain_key, locale).to_owned(),
+    }
 }
 
 fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) -> bool {
@@ -1164,6 +1487,13 @@ enum TextTarget {
     Profile(settings_deep::ProfileField),
     /// The open gradient stop editor's hex draft.
     GradientStop,
+    /// The connect phone form's national number.
+    PhoneNumber,
+    /// The country picker's search query.
+    CountrySearch,
+    /// The passkey ceremony's PIN draft (masked paint,
+    /// wiped on answer or cancel, never stored).
+    PasskeyPin,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1586,6 +1916,10 @@ enum ConfirmAction {
     /// The confirm carries the native wording; nothing
     /// dispatches before it.
     LogOut,
+    /// Connect screen: start fresh over stranded data.
+    /// Destructive in effect (the slot pairs from
+    /// zero), so nothing moves before the confirm.
+    StartFresh,
 }
 
 /// One settings chat-history sweep over every chat.
@@ -1684,14 +2018,42 @@ struct PendingOutgoingCall {
 // Entity
 // ---------------------------------------------------------------------------
 
-/// Spawns a fresh backend session for relinking after a
-/// log out: the host's own spawn (the same slot, archive
-/// and settings document, prepared fresh), handed back
-/// as a port the shell connects at once. The shell never
-/// spawns a session itself; without a factory a logged
-/// out shell names the state and relinking waits for a
-/// fresh launch, the demo standing.
-pub type BackendFactory = Box<dyn FnMut() -> Box<dyn BackendPort>>;
+/// What a respawn is for: the host spawns the named
+/// slot's session, prepared as the request says, and
+/// hands it back as a port the shell connects at once.
+/// The shell never spawns a session itself; without a
+/// factory a logged out shell names the state and
+/// relinking waits for a fresh launch, the demo
+/// standing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RespawnRequest {
+    /// Relink the current slot after a log out: the
+    /// ended account's persisted state clears first,
+    /// the egui end-of-session teardown.
+    Relink,
+    /// Resume a stored slot (account switch, leaving
+    /// the demo, crash restart): its session store and
+    /// archive stand exactly as parked.
+    Slot(String),
+    /// Pair a fresh added-account slot: an empty store,
+    /// so pairing shows a new code, never the linked
+    /// state of the account already on the device.
+    AddAccount(String),
+    /// Start fresh over stranded data in the named
+    /// slot, after the user's confirm: the host sets
+    /// that slot's session store and archive aside
+    /// (moved, never deleted) and spawns it empty.
+    /// Scoped to this binary's slot, so the egui
+    /// binary's stores in the shared data directory
+    /// are never touched.
+    StartFresh(String),
+}
+
+/// Spawns a fresh backend session for a
+/// [`RespawnRequest`]: the host's own spawn (slot,
+/// archive and settings document prepared as the
+/// request names).
+pub type BackendFactory = Box<dyn FnMut(RespawnRequest) -> Box<dyn BackendPort>>;
 
 /// The shell view entity. Construct with [`Shell::new`] inside
 /// `cx.new`; it creates and subscribes to the composer entity
@@ -1981,7 +2343,28 @@ pub struct Shell {
     connection: ConnectionState,
     banner_dismissed: bool,
     phone_form: connect::PhoneForm,
-    ceremony: connect::PasskeyCeremony,
+    /// When the standing pairing code was issued, for
+    /// the egui three-minute expiry sweep.
+    pair_code_at: Option<Instant>,
+    /// The running passkey ceremony's slot (phase, PIN
+    /// prompt and draft, hybrid QR, submitted latch),
+    /// the shared crate's type both shells drive.
+    ceremony_slot: passkey::CeremonySlot,
+    /// The worker crash standing over the shell, with
+    /// whether the supervisor already restarted it
+    /// (restart is offered only when it did not) and
+    /// the bug-log fingerprint of its crash entry, the
+    /// identity a report settles by.
+    crash: Option<(String, bool, String)>,
+    /// The slot parked when the demo was entered from a
+    /// live shell, resumed on exit, the egui rule.
+    demo_return_slot: Option<String>,
+    /// The slot parked for an added account's pairing,
+    /// named as the way back while that pairing stands.
+    return_account: Option<String>,
+    /// A failed live start's plain-language reason,
+    /// painted inline in the connect slot.
+    start_error: Option<String>,
     account_open: bool,
     /// The update dialog stands open. A manual check
     /// that finds a newer release opens it; Later and
@@ -2402,8 +2785,16 @@ impl Shell {
                 (ShellMode::Live, None) => ConnectionState::Offline,
             },
             banner_dismissed: false,
-            phone_form: connect::PhoneForm::default(),
-            ceremony: connect::PasskeyCeremony::default(),
+            phone_form: phone_form_seed(),
+            pair_code_at: None,
+            ceremony_slot: passkey::CeremonySlot::default(),
+            crash: None,
+            demo_return_slot: None,
+            return_account: None,
+            start_error: match mode {
+                ShellMode::Live => connect_error.as_ref().map(ToString::to_string),
+                ShellMode::Demo => None,
+            },
             account_open: false,
             update_dialog_open: false,
             update_check_silent: false,
@@ -2850,30 +3241,45 @@ impl Shell {
             return false;
         }
         self.awaiting_respawn = false;
-        // The old spawn drops before the factory runs:
-        // its archive handle and settings document must
-        // be released before the host prepares the slot
-        // fresh (archive removed, lock cleared) and the
-        // new spawn reads them back. The demo backend
-        // stands in for the swap only and never paints.
+        self.respawn_to(RespawnRequest::Relink)
+    }
+
+    /// Respawns the session for `request`: the old spawn
+    /// drops before the factory runs (its archive handle
+    /// and settings document must be released before the
+    /// host prepares the slot and the new spawn reads
+    /// them back; the demo backend stands in for the
+    /// swap only and never paints), account mirrors
+    /// reset whole, and pairing or restore starts on
+    /// its own. A connect that fails parks on the
+    /// failed phase with the inline start error instead
+    /// of looping, the egui failed-start rule. Returns
+    /// whether a factory stood to respawn through.
+    fn respawn_to(&mut self, request: RespawnRequest) -> bool {
+        if self.respawn.is_none() {
+            return false;
+        }
         let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
         drop(old);
         let Some(factory) = &mut self.respawn else {
             return false;
         };
-        self.backend = factory();
+        self.backend = factory(request);
+        self.mode = ShellMode::Live;
+        // A respawn leaves the demo behind whole: its
+        // parked-slot word must not outlive it and send a
+        // later exit or add back to a stale slot.
+        self.demo_return_slot = None;
         self.reset_account_state();
-        // Pairing starts on its own, the way a first run
-        // does: the connect screen is the plain login
-        // page again, not a panel waiting on a tap.
-        self.platform.connect.restart_pairing();
+        self.platform.connect = platform::ConnectState::default();
         match self.backend.connect() {
             Ok(()) => {
                 self.connection = ConnectionState::Offline;
             }
             Err(error) => {
-                eprintln!("whatNext-gpui: relink connect failed: {error}");
+                eprintln!("whatNext-gpui: respawn connect failed: {error}");
                 self.connection = ConnectionState::Lost(error.to_string());
+                self.start_error = Some(error.to_string());
                 self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
             }
         }
@@ -3008,8 +3414,11 @@ impl Shell {
         self.forward_state = media::ForwardState::default();
         self.connection = ConnectionState::Offline;
         self.banner_dismissed = false;
-        self.phone_form = connect::PhoneForm::default();
-        self.ceremony = connect::PasskeyCeremony::default();
+        self.phone_form = phone_form_seed();
+        self.pair_code_at = None;
+        self.ceremony_slot = passkey::CeremonySlot::default();
+        let _ = self.close_crash_dialog();
+        self.start_error = None;
         self.account_open = false;
         self.focus_registry = FocusRegistry::new();
         self.focus_stop = Some("nav-chats".to_owned());
@@ -3089,6 +3498,12 @@ impl Shell {
     /// mutations so the next read is never stale. Returns
     /// whether events arrived.
     fn drain_backend_events(&mut self) -> bool {
+        // The ceremony thread and the pairing-code clock
+        // move on this cadence too: progress, a PIN
+        // prompt, a finished assertion and an expired
+        // code land here, never on a paint.
+        let ceremony_moved = self.poll_passkey_ceremony();
+        let code_expired = self.sweep_pair_code_expiry();
         // A remote frame whose units stopped expires on
         // this cadence even when no event arrives: the
         // camera-off inside a group call sends no aggregate
@@ -3109,7 +3524,7 @@ impl Shell {
             // arriving, rotating or expiring moves nothing
             // else, so the sync stands on this cadence too
             // and its change is the repaint signal.
-            return self.sync_qr_payload();
+            return ceremony_moved || code_expired || self.sync_qr_payload();
         }
         let mut refresh_rows = false;
         let mut mark_open_read = false;
@@ -3139,6 +3554,13 @@ impl Shell {
                 BackendEvent::Connected => {
                     self.connection = ConnectionState::Online;
                     self.banner_dismissed = false;
+                    self.start_error = None;
+                    let _ = self.close_crash_dialog();
+                    self.pair_code_at = None;
+                    settle_phone_form_on_link(&mut self.phone_form);
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.return_account = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatNext-gpui: list fetch failed: {error}");
@@ -3152,6 +3574,13 @@ impl Shell {
                     if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
+                    // The link took the connect form off
+                    // screen: its field releases the
+                    // keyboard instead of editing the
+                    // settled form behind the chats. A
+                    // reconnect over the chats keeps a
+                    // standing chat search.
+                    self.settle_connect_text_target();
                     roster_moved = true;
                 }
                 BackendEvent::Disconnected => {
@@ -3178,15 +3607,228 @@ impl Shell {
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
                     self.typing_sent_for = None;
-                    self.account_open = false;
+                    self.close_account_switcher();
                     if self.mode == ShellMode::Live {
                         desktop::discard_link_inbox(&desktop::gpui_slot_dir());
                         self.deep_link_queue.clear();
                         self.platform.on_logout();
+                        // The connect landing paints a
+                        // fresh form, never the ended
+                        // session's: a picker or code
+                        // latch left standing behind the
+                        // linked chats would otherwise
+                        // paint open here before the
+                        // respawn reset reseeds it.
+                        self.phone_form = phone_form_seed();
+                        self.pair_code_at = None;
                         self.destination = Destination::Connect;
-                        self.pending_notices.push("The device was logged out.".to_owned());
+                        // The landing is forced and the
+                        // form is fresh: no field from the
+                        // ended session, connect or chat,
+                        // keeps the keyboard over it, the
+                        // respawn reset's rule ahead of the
+                        // respawn itself.
+                        self.text_target = TextTarget::None;
+                        let strings = self.connect_strings();
+                        self.pending_notices.push(strings.status_logged_out.to_owned());
                         self.awaiting_respawn = self.respawn.is_some();
                     }
+                }
+                BackendEvent::PairCodeReady(code) => {
+                    if self.platform.connect.code_ready(code) {
+                        self.pair_code_at = Some(Instant::now());
+                        self.phone_form.code_shown = true;
+                        // The tiles own the panel now; a
+                        // form field still holding the
+                        // keyboard would edit behind them.
+                        self.settle_connect_text_target();
+                    }
+                }
+                BackendEvent::PasskeyRequired { request_options_json } => {
+                    // A new gate retires whatever ceremony
+                    // the previous stage left behind, so a
+                    // stale ceremony can never answer it,
+                    // the egui rule.
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.pair_code_at = None;
+                    if self.platform.connect.passkey_required(request_options_json) {
+                        self.destination = Destination::Connect;
+                    }
+                    // The gate replaced the pairing flow:
+                    // a phone or picker field releases the
+                    // keyboard instead of editing behind
+                    // the passkey panel.
+                    self.settle_connect_text_target();
+                }
+                BackendEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
+                    if skip_handoff_ux {
+                        // Continuity already proven: the
+                        // code is never shown, but the
+                        // confirmation command is still
+                        // owed, the egui rule. A dispatch
+                        // that never left settles the gate
+                        // as failed in the confirmation
+                        // stage's words, like the assertion
+                        // submit failure: a notice alone
+                        // would strand the ceremony on a
+                        // confirmation that can never land.
+                        if let Err(error) = self.backend.confirm_passkey_link() {
+                            self.settle_passkey_confirm_failure(&error.to_string());
+                        }
+                    } else {
+                        self.ceremony_slot.retire();
+                        self.ceremony_slot.submitted = false;
+                        self.platform.connect.passkey_assertion_accepted(code);
+                    }
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                    // The confirmation stage paints no PIN
+                    // field; its target retires with the
+                    // ceremony that asked for it.
+                    self.settle_connect_text_target();
+                }
+                BackendEvent::PairingFailed(message) => {
+                    // The wire refused the link attempt
+                    // (a pairing code the server would
+                    // not issue): the shown latch resets
+                    // and the phase names the failure, so
+                    // the panel returns to the number
+                    // form, the egui `Error` arm.
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.pairing_failed(message.clone());
+                    // The notice speaks the humanized
+                    // fixed sentence for a known pattern,
+                    // the egui Error arm; the failed phase
+                    // above keeps the scrubbed server
+                    // words, so the status line stays
+                    // specific while the banner stays
+                    // readable in the shell locale.
+                    self.pending_notices.push(humanized_notice(&message, self.locale));
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                    self.settle_connect_text_target();
+                }
+                BackendEvent::TemporaryBan { code } => {
+                    // The ban ends any code on screen and
+                    // resets the shown latch, the egui
+                    // `apply_temporary_ban`. Over a linked
+                    // session the banner names it in the
+                    // chat list, the egui surface; the
+                    // connect gate never re-raises.
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.temporary_ban(code);
+                    self.connection = ConnectionState::Banned;
+                    self.banner_dismissed = false;
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                    self.settle_connect_text_target();
+                }
+                BackendEvent::AccountRestricted { kind, ends_at } => {
+                    // The localized notice, the egui
+                    // `apply_account_restricted`: without
+                    // it a restricted account's sends fail
+                    // silently, because the server word
+                    // never reaches the send path as an
+                    // error.
+                    // Now on the model's wall grid, the
+                    // same local minutes every day label
+                    // reads; the snapshot unix value is
+                    // that grid in seconds, not a unix
+                    // instant, and would take the zone
+                    // offset a second time inside.
+                    let notice = restriction_notice(
+                        kind,
+                        ends_at,
+                        self.model().now_minutes(),
+                        self.locale,
+                        crate::live::local_utc_offset_seconds,
+                    );
+                    self.pending_notices.push(notice);
+                }
+                BackendEvent::QrExpired => {
+                    // Unless a code stands or its request
+                    // is still outstanding, the attempt
+                    // settles as failed, the egui guard;
+                    // the latch resets under the same
+                    // guard so the panel never strands on
+                    // empty tiles.
+                    let outstanding =
+                        self.phone_form.code_shown && self.platform.connect.pair_code.is_none();
+                    if self.platform.connect.qr_expired(outstanding) {
+                        // The settle retires a standing
+                        // passkey ceremony with the gate it
+                        // served, the same retire the
+                        // pairing-failure and ban settles
+                        // run, so no stale ceremony answers
+                        // a later gate. A standing or
+                        // outstanding code outlives the QR
+                        // budget above and keeps its
+                        // ceremony with it.
+                        self.ceremony_slot.retire();
+                        self.ceremony_slot.submitted = false;
+                        self.backend.retire_passkey_gate();
+                        self.pair_code_at = None;
+                        self.phone_form.code_shown = false;
+                        self.destination = Destination::Connect;
+                        self.settle_connect_text_target();
+                    }
+                }
+                BackendEvent::PasskeyFailed { message, continuation } => {
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.passkey_failed_stage(&message, continuation);
+                    // A late failure never unsettles a
+                    // linked session, destination included.
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                    self.settle_connect_text_target();
+                }
+                BackendEvent::WorkerCrashed { summary, restarted } => {
+                    // The list banner names the terminal
+                    // state in the danger voice, the egui
+                    // chat list rule, not a plain offline.
+                    self.connection = ConnectionState::Crashed(summary.clone());
+                    self.banner_dismissed = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    let fingerprint =
+                        self.platform.bugs.log_crash(&summary, self.snapshot_now_unix());
+                    self.platform.connect.crashed(summary.clone());
+                    if restarted {
+                        // The supervisor revived the
+                        // worker: pairing or restore runs
+                        // again from Starting, so a fresh
+                        // QR is never refused behind the
+                        // crash phase. The dialog stands
+                        // until closed or the link lands.
+                        self.platform.connect.restart_pairing();
+                    }
+                    if self.crash.is_none() {
+                        // The modal takes keyboard focus:
+                        // Tab traps in its stops and Escape
+                        // closes it, focus returning to
+                        // where it stood.
+                        self.focus_return = self.focus_stop.clone();
+                        self.focus_stop = Some("crash-close".to_owned());
+                    }
+                    self.crash = Some((summary, restarted, fingerprint));
+                    if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                    self.settle_connect_text_target();
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
@@ -4129,7 +4771,14 @@ impl Shell {
     /// a standing no-op there.
     fn sync_qr_payload(&mut self) -> bool {
         let payload = self.backend.qr_payload();
-        sync_connect_qr(&mut self.platform.connect, payload)
+        let moved = sync_connect_qr(&mut self.platform.connect, payload);
+        if moved && matches!(self.crash, Some((_, true, _))) {
+            // The restarted worker is pairing again;
+            // its crash dialog has said its piece.
+            let _ = self.close_crash_dialog();
+            return true;
+        }
+        moved
     }
 
     /// Ask the backend for About and photo of the chat
@@ -4320,6 +4969,17 @@ impl Shell {
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // A live pairing gate holds against every door:
+        // no navigation leaves it for the chats, settings
+        // or any other destination before linking.
+        if gate_blocks(
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            destination == Destination::Connect,
+        ) {
+            cx.notify();
+            return;
+        }
         // The lock surface is the whole-window gate,
         // never a panel destination.
         if destination == Destination::Surface(Surface::Lock) {
@@ -4412,7 +5072,12 @@ impl Shell {
             TextTarget::None
         };
         self.close_menu();
-        self.account_open = false;
+        self.close_account_switcher();
+        // The country picker belongs to the connect
+        // screen: navigation closes it, so it never
+        // stands invisible over the chats eating an
+        // Escape or painting open on a later return.
+        self.phone_form.picker_open = false;
         self.attach_state.close();
         self.media_overlay = None;
         // A deep overlay belongs to its destination:
@@ -6298,6 +6963,9 @@ impl Shell {
             ConfirmAction::LogOut => {
                 unreachable!("log out confirm has its own path")
             }
+            ConfirmAction::StartFresh => {
+                unreachable!("start fresh confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -6489,7 +7157,7 @@ impl Shell {
                     // deregistration failure the backend
                     // reports is shown before anything is
                     // dropped.
-                    self.account_open = false;
+                    self.close_account_switcher();
                     self.platform.connect.logging_out();
                     self.destination = Destination::Connect;
                     cx.notify();
@@ -6498,6 +7166,17 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::StartFresh => {
+                let slot = self.backend.current_account_slot().unwrap_or_else(|| "gpui".to_owned());
+                if self.respawn.is_none() {
+                    self.unavailable("Start fresh", cx);
+                } else {
+                    self.park_current_session();
+                    self.return_account = None;
+                    self.respawn_to(RespawnRequest::StartFresh(slot));
+                    cx.notify();
+                }
+            }
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -6859,6 +7538,7 @@ impl Shell {
             camera: self.camera_capture.is_some(),
             account_menu: self.account_open,
             bug_center: self.bug_open,
+            crash_dialog: self.crash.is_some(),
             update_dialog: self.update_dialog_open,
             emoji_panel: self.emoji_open || self.channels_emoji_open,
             active_call: self.calls_state.active.is_some(),
@@ -6879,6 +7559,7 @@ impl Shell {
             msg_choice: self.msg_choice.is_some(),
             dialog: self.dialog.is_some(),
             update_dialog: self.update_dialog_open,
+            crash_dialog: self.crash.is_some(),
             bug_center: self.bug_open,
             camera: self.camera_capture.is_some(),
             media_picker: self.media_overlay.is_some(),
@@ -7951,7 +8632,7 @@ impl Shell {
     fn lock_app_now(&mut self, cx: &mut Context<Self>) {
         let settings = self.backend.settings();
         if settings.app_lock_enabled && settings.lock_code.is_some() {
-            self.account_open = false;
+            self.close_account_switcher();
             self.folder_unlocked = false;
             self.pending_locked_chat = None;
             self.gate = Some(GateState::new(GatePurpose::App));
@@ -14856,7 +15537,10 @@ impl Shell {
     /// Connect strings with the catalog's wording where the
     /// core subset carries the key.
     fn connect_strings(&self) -> ConnectStrings {
-        let mut strings = ConnectStrings::default();
+        let mut strings = match self.locale {
+            Locale::Id => ConnectStrings::indonesian(),
+            Locale::En => ConnectStrings::default(),
+        };
         strings.back = self.label("common.back", strings.back);
         strings.close = self.label("common.close", strings.close);
         strings.add_account = self.label("account.add_account", strings.add_account);
@@ -14868,76 +15552,764 @@ impl Shell {
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
         self.platform.bugs.mark_opened();
         self.bug_open = true;
+        self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("bug-center".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
 
+    /// Settle the connect text target against what the
+    /// standing state paints, after a transition moved
+    /// the presentation or the destination: a field the
+    /// transition took off screen releases the keyboard
+    /// instead of editing invisibly, and a country
+    /// search whose picker closed re-homes to the number
+    /// field while the form stands.
+    fn settle_connect_text_target(&mut self) {
+        self.text_target = connect_text_target_after(
+            self.text_target,
+            &self.platform.connect,
+            &self.phone_form,
+            self.destination == Destination::Connect,
+            self.ceremony_slot.pin_prompt.is_some(),
+            self.crash.is_some()
+                || self.account_open
+                || self.bug_open
+                || self.update_dialog_open
+                || self.start_error.is_some(),
+        );
+    }
+
+    /// The pairing-code expiry sweep, the egui rule: a
+    /// code older than the TTL retires, the panel
+    /// returns to the request form and the expiry is
+    /// named once. Returns whether it fired.
+    fn sweep_pair_code_expiry(&mut self) -> bool {
+        let expired = self.platform.connect.pair_code.is_some()
+            && self.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
+        if !expired || !self.platform.connect.code_expired() {
+            return false;
+        }
+        self.pair_code_at = None;
+        self.phone_form.code_shown = false;
+        self.settle_connect_text_target();
+        let strings = self.connect_strings();
+        self.pending_notices.push(strings.code_expired.to_owned());
+        true
+    }
+
+    /// Starts the passkey ceremony for the outstanding
+    /// gate with the platform engine, on its own thread,
+    /// the egui `start_passkey_ceremony_with` seam. A
+    /// start with no assertion outstanding, or while a
+    /// ceremony already runs or was submitted, refuses;
+    /// unusable server options fail the gate at once in
+    /// the ceremony failure words.
+    fn start_passkey_ceremony(
+        &mut self,
+        transport: connect::PasskeyTransport,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_passkey_ceremony_with(transport, passkey::platform_engine(), cx);
+    }
+
+    fn start_passkey_ceremony_with(
+        &mut self,
+        transport: connect::PasskeyTransport,
+        engine: Box<dyn passkey::AssertionEngine>,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        let request_options_json = {
+            let Some(platform::PasskeyStage::AwaitingAssertion { request_options_json }) =
+                &self.platform.connect.passkey
+            else {
+                return false;
+            };
+            if self.ceremony_slot.is_running() || self.ceremony_slot.submitted {
+                return false;
+            }
+            request_options_json.clone()
+        };
+        let request = match passkey::PasskeyRequest::parse(&request_options_json) {
+            Ok(request) => request,
+            Err(failure) => {
+                self.platform.connect.passkey_failed_stage(&failure.describe(), false);
+                return true;
+            }
+        };
+        let transport = match transport {
+            connect::PasskeyTransport::SecurityKey => passkey::PasskeyTransport::SecurityKey,
+            connect::PasskeyTransport::Phone => passkey::PasskeyTransport::Phone,
+        };
+        let pin_wait = request.budget() + Duration::from_secs(60);
+        let (tx, rx) = std::sync::mpsc::channel::<passkey::CeremonyMessage>();
+        let done_tx = tx.clone();
+        let ui: Arc<dyn passkey::CeremonyUi> =
+            Arc::new(passkey::ChannelUi::new(tx, Arc::new(|| {}), pin_wait));
+        self.ceremony_slot.inbox = Some(rx);
+        self.ceremony_slot.phase = Some(passkey::CeremonyPhase::Starting);
+        self.platform.connect.ceremony_running = true;
+        let spawned =
+            std::thread::Builder::new().name("passkey-ceremony".to_owned()).spawn(move || {
+                let mut engine = engine;
+                let result = engine.get_assertion(&request, transport, &ui);
+                let _ = done_tx.send(passkey::CeremonyMessage::Finished(result));
+            });
+        if spawned.is_err() {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            self.platform
+                .connect
+                .passkey_failed_stage("the passkey check could not be started", false);
+        }
+        true
+    }
+
+    /// Drains the ceremony inbox into the slot and
+    /// settles its outcome, the egui poll: a produced
+    /// assertion submits only while its gate still
+    /// stands, a failure settles the gate in the stage
+    /// words. Returns whether anything moved.
+    fn poll_passkey_ceremony(&mut self) -> bool {
+        if self.ceremony_slot.inbox.is_none() {
+            return false;
+        }
+        let mut produced: Option<passkey::ProducedAssertion> = None;
+        let mut failure: Option<passkey::PasskeyFailure> = None;
+        let mut moved = false;
+        if let Some(inbox) = self.ceremony_slot.inbox.take() {
+            let mut finished = false;
+            loop {
+                match inbox.try_recv() {
+                    Ok(passkey::CeremonyMessage::Event(event)) => {
+                        moved = true;
+                        match event {
+                            passkey::CeremonyEvent::Searching => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::SearchingKey);
+                            }
+                            passkey::CeremonyEvent::TouchKey => {
+                                self.ceremony_slot.phase = Some(passkey::CeremonyPhase::TouchKey);
+                            }
+                            passkey::CeremonyEvent::PhoneQr(payload) => {
+                                if let Ok(matrix) = backend::qr_matrix(&payload) {
+                                    self.ceremony_slot.hybrid_qr = Some(matrix);
+                                }
+                                self.ceremony_slot.phase = Some(passkey::CeremonyPhase::PhoneQr);
+                            }
+                            passkey::CeremonyEvent::PhoneConnecting => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneConnecting);
+                            }
+                            passkey::CeremonyEvent::PhoneConnected => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneConnected);
+                            }
+                            passkey::CeremonyEvent::PhoneAuthenticating => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::PhoneAuthenticating);
+                            }
+                            passkey::CeremonyEvent::UvRetry { attempts_left } => {
+                                self.ceremony_slot.phase =
+                                    Some(passkey::CeremonyPhase::UvRetry { attempts_left });
+                            }
+                        }
+                    }
+                    Ok(passkey::CeremonyMessage::PinPrompt { prompt, reply }) => {
+                        moved = true;
+                        self.ceremony_slot.pin_prompt = Some(passkey::PendingPin { prompt, reply });
+                    }
+                    Ok(passkey::CeremonyMessage::Finished(result)) => {
+                        moved = true;
+                        match result {
+                            Ok(assertion) => produced = Some(assertion),
+                            Err(error) => failure = Some(error),
+                        }
+                        finished = true;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        moved = true;
+                        if produced.is_none() && failure.is_none() {
+                            failure = Some(passkey::PasskeyFailure::Engine(
+                                "the passkey check stopped unexpectedly".to_owned(),
+                            ));
+                        }
+                        finished = true;
+                        break;
+                    }
+                }
+            }
+            if !finished {
+                self.ceremony_slot.inbox = Some(inbox);
+            }
+        }
+        let outstanding = matches!(
+            self.platform.connect.passkey,
+            Some(platform::PasskeyStage::AwaitingAssertion { .. })
+        );
+        if let Some(assertion) = produced {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            if outstanding {
+                self.ceremony_slot.submitted = true;
+                if let Err(error) = self
+                    .backend
+                    .submit_passkey_assertion(assertion.assertion_json, assertion.credential_id)
+                {
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.passkey_failed_stage(&error.to_string(), false);
+                }
+            }
+        } else if let Some(failure) = failure {
+            self.ceremony_slot.retire();
+            self.platform.connect.ceremony_running = false;
+            if outstanding {
+                self.platform.connect.passkey_failed_stage(&failure.describe(), false);
+            }
+        }
+        if moved {
+            // A finished ceremony paints no PIN field;
+            // a prompt that just landed keeps a target
+            // already standing on it.
+            self.settle_connect_text_target();
+        }
+        moved
+    }
+
+    /// Answers the ceremony PIN prompt (or cancels with
+    /// `None`), wiping the draft either way, the egui
+    /// rule. The PIN never leaves the reply channel.
+    fn answer_passkey_pin(&mut self, answer: Option<String>) -> bool {
+        let Some(pending) = self.ceremony_slot.pin_prompt.take() else {
+            return false;
+        };
+        self.ceremony_slot.pin_draft.clear();
+        let _ = pending.reply.send(answer);
+        true
+    }
+
+    /// Parks the running session without unlinking it,
+    /// the egui account-switch park. A refusal is
+    /// logged and the switch still proceeds: dropping
+    /// the spawn ends the worker either way, and the
+    /// slot store stands.
+    fn park_current_session(&mut self) {
+        if let Err(error) = self.backend.park_session() {
+            eprintln!("whatNext-gpui: parking the session failed: {error}");
+        }
+    }
+
+    /// Switches to a registered slot through the
+    /// respawn factory, the egui `switch_account`.
+    fn switch_account(&mut self, target: &str, cx: &mut Context<Self>) {
+        self.close_account_switcher();
+        let registered: Vec<String> =
+            self.backend.account_slots().into_iter().map(|slot| slot.id).collect();
+        match switch_decision(self.backend.current_account_slot().as_deref(), target, &registered) {
+            SwitchDecision::AlreadyCurrent => self.go(Destination::Chats, cx),
+            SwitchDecision::Refused => {
+                let strings = self.connect_strings();
+                self.toast(ToastKind::Info, strings.account_not_stored, None, cx);
+            }
+            SwitchDecision::Respawn => {
+                if self.respawn.is_none() {
+                    self.unavailable("Switch account", cx);
+                    return;
+                }
+                let back = way_back(
+                    self.backend.current_account_slot(),
+                    self.return_account.take(),
+                    connect::phase_is_failure(&self.platform.connect.phase)
+                        || self.start_error.is_some(),
+                );
+                self.park_current_session();
+                self.return_account = back.filter(|slot| !same_gpui_slot(slot, target));
+                self.demo_return_slot = None;
+                self.respawn_to(RespawnRequest::Slot(target.to_owned()));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Add account: a fresh pairing in a fresh slot,
+    /// the parked account named as the way back, the
+    /// egui `add_account`.
+    fn add_account(&mut self, cx: &mut Context<Self>) {
+        self.close_account_switcher();
+        if self.respawn.is_none() {
+            self.unavailable("Add account", cx);
+            return;
+        }
+        // From the demo the roster refreshes from disk
+        // before the mint, the egui rule: the demo
+        // backend's empty roster would name a stored
+        // account's slot, and the parked live slot is
+        // the way back Back cancels to.
+        let demo = self.mode == ShellMode::Demo;
+        let disk_taken = if demo { taken_gpui_slots(&::backend::data_dir()) } else { Vec::new() };
+        let (fresh, back) = add_account_plan(
+            demo,
+            self.demo_return_slot.take(),
+            self.backend.current_account_slot(),
+            self.return_account.take(),
+            connect::phase_is_failure(&self.platform.connect.phase) || self.start_error.is_some(),
+            self.backend.next_account_slot(),
+            &disk_taken,
+        );
+        self.return_account = back;
+        self.park_current_session();
+        self.respawn_to(RespawnRequest::AddAccount(fresh));
+        cx.notify();
+    }
+
+    /// Enters the demo from a live shell: the live
+    /// session parks untouched and resumes on exit, the
+    /// egui `enter_demo_session`. Demo data is labelled
+    /// by the mode everywhere it paints.
+    fn enter_demo(&mut self, cx: &mut Context<Self>) {
+        if self.mode == ShellMode::Demo {
+            self.go(Destination::Chats, cx);
+            return;
+        }
+        self.demo_return_slot = self.backend.current_account_slot();
+        self.park_current_session();
+        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
+        drop(old);
+        self.mode = ShellMode::Demo;
+        self.reset_account_state();
+        self.platform.connect.linked();
+        self.connection = ConnectionState::Online;
+        self.destination = Destination::Chats;
+        self.open_chat = self.view.visible_chats().first().map(|chat| chat.id);
+        self.refresh_view();
+        self.refresh_rows(RowsRefresh::Reset);
+        cx.notify();
+    }
+
+    /// Leaves the demo: back to the parked live slot
+    /// through the factory, or, for a plain `--demo`
+    /// launch with no factory, to the connect screen
+    /// naming the demo state instead of pretending a
+    /// live session stands behind it.
+    fn exit_demo(&mut self, cx: &mut Context<Self>) {
+        self.close_account_switcher();
+        if self.mode != ShellMode::Demo {
+            cx.notify();
+            return;
+        }
+        match (self.demo_return_slot.take(), self.respawn.is_some()) {
+            (Some(slot), true) => {
+                self.respawn_to(RespawnRequest::Slot(slot));
+            }
+            _ => {
+                self.destination = Destination::Connect;
+                self.platform.connect = platform::ConnectState::default();
+            }
+        }
+        cx.notify();
+    }
+
+    /// A passkey confirmation dispatch that never left
+    /// settles the gate as failed in the confirmation
+    /// stage's words, ceremony retired, the assertion
+    /// submit failure's shape: the gate must not strand
+    /// on a confirmation that can never land.
+    fn settle_passkey_confirm_failure(&mut self, message: &str) {
+        self.ceremony_slot.retire();
+        self.ceremony_slot.submitted = false;
+        self.platform.connect.passkey_failed_stage(message, true);
+        if !self.platform.connect.phase.is_linked() {
+            self.destination = Destination::Connect;
+        }
+        self.settle_connect_text_target();
+    }
+
+    /// Crash restart: respawn the current slot through
+    /// the factory (its store stands; only the worker
+    /// died), the crash dialog's restart. Without a
+    /// factory the honest word stands.
+    fn crash_restart(&mut self, cx: &mut Context<Self>) {
+        let slot = self.backend.current_account_slot();
+        match slot {
+            Some(slot) if self.respawn.is_some() => {
+                let _ = self.close_crash_dialog();
+                self.park_current_session();
+                self.respawn_to(RespawnRequest::Slot(slot));
+            }
+            _ => self.unavailable("Restart", cx),
+        }
+        cx.notify();
+    }
+
+    /// Reports one bug entry (or the standing crash
+    /// when `index` is `None`) as a prefilled GitHub
+    /// issue over scrubbed text, the egui bug center:
+    /// opening sends nothing, the user reviews and
+    /// submits. A reported entry moves to Reported; a
+    /// crash entry dismisses, the egui rule.
+    fn report_bug(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        match index {
+            Some(index) => {
+                let Some(entry) = self.platform.bugs.entries().get(index).cloned() else {
+                    cx.notify();
+                    return;
+                };
+                let title =
+                    format!("Bug report: {}", core::crash::scrub_for_display(&entry.message));
+                let body = format!(
+                    "{}\n\n- App version: {}\n- OS: {} ({})\n- Count: {}\n",
+                    core::crash::scrub_for_display(&entry.message),
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    entry.count,
+                );
+                cx.open_url(&core::error_report::issue_url_for(&title, &body));
+                if entry.kind == platform::BugKind::Crash {
+                    self.platform.bugs.dismiss(index);
+                } else {
+                    self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
+                }
+            }
+            None => {
+                let url = match &self.crash {
+                    Some((summary, _, _)) => core::error_report::issue_url_for(
+                        &format!("Crash: {}", core::crash::scrub_for_display(summary)),
+                        &format!(
+                            "{}\n\n- App version: {}\n- OS: {} ({})\n",
+                            core::crash::scrub_for_display(summary),
+                            env!("CARGO_PKG_VERSION"),
+                            std::env::consts::OS,
+                            std::env::consts::ARCH,
+                        ),
+                    ),
+                    None => core::crash::bug_issue_url(),
+                };
+                cx.open_url(&url);
+                if let Some(fingerprint) = self.close_crash_dialog() {
+                    // Settle the crash's own bug-log
+                    // entry by its fingerprint identity,
+                    // dismissed like the indexed crash
+                    // path, never an older entry that
+                    // happens to carry the same message.
+                    self.platform.bugs.dismiss_crash(&fingerprint);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Reports every visible bug entry as one bundle
+    /// issue, the egui report-all: the scrubbed bundle
+    /// rides the URL, error entries move to Reported.
+    fn report_all_bugs(&mut self, cx: &mut Context<Self>) {
+        let visible: Vec<usize> = self
+            .platform
+            .bugs
+            .visible_indices(self.bug_filter)
+            .into_iter()
+            .filter(|index| {
+                let query = self.bug_query.trim().to_lowercase();
+                query.is_empty()
+                    || self
+                        .platform
+                        .bugs
+                        .entries()
+                        .get(*index)
+                        .is_some_and(|entry| entry.message.to_lowercase().contains(&query))
+            })
+            .collect();
+        if visible.is_empty() {
+            cx.notify();
+            return;
+        }
+        let bundle = self.bug_bundle();
+        let title = format!("Bug report bundle ({} issues)", visible.len());
+        cx.open_url(&core::error_report::issue_url_for(&title, &bundle));
+        for index in visible {
+            if self
+                .platform
+                .bugs
+                .entries()
+                .get(index)
+                .is_some_and(|entry| entry.kind == platform::BugKind::Error)
+            {
+                self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
+            }
+        }
+        cx.notify();
+    }
+
     fn on_connect_action(&mut self, action: ConnectAction, cx: &mut Context<Self>) {
         match action {
-            ConnectAction::Back | ConnectAction::TryDemo => {
-                // A live shell has no demo to fall back to
-                // and no chats to return to before linking;
-                // the gate holds until the backend links.
+            ConnectAction::Back => {
+                // Back from an added account's pairing
+                // cancels it and resumes the parked
+                // account, the egui cancel-add rule; the
+                // fresh slot's empty store stays on disk
+                // unregistered, never linked by accident.
+                if let Some(previous) = self.return_account.take() {
+                    if self.respawn.is_some() {
+                        self.park_current_session();
+                        self.respawn_to(RespawnRequest::Slot(previous));
+                        cx.notify();
+                        return;
+                    }
+                    self.return_account = Some(previous);
+                }
+                // A plain pairing gate has no exit and no
+                // chats to return to before linking; the
+                // gate holds until the backend links.
                 if self.mode == ShellMode::Live && self.platform.connect.gate_holds() {
                     cx.notify();
                     return;
                 }
-                self.account_open = false;
+                self.close_account_switcher();
                 self.go(Destination::Chats, cx);
+            }
+            ConnectAction::TryDemo => {
+                self.close_account_switcher();
+                self.enter_demo(cx);
             }
             ConnectAction::SetPairMode(mode) => {
                 self.platform.connect.pair_mode = mode;
                 self.phone_form.picker_open = false;
+                // QR mode and the code tiles paint no
+                // form field, so a standing connect
+                // target retires; returning to the form
+                // re-homes a closed picker's search to
+                // the number field instead.
+                self.settle_connect_text_target();
                 // A payload stored while code mode stood
                 // paints as soon as QR mode returns.
                 let _ = self.sync_qr_payload();
                 cx.notify();
             }
             ConnectAction::ToggleCountryPicker => {
-                self.phone_form.picker_open = !self.phone_form.picker_open;
+                if toggle_country_picker(&mut self.phone_form) {
+                    // Opening lands the keyboard in the
+                    // search field, the egui combobox
+                    // rule, so typing filters at once.
+                    self.text_target = TextTarget::CountrySearch;
+                    self.focus_stop = Some("connect-country-search".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
+                } else {
+                    // Closing the picker under its search
+                    // re-homes the keyboard to the number
+                    // field, focus stop included, so Tab
+                    // never walks from a stop that left.
+                    self.settle_connect_text_target();
+                    if self.focus_stop.as_deref() == Some("connect-country-search") {
+                        self.focus_stop = Some("connect-phone".to_owned());
+                    }
+                }
                 cx.notify();
             }
-            ConnectAction::FocusCountrySearch
-            | ConnectAction::FocusPhoneNumber
-            | ConnectAction::FocusPasskeyPin => {
-                // The editors belong to a text field this
-                // shell does not own yet; focus intent is
-                // recorded on the shell root.
+            ConnectAction::FocusCountrySearch => {
+                self.text_target = TextTarget::CountrySearch;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::FocusPhoneNumber => {
+                self.text_target = TextTarget::PhoneNumber;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::FocusPasskeyPin => {
+                self.text_target = TextTarget::PasskeyPin;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ConnectAction::PickCountry(iso) => {
-                if let Some(country) =
-                    self.phone_form.countries.iter().find(|c| c.iso == iso).cloned()
-                {
-                    self.phone_form.country_name = country.name;
-                    self.phone_form.flag = country.flag;
-                    self.phone_form.dial_code = country.dial;
-                    self.phone_form.selected_iso = country.iso;
+                if let Some(country) = core::countries::by_iso(&iso) {
+                    self.phone_form.country_name = country.name.to_owned();
+                    self.phone_form.flag = core::countries::flag_emoji(country.iso);
+                    self.phone_form.dial_code = country.dial.to_owned();
+                    self.phone_form.selected_iso = country.iso.to_owned();
                 }
                 self.phone_form.picker_open = false;
+                self.phone_form.picker_query.clear();
+                self.phone_form.countries = country_options("");
+                self.text_target = TextTarget::PhoneNumber;
+                self.focus_stop = Some("connect-phone".to_owned());
                 cx.notify();
             }
+            ConnectAction::RequestPairCode => {
+                if self.phone_form.code_shown {
+                    // A code is already coming or standing:
+                    // the tiles own the panel, no second
+                    // dispatch, the egui shown latch. A
+                    // form target still standing retires
+                    // with the form the tiles replaced.
+                    self.settle_connect_text_target();
+                    cx.notify();
+                    return;
+                }
+                let national: String =
+                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
+                if national.is_empty() {
+                    self.settle_connect_text_target();
+                    let strings = self.connect_strings();
+                    self.toast(ToastKind::Info, strings.enter_number_first, None, cx);
+                    return;
+                }
+                let phone = core::countries::compose_number(&self.phone_form.dial_code, &national);
+                match self.backend.request_pair_code(&phone) {
+                    Ok(()) => {
+                        // Arm the shown latch only for a
+                        // code that is actually coming, so
+                        // the waiting tiles paint and a
+                        // failed dispatch strands nothing.
+                        // The tiles own the panel now, so
+                        // the country picker closes with
+                        // the dispatch instead of standing
+                        // behind them into the link. The
+                        // field that dispatched, number or
+                        // picker search, releases the
+                        // keyboard with the form: typing
+                        // and Enter must not edit or
+                        // re-dispatch behind the tiles.
+                        self.phone_form.code_shown = true;
+                        self.phone_form.picker_open = false;
+                        self.settle_connect_text_target();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        // The form still paints after a
+                        // refused dispatch, so a standing
+                        // field keeps the keyboard; the
+                        // settle only re-homes a search
+                        // whose picker no longer stands.
+                        self.settle_connect_text_target();
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
+            ConnectAction::RetryStart => {
+                if self.respawn.is_none() {
+                    self.unavailable("Connect retry", cx);
+                    return;
+                }
+                let request = match self.backend.current_account_slot() {
+                    Some(slot) => RespawnRequest::Slot(slot),
+                    None => RespawnRequest::Relink,
+                };
+                self.park_current_session();
+                self.respawn_to(request);
+                cx.notify();
+            }
+            ConnectAction::StartFresh => {
+                // Destructive in effect: the confirm
+                // carries the egui wording and nothing
+                // moves before it.
+                let title = self.label("connect.start_fresh_title", "Start fresh?");
+                let body = self.label(
+                    "connect.start_fresh_body",
+                    "Your saved chats cannot be opened. Starting fresh sets them \
+                     aside in a backup folder and starts over. You will need to \
+                     link your phone again.",
+                );
+                let label = self.label("connect.start_fresh", "Start fresh");
+                self.open_confirm(title, body, label, true, ConfirmAction::StartFresh, cx);
+            }
+            ConnectAction::GetStarted => {
+                cx.open_url("https://www.whatsapp.com/download");
+            }
+            ConnectAction::StartPasskeyCeremony(transport) => {
+                self.start_passkey_ceremony(transport, cx);
+                cx.notify();
+            }
+            ConnectAction::AnswerPasskeyPin => {
+                let pin = self.ceremony_slot.pin_draft.clone();
+                if self.answer_passkey_pin(Some(pin)) {
+                    self.text_target = TextTarget::None;
+                }
+                cx.notify();
+            }
+            ConnectAction::CancelPasskeyPin => {
+                self.answer_passkey_pin(None);
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            ConnectAction::ConfirmPasskey => {
+                if self.platform.connect.can_confirm_passkey() {
+                    if let Err(error) = self.backend.confirm_passkey_link() {
+                        self.settle_passkey_confirm_failure(&error.to_string());
+                    }
+                }
+                cx.notify();
+            }
+            ConnectAction::SwitchAccount(slot) => {
+                self.switch_account(&slot, cx);
+            }
+            ConnectAction::ExitDemo => {
+                self.exit_demo(cx);
+            }
+            ConnectAction::Quit => {
+                self.platform.tray.quit_requested = true;
+                cx.quit();
+            }
+            ConnectAction::CrashRestart => {
+                self.crash_restart(cx);
+            }
+            ConnectAction::ReportBug(index) => {
+                self.report_bug(index, cx);
+            }
+            ConnectAction::ReportAllBugs => {
+                self.report_all_bugs(cx);
+            }
             ConnectAction::MyProfile => {
-                self.account_open = false;
+                self.close_account_switcher();
                 self.open_profile_editor(None, cx);
             }
-            ConnectAction::ManageProfiles | ConnectAction::AddAccount => {
-                self.account_open = false;
-                self.go(Destination::Connect, cx);
+            ConnectAction::ManageProfiles => match manage_profiles(self.account_open) {
+                // The connect brand-bar pill opens the
+                // switcher with every stored slot's row.
+                ManageProfiles::OpenSwitcher => {
+                    self.open_account_switcher();
+                    cx.notify();
+                }
+                // The row inside the standing switcher
+                // opens the Settings home, the egui
+                // account menu rule. Behind a pairing
+                // gate `go` holds, so the gate never
+                // leaks into settings.
+                ManageProfiles::SettingsHome => {
+                    self.close_account_switcher();
+                    self.go(Destination::Surface(Surface::Settings), cx);
+                }
+            },
+            ConnectAction::AddAccount => {
+                self.add_account(cx);
             }
             ConnectAction::LockNow => {
                 self.lock_app_now(cx);
             }
             ConnectAction::LogOut => {
-                self.account_open = false;
+                self.close_account_switcher();
                 self.confirm_log_out(cx);
             }
             ConnectAction::BannerRetry => {
+                // Retry dispatches for real, per state:
+                // a dropped or sync-paused link
+                // reconnects, a crashed worker restarts
+                // in its slot. The banner stands until
+                // the state it names settles.
                 self.banner_dismissed = false;
-                cx.notify();
+                match connect::banner_retry(&self.connection) {
+                    connect::BannerRetry::Reconnect => {
+                        if let Err(error) = self.backend.reconnect() {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    }
+                    connect::BannerRetry::RestartWorker => self.crash_restart(cx),
+                    connect::BannerRetry::None => cx.notify(),
+                }
             }
             ConnectAction::BannerDismiss => {
                 self.banner_dismissed = true;
@@ -14971,7 +16343,11 @@ impl Shell {
             }
             ConnectAction::ClosePanel => {
                 self.bug_open = false;
-                self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                if self.close_crash_dialog().is_none() {
+                    // The bug center's own close: focus
+                    // returns where it stood before it.
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
                 cx.notify();
             }
             ConnectAction::FocusBugSearch => {
@@ -15017,6 +16393,11 @@ impl Shell {
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
                     .map(|entry| core::crash::scrub_for_display(&entry.message))
+                    .or_else(|| {
+                        self.crash
+                            .as_ref()
+                            .map(|(summary, _, _)| core::crash::scrub_for_display(summary))
+                    })
                     .unwrap_or_else(|| self.bug_bundle());
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 self.toast(ToastKind::Info, "Error details copied", None, cx);
@@ -15054,26 +16435,6 @@ impl Shell {
                         self.toast(ToastKind::Error, "Could not export the bug bundle.", None, cx);
                     }
                 }
-            }
-            _ => {
-                let what = match action {
-                    ConnectAction::RequestPairCode => "Pairing code request",
-                    ConnectAction::RetryStart => "Connect retry",
-                    ConnectAction::StartFresh => "Start fresh",
-                    ConnectAction::GetStarted => "Get started",
-                    ConnectAction::StartPasskeyCeremony(_) => "Passkey ceremony",
-                    ConnectAction::AnswerPasskeyPin => "Passkey PIN",
-                    ConnectAction::CancelPasskeyPin => "Passkey PIN cancel",
-                    ConnectAction::ConfirmPasskey => "Passkey confirmation",
-                    ConnectAction::SwitchAccount(_) => "Switch account",
-                    ConnectAction::ExitDemo => "Exit demo",
-                    ConnectAction::Quit => "Quit",
-                    ConnectAction::CrashRestart => "Restart",
-                    ConnectAction::ReportBug(_) => "Report bug",
-                    ConnectAction::ReportAllBugs => "Report all bugs",
-                    _ => "Connect action",
-                };
-                self.unavailable(what, cx);
             }
         }
     }
@@ -15928,6 +17289,9 @@ impl Shell {
                     // picks.
                     self.update_dialog_open = false;
                 }
+                EscapeLayer::CrashDialog => {
+                    let _ = self.close_crash_dialog();
+                }
                 EscapeLayer::BugCenter => {
                     self.bug_open = false;
                     self.text_target = TextTarget::None;
@@ -15971,7 +17335,7 @@ impl Shell {
                 }
                 EscapeLayer::Menu => self.close_menu(),
                 EscapeLayer::AccountMenu => {
-                    self.account_open = false;
+                    self.close_account_switcher();
                 }
                 EscapeLayer::AttachMenu => {
                     self.attach_state.close();
@@ -16001,6 +17365,22 @@ impl Shell {
             // behind the profile page.
             if !self.profile_editor.saving {
                 self.cancel_profile_edit(cx);
+            }
+        } else if connect_escape(
+            self.phone_form.picker_open,
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            self.destination == Destination::Connect,
+        ) == ConnectEscape::CloseCountryPicker
+        {
+            // The country picker closes before anything
+            // else on the connect screen moves, and its
+            // search re-homes to the number field while
+            // the form stands.
+            self.phone_form.picker_open = false;
+            self.settle_connect_text_target();
+            if self.focus_stop.as_deref() == Some("connect-country-search") {
+                self.focus_stop = Some("connect-phone".to_owned());
             }
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
@@ -16069,6 +17449,19 @@ impl Shell {
         {
             self.settings_state.apply(SettingsAction::Back);
         } else if self.leave_deep_door(cx) {
+            return;
+        } else if connect_escape(
+            false,
+            self.mode == ShellMode::Live,
+            self.platform.connect.gate_holds(),
+            self.destination == Destination::Connect,
+        ) == ConnectEscape::HoldGate
+        {
+            // A plain pairing gate has no exit: Escape
+            // is consumed here and never falls through
+            // to the chats, the connect Back rule. The
+            // explicit Back row still cancels an added
+            // account to its parked slot.
             return;
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
@@ -16854,6 +18247,13 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing focus
+        // stop on the connect, account and crash
+        // surfaces, the same action its click fires.
+        if matches!(key, "enter" | "space") && self.activate_focus_stop(cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Tab walks the accessibility focus registry; the
         // stop it lands on is the shell's focus record, and
         // the composer stop hands real focus to the composer
@@ -16884,6 +18284,27 @@ impl Shell {
             let id = entry.id.clone();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+            // Landing on a painted field focuses its
+            // editor, so typing works from the keyboard
+            // alone; landing anywhere else releases a
+            // connect field's editor.
+            self.text_target = match id.as_str() {
+                "connect-phone" => TextTarget::PhoneNumber,
+                "connect-country-search" => TextTarget::CountrySearch,
+                "connect-passkey-pin" => TextTarget::PasskeyPin,
+                "bug-search" => TextTarget::BugSearch,
+                _ if matches!(
+                    self.text_target,
+                    TextTarget::PhoneNumber
+                        | TextTarget::CountrySearch
+                        | TextTarget::PasskeyPin
+                        | TextTarget::BugSearch
+                ) =>
+                {
+                    TextTarget::None
+                }
+                _ => self.text_target,
+            };
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -16911,6 +18332,19 @@ impl Shell {
             }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::GradientStop => self.save_gradient_stop(cx),
+            TextTarget::PhoneNumber => self.on_connect_action(ConnectAction::RequestPairCode, cx),
+            TextTarget::CountrySearch => {
+                // Enter picks the first filtered row,
+                // the egui picker's highlighted row.
+                if let Some(country) = self.phone_form.countries.first() {
+                    let iso = country.iso.clone();
+                    self.on_connect_action(ConnectAction::PickCountry(iso), cx);
+                    self.focus_stop = Some("connect-phone".to_owned());
+                } else {
+                    cx.notify();
+                }
+            }
+            TextTarget::PasskeyPin => self.on_connect_action(ConnectAction::AnswerPasskeyPin, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -17108,6 +18542,30 @@ impl Shell {
                 GroupField::MemberSearch => edit(&mut self.group_member_search),
                 GroupField::MemberLabel => edit(&mut self.group_label_draft),
             },
+            TextTarget::PhoneNumber => {
+                edit(&mut self.phone_form.national_number);
+                // Digits and the typed separators only,
+                // capped past any national number.
+                self.phone_form
+                    .national_number
+                    .retain(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')' | '+'));
+                if self.phone_form.national_number.chars().count() > 20 {
+                    self.phone_form.national_number =
+                        self.phone_form.national_number.chars().take(20).collect();
+                }
+            }
+            TextTarget::CountrySearch => {
+                edit(&mut self.phone_form.picker_query);
+                self.phone_form.countries = country_options(&self.phone_form.picker_query);
+            }
+            TextTarget::PasskeyPin => {
+                edit(&mut self.ceremony_slot.pin_draft);
+                self.ceremony_slot.pin_draft.retain(|c| c.is_ascii_digit());
+                if self.ceremony_slot.pin_draft.chars().count() > 63 {
+                    self.ceremony_slot.pin_draft =
+                        self.ceremony_slot.pin_draft.chars().take(63).collect();
+                }
+            }
             TextTarget::Media(field) => match field {
                 media::FieldId::Caption => edit(&mut self.staged_caption),
                 media::FieldId::ForwardSearch => edit(&mut self.forward_state.query),
@@ -17217,6 +18675,7 @@ impl Shell {
         match platform::update_click(&self.platform.update.phase) {
             platform::UpdateClick::ShowDialog => {
                 self.update_dialog_open = true;
+                self.settle_connect_text_target();
                 cx.notify();
             }
             platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
@@ -17384,6 +18843,7 @@ impl Shell {
                             // dialog for the decision, the
                             // egui rule.
                             shell.update_dialog_open = true;
+                            shell.settle_connect_text_target();
                         }
                     }
                     Err(failure) => {
@@ -17468,10 +18928,10 @@ impl Shell {
                         24.0,
                     ))
                     .on_click(cx.listener(|shell, _event, _window, cx| {
-                        shell.account_open = !shell.account_open;
                         if shell.account_open {
-                            shell.focus_return = shell.focus_stop.clone();
-                            shell.focus_stop = Some("account-switcher".to_owned());
+                            shell.close_account_switcher();
+                        } else {
+                            shell.open_account_switcher();
                         }
                         cx.notify();
                     })),
@@ -19549,32 +21009,108 @@ impl Shell {
         }
         let strings = self.connect_strings();
         let settings = &self.model().settings;
+        let current_slot = self.backend.current_account_slot();
         let current = connect::AccountSlotView {
             id: match self.mode {
                 ShellMode::Demo => "demo".to_owned(),
-                ShellMode::Live => "live".to_owned(),
+                ShellMode::Live => current_slot.clone().unwrap_or_else(|| "live".to_owned()),
             },
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
             initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
             unread: self.backend.unread_badge_count(),
         };
+        // The other stored slots of this binary, labels
+        // from the shared registry only; an unlabelled
+        // slot paints the stored-account words in the
+        // switcher, never an invented name. Demo stands
+        // alone: its roster is not the live one.
+        let others: Vec<connect::AccountSlotView> = if self.mode == ShellMode::Demo {
+            Vec::new()
+        } else {
+            self.backend
+                .account_slots()
+                .into_iter()
+                .filter(|slot| {
+                    !current_slot
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                })
+                .map(|slot| connect::AccountSlotView {
+                    initial: slot.label.chars().next().unwrap_or('Y').to_string(),
+                    id: slot.id,
+                    label: slot.label,
+                    subtitle: String::new(),
+                    unread: 0,
+                })
+                .collect()
+        };
         let view = connect::AccountSwitcherView {
             current: &current,
-            others: &[],
+            others: &others,
             can_log_out: self.backend.can_log_out(),
             demo_active: self.mode == ShellMode::Demo,
             app_lock_enabled: self.settings_state.app_lock_enabled,
             window_width: self.platform.window.width,
             window_height: self.platform.window.height,
         };
+        // On the connect screen there is no rail avatar
+        // to anchor to, so the switcher centres; in the
+        // shell it anchors at the rail's foot.
+        let anchor = if self.destination == Destination::Connect {
+            div()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+        } else {
+            div()
+                .absolute()
+                .left(px(theme.layout.rail + theme.spacing.s2))
+                .bottom(px(theme.spacing.s3))
+        };
+        // A click outside the switcher closes it, the
+        // egui account menu rule; the wrap hugs the
+        // switcher itself, so the centred connect anchor
+        // cannot swallow the outside click.
+        let switcher = div()
+            .id("account-switcher-dismiss")
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_account_switcher();
+                    cx.notify();
+                }),
+            )
+            .child(connect::account_switcher(theme, &view, &strings, cx, Self::on_connect_action));
+        Some(deferred(anchor.child(switcher)).with_priority(2).into_any_element())
+    }
+
+    /// The crash recovery dialog over whatever stands:
+    /// the scrubbed summary, report and copy actions,
+    /// and restart only when the supervisor's budget
+    /// was spent (`restarted` false). Closing dismisses
+    /// the dialog; the bug log keeps the entry.
+    fn crash_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (summary, restarted, _) = self.crash.clone()?;
+        let strings = self.connect_strings();
+        let message = core::crash::scrub_for_display(&summary);
+        let view = connect::CrashView { message: &message, details: None, can_restart: !restarted };
         Some(
             deferred(
                 div()
                     .absolute()
-                    .left(px(theme.layout.rail + theme.spacing.s2))
-                    .bottom(px(theme.spacing.s3))
-                    .child(connect::account_switcher(
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(connect::crash_recovery(
                         theme,
                         &view,
                         &strings,
@@ -19582,7 +21118,7 @@ impl Shell {
                         Self::on_connect_action,
                     )),
             )
-            .with_priority(2)
+            .with_priority(3)
             .into_any_element(),
         )
     }
@@ -19701,17 +21237,166 @@ impl Shell {
     /// returns to the chats only once linked.
     fn connect_body(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let strings = self.connect_strings();
+        let ceremony = ceremony_snapshot(&self.ceremony_slot);
         let view = connect::ConnectView {
             state: &self.platform.connect,
             qr: None,
             phone: &self.phone_form,
-            ceremony: &self.ceremony,
-            start_error: None,
+            ceremony: &ceremony,
+            start_error: self.start_error.as_deref(),
             demo: self.mode == ShellMode::Demo,
-            can_go_back: !self.platform.connect.gate_holds(),
+            can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
+            has_other_accounts: self.mode == ShellMode::Live
+                && self.backend.account_slots().iter().any(|slot| {
+                    !self
+                        .backend
+                        .current_account_slot()
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                }),
             window_width: self.platform.window.width,
         };
         connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
+    }
+
+    /// The connect screen's keyboard stops for the
+    /// standing frame, from the same view the screen
+    /// paints.
+    fn connect_focus_stops_now(&self) -> Vec<connect::ConnectFocusStop> {
+        let strings = self.connect_strings();
+        let ceremony = ceremony_snapshot(&self.ceremony_slot);
+        let view = connect::ConnectView {
+            state: &self.platform.connect,
+            qr: None,
+            phone: &self.phone_form,
+            ceremony: &ceremony,
+            start_error: self.start_error.as_deref(),
+            demo: self.mode == ShellMode::Demo,
+            can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
+            has_other_accounts: self.mode == ShellMode::Live
+                && self.backend.account_slots().iter().any(|slot| {
+                    !self
+                        .backend
+                        .current_account_slot()
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                }),
+            window_width: self.platform.window.width,
+        };
+        connect::connect_focus_stops(&view, &strings)
+    }
+
+    /// The account switcher's keyboard stops for the
+    /// standing roster.
+    fn account_focus_stops_now(&self) -> Vec<connect::ConnectFocusStop> {
+        let strings = self.connect_strings();
+        let current_slot = self.backend.current_account_slot();
+        let current = connect::AccountSlotView {
+            id: current_slot.clone().unwrap_or_default(),
+            label: String::new(),
+            subtitle: String::new(),
+            initial: String::new(),
+            unread: 0,
+        };
+        let others: Vec<connect::AccountSlotView> = if self.mode == ShellMode::Demo {
+            Vec::new()
+        } else {
+            self.backend
+                .account_slots()
+                .into_iter()
+                .filter(|slot| {
+                    !current_slot
+                        .as_deref()
+                        .is_some_and(|current| same_gpui_slot(&slot.id, current))
+                })
+                .map(|slot| connect::AccountSlotView {
+                    initial: String::new(),
+                    id: slot.id,
+                    label: slot.label,
+                    subtitle: String::new(),
+                    unread: 0,
+                })
+                .collect()
+        };
+        let view = connect::AccountSwitcherView {
+            current: &current,
+            others: &others,
+            can_log_out: self.backend.can_log_out(),
+            demo_active: self.mode == ShellMode::Demo,
+            app_lock_enabled: self.settings_state.app_lock_enabled,
+            window_width: self.platform.window.width,
+            window_height: self.platform.window.height,
+        };
+        connect::account_focus_stops(&view, &strings)
+    }
+
+    /// Opens the account switcher with keyboard focus
+    /// on its first row, remembering where focus stood
+    /// (the connect pill, the rail avatar's neighbour)
+    /// for the close. Opening an open switcher (its own
+    /// manage row) moves nothing.
+    fn open_account_switcher(&mut self) {
+        if self.account_open {
+            return;
+        }
+        self.account_open = true;
+        self.settle_connect_text_target();
+        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.clone());
+        open_account_focus(&mut self.focus_stop, &mut self.focus_return, first);
+    }
+
+    /// Closes the account switcher, returning focus to
+    /// where it stood before the open when focus still
+    /// stands on a switcher row.
+    fn close_account_switcher(&mut self) {
+        if !self.account_open {
+            return;
+        }
+        self.account_open = false;
+        close_account_focus(&mut self.focus_stop, &mut self.focus_return);
+    }
+
+    /// Closes the crash dialog, the one path every
+    /// dismissal runs (Escape, the close row, report,
+    /// restart, the link landing, the restarted worker
+    /// pairing again, the account reset): focus returns
+    /// to where it stood before the dialog when it
+    /// still stands on a crash stop, never stranding on
+    /// a dead crash row. Returns the crash entry's
+    /// bug-log fingerprint when a dialog stood.
+    fn close_crash_dialog(&mut self) -> Option<String> {
+        let (_, _, fingerprint) = self.crash.take()?;
+        restore_crash_focus(&mut self.focus_stop, &mut self.focus_return);
+        Some(fingerprint)
+    }
+
+    /// Fires the standing focus stop's action on the
+    /// connect, account-switcher and crash surfaces.
+    /// Returns whether a stop claimed the key.
+    fn activate_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        // An overlay over these surfaces owns the key:
+        // the crash dialog through its own stops below,
+        // the bug center and update dialog by refusing
+        // activation of the controls behind them.
+        if self.crash.is_none() && (self.bug_open || self.update_dialog_open) {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let strings = self.connect_strings();
+        let stops = if let Some((_, restarted, _)) = &self.crash {
+            connect::crash_focus_stops(!restarted, &strings)
+        } else if self.account_open {
+            self.account_focus_stops_now()
+        } else if self.destination == Destination::Connect {
+            self.connect_focus_stops_now()
+        } else {
+            return false;
+        };
+        let Some(found) = stops.into_iter().find(|candidate| candidate.entry.id == stop) else {
+            return false;
+        };
+        self.on_connect_action(found.action, cx);
+        true
     }
 
     /// Rebuild the focus registry from what stands open:
@@ -19745,6 +21430,28 @@ impl Shell {
             }),
         ) {
             let _ = registry.register(entry);
+        }
+        // The connect screen's stops are its painted
+        // controls, not one whole-screen stop; the
+        // account switcher's are its rows; the crash
+        // dialog's trap Tab inside the modal.
+        if self.destination == Destination::Connect {
+            registry.unregister("connect-screen");
+            for stop in self.connect_focus_stops_now() {
+                let _ = registry.register(stop.entry);
+            }
+        }
+        if self.account_open {
+            registry.unregister("account-switcher");
+            for stop in self.account_focus_stops_now() {
+                let _ = registry.register(stop.entry);
+            }
+        }
+        if let Some((_, restarted, _)) = &self.crash {
+            let strings = self.connect_strings();
+            for stop in connect::crash_focus_stops(!restarted, &strings) {
+                let _ = registry.register(stop.entry);
+            }
         }
         self.focus_registry = registry;
     }
@@ -20046,6 +21753,9 @@ impl Render for Shell {
             if let Some(overlay) = self.bug_overlay(theme, cx) {
                 root = root.child(overlay);
             }
+            if let Some(overlay) = self.crash_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
             if let Some(overlay) = self.update_overlay(theme, cx) {
                 root = root.child(overlay);
             }
@@ -20323,6 +22033,7 @@ struct ChatListOverlay {
     camera: bool,
     account_menu: bool,
     bug_center: bool,
+    crash_dialog: bool,
     update_dialog: bool,
     emoji_panel: bool,
     active_call: bool,
@@ -20342,6 +22053,7 @@ impl ChatListOverlay {
             || self.camera
             || self.account_menu
             || self.bug_center
+            || self.crash_dialog
             || self.update_dialog
             || self.emoji_panel
             || self.active_call
@@ -20403,11 +22115,11 @@ fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) 
 /// for the Escape peel. The render paints them as
 /// deferred children of the root in this child order:
 /// status, channels sheet, call stage, emoji, attach,
-/// account, media, camera, bug, update, menu, dialog,
+/// account, media, camera, bug, crash, update, menu, dialog,
 /// choice, reaction, about. Deferred priority, not
 /// child order, decides the stack between groups:
 /// priority 3 (status, sheet, call, media, camera,
-/// bug, update, dialog, choice, reaction, about)
+/// bug, crash, update, dialog, choice, reaction, about)
 /// paints over priority 2 (attach, account, menu),
 /// which paints over priority 1 (the emoji pickers).
 /// Within one priority the later child paints over
@@ -20421,6 +22133,7 @@ struct EscapeStack {
     msg_choice: bool,
     dialog: bool,
     update_dialog: bool,
+    crash_dialog: bool,
     bug_center: bool,
     camera: bool,
     media_picker: bool,
@@ -20446,6 +22159,7 @@ enum EscapeLayer {
     MsgChoice,
     Dialog,
     UpdateDialog,
+    CrashDialog,
     BugCenter,
     Camera,
     MediaPicker,
@@ -20477,6 +22191,8 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
         Some(EscapeLayer::Dialog)
     } else if stack.update_dialog {
         Some(EscapeLayer::UpdateDialog)
+    } else if stack.crash_dialog {
+        Some(EscapeLayer::CrashDialog)
     } else if stack.bug_center {
         Some(EscapeLayer::BugCenter)
     } else if stack.camera {
@@ -20643,6 +22359,62 @@ struct ChatListControls {
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
+}
+
+
+/// The notice words for a scrubbed backend error: the
+/// shared humanized table's fixed sentence in the shell
+/// locale when a known pattern stands, else the scrubbed
+/// words themselves, trimmed, the egui `human_error`. The
+/// failed phase keeps the scrubbed server words; only
+/// the notice humanizes.
+fn humanized_notice(message: &str, locale: Locale) -> String {
+    match core::error_text::human_error_key(message) {
+        Some(key) => i18n::t(key, locale).to_owned(),
+        None => message.trim().to_owned(),
+    }
+}
+
+/// Focus on opening the account switcher: the first
+/// switcher row takes it, and where focus stood (the
+/// connect pill the Enter landed on, the rail) is
+/// remembered for the close, unless focus already
+/// stands on a switcher row, whose stale id is no
+/// return address.
+fn open_account_focus(
+    focus_stop: &mut Option<String>,
+    focus_return: &mut Option<String>,
+    first: Option<String>,
+) {
+    if !focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
+        *focus_return = focus_stop.clone();
+    }
+    if first.is_some() {
+        *focus_stop = first;
+    }
+}
+
+/// Focus on closing the account switcher: back to
+/// where it stood before the open, when it still
+/// stands on a switcher row. Focus that moved
+/// elsewhere while the switcher stood (a dialog over
+/// it) is never stolen back.
+fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+    if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
+        *focus_stop = focus_return.take();
+    }
+}
+
+/// Focus on closing the crash dialog, every dismissal
+/// path through the one helper: back to where it
+/// stood before the dialog, when it still stands on a
+/// crash stop, so no close strands focus on a dead
+/// crash row. With no return address focus clears and
+/// the next Tab lands on the first standing stop.
+fn restore_crash_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+    if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("crash-")) {
+        *focus_stop = focus_return.take();
+    }
 }
 
 /// Focus stops for one frame, in registry order, scoped to
@@ -20816,7 +22588,12 @@ fn focus_entries(
         entries.push(FocusEntry::new("media-attach", "Attach", FocusGroup::Menu, 1));
     }
     if account_open {
-        entries.push(FocusEntry::new("account-switcher", "Account", FocusGroup::Menu, 2));
+        entries.push(FocusEntry::new(
+            "account-switcher",
+            "Account",
+            FocusGroup::AccountSwitcher,
+            2,
+        ));
     }
     if modal_overlay_open {
         entries.push(FocusEntry::new("media-picker", "Picker", FocusGroup::Dialog, 0));
@@ -21601,6 +23378,76 @@ mod tests {
     }
 
     #[test]
+    fn humanized_notice_speaks_the_fixed_sentence_in_both_locales() {
+        // A refused pairing code (401) and a timeout
+        // humanize through the shared table, English and
+        // Indonesian, never painting the server words in
+        // the notice.
+        assert_eq!(
+            humanized_notice("pairing refused: 401", Locale::En),
+            "WhatsApp refused that action for this account."
+        );
+        assert_eq!(
+            humanized_notice("pairing refused: 401", Locale::Id),
+            "WhatsApp menolak tindakan tersebut untuk akun ini."
+        );
+        assert_eq!(
+            humanized_notice("dial timed out", Locale::En),
+            "The connection had a problem. Check your internet and try again."
+        );
+        assert_eq!(
+            humanized_notice("dial timed out", Locale::Id),
+            "Koneksi bermasalah. Periksa internet Anda dan coba lagi."
+        );
+        // No known pattern: the scrubbed words stand,
+        // trimmed, specific over generic.
+        assert_eq!(
+            humanized_notice("  pairing refused by the server  ", Locale::En),
+            "pairing refused by the server"
+        );
+    }
+
+    #[test]
+    fn account_and_crash_focus_return_on_every_close() {
+        // Opened by Enter on the connect pill: focus
+        // lands on the first switcher row, so the next
+        // Enter fires that row, and closing returns to
+        // the pill.
+        let mut stop = Some("connect-accounts".to_owned());
+        let mut back = None;
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".to_owned()));
+        assert_eq!(stop.as_deref(), Some("account-switch-gpui-2"));
+        assert_eq!(back.as_deref(), Some("connect-accounts"));
+        close_account_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("connect-accounts"));
+        assert_eq!(back, None);
+        // Focus that moved elsewhere while the switcher
+        // stood is not stolen on close.
+        let mut stop = Some("shell-dialog".to_owned());
+        let mut back = Some("nav-chats".to_owned());
+        close_account_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("shell-dialog"));
+        // The crash helper restores from any crash stop
+        // and clears with no return address, never
+        // stranding on the dead crash row.
+        let mut stop = Some("crash-close".to_owned());
+        let mut back = Some("connect-help".to_owned());
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("connect-help"));
+        let mut stop = Some("crash-report".to_owned());
+        let mut back = None;
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop, None);
+        // Focus off the crash stops (the switcher opened
+        // over it) survives the auto-dismiss.
+        let mut stop = Some("account-quit".to_owned());
+        let mut back = Some("nav-profile".to_owned());
+        restore_crash_focus(&mut stop, &mut back);
+        assert_eq!(stop.as_deref(), Some("account-quit"));
+        assert_eq!(back.as_deref(), Some("nav-profile"));
+    }
+
+    #[test]
     fn deep_destinations_have_panel_stops_and_no_fake_rail_stop() {
         // New chat is reached from the list, not the rail.
         assert_eq!(nav_id(Destination::NewChat), None);
@@ -21784,7 +23631,7 @@ mod tests {
     /// walk and Escape gates are each checked against,
     /// so a new overlay field joins every gate's test
     /// by joining this list once.
-    fn every_chat_list_overlay() -> [ChatListOverlay; 12] {
+    fn every_chat_list_overlay() -> [ChatListOverlay; 13] {
         [
             ChatListOverlay { attach: true, ..Default::default() },
             ChatListOverlay { gallery_viewer: true, ..Default::default() },
@@ -21792,6 +23639,7 @@ mod tests {
             ChatListOverlay { camera: true, ..Default::default() },
             ChatListOverlay { account_menu: true, ..Default::default() },
             ChatListOverlay { bug_center: true, ..Default::default() },
+            ChatListOverlay { crash_dialog: true, ..Default::default() },
             ChatListOverlay { update_dialog: true, ..Default::default() },
             ChatListOverlay { emoji_panel: true, ..Default::default() },
             ChatListOverlay { active_call: true, ..Default::default() },
@@ -21902,6 +23750,23 @@ mod tests {
         // the covered menu stands for the next press.
         assert_eq!(
             layer(EscapeStack { menu: true, update_dialog: true, ..Default::default() }),
+            Some(UpdateDialog)
+        );
+        // The crash dialog paints at priority 3 after
+        // the bug center and before the update dialog:
+        // it peels over a standing menu and bug center,
+        // and the update dialog peels over it.
+        assert_eq!(
+            layer(EscapeStack {
+                menu: true,
+                bug_center: true,
+                crash_dialog: true,
+                ..Default::default()
+            }),
+            Some(CrashDialog)
+        );
+        assert_eq!(
+            layer(EscapeStack { crash_dialog: true, update_dialog: true, ..Default::default() }),
             Some(UpdateDialog)
         );
         // An incoming call raises its stage over a
@@ -22096,6 +23961,7 @@ mod tests {
             MsgChoice,
             Dialog,
             UpdateDialog,
+            CrashDialog,
             BugCenter,
             Camera,
             MediaPicker,
@@ -22123,6 +23989,7 @@ mod tests {
             MsgChoice,
             Dialog,
             UpdateDialog,
+            CrashDialog,
             BugCenter,
             Camera,
             MediaPicker,
@@ -22217,6 +24084,169 @@ mod tests {
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
         let archived = entries(controls(true, None));
         assert!(!archived.iter().any(|id| id == chat_list::FOCUS_KEBAB));
+    }
+
+    #[test]
+    fn escape_holds_the_pairing_gate_and_closes_the_picker_first() {
+        // The picker closes first, gate or not.
+        assert_eq!(connect_escape(true, true, true, true), ConnectEscape::CloseCountryPicker);
+        // A plain live pairing gate has no Escape exit.
+        assert_eq!(connect_escape(false, true, true, true), ConnectEscape::HoldGate);
+        // Linked, demo, or off the connect screen, the
+        // ordinary Escape stands.
+        assert_eq!(connect_escape(false, true, false, true), ConnectEscape::Pass);
+        assert_eq!(connect_escape(false, false, true, true), ConnectEscape::Pass);
+        assert_eq!(connect_escape(false, true, true, false), ConnectEscape::Pass);
+        // A picker left open behind a move off the
+        // connect screen (the demo, a linked landing)
+        // is invisible there: Escape passes to the
+        // ordinary shell rule instead of closing it.
+        assert_eq!(connect_escape(true, true, false, false), ConnectEscape::Pass);
+        assert_eq!(connect_escape(true, false, false, false), ConnectEscape::Pass);
+        // Navigation holds the same gate.
+        assert!(gate_blocks(true, true, false));
+        assert!(!gate_blocks(true, true, true));
+        assert!(!gate_blocks(true, false, false));
+        assert!(!gate_blocks(false, true, false));
+    }
+
+    #[test]
+    fn add_account_from_demo_mints_past_the_disk_roster() {
+        // The demo roster is empty, but gpui-2 stands on
+        // disk: the mint must skip it, and the parked
+        // live slot is the way back.
+        let (fresh, back) = add_account_plan(
+            true,
+            Some("gpui".to_owned()),
+            None,
+            None,
+            false,
+            "gpui-2".to_owned(),
+            &["gpui".to_owned(), "gpui-2".to_owned()],
+        );
+        assert_eq!(fresh, "gpui-3");
+        assert_eq!(back, Some("gpui".to_owned()));
+        // Live, the backend mint and the way-back rule
+        // stand as before.
+        let (fresh, back) = add_account_plan(
+            false,
+            None,
+            Some("gpui".to_owned()),
+            None,
+            false,
+            "gpui-2".to_owned(),
+            &[],
+        );
+        assert_eq!(fresh, "gpui-2");
+        assert_eq!(back, Some("gpui".to_owned()));
+    }
+
+    #[test]
+    fn manage_profiles_opens_the_switcher_then_settings_home() {
+        assert_eq!(manage_profiles(false), ManageProfiles::OpenSwitcher);
+        assert_eq!(manage_profiles(true), ManageProfiles::SettingsHome);
+    }
+
+    #[test]
+    fn restriction_notice_speaks_the_catalog_in_both_locales() {
+        // 14 November 2026, 12:00 UTC; now a week
+        // before, on the model's wall grid in minutes
+        // at offset zero, the value the call site
+        // feeds from `now_minutes`.
+        let ends = 1_794_657_600;
+        let now = (ends - 7 * 86_400) / 60;
+        assert_eq!(
+            restriction_notice(
+                AccountRestrictionKind::ReachoutTimelock,
+                Some(ends),
+                now,
+                Locale::En,
+                |_| 0
+            ),
+            "Your account is restricted by WhatsApp until 14 November 2026. \
+             Some messages may not be sent until the restriction ends."
+        );
+        assert_eq!(
+            restriction_notice(
+                AccountRestrictionKind::NewChatCap,
+                Some(ends),
+                now,
+                Locale::Id,
+                |_| 0
+            ),
+            "Anda telah mencapai batas untuk memulai chat baru. Anda dapat \
+             memulai chat baru lagi setelah 14 November 2026."
+        );
+        assert_eq!(
+            restriction_notice(AccountRestrictionKind::NewChatCap, None, now, Locale::En, |_| 0),
+            "You've reached the limit for starting new chats."
+        );
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(now * 60),
+            now,
+            Locale::Id,
+            |_| 0
+        )
+        .contains("Hari ini"));
+        // The day grid is the reader's local one, the
+        // egui Makassar boundary, fed exactly as
+        // production feeds it: the live adapter maps
+        // the unix now onto wall minutes with the
+        // offset folded in once, and the call site
+        // hands those minutes over. At UTC+8 an end at
+        // 17:30 UTC is 01:30 the next local day, so
+        // from 10:00 UTC that day it names tomorrow's
+        // date, never Hari ini from a second offset,
+        // and a day later it reads Hari ini, then
+        // Kemarin, never the UTC day.
+        let makassar = |_: i64| 8 * 3600;
+        let wall_minutes = |unix: i64| (unix + 8 * 3600) / 60;
+        let ends = 1_794_657_600 + 5 * 3600 + 1800; // 14 Nov 2026, 17:30 UTC
+        let morning = wall_minutes(1_794_657_600 - 2 * 3600); // 14 Nov, 18:00 local
+        let notice = restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            morning,
+            Locale::Id,
+            makassar,
+        );
+        assert!(notice.contains("15 November 2026"), "{notice}");
+        let next_morning = morning + 24 * 60; // 15 Nov local
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            next_morning,
+            Locale::Id,
+            makassar,
+        )
+        .contains("Hari ini"));
+        assert!(restriction_notice(
+            AccountRestrictionKind::ReachoutTimelock,
+            Some(ends),
+            next_morning + 24 * 60,
+            Locale::Id,
+            makassar,
+        )
+        .contains("Kemarin"));
+    }
+
+    #[test]
+    fn way_back_survives_a_failed_switch() {
+        // A to B: B's way back is A.
+        assert_eq!(way_back(Some("gpui".to_owned()), None, false), Some("gpui".to_owned()));
+        // B failed and the user tries C: the way back
+        // stays A, never the failed B.
+        assert_eq!(
+            way_back(Some("gpui-2".to_owned()), Some("gpui".to_owned()), true),
+            Some("gpui".to_owned())
+        );
+        // A healthy hop repoints the way back.
+        assert_eq!(
+            way_back(Some("gpui-2".to_owned()), Some("gpui".to_owned()), false),
+            Some("gpui-2".to_owned())
+        );
+        assert_eq!(way_back(None, None, false), None);
     }
 
     #[test]
@@ -22379,5 +24409,314 @@ mod tests {
         assert!(yuyv_to_rgba(&[0u8; 4], 2, 2).is_none());
         assert!(yuyv_to_rgba(&[0u8; 6], 3, 1).is_none());
         assert!(yuyv_to_rgba(&[], 0, 0).is_none());
+    }
+
+    #[test]
+    fn account_switch_decision_refuses_unregistered_slots() {
+        let registered = vec!["gpui".to_owned(), "gpui-2".to_owned()];
+        assert_eq!(
+            switch_decision(Some("gpui"), "gpui", &registered),
+            SwitchDecision::AlreadyCurrent
+        );
+        assert_eq!(switch_decision(Some("gpui"), "gpui-2", &registered), SwitchDecision::Respawn);
+        assert_eq!(switch_decision(Some("gpui"), "default", &registered), SwitchDecision::Refused);
+        assert_eq!(switch_decision(None, "gpui-9", &registered), SwitchDecision::Refused);
+        // Identity follows the platform file system,
+        // the egui `same_slot_id` rule: where folder
+        // names fold, the running `GPUI-2` folder is
+        // the registered `gpui-2` row, so picking it
+        // is already-current, never a respawn over the
+        // running store, and a folded target still
+        // finds its registration; where they do not,
+        // the twins are two slots, so picking the
+        // other twin respawns into its own store and
+        // an unregistered twin spelling is refused.
+        if cfg!(any(windows, target_os = "macos")) {
+            assert_eq!(
+                switch_decision(Some("GPUI-2"), "gpui-2", &registered),
+                SwitchDecision::AlreadyCurrent
+            );
+            assert_eq!(
+                switch_decision(Some("gpui"), "GPUI-2", &registered),
+                SwitchDecision::Respawn
+            );
+        } else {
+            assert_eq!(
+                switch_decision(Some("GPUI-2"), "gpui-2", &registered),
+                SwitchDecision::Respawn
+            );
+            assert_eq!(
+                switch_decision(Some("gpui"), "GPUI-2", &registered),
+                SwitchDecision::Refused
+            );
+        }
+    }
+
+    #[test]
+    fn a_landed_link_and_a_logout_landing_leave_no_stale_picker() {
+        // The picker stood open behind the code tiles
+        // when the link landed: settling retires the
+        // tiles and closes the picker, so the chats
+        // never hide it and a later connect landing
+        // never paints it open. The typed number and
+        // country are the user's and stand.
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.code_shown = true;
+        form.national_number = "81234567890".to_owned();
+        settle_phone_form_on_link(&mut form);
+        assert!(!form.picker_open);
+        assert!(!form.code_shown);
+        assert_eq!(form.national_number, "81234567890");
+        // The logout landing reseeds from this seed:
+        // picker closed, no code latch, no typed
+        // number carried over from the ended session.
+        let fresh = phone_form_seed();
+        assert!(!fresh.picker_open);
+        assert!(!fresh.code_shown);
+        assert!(fresh.national_number.is_empty());
+        assert!(fresh.picker_query.is_empty());
+    }
+
+    #[test]
+    fn a_pair_code_dispatch_retires_the_connect_text_target() {
+        // Next dispatched from the open picker: the tiles
+        // own the panel and the picker closed with the
+        // dispatch, so neither the search nor the number
+        // field keeps the keyboard behind them.
+        let state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.picker_query = "indo".to_owned();
+        form.code_shown = true;
+        form.picker_open = false;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // A refused dispatch leaves the form painting: the
+        // number keeps the keyboard, and a search whose
+        // picker closed re-homes to it.
+        form.code_shown = false;
+        assert_eq!(
+            connect_text_target_after(TextTarget::PhoneNumber, &state, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &state, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        form.picker_open = true;
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &state, &form, true, false, false),
+            TextTarget::CountrySearch
+        );
+    }
+
+    #[test]
+    fn a_landed_link_retires_the_connect_target_and_keeps_the_chat_search() {
+        // The link settled the form and moved to the
+        // chats: typing must not land in the settled form
+        // or re-dispatch a pairing code over the session.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        form.code_shown = true;
+        settle_phone_form_on_link(&mut form);
+        state.linked();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber, TextTarget::PasskeyPin] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, false, false, false),
+                TextTarget::None
+            );
+        }
+        // A reconnect over the chats is not this seam's to
+        // move: the standing chat search keeps typing.
+        assert_eq!(
+            connect_text_target_after(TextTarget::ChatSearch, &state, &form, false, false, false),
+            TextTarget::ChatSearch
+        );
+    }
+
+    #[test]
+    fn the_logout_landing_retires_the_connect_text_target() {
+        // The landing reseeds the form in QR mode: no
+        // connect field paints, so no connect target
+        // stands over the fresh gate.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        state.logged_out();
+        let form = phone_form_seed();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber, TextTarget::PasskeyPin] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+    }
+
+    #[test]
+    fn switching_pair_mode_retires_or_rehomes_the_connect_text_target() {
+        let mut form = phone_form_seed();
+        // QR mode closes the picker and paints no form.
+        let qr = platform::ConnectState::default();
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &qr, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // Back in code mode the form paints with the
+        // picker closed: the search re-homes to the
+        // number, the number stands.
+        let code = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        assert_eq!(
+            connect_text_target_after(TextTarget::CountrySearch, &code, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        assert_eq!(
+            connect_text_target_after(TextTarget::PhoneNumber, &code, &form, true, false, false),
+            TextTarget::PhoneNumber
+        );
+        // Code mode over standing tiles paints no field.
+        form.code_shown = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &code, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+    }
+
+    #[test]
+    fn the_passkey_gate_retires_the_phone_form_text_target() {
+        // The gate replaced the code form mid-edit: the
+        // number and the picker search release the
+        // keyboard instead of editing behind the panel.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        assert!(state.passkey_required("{}".to_owned()));
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, false),
+                TextTarget::None
+            );
+        }
+        // The PIN stands only while its prompt paints;
+        // the confirmation stage paints no PIN field.
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, true, false),
+            TextTarget::PasskeyPin
+        );
+        assert!(state.passkey_assertion_accepted("123456".to_owned()));
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, false, false),
+            TextTarget::None
+        );
+    }
+
+    #[test]
+    fn opening_the_country_picker_clears_the_standing_query() {
+        // A query typed before the picker closed stands
+        // behind the form; reopening clears it and the
+        // full roster returns, the egui selector rule.
+        let mut form = phone_form_seed();
+        form.picker_query = "indonesia".to_owned();
+        form.countries = country_options(&form.picker_query);
+        assert_eq!(form.countries.len(), 1);
+        assert!(toggle_country_picker(&mut form));
+        assert!(form.picker_open);
+        assert!(form.picker_query.is_empty());
+        assert_eq!(form.countries.len(), country_options("").len());
+        // Closing keeps the typed query standing; the
+        // next open, not the close, is what clears it.
+        form.picker_query = "indo".to_owned();
+        form.countries = country_options(&form.picker_query);
+        assert!(!toggle_country_picker(&mut form));
+        assert!(!form.picker_open);
+        assert_eq!(form.picker_query, "indo");
+        assert!(toggle_country_picker(&mut form));
+        assert!(form.picker_open);
+        assert!(form.picker_query.is_empty());
+        assert_eq!(form.countries.len(), country_options("").len());
+    }
+
+    #[test]
+    fn a_modal_over_the_connect_screen_retires_its_text_target() {
+        // The crash dialog, account switcher, bug center
+        // or update dialog owns the keyboard while it
+        // stands, and the failed-start prompt replaces
+        // the form: no connect field keeps typing or
+        // Enter behind any of them, even while the form
+        // or the PIN prompt still paints underneath.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        let mut form = phone_form_seed();
+        form.picker_open = true;
+        for target in [TextTarget::CountrySearch, TextTarget::PhoneNumber] {
+            assert_eq!(
+                connect_text_target_after(target, &state, &form, true, false, true),
+                TextTarget::None
+            );
+        }
+        assert!(state.passkey_required("{}".to_owned()));
+        assert_eq!(
+            connect_text_target_after(TextTarget::PasskeyPin, &state, &form, true, true, true),
+            TextTarget::None
+        );
+        // A target outside the connect screen is still
+        // not this seam's to move under a modal.
+        assert_eq!(
+            connect_text_target_after(TextTarget::ChatSearch, &state, &form, true, false, true),
+            TextTarget::ChatSearch
+        );
+    }
+
+    #[test]
+    fn phone_form_seeds_from_the_shared_country_table() {
+        let form = phone_form_seed();
+        assert!(!form.selected_iso.is_empty());
+        assert!(!form.dial_code.is_empty());
+        assert!(form.countries.len() > 200);
+        assert!(form.countries.iter().any(|country| country.iso == form.selected_iso));
+        let indonesia = country_options("indonesia");
+        assert_eq!(indonesia.len(), 1);
+        assert_eq!(indonesia[0].iso, "ID");
+        assert_eq!(indonesia[0].dial, "62");
+        assert!(country_options("no such country").is_empty());
+    }
+
+    #[test]
+    fn ceremony_snapshot_maps_phase_pin_and_submitted() {
+        let slot = passkey::CeremonySlot {
+            phase: Some(passkey::CeremonyPhase::TouchKey),
+            pin_draft: "1234".to_owned(),
+            submitted: true,
+            ..passkey::CeremonySlot::default()
+        };
+        let snapshot = ceremony_snapshot(&slot);
+        assert_eq!(snapshot.phase, Some(connect::CeremonyPhase::TouchKey));
+        assert!(snapshot.submitted);
+        assert_eq!(snapshot.pin_prompt, None);
+        assert_eq!(snapshot.hybrid_qr, None);
     }
 }

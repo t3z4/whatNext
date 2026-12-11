@@ -156,13 +156,42 @@ pub(crate) fn registry_path(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join("accounts-registry.txt")
 }
 
+/// Whether `id` names a slot of the GPUI binary's
+/// namespace (`gpui`, `gpui-<n>`) inside the shared data
+/// directory. Those slots are that binary's alone: this
+/// shell never lists, opens or rewrites them, so the two
+/// binaries can never run one session store at once.
+/// Case folds because Windows and macOS fold folder
+/// names, where `GPUI-2` is the same folder as `gpui-2`.
+pub(crate) fn is_gpui_slot_id(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    lower == "gpui"
+        || lower
+            .strip_prefix("gpui-")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The GPUI binary's registry lines, verbatim: a registry
+/// rewrite by this shell carries them through untouched
+/// even though its own roster never lists them.
+pub(crate) fn preserved_gpui_registry_lines(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.split_once('\t').is_some_and(|(id, _)| is_gpui_slot_id(id.trim())) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 pub(crate) fn parse_registry(text: &str) -> Vec<AccountSlot> {
     let slots = text
         .lines()
         .filter_map(|line| {
             let (id, label) = line.split_once('\t')?;
             let id = id.trim();
-            if !is_portable_slot_id(id) {
+            if !is_portable_slot_id(id) || is_gpui_slot_id(id) {
                 return None;
             }
             let id = canonical_slot_id(id, CASE_INSENSITIVE_SLOT_FS);
@@ -193,7 +222,12 @@ pub(crate) fn discover_accounts(data_dir: &std::path::Path) -> Vec<AccountSlot> 
         for entry in entries.flatten() {
             if entry.path().join("session.db").is_file() {
                 if let Some(name) = entry.file_name().to_str() {
-                    on_disk.push(name.to_owned());
+                    // The GPUI binary's slots share this
+                    // directory; they are never this
+                    // shell's to list or open.
+                    if !is_gpui_slot_id(name) {
+                        on_disk.push(name.to_owned());
+                    }
                 }
             }
         }
@@ -354,6 +388,39 @@ mod tests {
         let slots = discover_accounts(&dir);
         let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["account-2"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpui_slots_are_never_this_shells_roster() {
+        // The GPUI binary keeps its own namespace in the
+        // shared data directory. Its slots must not list
+        // here (opening one could run two binaries on one
+        // session store), and a registry rewrite must
+        // carry its lines through untouched.
+        assert!(is_gpui_slot_id("gpui"));
+        assert!(is_gpui_slot_id("gpui-2"));
+        assert!(is_gpui_slot_id("GPUI-2"));
+        assert!(!is_gpui_slot_id("default"));
+        assert!(!is_gpui_slot_id("account-2"));
+        assert!(!is_gpui_slot_id("gpui-"));
+        assert!(!is_gpui_slot_id("gpui-x"));
+        let text = "default\tAlex\ngpui\tMain\ngpui-2\tWork\naccount-2\tSam\n";
+        let ids: Vec<String> = parse_registry(text).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["default", "account-2"]);
+        assert_eq!(preserved_gpui_registry_lines(text), "gpui\tMain\ngpui-2\tWork\n");
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-accounts-gpui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for id in ["default", "gpui", "gpui-2"] {
+            let slot = dir.join("accounts").join(id);
+            std::fs::create_dir_all(&slot).unwrap();
+            std::fs::write(slot.join("session.db"), b"x").unwrap();
+        }
+        std::fs::write(dir.join("accounts-registry.txt"), text).unwrap();
+        let slots = discover_accounts(&dir);
+        let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["default"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

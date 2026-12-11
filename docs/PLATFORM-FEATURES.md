@@ -25,11 +25,11 @@ stated here, this document is the record.
 | Protocol boundary | the `whatsapp-rust` passkey module, behind the backend's `whatsapp` feature in `crates/backend/Cargo.toml` |
 | Contract | `crates/backend/src/contract/commands.rs`, `crates/backend/src/contract/events.rs` |
 | Real backend | `crates/backend/src/whatsapp/session/dispatch_passkey.rs`, `crates/backend/src/whatsapp/translate/mod.rs` |
-| Ceremony seam | `crates/app/src/passkey/mod.rs` (traits, request parsing, assertion assembly, failure vocabulary) |
-| Platform adapter | `crates/app/src/passkey/engine.rs` (Linux), the unsupported engine in `crates/app/src/passkey/mod.rs` (everywhere else) |
+| Ceremony seam | `crates/passkey/src/lib.rs` (traits, request parsing, assertion assembly, failure vocabulary; extracted from the egui app in batch 28 so both shells drive one ceremony, `crates/app/src/passkey.rs` is the egui shim) |
+| Platform adapter | `crates/passkey/src/engine.rs` (Linux), the unsupported engine in `crates/passkey/src/lib.rs` (everywhere else) |
 | Fake backend | the passkey fixture in `crates/backend/src/fake/mod.rs`, toggles in `crates/backend/src/fake/env.rs` |
-| App adoption | `crates/app/src/live/events/sync.rs`, `crates/app/src/live/session/passkey_link.rs` |
-| UI | `crates/app/src/connect_passkey.rs`, swapped into the connect card by `crates/app/src/connect.rs` |
+| App adoption | egui: `crates/app/src/live/events/sync.rs`, `crates/app/src/live/session/passkey_link.rs`; GPUI: the live adapter and shell ceremony slot in `crates/gpui/src/live.rs` and `crates/gpui/src/shell.rs`, settling through `ConnectState` in `crates/gpui/src/platform.rs` |
+| UI | egui: `crates/app/src/connect_passkey.rs`, swapped into the connect card by `crates/app/src/connect.rs`; GPUI: the passkey presentation in `crates/gpui/src/connect.rs` |
 | Locales | the `connect.` keys in `crates/app/locales/shell.toml` |
 | Tests | named per layer in the test section below |
 | Demo reachability | the `connect-passkey-gate` scenario in `scripts/shots.toml` |
@@ -110,8 +110,8 @@ strings.
 
 ## Layer 3: the ceremony seam (core service trait)
 
-The ceremony itself lives in the app crate, in
-`crates/app/src/passkey/mod.rs`, behind two traits:
+The ceremony itself lives in the shared `passkey` crate,
+in `crates/passkey/src/lib.rs`, behind two traits:
 
 - `AssertionEngine` is the production seam: one ceremony per
   call, given the parsed request, the transport the user
@@ -154,14 +154,14 @@ the UI thread and never inside the backend.
 
 One adapter per platform reality, selected in one place:
 
-- `platform_engine()` in `crates/app/src/passkey/mod.rs`
+- `platform_engine()` in `crates/passkey/src/lib.rs`
   returns the production engine for the platform. On Linux
   that is `LibWebAuthnEngine` in
-  `crates/app/src/passkey/engine.rs`, a module compiled only
+  `crates/passkey/src/engine.rs`, a module compiled only
   on Linux, driving a FIDO2 authenticator over USB HID,
   Bluetooth LE, or the hybrid (caBLE) phone transport through
   the `libwebauthn` crate (a Linux-only dependency in
-  `crates/app/Cargo.toml`). The engine owns a small Tokio
+  `crates/passkey/Cargo.toml`). The engine owns a small Tokio
   runtime on the ceremony thread; the app itself stays
   synchronous.
 - On every other platform the adapter is `UnsupportedEngine`,
@@ -298,7 +298,7 @@ recorded without disturbing the linked status.
   exercises).
 - Translate: `passkey_translate_tests.rs` beside the
   translation (request, confirmation, and error mappings).
-- Ceremony seam: `crates/app/src/passkey/tests.rs` (options
+- Ceremony seam: `crates/passkey/src/tests.rs` (options
   parsing and its malformed cases, assertion assembly against
   the library shape, the scripted-engine ceremony, the PIN
   round trip, the unsupported engine's honest failure).

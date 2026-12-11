@@ -96,8 +96,8 @@ use crate::platform::{
     pair_code_tiles, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState, PairMode,
     PasskeyStage, Severity, UpdatePhase, UpdateState,
 };
-use crate::primitives;
 use crate::theme::{Color, Theme};
+use crate::{a11y, primitives};
 
 // ----------------------------------------------------------------
 // Geometry, from the egui connect shell and tokens
@@ -337,6 +337,9 @@ pub struct ConnectStrings {
     pub passkey_pin_continue: &'static str,
     /// PIN cancel.
     pub passkey_pin_cancel: &'static str,
+    /// PIN attempts left template, `{count}` filled
+    /// (the catalog `connect.passkey_pin_attempts`).
+    pub passkey_pin_attempts: &'static str,
     /// Assertion submitted, finishing the link.
     pub passkey_verifying: &'static str,
     /// Verification stage body over the tiles.
@@ -493,6 +496,12 @@ pub struct ConnectStrings {
     pub bug_severity_high: &'static str,
     /// Bug severity label: critical.
     pub bug_severity_critical: &'static str,
+    /// Pairing-code request with no number typed.
+    pub enter_number_first: &'static str,
+    /// The standing pairing code expired unscanned.
+    pub code_expired: &'static str,
+    /// A switch target no stored slot stands behind.
+    pub account_not_stored: &'static str,
 }
 
 impl Default for ConnectStrings {
@@ -548,6 +557,7 @@ impl Default for ConnectStrings {
             passkey_pin_placeholder: "PIN",
             passkey_pin_continue: "Continue",
             passkey_pin_cancel: "Cancel",
+            passkey_pin_attempts: "{count} attempts left",
             passkey_verifying: "Passkey accepted. Finishing the link\u{2026}",
             passkey_confirm_body: "Check this code matches the one shown for this link, \
                                    then confirm.",
@@ -631,6 +641,168 @@ impl Default for ConnectStrings {
             bug_severity_medium: "Medium",
             bug_severity_high: "High",
             bug_severity_critical: "Critical",
+            enter_number_first: "Enter your phone number first.",
+            code_expired: "That pairing code expired. Request a new one.",
+            account_not_stored: "That account is not stored on this device.",
+        }
+    }
+}
+
+impl ConnectStrings {
+    /// The Indonesian table: the egui catalogs'
+    /// `id/shell.toml` and `id/common.toml` wording
+    /// copied verbatim where a key exists, authored in
+    /// the same voice where the GPUI surface paints a
+    /// string the egui shell folds elsewhere (update
+    /// dialog, bug actions), the deep-settings rule.
+    #[must_use]
+    pub fn indonesian() -> Self {
+        Self {
+            back: "Kembali",
+            title: "Pindai untuk masuk",
+            step_open_phone: "Buka WhatsApp di telepon Anda",
+            step_linked_devices: "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut",
+            step_point_phone: "Arahkan telepon Anda ke layar ini untuk menangkap kode",
+            need_help: "Butuh bantuan?",
+            link_with_number: "Masuk dengan nomor telepon",
+            link_with_qr: "Masuk dengan kode QR",
+            waiting_qr: "Menyiapkan kode QR Anda\u{2026}",
+            waiting_code: "Menyiapkan kode penautan Anda\u{2026}",
+            enter_phone_number: "Masukkan nomor telepon Anda",
+            phone_subtitle: "Pilih negara Anda, lalu masukkan nomor telepon Anda.",
+            search_country: "Cari negara",
+            get_pairing_code: "Berikutnya",
+            enter_code_on_phone: "Masukkan kode ini di telepon Anda",
+            demo_title: "Mode demo",
+            demo_body: "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. \
+                        Jalankan whatNext dalam mode live untuk menautkan akun.",
+            try_demo: "Coba demo",
+            try_again: "Coba lagi",
+            start_fresh: "Mulai dari awal",
+            no_account: "Belum punya akun WhatsApp?",
+            get_started: "Mulai",
+            footer_encrypted: "Pesan pribadi Anda terenkripsi secara end-to-end",
+            terms_privacy: "Ketentuan & Kebijakan Privasi",
+            disclaimer: "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan \
+                         layanan WhatsApp.",
+            passkey_title: "Verifikasi passkey",
+            passkey_waiting_body: "WhatsApp memerlukan pemeriksaan passkey untuk akun ini \
+                                   sebelum komputer ini dapat ditautkan. Pilih cara \
+                                   menampilkan passkey yang tersimpan untuk WhatsApp.",
+            passkey_use_key: "Gunakan kunci keamanan",
+            passkey_use_phone: "Gunakan telepon saya",
+            passkey_searching: "Mencari kunci keamanan Anda\u{2026}",
+            passkey_touch_key: "Sentuh kunci keamanan Anda untuk menyelesaikan pemeriksaan.",
+            passkey_phone_scan: "Pindai kode ini dengan telepon Anda untuk menggunakannya \
+                                 dalam pemeriksaan passkey.",
+            passkey_phone_connecting: "Telepon Anda sedang terhubung\u{2026}",
+            passkey_phone_connected: "Telepon terhubung. Setujui pemeriksaan di telepon Anda.",
+            passkey_phone_authenticating: "Menunggu persetujuan di telepon Anda\u{2026}",
+            passkey_uv_retry: "Percobaan itu tidak diterima. Coba lagi.",
+            passkey_pin_title: "Masukkan PIN kunci keamanan Anda",
+            passkey_pin_set_title: "Atur PIN untuk kunci keamanan Anda",
+            passkey_pin_body: "Kunci keamanan Anda meminta PIN-nya untuk menyelesaikan \
+                               pemeriksaan. PIN hanya dikirim ke kunci tersebut; PIN \
+                               tidak pernah disimpan.",
+            passkey_pin_set_body: "Kunci keamanan Anda belum memiliki PIN. Pilih PIN untuk \
+                                   menyelesaikan pemeriksaan. PIN diatur pada kunci itu \
+                                   sendiri dan tidak pernah disimpan di sini.",
+            passkey_pin_continue: "Lanjutkan",
+            passkey_pin_cancel: "Batal",
+            passkey_pin_attempts: "{count} percobaan tersisa",
+            passkey_verifying: "Passkey diterima. Menyelesaikan penautan\u{2026}",
+            passkey_confirm_body: "Periksa kode ini cocok dengan kode yang ditampilkan \
+                                   untuk penautan ini, lalu konfirmasikan.",
+            passkey_confirm_button: "Konfirmasi",
+            my_profile: "Profil saya",
+            manage_profiles: "Kelola profil",
+            add_account: "Tambah akun",
+            lock_now: "Kunci sekarang",
+            exit_demo: "Keluar demo",
+            log_out: "Keluar dari akun",
+            quit: "Keluar",
+            stored_account: "Akun tersimpan",
+            status_connecting: "Menghubungkan\u{2026}",
+            status_waiting_scan: "Menunggu pemindaian, arahkan telepon Anda ke kode tersebut.",
+            status_code_ready: "Kode siap, masukkan di telepon Anda.",
+            status_passkey_required: "Verifikasi passkey diperlukan.",
+            status_passkey_confirm: "Konfirmasikan kode passkey untuk menyelesaikan penautan.",
+            status_linked: "Tertaut, komputer ini terhubung.",
+            status_logging_out: "Logout\u{2026}",
+            status_logged_out: "Sudah keluar, tautkan lagi untuk melanjutkan.",
+            status_crashed: "Koneksi berhenti",
+            loading_title: "Memuat chat Anda\u{2026}",
+            syncing: "Menyinkronkan\u{2026}",
+            sync_paused: "Sinkronisasi dijeda",
+            sync_paused_sub: "Kami akan melanjutkan saat koneksi kembali.",
+            offline_title: "Tidak ada koneksi internet",
+            offline_sub: "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
+            reconnecting: "Menyambung lagi\u{2026}",
+            connection_stopped: "Koneksi berhenti",
+            account_banned: "Akun ini diblokir sementara.",
+            retry: "Coba lagi",
+            close: "Tutup",
+            update_title_available: "Pembaruan tersedia",
+            update_title_ready: "Pembaruan siap",
+            update_title_failed: "Pembaruan gagal",
+            update_title_up_to_date: "Sudah versi terbaru",
+            update_current_version: "Versi saat ini",
+            update_new_version: "Versi baru",
+            update_notes_heading: "Yang baru",
+            update_later: "Nanti",
+            update_now: "Perbarui sekarang",
+            update_restart_now: "Mulai ulang sekarang",
+            update_install_now: "Pasang sekarang",
+            update_retry: "Coba lagi",
+            update_checking: "Memeriksa pembaruan\u{2026}",
+            update_up_to_date: "whatNext sudah versi terbaru.",
+            update_system_package_body: "Salinan ini berasal dari paket sistem dan tidak \
+                                         dapat memperbarui dirinya sendiri. Perbarui \
+                                         lewat pengelola paket Anda, atau unduh dari \
+                                         halaman rilis.",
+            update_release_page: "Buka halaman rilis",
+            crash_title: "Crash aplikasi",
+            crash_restart: "Mulai ulang whatNext",
+            report: "Laporkan",
+            copy_details: "Salin detail error",
+            bug_center: "Pusat bug",
+            bug_search_hint: "Cari issue",
+            bug_empty: "Belum ada error",
+            bug_empty_caption: "Kalau ada yang gagal, muncul di sini.",
+            bug_no_matches: "Tidak ada issue yang cocok.",
+            bug_report_all: "Laporkan semua",
+            bug_copy_bundle: "Salin bundle",
+            bug_export_bundle: "Ekspor bundle",
+            bug_clear_all: "Hapus semua",
+            bug_privacy_note: "Laporan dibersihkan dulu: tanpa nomor telepon, identitas \
+                               chat, isi pesan, atau nama kontak.",
+            bug_crash: "Crash aplikasi",
+            bug_last: "terakhir",
+            bug_details: "Detail",
+            bug_hide_details: "Sembunyikan detail",
+            bug_mark_seen: "Tandai terlihat",
+            bug_mark_reported: "Tandai terlapor",
+            bug_mark_fixed: "Tandai beres",
+            bug_reopen: "Buka lagi",
+            bug_filter_all: "Semua",
+            bug_filter_new: "Baru",
+            bug_filter_seen: "Terlihat",
+            bug_filter_reported: "Terlapor",
+            bug_filter_fixed: "Beres",
+            bug_severity_low: "Rendah",
+            bug_severity_medium: "Sedang",
+            bug_severity_high: "Tinggi",
+            bug_severity_critical: "Kritis",
+            enter_number_first: "Masukkan nomor telepon Anda terlebih dahulu.",
+            code_expired: "Kode penautan itu kedaluwarsa. Minta yang baru.",
+            account_not_stored: "Akun itu tidak tersimpan di perangkat ini.",
+            // The wordmark and the numeric placeholders
+            // read the same in both locales; naming them
+            // here keeps the table exhaustive, so a new
+            // field cannot silently paint English.
+            wordmark: "whatNext",
+            phone_placeholder: "812 3456 7890",
+            passkey_pin_placeholder: "PIN",
         }
     }
 }
@@ -955,6 +1127,12 @@ pub struct ConnectView<'a> {
     /// add-account pairing that can cancel). A plain pairing
     /// gate has no exit, the native rule.
     pub can_go_back: bool,
+    /// Another stored account stands, so the brand bar
+    /// carries the account switcher entry: a pairing or
+    /// failed start is never a dead end while a stored
+    /// account can be resumed, the egui account menu's
+    /// reach from the connect screen.
+    pub has_other_accounts: bool,
     /// Window width in points, for the card geometry.
     pub window_width: f32,
 }
@@ -987,6 +1165,290 @@ pub fn connect_presentation(view: &ConnectView<'_>) -> ConnectPresentation {
         PairMode::Code if view.phone.code_shown => ConnectPresentation::CodeTiles,
         PairMode::Code => ConnectPresentation::CodeForm,
     }
+}
+
+/// One keyboard stop on these surfaces: the registry
+/// entry Tab walks and the action Enter or Space
+/// fires, so the painted control, its accessibility
+/// node and its keyboard activation are one identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectFocusStop {
+    /// The focus registry entry (id, name, order).
+    pub entry: a11y::FocusEntry,
+    /// The action activation dispatches.
+    pub action: ConnectAction,
+}
+
+fn focus_stop(
+    stops: &mut Vec<ConnectFocusStop>,
+    group: a11y::FocusGroup,
+    id: impl Into<String>,
+    label: impl Into<String>,
+    action: ConnectAction,
+) {
+    let order = i32::try_from(stops.len()).unwrap_or(i32::MAX);
+    stops.push(ConnectFocusStop { entry: a11y::FocusEntry::new(id, label, group, order), action });
+}
+
+/// The connect screen's keyboard stops in painted
+/// order: brand bar, the card's standing presentation,
+/// then the footer. Only controls the frame paints
+/// stand here, so Tab never walks an invisible stop.
+/// The country rows are listbox options under the
+/// search field, not stops of their own: typing
+/// filters and Enter picks, the egui picker rule.
+#[must_use]
+pub fn connect_focus_stops(
+    view: &ConnectView<'_>,
+    strings: &ConnectStrings,
+) -> Vec<ConnectFocusStop> {
+    let group = a11y::FocusGroup::ChatList;
+    let mut stops = Vec::new();
+    if view.has_other_accounts {
+        focus_stop(
+            &mut stops,
+            group,
+            "connect-accounts",
+            strings.manage_profiles,
+            ConnectAction::ManageProfiles,
+        );
+    }
+    if view.can_go_back {
+        focus_stop(&mut stops, group, "connect-back", strings.back, ConnectAction::Back);
+    }
+    let start_error_stops = |stops: &mut Vec<ConnectFocusStop>| {
+        focus_stop(
+            stops,
+            group,
+            "connect-retry-start",
+            strings.try_again,
+            ConnectAction::RetryStart,
+        );
+        focus_stop(
+            stops,
+            group,
+            "connect-start-fresh",
+            strings.start_fresh,
+            ConnectAction::StartFresh,
+        );
+    };
+    match connect_presentation(view) {
+        ConnectPresentation::Qr => {
+            if view.start_error.is_some() {
+                start_error_stops(&mut stops);
+            }
+            focus_stop(
+                &mut stops,
+                group,
+                "connect-help",
+                strings.need_help,
+                ConnectAction::NeedHelp,
+            );
+            focus_stop(
+                &mut stops,
+                group,
+                "connect-to-phone",
+                strings.link_with_number,
+                ConnectAction::SetPairMode(PairMode::Code),
+            );
+        }
+        ConnectPresentation::CodeForm | ConnectPresentation::CodeTiles => {
+            if view.start_error.is_some() {
+                start_error_stops(&mut stops);
+            } else if !view.phone.code_shown {
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-country",
+                    view.phone.country_name.clone(),
+                    ConnectAction::ToggleCountryPicker,
+                );
+                if view.phone.picker_open {
+                    focus_stop(
+                        &mut stops,
+                        group,
+                        "connect-country-search",
+                        strings.search_country,
+                        ConnectAction::FocusCountrySearch,
+                    );
+                }
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-phone",
+                    strings.enter_phone_number,
+                    ConnectAction::FocusPhoneNumber,
+                );
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-next",
+                    strings.get_pairing_code,
+                    ConnectAction::RequestPairCode,
+                );
+            }
+            focus_stop(
+                &mut stops,
+                group,
+                "connect-to-qr",
+                strings.link_with_qr,
+                ConnectAction::SetPairMode(PairMode::Qr),
+            );
+        }
+        ConnectPresentation::Passkey => {
+            if view.state.can_confirm_passkey() {
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-confirm",
+                    strings.passkey_confirm_button,
+                    ConnectAction::ConfirmPasskey,
+                );
+            } else if view.ceremony.pin_prompt.is_some() {
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-pin",
+                    strings.passkey_pin_placeholder,
+                    ConnectAction::FocusPasskeyPin,
+                );
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-pin-continue",
+                    strings.passkey_pin_continue,
+                    ConnectAction::AnswerPasskeyPin,
+                );
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-pin-cancel",
+                    strings.passkey_pin_cancel,
+                    ConnectAction::CancelPasskeyPin,
+                );
+            } else if !view.ceremony.submitted && view.ceremony.phase.is_none() {
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-key",
+                    strings.passkey_use_key,
+                    ConnectAction::StartPasskeyCeremony(PasskeyTransport::SecurityKey),
+                );
+                focus_stop(
+                    &mut stops,
+                    group,
+                    "connect-passkey-phone",
+                    strings.passkey_use_phone,
+                    ConnectAction::StartPasskeyCeremony(PasskeyTransport::Phone),
+                );
+            }
+        }
+    }
+    focus_stop(
+        &mut stops,
+        group,
+        "connect-get-started",
+        strings.get_started,
+        ConnectAction::GetStarted,
+    );
+    focus_stop(
+        &mut stops,
+        group,
+        "connect-terms",
+        strings.terms_privacy,
+        ConnectAction::TermsPrivacy,
+    );
+    focus_stop(&mut stops, group, "connect-demo", strings.try_demo, ConnectAction::TryDemo);
+    stops
+}
+
+/// The crash dialog's keyboard stops, in the dialog
+/// group so the registry traps Tab inside the modal
+/// while it stands. Escape closes it through the
+/// shell's escape path.
+#[must_use]
+pub fn crash_focus_stops(can_restart: bool, strings: &ConnectStrings) -> Vec<ConnectFocusStop> {
+    let group = a11y::FocusGroup::Dialog;
+    let mut stops = Vec::new();
+    focus_stop(&mut stops, group, "crash-report", strings.report, ConnectAction::ReportBug(None));
+    focus_stop(
+        &mut stops,
+        group,
+        "crash-copy",
+        strings.copy_details,
+        ConnectAction::CopyBugDetails(None),
+    );
+    focus_stop(&mut stops, group, "crash-close", strings.close, ConnectAction::ClosePanel);
+    if can_restart {
+        focus_stop(
+            &mut stops,
+            group,
+            "crash-restart",
+            strings.crash_restart,
+            ConnectAction::CrashRestart,
+        );
+    }
+    stops
+}
+
+/// The account switcher's keyboard stops in painted
+/// order: one per other stored account, then the
+/// action rows the frame paints. The stops carry the
+/// trapping account-switcher group, so Tab walks the
+/// switcher only and never the connect controls (or
+/// the rail) behind it while it stands open.
+#[must_use]
+pub fn account_focus_stops(
+    view: &AccountSwitcherView<'_>,
+    strings: &ConnectStrings,
+) -> Vec<ConnectFocusStop> {
+    let group = a11y::FocusGroup::AccountSwitcher;
+    let mut stops = Vec::new();
+    for slot in view.others {
+        let label = if slot.label.is_empty() {
+            strings.stored_account.to_owned()
+        } else {
+            slot.label.clone()
+        };
+        focus_stop(
+            &mut stops,
+            group,
+            format!("account-switch-{}", slot.id),
+            label,
+            ConnectAction::SwitchAccount(slot.id.clone()),
+        );
+    }
+    focus_stop(
+        &mut stops,
+        group,
+        "account-my-profile",
+        strings.my_profile,
+        ConnectAction::MyProfile,
+    );
+    focus_stop(
+        &mut stops,
+        group,
+        "account-manage",
+        strings.manage_profiles,
+        ConnectAction::ManageProfiles,
+    );
+    focus_stop(&mut stops, group, "account-add", strings.add_account, ConnectAction::AddAccount);
+    if view.app_lock_enabled {
+        focus_stop(&mut stops, group, "account-lock-now", strings.lock_now, ConnectAction::LockNow);
+    }
+    if view.demo_active {
+        focus_stop(
+            &mut stops,
+            group,
+            "account-exit-demo",
+            strings.exit_demo,
+            ConnectAction::ExitDemo,
+        );
+    } else if view.can_log_out {
+        focus_stop(&mut stops, group, "account-log-out", strings.log_out, ConnectAction::LogOut);
+    }
+    focus_stop(&mut stops, group, "account-quit", strings.quit, ConnectAction::Quit);
+    stops
 }
 
 /// The status line for a phase, in the locale's voice. The
@@ -1112,6 +1574,38 @@ impl ConnectionState {
     }
 }
 
+/// What the banner's Retry actually dispatches, decided
+/// from the state alone so the rule is testable without
+/// a UI: a dropped or paused link reconnects (which
+/// resumes sync), a crashed worker restarts through the
+/// respawn factory, and a state whose banner paints no
+/// Retry dispatches nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerRetry {
+    /// Reconnect the standing session.
+    Reconnect,
+    /// Restart the crashed worker in its slot.
+    RestartWorker,
+    /// No Retry stands for this state.
+    None,
+}
+
+/// The [`BannerRetry`] for `state`, matching the states
+/// [`connection_banner`] paints a Retry for.
+#[must_use]
+pub const fn banner_retry(state: &ConnectionState) -> BannerRetry {
+    match state {
+        ConnectionState::Offline | ConnectionState::Lost(_) | ConnectionState::SyncPaused => {
+            BannerRetry::Reconnect
+        }
+        ConnectionState::Crashed(_) => BannerRetry::RestartWorker,
+        ConnectionState::Online
+        | ConnectionState::Syncing { .. }
+        | ConnectionState::Reconnecting
+        | ConnectionState::Banned => BannerRetry::None,
+    }
+}
+
 /// The update surfaces' snapshot.
 #[derive(Debug, Clone)]
 pub struct UpdateView<'a> {
@@ -1207,16 +1701,22 @@ pub struct BugCenterView<'a> {
 // ----------------------------------------------------------------
 
 /// A clickable row or button reporting one action. The id is
-/// stable per surface so GPUI keeps hover state across frames.
+/// stable per surface so GPUI keeps hover state across frames,
+/// and the accessibility node (role, name, state from the
+/// `a11y` constructors) stamps onto the same element, so no
+/// control here is mouse-only in the accessibility tree.
 fn pressable<T: 'static>(
     id: &'static str,
+    node: a11y::A11y,
     action: ConnectAction,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    div().id(id).cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action.clone(), cx);
-    }))
+    node.apply(div().id(id).cursor_pointer().on_click(cx.listener(
+        move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        },
+    )))
 }
 
 /// The native page's primary button: a green pill, white
@@ -1232,7 +1732,7 @@ fn primary_pill<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let fill = if enabled { pal.button_green } else { pal.button_green.mix(pal.card, 0.55) };
-    let button = pressable(id, action, cx, on_action)
+    let button = pressable(id, a11y::button(label).with_disabled(!enabled), action, cx, on_action)
         .h(px(40.0))
         .px(px(28.0))
         .flex()
@@ -1261,7 +1761,7 @@ fn secondary_pill<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable(id, action, cx, on_action)
+    pressable(id, a11y::button(label), action, cx, on_action)
         .h(px(40.0))
         .px(px(28.0))
         .flex()
@@ -1290,19 +1790,23 @@ fn underlined_link<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    let mut row = pressable(id, action, cx, on_action).flex().items_center().gap(px(4.0)).child(
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .text_color(pal.ink.gpui())
-                    .text_size(px(15.0))
-                    .line_height(px(20.0))
-                    .child(label),
-            )
-            .child(div().h(px(2.0)).w_full().bg(pal.link_green.gpui())),
-    );
+    let mut row = pressable(id, a11y::link(label.clone()), action, cx, on_action)
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_color(pal.ink.gpui())
+                        .text_size(px(15.0))
+                        .line_height(px(20.0))
+                        .child(label),
+                )
+                .child(div().h(px(2.0)).w_full().bg(pal.link_green.gpui())),
+        );
     if let Some(icon) = icon {
         row = row.child(icons::element_resting(icon, icons::SIZE_ROW, pal.ink));
     }
@@ -1505,7 +2009,7 @@ fn brand_bar<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
-    let mut bar = div()
+    let bar = div()
         .h(px(BRAND_BAR_H))
         .flex_none()
         .px(px(28.0))
@@ -1539,8 +2043,19 @@ fn brand_bar<T: 'static>(
                         .child(strings.wordmark),
                 ),
         );
+    let mut actions = div().flex().items_center().gap(px(8.0));
+    if view.has_other_accounts {
+        actions = actions.child(secondary_pill(
+            pal,
+            "connect-accounts",
+            strings.manage_profiles,
+            ConnectAction::ManageProfiles,
+            cx,
+            on_action,
+        ));
+    }
     if view.can_go_back {
-        bar = bar.child(secondary_pill(
+        actions = actions.child(secondary_pill(
             pal,
             "connect-back",
             strings.back,
@@ -1549,7 +2064,7 @@ fn brand_bar<T: 'static>(
             on_action,
         ));
     }
-    bar
+    bar.child(actions)
 }
 
 /// The card's content, by presentation. The passkey gate owns
@@ -1898,10 +2413,16 @@ fn connect_footer<T: 'static>(
                 ),
         )
         .child(
-            pressable("connect-terms", ConnectAction::TermsPrivacy, cx, on_action)
-                .text_color(pal.ink_faint.gpui())
-                .text_size(px(12.5))
-                .child(strings.terms_privacy),
+            pressable(
+                "connect-terms",
+                a11y::link(strings.terms_privacy),
+                ConnectAction::TermsPrivacy,
+                cx,
+                on_action,
+            )
+            .text_color(pal.ink_faint.gpui())
+            .text_size(px(12.5))
+            .child(strings.terms_privacy),
         )
         .child(div().text_color(pal.ink_faint.gpui()).text_size(px(11.5)).child(strings.disclaimer))
 }
@@ -1915,7 +2436,7 @@ fn demo_entry<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable("connect-demo", ConnectAction::TryDemo, cx, on_action)
+    pressable("connect-demo", a11y::button(strings.try_demo), ConnectAction::TryDemo, cx, on_action)
         .h(px(34.0))
         .px(px(22.0))
         .flex()
@@ -2070,29 +2591,35 @@ fn country_selector<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable("connect-country", ConnectAction::ToggleCountryPicker, cx, on_action)
-        .w(px(FORM_W))
-        .h(px(FIELD_H))
-        .px(px(20.0))
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .rounded(px(FIELD_RADIUS))
-        .bg(pal.card.gpui())
-        .border_1()
-        .border_color(pal.hairline.gpui())
-        .hover(move |style| style.border_color(pal.ink_faint.gpui()))
-        .child(div().text_size(px(20.0)).child(form.flag.clone()))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_color(pal.ink.gpui())
-                .text_size(px(15.0))
-                .child(form.country_name.clone()),
-        )
-        .child(icons::element_resting(Icon::ChevronDown, icons::SIZE_MENU, pal.ink_secondary))
+    pressable(
+        "connect-country",
+        a11y::disclosure_button(form.country_name.clone(), form.picker_open),
+        ConnectAction::ToggleCountryPicker,
+        cx,
+        on_action,
+    )
+    .w(px(FORM_W))
+    .h(px(FIELD_H))
+    .px(px(20.0))
+    .flex()
+    .items_center()
+    .gap(px(12.0))
+    .rounded(px(FIELD_RADIUS))
+    .bg(pal.card.gpui())
+    .border_1()
+    .border_color(pal.hairline.gpui())
+    .hover(move |style| style.border_color(pal.ink_faint.gpui()))
+    .child(div().text_size(px(20.0)).child(form.flag.clone()))
+    .child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_color(pal.ink.gpui())
+            .text_size(px(15.0))
+            .child(form.country_name.clone()),
+    )
+    .child(icons::element_resting(Icon::ChevronDown, icons::SIZE_MENU, pal.ink_secondary))
 }
 
 /// The country picker under the selector: search pill, then
@@ -2106,75 +2633,91 @@ fn country_picker<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
-    let search =
-        pressable("connect-country-search", ConnectAction::FocusCountrySearch, cx, on_action)
-            .h(px(theme.layout.search_pill))
-            .px(px(theme.spacing.s4))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s2))
-            .rounded_full()
-            .bg(theme.colors.bg_search.gpui())
-            .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, pal.ink_faint))
-            .child(
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .truncate()
-                    .text_color(
-                        if form.picker_query.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
-                    )
-                    .text_size(px(14.0))
-                    .child(if form.picker_query.is_empty() {
-                        strings.search_country.to_owned()
-                    } else {
-                        form.picker_query.clone()
-                    }),
-            );
+    let search = pressable(
+        "connect-country-search",
+        a11y::search_input(
+            strings.search_country,
+            form.picker_query.clone(),
+            strings.search_country,
+        ),
+        ConnectAction::FocusCountrySearch,
+        cx,
+        on_action,
+    )
+    .h(px(theme.layout.search_pill))
+    .px(px(theme.spacing.s4))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s2))
+    .rounded_full()
+    .bg(theme.colors.bg_search.gpui())
+    .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, pal.ink_faint))
+    .child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_color(if form.picker_query.is_empty() { pal.ink_faint } else { pal.ink }.gpui())
+            .text_size(px(14.0))
+            .child(if form.picker_query.is_empty() {
+                strings.search_country.to_owned()
+            } else {
+                form.picker_query.clone()
+            }),
+    );
     let mut rows =
         div().id("connect-country-list").max_h(px(262.0)).overflow_y_scroll().flex().flex_col();
     for (index, country) in form.countries.iter().enumerate() {
         let selected = country.iso == form.selected_iso;
         rows = rows.child(
-            div()
-                .id(("connect-country-row", index))
-                .h(px(44.0))
-                .px(px(theme.spacing.s4))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .rounded(px(theme.radius.micro))
-                .cursor_pointer()
-                .hover(move |style| style.bg(pal.hairline.mix(pal.card, 0.6).gpui()))
-                .on_click(cx.listener({
-                    let iso = country.iso.clone();
-                    move |this, _event, _window, cx| {
-                        on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
-                    }
-                }))
-                .child(div().text_size(px(19.0)).child(country.flag.clone()))
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_color(pal.ink.gpui())
-                        .text_size(px(15.0))
-                        .child(country.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_color(pal.ink_secondary.gpui())
-                        .text_size(px(14.0))
-                        .child(format!("+{}", country.dial)),
-                )
-                .when(selected, |row| {
-                    row.child(icons::element_resting(
-                        Icon::Check,
-                        icons::SIZE_ROW,
-                        pal.button_green,
-                    ))
-                }),
+            a11y::list_box_option(
+                format!("{} +{}", country.name, country.dial),
+                selected,
+                selected,
+                index + 1,
+                form.countries.len(),
+            )
+            .apply(
+                div()
+                    .id(("connect-country-row", index))
+                    .h(px(44.0))
+                    .px(px(theme.spacing.s4))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.micro))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(pal.hairline.mix(pal.card, 0.6).gpui()))
+                    .on_click(cx.listener({
+                        let iso = country.iso.clone();
+                        move |this, _event, _window, cx| {
+                            on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
+                        }
+                    }))
+                    .child(div().text_size(px(19.0)).child(country.flag.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_color(pal.ink.gpui())
+                            .text_size(px(15.0))
+                            .child(country.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_color(pal.ink_secondary.gpui())
+                            .text_size(px(14.0))
+                            .child(format!("+{}", country.dial)),
+                    )
+                    .when(selected, |row| {
+                        row.child(icons::element_resting(
+                            Icon::Check,
+                            icons::SIZE_ROW,
+                            pal.button_green,
+                        ))
+                    }),
+            ),
         );
     }
     primitives::surface(theme)
@@ -2197,38 +2740,45 @@ fn phone_field<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable("connect-phone", ConnectAction::FocusPhoneNumber, cx, on_action)
-        .w(px(FORM_W))
-        .h(px(FIELD_H))
-        .px(px(20.0))
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .rounded(px(FIELD_RADIUS))
-        .bg(pal.card.gpui())
-        .border_1()
-        .border_color(pal.hairline.gpui())
-        .child(
-            div()
-                .text_color(pal.ink.gpui())
-                .text_size(px(15.5))
-                .child(format!("+{}", form.dial_code)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_color(
-                    if form.national_number.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
-                )
-                .text_size(px(15.5))
-                .child(if form.national_number.is_empty() {
-                    strings.phone_placeholder.to_owned()
-                } else {
-                    form.national_number.clone()
-                }),
-        )
+    pressable(
+        "connect-phone",
+        a11y::text_input(
+            strings.enter_phone_number,
+            form.national_number.clone(),
+            strings.phone_placeholder,
+        ),
+        ConnectAction::FocusPhoneNumber,
+        cx,
+        on_action,
+    )
+    .w(px(FORM_W))
+    .h(px(FIELD_H))
+    .px(px(20.0))
+    .flex()
+    .items_center()
+    .gap(px(10.0))
+    .rounded(px(FIELD_RADIUS))
+    .bg(pal.card.gpui())
+    .border_1()
+    .border_color(pal.hairline.gpui())
+    .child(
+        div().text_color(pal.ink.gpui()).text_size(px(15.5)).child(format!("+{}", form.dial_code)),
+    )
+    .child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_color(
+                if form.national_number.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
+            )
+            .text_size(px(15.5))
+            .child(if form.national_number.is_empty() {
+                strings.phone_placeholder.to_owned()
+            } else {
+                form.national_number.clone()
+            }),
+    )
 }
 
 // ----------------------------------------------------------------
@@ -2374,28 +2924,38 @@ fn passkey_pin<T: 'static>(
             div()
                 .text_color(pal.ink_faint.gpui())
                 .text_size(px(11.0))
-                .child(format!("{left} attempts left")),
+                .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
     column
         .child(
-            pressable("connect-passkey-pin", ConnectAction::FocusPasskeyPin, cx, on_action)
-                .w(px(FORM_W))
-                .h(px(FIELD_H))
-                .px(px(20.0))
-                .flex()
-                .items_center()
-                .rounded(px(FIELD_RADIUS))
-                .bg(pal.card.gpui())
-                .border_1()
-                .border_color(pal.hairline.gpui())
-                .text_color(if prompt.draft_len == 0 { pal.ink_faint } else { pal.ink }.gpui())
-                .text_size(px(15.5))
-                .child(if prompt.draft_len == 0 {
-                    strings.passkey_pin_placeholder.to_owned()
-                } else {
-                    "\u{2022}".repeat(prompt.draft_len)
-                }),
+            pressable(
+                "connect-passkey-pin",
+                a11y::text_input(
+                    strings.passkey_pin_placeholder,
+                    "\u{2022}".repeat(prompt.draft_len),
+                    strings.passkey_pin_placeholder,
+                ),
+                ConnectAction::FocusPasskeyPin,
+                cx,
+                on_action,
+            )
+            .w(px(FORM_W))
+            .h(px(FIELD_H))
+            .px(px(20.0))
+            .flex()
+            .items_center()
+            .rounded(px(FIELD_RADIUS))
+            .bg(pal.card.gpui())
+            .border_1()
+            .border_color(pal.hairline.gpui())
+            .text_color(if prompt.draft_len == 0 { pal.ink_faint } else { pal.ink }.gpui())
+            .text_size(px(15.5))
+            .child(if prompt.draft_len == 0 {
+                strings.passkey_pin_placeholder.to_owned()
+            } else {
+                "\u{2022}".repeat(prompt.draft_len)
+            }),
         )
         .child(
             div()
@@ -2451,7 +3011,7 @@ fn passkey_phase_line(
             div()
                 .text_color(pal.ink_faint.gpui())
                 .text_size(px(11.0))
-                .child(format!("{left} attempts left")),
+                .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
     column
@@ -2623,7 +3183,7 @@ pub fn account_switcher<T: 'static>(
 fn account_switch_row<T: 'static>(
     theme: Theme,
     slot: &AccountSlotView,
-    index: usize,
+    _index: usize,
     strings: &ConnectStrings,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
@@ -2631,34 +3191,36 @@ fn account_switch_row<T: 'static>(
     let colors = theme.colors;
     let label =
         if slot.label.is_empty() { strings.stored_account.to_owned() } else { slot.label.clone() };
-    let mut row = div()
-        .id(("account-switch-row", index))
-        .h(px(ACCOUNT_ROW_H))
-        .flex()
-        .items_center()
-        .rounded(px(theme.radius.small))
-        .cursor_pointer()
-        .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-        .on_click(cx.listener({
-            let id = slot.id.clone();
-            move |this, _event, _window, cx| {
-                on_action(this, ConnectAction::SwitchAccount(id.clone()), cx);
-            }
-        }))
-        .child(div().w(px(52.0)).flex_none().flex().justify_center().child(avatar_disc(
-            theme,
-            28.0,
-            &slot.label,
-        )))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(15.0))
-                .child(label),
-        );
+    let mut row = a11y::menu_item(label.clone(), false).apply(
+        div()
+            .id(format!("account-switch-{}", slot.id))
+            .h(px(ACCOUNT_ROW_H))
+            .flex()
+            .items_center()
+            .rounded(px(theme.radius.small))
+            .cursor_pointer()
+            .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+            .on_click(cx.listener({
+                let id = slot.id.clone();
+                move |this, _event, _window, cx| {
+                    on_action(this, ConnectAction::SwitchAccount(id.clone()), cx);
+                }
+            }))
+            .child(div().w(px(52.0)).flex_none().flex().justify_center().child(avatar_disc(
+                theme,
+                28.0,
+                &slot.label,
+            )))
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(15.0))
+                    .child(label),
+            ),
+    );
     if slot.unread > 0 {
         row = row.child(
             div()
@@ -2695,7 +3257,7 @@ fn account_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
-    pressable(id, action, cx, on_action)
+    pressable(id, a11y::menu_item(label, false), action, cx, on_action)
         .h(px(ACCOUNT_ROW_H))
         .flex()
         .items_center()
@@ -2860,28 +3422,44 @@ pub fn connection_banner<T: 'static>(
         .child(text);
     if retry {
         banner = banner.child(
-            pressable("banner-retry", ConnectAction::BannerRetry, cx, on_action)
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s2))
-                .rounded(px(theme.radius.button_medium))
-                .text_color(colors.accent.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(strings.retry),
+            pressable(
+                "banner-retry",
+                a11y::button(strings.retry),
+                ConnectAction::BannerRetry,
+                cx,
+                on_action,
+            )
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s2))
+            .rounded(px(theme.radius.button_medium))
+            .text_color(colors.accent.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .font_weight(FontWeight::MEDIUM)
+            .hover(move |style| style.bg(colors.bg_search.gpui()))
+            .child(strings.retry),
         );
     }
     Some(
         banner.child(
-            pressable("banner-dismiss", ConnectAction::BannerDismiss, cx, on_action)
-                .size(px(28.0))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary)),
+            pressable(
+                "banner-dismiss",
+                a11y::button(strings.close),
+                ConnectAction::BannerDismiss,
+                cx,
+                on_action,
+            )
+            .size(px(28.0))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |style| style.bg(colors.bg_search.gpui()))
+            .child(icons::element_resting(
+                Icon::X,
+                icons::SIZE_ROW,
+                colors.text_secondary,
+            )),
         ),
     )
 }
@@ -2976,11 +3554,17 @@ pub fn update_dialog<T: 'static>(
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
             .child(
-                pressable("update-backdrop", ConnectAction::UpdateLater, cx, on_action)
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                pressable(
+                    "update-backdrop",
+                    a11y::button(strings.update_later),
+                    ConnectAction::UpdateLater,
+                    cx,
+                    on_action,
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
             )
             .child(card),
     )
@@ -3019,6 +3603,7 @@ fn update_dialog_body<T: 'static>(
                     column.child(body_text(strings.update_system_package_body.to_owned())).child(
                         pressable(
                             "update-release-page",
+                            a11y::link(strings.update_release_page),
                             ConnectAction::UpdateReleasePage,
                             cx,
                             on_action,
@@ -3164,10 +3749,16 @@ pub fn update_toast<T: 'static>(
     );
     if let Some(label) = action_label {
         card = card.child(
-            pressable("update-toast-action", ConnectAction::UpdatePrimary, cx, on_action)
-                .text_color(colors.accent.gpui())
-                .font_weight(FontWeight::MEDIUM)
-                .child(label),
+            pressable(
+                "update-toast-action",
+                a11y::button(label),
+                ConnectAction::UpdatePrimary,
+                cx,
+                on_action,
+            )
+            .text_color(colors.accent.gpui())
+            .font_weight(FontWeight::MEDIUM)
+            .child(label),
         );
     }
     Some(div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card))
@@ -3190,48 +3781,55 @@ pub fn crash_recovery<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let pal = ConnectPalette::for_theme(theme);
-    let mut card = div()
-        .w(px(400.0))
-        .p(px(theme.layout.dialog_padding))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s3))
-        .bg(colors.popup.gpui())
-        .border_1()
-        .border_color(colors.hairline.gpui())
-        .rounded(px(theme.radius.dialog))
-        .shadow_lg()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .child(
-                    div()
-                        .size(px(32.0))
-                        .flex_none()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(colors.danger.mix(colors.popup, 0.82).gpui())
-                        .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.danger)),
-                )
-                .child(
-                    div()
-                        .text_color(colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.dialog_title))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(strings.crash_title),
-                ),
-        )
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.dialog_body))
-                .line_height(px(20.0))
-                .child(view.message.to_owned()),
-        );
+    let mut card = a11y::alert_dialog(strings.crash_title).apply(
+        div()
+            .id("crash-dialog")
+            .w(px(400.0))
+            .p(px(theme.layout.dialog_padding))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s3))
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.dialog))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(
+                        div()
+                            .size(px(32.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(colors.danger.mix(colors.popup, 0.82).gpui())
+                            .child(icons::element_resting(
+                                Icon::Info,
+                                icons::SIZE_MENU,
+                                colors.danger,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_color(colors.text_primary.gpui())
+                            .text_size(px(theme.type_scale.dialog_title))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(strings.crash_title),
+                    ),
+            )
+            .child(
+                div()
+                    .text_color(colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.dialog_body))
+                    .line_height(px(20.0))
+                    .child(view.message.to_owned()),
+            ),
+    );
     if let Some(details) = view.details.filter(|details| !details.trim().is_empty()) {
         card = card.child(
             div()
@@ -3317,7 +3915,7 @@ fn text_action<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable(id, action, cx, on_action)
+    pressable(id, a11y::button(label), action, cx, on_action)
         .text_color(if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
         .text_size(px(theme.type_scale.caption))
         .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
@@ -3375,15 +3973,25 @@ pub fn bug_center<T: 'static>(
                 ),
         )
         .child(
-            pressable("bug-close", ConnectAction::ClosePanel, cx, on_action)
-                .size(px(32.0))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary)),
+            pressable(
+                "bug-close",
+                a11y::button(strings.close),
+                ConnectAction::ClosePanel,
+                cx,
+                on_action,
+            )
+            .size(px(32.0))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |style| style.bg(colors.bg_search.gpui()))
+            .child(icons::element_resting(
+                Icon::X,
+                icons::SIZE_ROW,
+                colors.text_secondary,
+            )),
         );
     let mut panel = div()
         .w(px(view.width))
@@ -3515,41 +4123,56 @@ fn bug_search<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let mut pill = pressable("bug-search", ConnectAction::FocusBugSearch, cx, on_action)
-        .h(px(theme.layout.search_pill))
-        .px(px(theme.spacing.s4))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s2))
-        .rounded_full()
-        .bg(colors.bg_search.gpui())
-        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .truncate()
-                .text_color(
-                    if view.query.is_empty() { colors.text_faint } else { colors.text_primary }
-                        .gpui(),
-                )
-                .text_size(px(theme.type_scale.body2))
-                .child(if view.query.is_empty() {
-                    strings.bug_search_hint.to_owned()
-                } else {
-                    view.query.to_owned()
-                }),
-        );
+    let mut pill = pressable(
+        "bug-search",
+        a11y::search_input(strings.bug_search_hint, view.query.to_owned(), strings.bug_search_hint),
+        ConnectAction::FocusBugSearch,
+        cx,
+        on_action,
+    )
+    .h(px(theme.layout.search_pill))
+    .px(px(theme.spacing.s4))
+    .flex()
+    .items_center()
+    .gap(px(theme.spacing.s2))
+    .rounded_full()
+    .bg(colors.bg_search.gpui())
+    .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
+    .child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_color(
+                if view.query.is_empty() { colors.text_faint } else { colors.text_primary }.gpui(),
+            )
+            .text_size(px(theme.type_scale.body2))
+            .child(if view.query.is_empty() {
+                strings.bug_search_hint.to_owned()
+            } else {
+                view.query.to_owned()
+            }),
+    );
     if !view.query.is_empty() {
         pill = pill.child(
-            pressable("bug-search-clear", ConnectAction::ClearBugSearch, cx, on_action)
-                .size(px(20.0))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, colors.text_secondary)),
+            pressable(
+                "bug-search-clear",
+                a11y::button(strings.close),
+                ConnectAction::ClearBugSearch,
+                cx,
+                on_action,
+            )
+            .size(px(20.0))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(
+                Icon::X,
+                icons::SIZE_BADGE,
+                colors.text_secondary,
+            )),
         );
     }
     pill
@@ -3577,22 +4200,24 @@ fn bug_filter_chips<T: 'static>(
         };
         let selected = view.filter == filter;
         row = row.child(
-            div()
-                .id(("bug-filter", chip_index))
-                .h(px(28.0))
-                .px(px(theme.spacing.s3))
-                .flex()
-                .items_center()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(if selected { colors.chip_active } else { colors.bg_search }.gpui())
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .font_weight(if selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, ConnectAction::SetBugFilter(filter), cx);
-                }))
-                .child(format!("{label} {count}")),
+            a11y::tab(label, selected, chip_index + 1, IssueFilter::ALL.len()).apply(
+                div()
+                    .id(("bug-filter", chip_index))
+                    .h(px(28.0))
+                    .px(px(theme.spacing.s3))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(if selected { colors.chip_active } else { colors.bg_search }.gpui())
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .font_weight(if selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, ConnectAction::SetBugFilter(filter), cx);
+                    }))
+                    .child(format!("{label} {count}")),
+            ),
         );
     }
     row
@@ -3675,24 +4300,26 @@ fn bug_entry_row<T: 'static>(
                 })
                 .child(div().flex_1())
                 .child(
-                    div()
-                        .id(("bug-dismiss", index))
-                        .size(px(24.0))
-                        .flex_none()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(colors.bg_search.gpui()))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, ConnectAction::DismissBug(index), cx);
-                        }))
-                        .child(icons::element_resting(
-                            Icon::X,
-                            icons::SIZE_BADGE,
-                            colors.text_secondary,
-                        )),
+                    a11y::button(strings.close).apply(
+                        div()
+                            .id(("bug-dismiss", index))
+                            .size(px(24.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(colors.bg_search.gpui()))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, ConnectAction::DismissBug(index), cx);
+                            }))
+                            .child(icons::element_resting(
+                                Icon::X,
+                                icons::SIZE_BADGE,
+                                colors.text_secondary,
+                            )),
+                    ),
                 ),
         )
         .child(
@@ -3791,16 +4418,20 @@ fn bug_row_action<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    div()
-        .id(("bug-row-action", index * 8 + slot))
-        .cursor_pointer()
-        .text_color(if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
-        .text_size(px(theme.type_scale.caption))
-        .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
-        .child(label.to_owned())
+    a11y::button(label).apply(
+        div()
+            .id(("bug-row-action", index * 8 + slot))
+            .cursor_pointer()
+            .text_color(
+                if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+            )
+            .text_size(px(theme.type_scale.caption))
+            .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            }))
+            .child(label.to_owned()),
+    )
 }
 
 // ----------------------------------------------------------------
@@ -3825,6 +4456,7 @@ mod tests {
             start_error: None,
             demo: false,
             can_go_back: false,
+            has_other_accounts: false,
             window_width: 1440.0,
         }
     }
@@ -3879,6 +4511,149 @@ mod tests {
     }
 
     #[test]
+    fn focus_stops_walk_the_painted_controls() {
+        let strings = ConnectStrings::default();
+        let ids = |stops: &[ConnectFocusStop]| {
+            stops.iter().map(|stop| stop.entry.id.clone()).collect::<Vec<_>>()
+        };
+        // QR presentation: help and the mode switch,
+        // then the footer; no field stops stand.
+        let phone = PhoneForm::default();
+        let ceremony = PasskeyCeremony::default();
+        let state = ConnectState::default();
+        assert_eq!(
+            ids(&connect_focus_stops(&view(&state, &phone, &ceremony), &strings)),
+            [
+                "connect-help",
+                "connect-to-phone",
+                "connect-get-started",
+                "connect-terms",
+                "connect-demo"
+            ]
+        );
+        // Code form with the picker open: the country
+        // selector, its search field, the number field
+        // and Next, in painted order.
+        let code = ConnectState { pair_mode: PairMode::Code, ..ConnectState::default() };
+        let picker = PhoneForm { picker_open: true, ..PhoneForm::default() };
+        assert_eq!(
+            ids(&connect_focus_stops(&view(&code, &picker, &ceremony), &strings)),
+            [
+                "connect-country",
+                "connect-country-search",
+                "connect-phone",
+                "connect-next",
+                "connect-to-qr",
+                "connect-get-started",
+                "connect-terms",
+                "connect-demo",
+            ]
+        );
+        // A start failure leads with its recovery pair
+        // and the switcher stands in the brand bar.
+        let mut failed = view(&state, &phone, &ceremony);
+        failed.start_error = Some("could not unlock");
+        failed.has_other_accounts = true;
+        failed.can_go_back = true;
+        assert_eq!(
+            ids(&connect_focus_stops(&failed, &strings))[..4],
+            ["connect-accounts", "connect-back", "connect-retry-start", "connect-start-fresh"]
+        );
+        // Passkey chooser, then the PIN prompt.
+        let mut gate = ConnectState::default();
+        assert!(gate.passkey_required("{}".to_owned()));
+        assert_eq!(
+            ids(&connect_focus_stops(&view(&gate, &phone, &ceremony), &strings))[..2],
+            ["connect-passkey-key", "connect-passkey-phone"]
+        );
+        let pin = PasskeyCeremony {
+            pin_prompt: Some(PinPrompt { set_new: false, attempts_left: None, draft_len: 0 }),
+            ..PasskeyCeremony::default()
+        };
+        assert_eq!(
+            ids(&connect_focus_stops(&view(&gate, &phone, &pin), &strings))[..3],
+            ["connect-passkey-pin", "connect-passkey-pin-continue", "connect-passkey-pin-cancel"]
+        );
+        // The crash dialog traps: dialog-group stops
+        // only, restart only while it can restart.
+        let crash = crash_focus_stops(true, &strings);
+        assert_eq!(ids(&crash), ["crash-report", "crash-copy", "crash-close", "crash-restart"]);
+        assert!(crash.iter().all(|stop| stop.entry.group == a11y::FocusGroup::Dialog));
+        assert_eq!(crash_focus_stops(false, &strings).len(), 3);
+        // The account switcher: one stop per other
+        // account, then the painted action rows.
+        let current = AccountSlotView {
+            id: "gpui".to_owned(),
+            label: "Me".to_owned(),
+            subtitle: String::new(),
+            initial: "M".to_owned(),
+            unread: 0,
+        };
+        let others = [AccountSlotView {
+            id: "gpui-2".to_owned(),
+            label: "Work".to_owned(),
+            subtitle: String::new(),
+            initial: "W".to_owned(),
+            unread: 0,
+        }];
+        let switcher = AccountSwitcherView {
+            current: &current,
+            others: &others,
+            can_log_out: true,
+            demo_active: false,
+            app_lock_enabled: false,
+            window_width: 1440.0,
+            window_height: 900.0,
+        };
+        assert_eq!(
+            ids(&account_focus_stops(&switcher, &strings)),
+            [
+                "account-switch-gpui-2",
+                "account-my-profile",
+                "account-manage",
+                "account-add",
+                "account-log-out",
+                "account-quit",
+            ]
+        );
+        // The combined registry the shell rebuilds on the
+        // connect destination with the switcher open: the
+        // connect stops stand registered behind it, yet
+        // Tab walks the switcher rows only, wrapping
+        // inside them, so no connect control behind the
+        // switcher is reachable while it stands.
+        let mut combined = a11y::FocusRegistry::new();
+        for stop in connect_focus_stops(&failed, &strings) {
+            combined.register(stop.entry).expect("valid connect stop");
+        }
+        for stop in account_focus_stops(&switcher, &strings) {
+            combined.register(stop.entry).expect("valid account stop");
+        }
+        assert!(combined.is_trapped());
+        assert_eq!(
+            combined.ordered_ids(),
+            [
+                "account-switch-gpui-2",
+                "account-my-profile",
+                "account-manage",
+                "account-add",
+                "account-log-out",
+                "account-quit",
+            ]
+        );
+        assert_eq!(
+            combined.next(Some("account-quit")).map(|e| e.id.as_str()),
+            Some("account-switch-gpui-2"),
+            "the trap wraps inside the switcher"
+        );
+        assert_eq!(
+            combined.next(Some("connect-accounts")).map(|e| e.id.as_str()),
+            Some("account-switch-gpui-2"),
+            "focus left on the connect pill lands on the first switcher row"
+        );
+    }
+
+    #[test]
     fn qr_matrix_validates_and_merges_runs() {
         let matrix = QrMatrix::from_rows(&["#.#", "##.", ".##"]).expect("square");
         assert!(matrix.is_valid());
@@ -3913,6 +4688,29 @@ mod tests {
         assert!(ConnectionState::Crashed("x".into()).is_terminal());
         assert!(ConnectionState::Banned.is_terminal());
         assert!(!ConnectionState::Offline.is_terminal());
+    }
+
+    #[test]
+    fn banner_retry_dispatches_per_state() {
+        assert_eq!(banner_retry(&ConnectionState::Offline), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::Lost("x".into())), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::SyncPaused), BannerRetry::Reconnect);
+        assert_eq!(banner_retry(&ConnectionState::Crashed("x".into())), BannerRetry::RestartWorker);
+        assert_eq!(banner_retry(&ConnectionState::Online), BannerRetry::None);
+        assert_eq!(banner_retry(&ConnectionState::Reconnecting), BannerRetry::None);
+        assert_eq!(banner_retry(&ConnectionState::Banned), BannerRetry::None);
+    }
+
+    #[test]
+    fn passkey_attempts_speak_the_catalog_template() {
+        assert_eq!(
+            ConnectStrings::default().passkey_pin_attempts.replace("{count}", "2"),
+            "2 attempts left"
+        );
+        assert_eq!(
+            ConnectStrings::indonesian().passkey_pin_attempts.replace("{count}", "2"),
+            "2 percobaan tersisa"
+        );
     }
 
     #[test]
@@ -3983,5 +4781,17 @@ mod tests {
         assert_eq!(strings.passkey_title, "Passkey verification");
         assert_eq!(strings.bug_center, "Bug center");
         assert!(!strings.disclaimer.is_empty());
+    }
+
+    #[test]
+    fn indonesian_strings_cover_the_connect_surface() {
+        let en = ConnectStrings::default();
+        let id = ConnectStrings::indonesian();
+        assert_ne!(en.title, id.title);
+        assert_ne!(en.enter_number_first, id.enter_number_first);
+        assert_ne!(en.code_expired, id.code_expired);
+        assert!(!id.passkey_title.is_empty());
+        assert!(!id.crash_title.is_empty());
+        assert!(!id.add_account.is_empty());
     }
 }

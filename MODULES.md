@@ -24,14 +24,15 @@ never imports another feature module.
 
 | Layer | Crate / area | May depend on |
 |---|---|---|
-| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update) | nothing in the workspace |
+| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update, `countries` dial table, `error_text` humanized error table) | nothing in the workspace |
 | 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
+| 2 | `crates/passkey` (passkey link ceremony: request parsing, authenticator engine, assertion assembly) | `backend` (the hybrid transport QR matrix it encodes) |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
 | 5 | `crates/features/*` (stickers) | `core` |
-| 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core`, `backend::contract`, `store` once live wiring lands; GPUI only until then |
+| 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core` (incl. `countries`), `backend` contract + fake (real session behind the `whatsapp` feature), `passkey`, `camera`, `video`, `store` behind the `archive` feature |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never
@@ -60,7 +61,7 @@ sees `App`, session state, or the backend.
 | `bug_center.rs` + `bug_center/popup.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions; the popup surface in `popup.rs`, tests in `bug_center/tests.rs` | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 | `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
-| `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
+| `passkey.rs`, `connect_passkey.rs` | the passkey link gate: `passkey.rs` is the shim over the shared `crates/passkey` ceremony crate, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p passkey` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
 thin module root (module declarations and re-exports only), and
@@ -389,9 +390,10 @@ Outside the two seams, platform code is confined to
 single-purpose modules that are platform glue by
 definition: `crates/macos-url` (a macOS-only crate),
 `crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
-`crates/app/src/passkey/` (its own seam in miniature:
-`engine.rs` is the Linux engine and the unsupported
-engine in `mod.rs` is its no-op sibling),
+`crates/passkey/` (its own seam in miniature, shared by
+both shells since batch 28: `src/engine.rs` is the Linux
+engine and the unsupported engine in `src/lib.rs` is its
+no-op sibling),
 `crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
 and the per-OS branches in `crates/app/src/main.rs`,
 `crates/app/src/settings/notifications.rs`, and

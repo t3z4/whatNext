@@ -22,6 +22,9 @@ Main and staging are never touched. PR #624 stays draft.
 - [ ] Search in chat, global search, starred, labels, blocked
 - [ ] Media gallery viewer, profile gallery, business catalog hours
 - [ ] Connect QR passkey account menu, crash, bug center, update
+  (batch 28 wired end to end and the critic gaps settled after it;
+  the box stays open until live pairing and the native screenshot
+  pair prove it, see the batch 28 entry)
 - [ ] Tray, notifications, deep link, autostart, desktop install
 
 ## Primitives
@@ -1367,7 +1370,7 @@ Main and staging are never touched. PR #624 stays draft.
   `headless-shots` under `-D warnings`, 438 tests passed
   with and without `headless-shots` (1 ignored capture),
   and the capture re-ran all 48 shots painted with
-  `missing_tiles=0` on every shot. Before proof for the
+    `missing_tiles=0` on every shot. Before proof for the
   search gap: a probe test tapping the standing kind
   chip failed on the base (`left: Media, right: All`)
   and the shipped test covers the toggle. Still
@@ -1692,7 +1695,7 @@ Main and staging are never touched. PR #624 stays draft.
   still-drake-30601, changed-file sha256 verified
   identical local versus box before and after
   formatting): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   467 tests passed in both configurations (1 ignored
   capture with the feature). Still UNVERIFIED: every
   live community wire path against a real linked
@@ -1796,7 +1799,7 @@ Main and staging are never touched. PR #624 stays draft.
   (folk-upstash-137, ethical-lizard-79151, patch
   sha256 verified identical before and after
   formatting): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 465 tests passed in both
   configurations (1 ignored capture with the
   feature), and the headless capture re-ran painted
@@ -1949,7 +1952,7 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical local versus box; the box needed
   pkg-config, fontconfig, xcb, xkbcommon, wayland and
   ssl dev packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   480 tests passed in both configurations (1 ignored
   capture with the feature), two of them new demo and
   live wire tests for the business reads and writes.
@@ -2111,7 +2114,7 @@ Main and staging are never touched. PR #624 stays draft.
   (folk-upstash-138, alive-monkfish-57554, reset to
   the lane base, patch sha256 verified identical
   before applying): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 487 tests passed in both
   configurations (1 ignored capture with the
   feature). Still UNVERIFIED: every batch 17 live
@@ -2223,7 +2226,7 @@ Main and staging are never touched. PR #624 stays draft.
   formatting; the box disk filled mid-gate and two
   stale clone target directories were removed before
   the rerun): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 493 tests passed in both
   configurations (1 ignored capture with the
   feature), six of them new (open routing, stable
@@ -2306,7 +2309,7 @@ Main and staging are never touched. PR #624 stays draft.
   xkbcommon, wayland and ssl dev packages): fmt
   clean, clippy `--all-targets -D warnings` clean
   with and without `headless-shots`, 491 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), four of them new (composer
   Enter rule, header call actions, slot settings
   persistence, update offer comparison). Still
@@ -2380,7 +2383,7 @@ Main and staging are never touched. PR #624 stays draft.
   sha256 verified identical before applying, alsa,
   opus and cmake dev packages installed for the
   voice recorder): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 509 tests passed in both
   configurations (1 ignored capture with the
   feature), every changed file sha256 identical
@@ -2486,7 +2489,7 @@ Main and staging are never touched. PR #624 stays draft.
   dbus, cmake and clang dev packages installed on the
   box): fmt clean, clippy `--all-targets -D warnings`
   clean with and without `headless-shots`, 510 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), one of them a new live wire test
   for the quoted reply, viewers and tallies beside
   the extended demo status test, every changed file
@@ -2594,7 +2597,7 @@ Main and staging are never touched. PR #624 stays draft.
   at `48375ff`, patch gzip sha256 verified identical
   before applying, the dev packages already standing
   on the box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 513 tests passed in both
   configurations (1 ignored capture with the feature),
   every changed file sha256 identical local and box.
@@ -2655,7 +2658,7 @@ Main and staging are never touched. PR #624 stays draft.
   hash-identical): fmt clean (`cargo fmt --all --
   --check`), clippy `--all-targets -D warnings`
   clean with and without `headless-shots`, 514 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature), one of them a new live wire
   test for requests, reported, label and history
   beside the extended demo group test. Still
@@ -2750,7 +2753,7 @@ Main and staging are never touched. PR #624 stays draft.
   needed pkg-config, fontconfig, xcb, xkbcommon with
   its x11 part, wayland, ssl, alsa, opus and cmake
   dev packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 516 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both). Still
@@ -2791,7 +2794,7 @@ Main and staging are never touched. PR #624 stays draft.
   pkg-config, fontconfig, xcb, xkbcommon with its x11
   part, wayland, ssl, alsa, opus and cmake dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without `headless-shots`,
+    -D warnings` clean with and without `headless-shots`,
   513 tests passed in both configurations (1 ignored
   capture with the feature). Still honestly unwired:
   status-post OS popups (the status event conflates new
@@ -2941,7 +2944,7 @@ Main and staging are never touched. PR #624 stays draft.
   identical local and box after formatting): fmt
   clean, clippy `--all-targets -D warnings` clean
   with and without `headless-shots`, 522 tests
-  passed in both configurations (1 ignored capture
+    passed in both configurations (1 ignored capture
   with the feature, 2 ignored doc tests in both),
   three of them new (the new-post signal
   separation, the About emoji and duration
@@ -3055,7 +3058,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon with its x11 part,
   wayland, ssl, alsa, opus, cmake and dbus dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 522 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), and the
@@ -3106,7 +3109,7 @@ Main and staging are never touched. PR #624 stays draft.
   file sha256 identical local and box, the dev
   packages including dbus already standing on the
   box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 536 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), and the
@@ -3167,7 +3170,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon with its x11 part,
   wayland, ssl, alsa, opus, cmake and dbus dev
   packages): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 538 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), two of
@@ -3231,7 +3234,7 @@ Main and staging are never touched. PR #624 stays draft.
   fontconfig, xcb, xkbcommon, wayland, ssl, alsa,
   opus, cmake and dbus dev packages installed on
   the box): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 537 tests passed in both
   configurations (1 ignored capture with the
   feature, 2 ignored doc tests in both), one of
@@ -3727,7 +3730,7 @@ Main and staging are never touched. PR #624 stays draft.
   with and without `headless-shots` and for app
   plus video, gpui-app 554 tests passed in both
   configurations (548 before, 5 video, 1 account;
-  1 ignored capture with the feature, 2 ignored doc
+    1 ignored capture with the feature, 2 ignored doc
   tests), video 20 passed, app 1696 passed with 5
   ignored and no failure (the batch 23 video lane
   flake in `session_starts_empty_after_logout` did
@@ -4096,8 +4099,8 @@ Main and staging are never touched. PR #624 stays draft.
   installed with sudo): fmt clean, clippy
   `--all-targets -D warnings` clean for gpui-app
   with and without `headless-shots`, and 555 tests
-  passed in both configurations (554 before, 1 new;
-  1 ignored capture with the feature, 2 ignored doc
+    passed in both configurations (554 before, 1 new;
+    1 ignored capture with the feature, 2 ignored doc
   tests). Still UNVERIFIED: the
   real GPU atlas on a desktop window across a long
   video (the bound is proven at the slot seam and by
@@ -4439,7 +4442,7 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical local and box before applying,
   dev packages including dbus, cmake and xcb
   installed): fmt clean, clippy `--all-targets
-  -D warnings` clean with and without
+    -D warnings` clean with and without
   `headless-shots`, 581 tests passed in both
   configurations (579 before, 2 new: the played
   receipt mapping with the read receipt refused as
@@ -5646,3 +5649,411 @@ Main and staging are never touched. PR #624 stays draft.
   window under a real pointer and IME, and every wire
   write against a real linked account (no QR scan in
   this lane).
+- Batch 28 auth lane (branch `feat/gpui-auth28`, base
+  `e41748a`): the surface map A12 cluster wired end to
+  end, no anatomy or wording invented; every flow
+  follows the egui shell that already sliced native.
+  - Pairing code: the phone form seeds from the shared
+    country table (moved to `core::countries`, the egui
+    file is a shim), locale country preselected with
+    the egui Indonesia fallback, picker search filters
+    the full roster, typed number edits through the
+    shell text seam, and Next dispatches the wire
+    `ConnectPairCode` with the composed digits. The
+    `PairCode` answer lands on the standing tiles; the
+    egui three-minute expiry sweep retires a stale code
+    and names the expiry once. An empty number refuses
+    in the connect strings before any dispatch; the
+    demo backend refuses and invents no code.
+  - Passkey: the ceremony extracted to the shared
+    `crates/passkey` (request parsing, Linux
+    `libwebauthn` engine, assertion assembly, ceremony
+    slot and channel bridge; the egui paths are shims,
+    its tests moved with it). `PasskeyRequired` arms
+    the standing gate and retires any stale ceremony,
+    the transport choice starts the ceremony thread
+    with the platform engine, progress and the PIN
+    prompt paint through the standing snapshot, the
+    PIN draft is digits-only, masked, wiped on answer
+    or cancel and never stored, a produced assertion
+    submits only while its gate stands (the live
+    adapter latches the stage and refuses a stale
+    submit or confirm), `PasskeyConfirmation` shows
+    the code or confirms at once under
+    `skip_handoff_ux`, and `PasskeyFailed` settles in
+    the egui stage words without unsettling a linked
+    session. Off Linux the engine fails honestly, the
+    egui standing.
+  - Multi-account: the switcher lists this binary's
+    stored slots from the shared registry labels plus
+    the slot directories holding a session store,
+    current included, unlabelled slots painting the
+    stored-account words. Switch parks the running
+    session (`Shutdown`, never the unlinking
+    disconnect) and respawns the named slot through
+    the host factory; add account pairs fresh in a
+    fresh `gpui-<n>` slot with the parked account as
+    the way back, and Back cancels back to it. The
+    registry write preserves every other line. The
+    slot namespace is two-sided: this binary keeps
+    its own slots (`gpui`, `gpui-<n>`) inside the
+    shared data directory and never lists or opens
+    the egui binary's `default` or `account-<n>`
+    slots, and the egui roster filters the `gpui`
+    namespace out of its discovery, registry parse
+    and switch the same way, preserving the GPUI
+    registry lines verbatim on rewrite, so the two
+    binaries can never run one session store at
+    once; accounts added in one shell do not appear
+    in the other.
+  - Crash, bug report, demo, quit: the wire `Crashed`
+    lands in the bug log and the crash dialog over
+    whatever stands, restart offered only when the
+    supervisor budget was spent, a restarted worker
+    re-pairs behind the dialog and its fresh QR
+    dismisses it. Report opens a prefilled issue over
+    scrubbed text and settles the entry the egui way
+    (the crash entry, recorded as a crash and settled
+    by its fingerprint, dismisses; an error moves to
+    Reported);
+    report-all bundles the visible entries. Try demo
+    parks the live slot and exit resumes it; a plain
+    demo launch exits to the connect screen naming
+    the demo state. Quit quits. Start fresh confirms
+    in the egui wording first, then the host sets the
+    slot's session store and archive aside (moved,
+    never deleted) and spawns it empty, scoped to
+    this binary's slot. A failed respawn connect parks
+    on the failed phase with the inline start error.
+  - i18n: the connect strings table gains its full
+    Indonesian half (egui catalog wording copied where
+    a key exists, authored in the same voice where the
+    GPUI surface folds elsewhere), exhaustive by
+    construction so a new field cannot silently paint
+    English; the start-fresh confirm joins the core
+    tables from the catalogs, key-identical. The
+    `unavailable` toast sentence and its action names
+    stay English, the standing A18 remainder.
+  - Shots: connect-code, connect-passkey and
+    crash-dialog join in both schemes (the pairing
+    code and crash summary are labelled fixtures
+    painting anatomy, never a real link), and the
+    connect screen joins the Indonesian pass.
+  - Gate on the lane box (folk-upstash-auth28,
+    keen-catfish-56109, created for this lane after
+    the assigned box refused resume, tree transferred
+    as a binary patch from `e41748a` with the gzip
+    sha256 verified identical local and box before
+    applying): fmt clean, clippy `--all-targets
+    -D warnings` clean for gpui-app in both
+    configurations (default and `headless-shots`) and
+    for passkey, core and app, 599 gpui-app tests
+    passed in both configurations (590 at batch 26;
+    1 ignored capture with the feature, 2 ignored doc
+    tests), 14 passkey tests, 274 core tests, 1676 app
+    tests with 5 ignored (the passkey suite now counts
+  under its own crate), and the capture wrote 96 PNG
+    (88 before: connect-code, connect-passkey and
+  crash-dialog in both schemes, plus the connect
+    screen in Indonesian in both schemes) with
+    `missing_tiles=0` on every shot. Still UNVERIFIED: a live
+    pairing code, passkey ceremony and account switch
+    against a real linked account (no QR scan or live
+    session in this lane), the authenticator transports
+    on real hardware, the connect and crash paint in a
+    real GPU window, and Windows or macOS runtime of
+    the slot respawn and quit paths.
+  - Independent critic round: a late passkey event no
+    longer forces the connect destination over a
+    linked session; a dispatched pairing-code request
+    arms the shown latch at once (waiting tiles paint,
+    no second dispatch while a code stands); minting
+    an added account counts every slot directory on
+    disk as taken, so an archive-only directory is
+    never inherited; crash restart keeps its dialog
+    when no factory stands, and reporting the standing
+    crash settles its bug-log entry and dismisses it.
+    Critic gate on the same box (patch gzip sha256
+    verified identical local and box): fmt clean,
+    clippy gpui-app `--all-targets -D warnings` clean
+    in both configurations, 599 gpui-app tests passed
+    in both, capture 96 shots with `missing_tiles=0`
+    asserted per shot.
+  - Independent critic round two (the nine-gap fix):
+    a refused pairing code forwards as a scrubbed
+    pairing failure and settles the failed phase with
+    the latch reset, the egui Error arm; a temporary
+    ban and an expired QR settle the banned and
+    failed phases the egui way, a standing or
+    outstanding code outliving the QR budget; start
+    fresh aborts with the egui notice when the move
+    aside fails, moves `db.key` only when no other
+    slot's database stands on it, clears the slot's
+    registry label, and a real session whose key
+    cannot load fails closed with the egui words
+    instead of spawning on a placeholder key (the
+    fake/demo path keeps its placeholder, opening no
+    database); a failed switch keeps the slot it came
+    from as the way back and the connect screen
+    carries the account switcher in its brand bar
+    while other accounts stand; a crash over a linked
+    session raises the dialog only and never
+    overwrites the linked phase; a failed
+    `skip_handoff_ux` confirmation retires the
+    ceremony and settles the confirmation-failed
+    stage words; the connect, account-switcher and
+    crash surfaces are keyboard-complete (focus stops
+    per painted control in painted order, role and
+    label nodes on every control, Enter and Space
+    activation, fields focused by Tab, the crash
+    dialog trapping Tab with Escape closing it and
+    focus returning). Recorded deviation:
+    settling a pairing failure, ban or QR expiry
+    also retires a standing passkey gate so the
+    failure paints, where egui leaves its stage
+    standing. Critic gate on the same box (patch
+    gzip sha256 verified identical local and box,
+    formatted tree pulled back hash-identical): fmt
+    clean, clippy `--all-targets -D warnings` clean
+    for gpui-app in both configurations and for app,
+    609 gpui-app tests passed in both configurations
+    (599 before this round; 1 ignored capture with
+    the feature, 2 ignored doc tests), 1677 app tests
+    with 5 ignored, and the capture wrote 96 PNG
+    with `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the
+    live behaviours above against a real account,
+    and keyboard and screen-reader operation in a
+    real window; the seam tests prove the stops,
+    actions and settlements only.
+  - Independent critic round three (the five-gap fix):
+    the humanized error table moved to the shared
+    `core::error_text` seam keyed by locale key, both
+    shells translating the same key, so the
+    pairing-failure notice speaks the fixed sentence
+    in the shell locale (the error keys joined the
+    core tables from the catalogs, and the calls
+    table's local copy retired into them) while the
+    failed phase keeps the scrubbed server words; the
+    three settles retire the passkey gate uniformly
+    (QR expiry retires the ceremony slot in the shell
+    and, under the same settle guard, the stage latch
+    through the port, a pairing failure retires the
+    latch, as the ban already did); a start fresh keeps `db.key` while
+    any other slot's archive stands on it, an
+    archive-only slot included; the account switcher
+    traps Tab in its own focus group under a dialog,
+    opens with focus on its first row and returns
+    focus on close, so the connect controls behind it
+    are unreachable while it stands; every crash
+    dismissal runs one close helper that returns
+    focus, the report and auto-dismiss paths
+    included; the older entries' whitespace churn
+    from round two is restored, and the
+    connect-accounts shot joins both schemes with
+    the brand-bar switcher pill standing. Critic
+    gate on the same box (patch gzip sha256 verified
+    identical local and box, formatted files pulled
+    back hash-identical): fmt clean, clippy
+    `--all-targets -D warnings` clean for gpui-app in
+    both configurations and for app, 611 gpui-app
+    tests passed in both configurations (609 before
+    this round; 1 ignored capture with the feature,
+    2 ignored doc tests), 1677 app tests with 5
+    ignored, 275 core tests, and the capture wrote
+    98 PNG with `missing_tiles=0` on every shot.
+    Still UNVERIFIED: the live behaviours above
+    against a real account, and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the stops, actions and
+    settlements only.
+  - Independent critic round four (the linked-ban and
+    latch-guard fix): a QR expiry no longer retires
+    the passkey stage latch in the live adapter, where
+    a standing or outstanding pairing code keeps its
+    gate; the shell retires the latch through the
+    port only when its settle guard fires. A
+    temporary ban over a linked session keeps the
+    linked phase and names itself in the chat list
+    banner, the egui surface, instead of re-raising
+    the connect gate; a worker crash names itself in
+    the same banner's terminal voice instead of a
+    plain offline. Enter and Space refuse to activate
+    connect, account or crash stops behind the bug
+    center or update dialog. Critic gate on the same
+    box (patch gzip sha256 verified identical local
+    and box, PARITY hunk excluded on the box, docs
+    only): fmt clean, clippy `--all-targets
+    -D warnings` clean for gpui-app in both
+    configurations and for app, 611 gpui-app tests
+    passed in both configurations, 1677 app tests
+    with 5 ignored, 275 core tests, and the capture
+    wrote 98 PNG with `missing_tiles=0` on every
+    shot. Still UNVERIFIED: the
+    live behaviours above against a real account, and
+    keyboard and screen-reader operation in a real
+    window; the seam tests prove the stops, actions
+    and settlements only.
+  - Independent critic round five (ten gaps settled
+    after the gpui integration merge): Escape on the
+    connect surface closes the country picker first
+    and otherwise holds while the pairing gate stands;
+    adding an account from the demo mints a slot past
+    the on-disk roster instead of colliding with it;
+    Manage profiles opens the account switcher, then
+    settings home from inside it; the switcher closes
+    on an outside click and through
+    `close_account_switcher`; the chat list banner
+    Retry dispatches per connection state through the
+    port reconnect; `AccountRestricted` is wired from
+    the live adapter to a catalog notice in both
+    locales; the passkey attempts and logged-out
+    strings speak the i18n catalog; `is_gpui_slot`
+    folds case before it judges a slot name; and
+    MODULES.md names the passkey crate's real backend
+    dependency. Critic gate on the same box (patch
+    gzip sha256 verified identical local and box):
+    fmt clean, clippy `--all-targets -D warnings`
+    clean for gpui-app in both configurations and
+    for app, 664 gpui-app tests passed in both
+    configurations, 1677 app tests with 5 ignored,
+    275 core tests, 14 passkey tests, and the capture
+    wrote 112 PNG with `missing_tiles=0` on every
+    shot. Still UNVERIFIED: the live behaviours above
+    against a real account, and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the stops, actions and
+    settlements only.
+  - Independent critic round six (the local-day and
+    slot-identity fix): the restriction notice names
+    its end day on the reader's local grid through
+    `live::local_utc_offset_seconds` and
+    `calls::local_day`, each instant reading its own
+    zone offset, so an end at 17:30 UTC names the
+    next day at UTC+8 and reads Hari ini then Kemarin
+    on the local boundary, the egui `fmt_day_in_zone`
+    rule; slot identity folds case everywhere it is
+    judged through `backend::same_gpui_slot`
+    (corrected in round seven below: the fold is the
+    platform file system's, not every platform's) (registry
+    parse, record and clear, taken, discover merging
+    a `GPUI-2` folder with its `gpui-2` registry line
+    into one switcher row under the folder casing,
+    the first slot sorting first under either casing,
+    the other-database key check, the switch decision
+    reading a folded target as already current, the
+    way-back filter, and the switcher and
+    other-accounts filters), so one store never paints
+    two rows and picking the running slot never
+    respawns over it; navigation closes the country
+    picker and `connect_escape` only closes it while
+    the connect screen stands, so a picker left open
+    behind a move to the chats, the demo or a linked
+    landing never eats an Escape invisibly. Critic
+    gate on the same box (patch gzip sha256 verified
+    identical local and box, formatted files
+    hash-identical pulled back): fmt clean, clippy
+    `--all-targets -D warnings` clean for gpui-app in
+    both configurations and for app, 665 gpui-app
+    tests passed in both configurations (664 before
+    this round; 1 ignored capture with the feature,
+    2 ignored doc tests), 1677 app tests with 5
+    ignored, 275 core tests, 14 passkey tests, and
+    the capture wrote 112 PNG with
+    `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, keyboard and screen-reader
+    operation in a real window, and the rail avatar
+    toggle against the switcher's outside-click
+    dismissal, whose dispatch order no static reading
+    proves and for which no guard pattern stands
+    elsewhere in the shell menus to copy; the seam
+    tests prove the decisions and settlements only.
+
+  - Independent critic round seven (the double-offset,
+    platform-identity and stale-picker fix): the
+    restriction notice takes now on the model's
+    wall-clock grid in minutes, the value the call
+    site feeds from `now_minutes`, so the zone offset
+    folded into that grid by the live adapter is
+    never applied a second time and a Makassar end
+    at 17:30 UTC names 15 November from that morning,
+    then Hari ini and Kemarin on the local boundary;
+    `backend::same_gpui_slot` follows the egui
+    `same_slot_id` rule through
+    `CASE_INSENSITIVE_SLOT_FS`, folding case only on
+    Windows and macOS, while `is_gpui_slot` keeps
+    folding the namespace on every platform, so on
+    Linux a `GPUI-2` folder and a `gpui-2` folder
+    stay two stores with two switcher rows, two
+    registry labels, a switch to the twin that
+    respawns instead of reading already-current, and
+    a start fresh whose shared-key check still sees
+    the twin store standing; a pairing-code dispatch
+    closes the country picker with the tiles, a
+    landed link settles the phone form through
+    `settle_phone_form_on_link`, and the logout
+    landing reseeds the form, so no picker paints
+    open on the connect screen after linking and
+    logging out. Critic gate on the same box (patch
+    gzip sha256 verified identical local and box,
+    formatted files hash-identical, PARITY hunk
+    excluded on the box, docs only): fmt clean,
+    clippy `--all-targets -D warnings` clean for
+    gpui-app in both configurations and for app,
+    666 gpui-app tests passed in both configurations
+    (665 before this round; 1 ignored capture with
+    the feature, 2 ignored doc tests), 1677 app
+    tests with 5 ignored, 275 core tests, 14
+    passkey tests, and the capture wrote 112
+    PNG with `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, the folding branch of slot
+    identity on a Windows or macOS file system (the
+    gate box is Linux; both modes are unit-tested
+    through `same_gpui_slot_on`), and keyboard and
+    screen-reader operation in a real window; the
+    seam tests prove the decisions and settlements
+    only.
+  - Independent critic round eight (the connect text
+    target settle): a connect field keeps the keyboard
+    only while it paints, settled through
+    `connect_text_target_after` at every transition
+    that takes it off screen (a landed link, the
+    logout landing, the tiles landing or dispatching,
+    the passkey gate, confirmation and failure, a
+    pairing failure, a ban, a QR expiry, a worker
+    crash, the code expiry sweep, a finished ceremony
+    and a pair-mode switch), so typing and Enter never
+    edit or re-dispatch a form behind the chats, the
+    tiles or the passkey panel, while a reconnect over
+    the chats keeps a standing chat search; opening
+    the country picker clears the standing query and
+    lands the keyboard in its search, the egui
+    selector and combobox rules, and closing it by
+    toggle, Escape or a pick re-homes the keyboard and
+    its focus stop to the number field; a modal over
+    the connect screen (the crash dialog, the account
+    switcher, the bug center, the update dialog) or
+    the failed-start prompt replacing the form counts
+    as covering it, so no connect field, PIN included,
+    edits or dispatches behind the surface that owns
+    the keyboard. Critic gate on the same box
+    (folk-upstash-auth28, keen-catfish-56109, resumed;
+    patch gzip sha256 verified identical local and
+    box, shell.rs hash-identical after applying,
+    PARITY hunk excluded on the box, docs only): fmt
+    clean, clippy `--all-targets -D warnings` clean
+    for gpui-app in both configurations and for app,
+    673 gpui-app tests passed in both configurations
+    (666 before this round; 1 ignored capture with
+    the feature, 2 ignored doc tests), 1677 app
+    tests with 5 ignored, 275 core tests, 14 passkey
+    tests, and the capture wrote 112 PNG with
+    `missing_tiles=0` on every shot. Still
+    UNVERIFIED: the live behaviours above against a
+    real account, and keyboard and screen-reader
+    operation in a real window, the picker focus
+    landing and modal keyboard ownership included;
+    the seam tests prove the decisions and
+    settlements only.

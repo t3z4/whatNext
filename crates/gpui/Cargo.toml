@@ -87,6 +87,10 @@ camera = { path = "../camera" }
 # worker player both shells present, extracted from the
 # egui app in batch 23.
 video = { path = "../video" }
+# The passkey link ceremony, shared with the egui shell:
+# request parsing, the Linux authenticator engine and
+# assertion assembly (extracted in batch 28).
+passkey = { path = "../passkey" }
 # The protocol boundary: BackendCommand, BackendEvent, the
 # LiveChat/LiveMessage/LiveStatus/LiveChannel payloads, the
 # Backend trait, spawn_backend, and the deterministic

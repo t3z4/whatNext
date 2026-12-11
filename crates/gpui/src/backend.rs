@@ -134,6 +134,12 @@ pub enum BackendError {
     /// The backend is not connected, so the operation cannot run.
     /// Carries the human-readable reason for the shell to surface.
     Unavailable(String),
+    /// The live start aborted before anything spawned (a
+    /// database key that could not be read, a stranded
+    /// move that failed): the message is the whole
+    /// user-facing reason, the egui failed-start panel's
+    /// words, with no prefix to strip.
+    StartFailed(String),
 }
 
 impl fmt::Display for BackendError {
@@ -152,6 +158,7 @@ impl fmt::Display for BackendError {
             }
             Self::Unsupported(what) => write!(f, "{what} is not supported by this backend"),
             Self::Unavailable(reason) => write!(f, "backend unavailable: {reason}"),
+            Self::StartFailed(message) => write!(f, "{message}"),
         }
     }
 }
@@ -163,6 +170,16 @@ pub type BackendResult<T> = Result<T, BackendError>;
 // ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
+
+/// Which instrument is limiting the account, the port
+/// mirror of the wire restriction kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountRestrictionKind {
+    /// The account reachout timelock is active.
+    ReachoutTimelock,
+    /// The new-chat message cap for this cycle is used up.
+    NewChatCap,
+}
 
 /// Something changed that surfaces other than the caller may render.
 /// Payloads are full snapshots, like the real `ChatUpsert` and
@@ -180,6 +197,79 @@ pub enum BackendEvent {
     /// confirmed log out or from the phone: the device
     /// is unlinked and pairing starts over.
     LoggedOut,
+    /// A pairing code was issued for the typed number
+    /// (the wire `PairCode`): the connect tiles paint it
+    /// until it links, expires or the gate replaces it.
+    PairCodeReady(String),
+    /// The server gated this link behind a passkey check
+    /// (the wire `PasskeyRequired`): the verbatim WebAuthn
+    /// request options the ceremony signs against.
+    PasskeyRequired {
+        /// The server's request options, verbatim JSON.
+        request_options_json: String,
+    },
+    /// The passkey link reached verification (the wire
+    /// `PasskeyConfirmation`): show `code` for the user's
+    /// confirm, or confirm at once when `skip_handoff_ux`
+    /// says continuity was already proven, the egui rule.
+    PasskeyConfirmation {
+        /// The verification code.
+        code: String,
+        /// Whether the code display may be skipped.
+        skip_handoff_ux: bool,
+    },
+    /// The passkey link failed (the wire `PasskeyFailed`);
+    /// `continuation` names the verification stage.
+    PasskeyFailed {
+        /// Human-readable failure description.
+        message: String,
+        /// Whether the failure was at verification.
+        continuation: bool,
+    },
+    /// A wire `Error` landed while no account is linked:
+    /// a refused pairing-code request answers this way,
+    /// and the egui shell settles the link attempt as
+    /// failed instead of leaving the code tiles waiting
+    /// on a code that will never arrive. The message is
+    /// already scrubbed for display, the egui rule.
+    PairingFailed(String),
+    /// The server temporarily banned this account (the
+    /// wire `TemporaryBan`); `code` is its reason code,
+    /// which the connect surface names as the ban
+    /// duration, the egui `LinkStatus::Banned` shape.
+    TemporaryBan {
+        /// Server ban reason code.
+        code: u32,
+    },
+    /// The account itself is under a confirmed WhatsApp
+    /// reachout restriction (the wire
+    /// `AccountRestricted`): the shell names it in a
+    /// localized notice, the egui rule, because sends
+    /// under it fail without a send-path error.
+    /// `ends_at` is the unix second it ends, when the
+    /// server reported one.
+    AccountRestricted {
+        /// Which instrument is limiting the account.
+        kind: AccountRestrictionKind,
+        /// Unix second the restriction ends, if reported.
+        ends_at: Option<i64>,
+    },
+    /// The QR rotation budget ran out (the wire
+    /// `QrExpired`): no further codes issue for this
+    /// session, so the shell settles the attempt unless
+    /// a pairing code stands or is still outstanding,
+    /// the egui guard.
+    QrExpired,
+    /// The backend worker crashed (the wire `Crashed`,
+    /// summary already scrubbed by the supervisor);
+    /// `restarted` says whether its bounded restart
+    /// budget still had a restart to spend.
+    WorkerCrashed {
+        /// Scrubbed failure summary.
+        summary: String,
+        /// Whether the supervisor restarted the worker.
+        restarted: bool,
+    },
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
@@ -1376,6 +1466,362 @@ pub(crate) fn validate_quick_reply(
 // ---------------------------------------------------------------------------
 // Port
 // ---------------------------------------------------------------------------
+
+/// One registered account slot: its folder id under
+/// `accounts/` and the label the registry recorded for
+/// it (empty when none was recorded; the switcher then
+/// paints its stored-account words, never an invented
+/// name).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountSlotInfo {
+    /// Slot id, the folder name under `accounts/`.
+    pub id: String,
+    /// Recorded label, empty when unknown.
+    pub label: String,
+}
+
+/// Whether this platform's default file system treats
+/// two slot ids that differ only in letter case as the
+/// same folder, the egui `CASE_INSENSITIVE_SLOT_FS`
+/// rule. Windows and macOS do, so there `GPUI-2` and
+/// `gpui-2` are one stored session, never two; on
+/// Linux they are two folders and stay two slots.
+const CASE_INSENSITIVE_SLOT_FS: bool = cfg!(any(windows, target_os = "macos"));
+
+/// Whether two ids name the same slot on this platform
+/// (see [`CASE_INSENSITIVE_SLOT_FS`]): on a folding
+/// file system a `GPUI-2` folder and a `gpui-2`
+/// registry line are one account, never two switcher
+/// rows over one store; on Linux the two spellings are
+/// two stores and neither may stand for the other.
+#[must_use]
+pub fn same_gpui_slot(a: &str, b: &str) -> bool {
+    same_gpui_slot_on(a, b, CASE_INSENSITIVE_SLOT_FS)
+}
+
+fn same_gpui_slot_on(a: &str, b: &str, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+/// Whether `id` names a slot this binary owns: its first
+/// slot `gpui` and the added-account slots `gpui-<n>` it
+/// mints. The egui binary's slots (`default`,
+/// `account-<n>`) share the data directory and the
+/// registry, but never this binary's roster: opening one
+/// here could run two binaries on one session store.
+/// The namespace itself folds case on every platform,
+/// the egui `is_gpui_slot_id` rule, so a `GPUI-2`
+/// folder is this binary's slot to list and never the
+/// egui binary's; whether it is the same slot as
+/// `gpui-2` is [`same_gpui_slot`]'s platform question,
+/// not this one's.
+#[must_use]
+pub fn is_gpui_slot(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    lower == "gpui"
+        || lower
+            .strip_prefix("gpui-")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The next free added-account slot id given the ids
+/// already taken, the egui `next_account_id` rule in
+/// this binary's namespace: ids are never reused while
+/// taken, so an added account can never inherit a
+/// previous slot's session store by accident.
+#[must_use]
+pub fn next_gpui_slot(taken: &[String]) -> String {
+    let mut n = 2;
+    loop {
+        let candidate = format!("gpui-{n}");
+        // On a folding file system a taken `GPUI-2`
+        // folder is `gpui-2`, so minting it would pair
+        // inside that store; on Linux the two folders
+        // are distinct and the mint may name its own.
+        if !taken.iter().any(|id| same_gpui_slot(id, &candidate)) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Parses the shared accounts registry (`id<TAB>label`
+/// lines, labels only) down to this binary's slots,
+/// first occurrence wins, the egui registry contract.
+#[must_use]
+pub fn parse_gpui_registry(text: &str) -> Vec<AccountSlotInfo> {
+    let mut slots: Vec<AccountSlotInfo> = Vec::new();
+    for line in text.lines() {
+        let Some((id, label)) = line.split_once('\t') else { continue };
+        let id = id.trim();
+        if !is_gpui_slot(id) || slots.iter().any(|slot| same_gpui_slot(&slot.id, id)) {
+            continue;
+        }
+        slots.push(AccountSlotInfo { id: id.to_owned(), label: label.trim().to_owned() });
+    }
+    slots
+}
+
+/// The registry text with `slot`'s label recorded,
+/// every other line (the egui binary's slots included)
+/// preserved verbatim: this binary updates its own
+/// roster entry and never rewrites the other's.
+#[must_use]
+pub fn record_registry_label(text: &str, slot: &str, label: &str) -> String {
+    let label = label.replace(['\t', '\n', '\r'], " ");
+    let mut out = String::new();
+    let mut recorded = false;
+    for line in text.lines() {
+        if line.split_once('\t').is_some_and(|(id, _)| same_gpui_slot(id.trim(), slot)) {
+            if !recorded {
+                out.push_str(&format!("{slot}\t{label}\n"));
+                recorded = true;
+            }
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !recorded {
+        out.push_str(&format!("{slot}\t{label}\n"));
+    }
+    out
+}
+
+/// Every slot id of this binary already taken under
+/// `data_dir`: registry lines plus every `gpui-<n>`
+/// directory on disk, session store or not. Minting an
+/// added account over a directory that holds only an
+/// archive or settings would let the new account
+/// inherit the previous one's files, so taken means
+/// the directory stands, not that it can switch.
+#[must_use]
+pub fn taken_gpui_slots(data_dir: &std::path::Path) -> Vec<String> {
+    let mut taken: Vec<String> = std::fs::read_to_string(data_dir.join("accounts-registry.txt"))
+        .map(|text| parse_gpui_registry(&text).into_iter().map(|slot| slot.id).collect())
+        .unwrap_or_default();
+    if let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) {
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if is_gpui_slot(name) && !taken.iter().any(|id| same_gpui_slot(id, name)) {
+                    taken.push(name.to_owned());
+                }
+            }
+        }
+    }
+    taken
+}
+
+/// Every slot of this binary stored under `data_dir`:
+/// the registry's labels merged with the slot
+/// directories actually holding a session store, plus
+/// `current` even before its store lands, so the
+/// switcher always names the running account. Sorted
+/// with the first slot first, the egui roster order.
+#[must_use]
+pub fn discover_gpui_slots(
+    data_dir: &std::path::Path,
+    current: Option<&str>,
+) -> Vec<AccountSlotInfo> {
+    let mut slots = std::fs::read_to_string(data_dir.join("accounts-registry.txt"))
+        .map(|text| parse_gpui_registry(&text))
+        .unwrap_or_default();
+    let mut on_disk: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) {
+        for entry in entries.flatten() {
+            if entry.path().join("session.db").is_file() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if is_gpui_slot(name) {
+                        on_disk.push(name.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(current) = current {
+        if is_gpui_slot(current) && !on_disk.iter().any(|id| same_gpui_slot(id, current)) {
+            on_disk.push(current.to_owned());
+        }
+    }
+    // One row per store: a disk folder and a registry
+    // line that name the same slot on this platform
+    // merge, and the folder's own casing stands as the
+    // id, so a switch respawns into the store that
+    // actually stands instead of minting a case twin
+    // beside it. On Linux a `GPUI-2` folder and a
+    // `gpui-2` line are two stores and keep two rows.
+    for id in &on_disk {
+        match slots.iter_mut().find(|slot| same_gpui_slot(&slot.id, id)) {
+            Some(slot) => slot.id.clone_from(id),
+            None => slots.push(AccountSlotInfo { id: id.clone(), label: String::new() }),
+        }
+    }
+    slots.retain(|slot| {
+        current.is_some_and(|current| same_gpui_slot(&slot.id, current))
+            || on_disk.iter().any(|id| same_gpui_slot(id, &slot.id))
+    });
+    slots.sort_by(|a, b| {
+        (!same_gpui_slot(&a.id, "gpui"))
+            .cmp(&!same_gpui_slot(&b.id, "gpui"))
+            .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+            // Case twins on a case-sensitive file system
+            // tie on the folded key; the exact spelling
+            // breaks the tie so the roster order never
+            // follows directory read order.
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    slots
+}
+
+/// The registry text with `slot`'s label line removed,
+/// every other line preserved verbatim: a start fresh
+/// retires the slot's recorded label with its stranded
+/// stores, so the switcher never names the fresh slot
+/// with the old account's label.
+#[must_use]
+pub fn clear_registry_label(text: &str, slot: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.split_once('\t').is_some_and(|(id, _)| same_gpui_slot(id.trim(), slot)) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Whether a database outside `slot` stands under
+/// `data_dir`: the egui first slot's top-level archive,
+/// or any other slot's session store or archive (the
+/// egui slots and this binary's other slots alike; an
+/// added slot keeps its archive beside its session
+/// store, the egui `archive_path_for`, so an
+/// archive-only slot still stands on the key). Every
+/// database in the shared directory encrypts under the
+/// one `db.key`, so its presence decides whether a
+/// start fresh may set the key aside with this slot's
+/// stores.
+#[must_use]
+pub fn other_database_stands(data_dir: &std::path::Path, slot: &str) -> bool {
+    fn present(path: &std::path::Path) -> bool {
+        std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    }
+    if present(&data_dir.join("archive.db")) {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_name().to_str().is_none_or(|name| !same_gpui_slot(name, slot))
+            && (present(&entry.path().join("session.db"))
+                || present(&entry.path().join("archive.db")))
+    })
+}
+
+/// The files a start fresh sets aside for `slot`: its
+/// session store and archive with their SQLite
+/// sidecars, plus the shared `db.key` only when no
+/// database outside the slot stands under it. Moving
+/// the key while another slot's store remains would
+/// strand that account behind a key it no longer has,
+/// so the key stays and the fresh slot links under it;
+/// with nothing else standing, the key moves with the
+/// stores it stranded, the egui rule scoped to this
+/// binary's namespace.
+#[must_use]
+pub fn stranded_gpui_files(data_dir: &std::path::Path, slot: &str) -> Vec<std::path::PathBuf> {
+    let slot_dir = data_dir.join("accounts").join(slot);
+    let mut files = Vec::new();
+    for name in [
+        "session.db",
+        "session.db-wal",
+        "session.db-shm",
+        "session.db-journal",
+        "archive.db",
+        "archive.db-wal",
+        "archive.db-shm",
+        "archive.db-journal",
+    ] {
+        files.push(slot_dir.join(name));
+    }
+    if !other_database_stands(data_dir, slot) {
+        files.push(data_dir.join("db.key"));
+    }
+    files.retain(|path| path.exists());
+    files
+}
+
+/// Sets `slot`'s stranded databases aside into a fresh
+/// `stranded-<unix seconds>` folder inside the slot,
+/// moved never deleted, and clears the slot's registry
+/// label. Returns the backup folder.
+///
+/// # Errors
+/// The first I/O failure (creating the folder, moving a
+/// file, rewriting the registry). The caller aborts the
+/// start on it, the egui rule: spawning over a
+/// half-moved slot would pair against the stranded
+/// store it meant to set aside.
+pub fn move_stranded_gpui_slot(
+    data_dir: &std::path::Path,
+    slot: &str,
+) -> std::io::Result<std::path::PathBuf> {
+    let slot_dir = data_dir.join("accounts").join(slot);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut backup = slot_dir.join(format!("stranded-{stamp}"));
+    let mut n = 1;
+    while backup.exists() {
+        n += 1;
+        backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
+    }
+    std::fs::create_dir_all(&backup)?;
+    for file in stranded_gpui_files(data_dir, slot) {
+        let Some(name) = file.file_name() else { continue };
+        std::fs::rename(&file, backup.join(name))?;
+    }
+    let registry = data_dir.join("accounts-registry.txt");
+    if let Ok(text) = std::fs::read_to_string(&registry) {
+        std::fs::write(&registry, clear_registry_label(&text, slot))?;
+    }
+    Ok(backup)
+}
+
+/// Decides a live start's database key from the key
+/// load, the egui `key_decision`: a real start fails
+/// closed on a load error, because a substitute key
+/// would open or create the session store under a
+/// publicly known key and strand the linked account.
+/// The fake session is the one exception: it never
+/// opens a database, so the placeholder key encrypts
+/// nothing.
+///
+/// # Errors
+/// The user-facing abort reason for a real start whose
+/// key could not be read.
+pub fn live_key_decision(
+    key_result: Result<[u8; 32], String>,
+    fake: bool,
+) -> Result<[u8; 32], String> {
+    match key_result {
+        Ok(key) => Ok(key),
+        Err(_) if fake => Ok([0; 32]),
+        Err(error) => Err(format!(
+            "whatNext could not unlock your saved chats, so it did not connect. \
+             The unlock key stored on this device could not be read ({error}). \
+             Nothing was changed. Make the key available again (the key file \
+             in the app data folder, or unlock your keyring) and try connecting again."
+        )),
+    }
+}
 
 /// The contract every GPUI surface is sliced against.
 ///
@@ -3249,6 +3695,88 @@ pub trait BackendPort {
     /// backend with no run to end (the demo) never ends.
     fn session_ended(&self) -> bool {
         false
+    }
+
+    /// Requests an 8-character pairing code for `phone`
+    /// (international format, digits only). The answer
+    /// lands as [`BackendEvent::PairCodeReady`], or the
+    /// passkey gate replaces it. The demo backend refuses:
+    /// demo pairing is not real and invents no code.
+    fn request_pair_code(&mut self, _phone: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("pairing code"))
+    }
+
+    /// Hands the ceremony's finished assertion to the
+    /// backend (the wire `SubmitPasskeyAssertion`), only
+    /// while a passkey gate stands outstanding. The
+    /// answer is [`BackendEvent::PasskeyConfirmation`]
+    /// or [`BackendEvent::PasskeyFailed`].
+    fn submit_passkey_assertion(
+        &mut self,
+        _assertion_json: Vec<u8>,
+        _credential_id: Vec<u8>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("passkey assertion"))
+    }
+
+    /// Confirms the passkey verification code (the wire
+    /// `ConfirmPasskeyLink`), only at the confirmation
+    /// stage. The link then completes or fails.
+    fn confirm_passkey_link(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("passkey confirmation"))
+    }
+
+    /// Retires a standing passkey gate's latch without
+    /// dispatching anything: the shell settled the link
+    /// attempt around the gate (a QR expiry with no code
+    /// standing), so no stale assertion or confirmation
+    /// may answer a later gate. The shell owns the
+    /// settle guard (a standing or outstanding pairing
+    /// code outlives the QR budget, gate included), so
+    /// the retire runs there, never unconditionally in
+    /// the adapter. A backend with no gate ignores it.
+    fn retire_passkey_gate(&mut self) {}
+
+    /// Parks this session without unlinking it (the wire
+    /// `Shutdown`): the worker stops, the slot's session
+    /// store and archive stay on disk ready to resume,
+    /// the egui account-switch park. The demo backend
+    /// has no worker and parks as a no-op success only
+    /// through its own override; the default refuses.
+    fn park_session(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("park session"))
+    }
+
+    /// Reconnects the standing session (the banner
+    /// retry while offline, lost or sync-paused): the
+    /// wire `ConnectQr`, which reconnects a linked
+    /// account and resumes its sync. The demo backend
+    /// has no transport to reconnect and refuses.
+    fn reconnect(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("reconnect"))
+    }
+
+    /// Every registered account slot on this device,
+    /// current included, labels only (never credentials):
+    /// the account switcher's roster. The demo backend
+    /// registers none beyond itself and answers empty.
+    fn account_slots(&self) -> Vec<AccountSlotInfo> {
+        Vec::new()
+    }
+
+    /// The slot this session runs on, when the backend
+    /// owns one. `None` in demo.
+    fn current_account_slot(&self) -> Option<String> {
+        None
+    }
+
+    /// The next free added-account slot id, counting
+    /// every slot directory on disk as taken (see
+    /// [`taken_gpui_slots`]), never only the switchable
+    /// roster.
+    fn next_account_slot(&self) -> String {
+        let taken: Vec<String> = self.account_slots().into_iter().map(|slot| slot.id).collect();
+        next_gpui_slot(&taken)
     }
 
     /// Asks the backend for the About line and profile
@@ -6006,6 +6534,13 @@ impl BackendPort for DemoBackend {
         std::mem::take(&mut self.events)
     }
 
+    fn park_session(&mut self) -> BackendResult<()> {
+        // No worker stands behind the demo data; parking
+        // it for an account switch is a no-op the shell
+        // may always perform.
+        Ok(())
+    }
+
     /// The exact demo model, demo clock included, so demo
     /// renders and headless shots stay byte-stable.
     fn snapshot(&self) -> DemoModel {
@@ -7575,6 +8110,231 @@ mod tests {
         assert_eq!(BackendError::EmptyMessage.to_string(), "message body is empty");
         assert_eq!(BackendError::UnknownChat(ChatId(7)).to_string(), "unknown chat 7");
         assert!(BackendError::PinLimitReached.to_string().contains('3'));
+    }
+
+    #[test]
+    fn gpui_slots_stay_in_their_own_namespace() {
+        assert!(is_gpui_slot("gpui"));
+        assert!(is_gpui_slot("gpui-2"));
+        assert!(!is_gpui_slot("default"));
+        assert!(!is_gpui_slot("account-2"));
+        assert!(!is_gpui_slot("gpui-"));
+        assert!(!is_gpui_slot("gpui-x"));
+        // The namespace folds case on every platform,
+        // the egui `is_gpui_slot_id` rule, so these are
+        // this binary's slots wherever they stand.
+        assert!(is_gpui_slot("GPUI"));
+        assert!(is_gpui_slot("Gpui-2"));
+        // Slot identity is the platform question, the
+        // egui `same_slot_id_on` rule: a folding file
+        // system reads the case twins as one folder, a
+        // case-sensitive one keeps two stores.
+        assert!(same_gpui_slot_on("GPUI-2", "gpui-2", true));
+        assert!(!same_gpui_slot_on("GPUI-2", "gpui-2", false));
+        assert!(same_gpui_slot_on("gpui-2", "gpui-2", false));
+        assert_eq!(same_gpui_slot("GPUI-2", "gpui-2"), CASE_INSENSITIVE_SLOT_FS);
+        // The mint follows the same rule: a taken
+        // `GPUI-2` blocks `gpui-2` only where the file
+        // system folds them into one folder.
+        let minted = next_gpui_slot(&["GPUI-2".to_owned()]);
+        assert_eq!(minted, if CASE_INSENSITIVE_SLOT_FS { "gpui-3" } else { "gpui-2" });
+        assert_eq!(next_gpui_slot(&["gpui".to_owned()]), "gpui-2");
+        assert_eq!(
+            next_gpui_slot(&["gpui".to_owned(), "gpui-2".to_owned(), "gpui-4".to_owned()]),
+            "gpui-3"
+        );
+    }
+
+    #[test]
+    fn registry_parse_and_record_preserve_the_other_binary() {
+        let text = "default\tEgui Account\ngpui\tMain\ngpui-2\tWork\ngpui\tDupe\nbad line\n";
+        let slots = parse_gpui_registry(text);
+        assert_eq!(
+            slots,
+            [
+                AccountSlotInfo { id: "gpui".to_owned(), label: "Main".to_owned() },
+                AccountSlotInfo { id: "gpui-2".to_owned(), label: "Work".to_owned() },
+            ]
+        );
+        let recorded = record_registry_label(text, "gpui-2", "Work\tPhone");
+        assert!(recorded.starts_with("default\tEgui Account\n"));
+        assert!(recorded.contains("gpui-2\tWork Phone\n"));
+        assert_eq!(recorded.matches("gpui-2\t").count(), 1);
+        let added = record_registry_label(&recorded, "gpui-3", "New");
+        assert!(added.ends_with("gpui-3\tNew\n"));
+    }
+
+    #[test]
+    fn stranded_move_scopes_the_key_to_its_namespace() {
+        let dir = std::env::temp_dir().join(format!("gpui-stranded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        for name in ["session.db", "session.db-wal", "archive.db"] {
+            std::fs::write(slot.join(name), b"x").unwrap();
+        }
+        std::fs::write(dir.join("db.key"), b"key").unwrap();
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "default\tEgui\ngpui\tMain\ngpui-2\tWork\n",
+        )
+        .unwrap();
+        // An egui store stands under the shared key: the
+        // key must stay, or that account strands.
+        let egui = dir.join("accounts").join("default");
+        std::fs::create_dir_all(&egui).unwrap();
+        std::fs::write(egui.join("session.db"), b"x").unwrap();
+        assert!(other_database_stands(&dir, "gpui"));
+        let files = stranded_gpui_files(&dir, "gpui");
+        assert_eq!(files.len(), 3);
+        assert!(!files.iter().any(|f| f.ends_with("db.key")));
+        let backup = move_stranded_gpui_slot(&dir, "gpui").unwrap();
+        assert!(backup.join("session.db").is_file());
+        assert!(backup.join("archive.db").is_file());
+        assert!(!slot.join("session.db").exists());
+        assert!(dir.join("db.key").is_file(), "the shared key stays for the egui slot");
+        assert!(egui.join("session.db").is_file(), "the egui store is untouched");
+        let registry = std::fs::read_to_string(dir.join("accounts-registry.txt")).unwrap();
+        assert_eq!(registry, "default\tEgui\ngpui-2\tWork\n", "only the slot label clears");
+        // With nothing else standing, the key moves with
+        // the stores it stranded.
+        std::fs::remove_dir_all(&egui).unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        assert!(!other_database_stands(&dir, "gpui"));
+        let backup = move_stranded_gpui_slot(&dir, "gpui").unwrap();
+        assert!(backup.join("db.key").is_file());
+        assert!(!dir.join("db.key").exists());
+        // An archive-only other slot (no session store)
+        // still stands on the shared key: moving the key
+        // would orphan its archive, so the key stays.
+        std::fs::write(dir.join("db.key"), b"key").unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        let archive_only = dir.join("accounts").join("account-2");
+        std::fs::create_dir_all(&archive_only).unwrap();
+        std::fs::write(archive_only.join("archive.db"), b"x").unwrap();
+        assert!(other_database_stands(&dir, "gpui"), "the archive-only slot stands");
+        let files = stranded_gpui_files(&dir, "gpui");
+        assert!(!files.iter().any(|f| f.ends_with("db.key")), "the key stays for it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stranded_move_failure_is_an_error_not_a_spawn() {
+        // A backup folder that cannot be created (the
+        // slot path is a file) fails the move whole, so
+        // the caller aborts instead of spawning over the
+        // stranded store.
+        let dir = std::env::temp_dir().join(format!("gpui-stranded-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("accounts")).unwrap();
+        std::fs::write(dir.join("accounts").join("gpui"), b"not a folder").unwrap();
+        assert!(move_stranded_gpui_slot(&dir, "gpui").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_key_decision_fails_closed_except_for_the_fake() {
+        assert_eq!(live_key_decision(Ok([7; 32]), false), Ok([7; 32]));
+        assert_eq!(live_key_decision(Err("locked".to_owned()), true), Ok([0; 32]));
+        let abort = live_key_decision(Err("locked".to_owned()), false).unwrap_err();
+        assert!(abort.contains("did not connect"));
+        assert!(abort.contains("locked"));
+    }
+
+    #[test]
+    fn discover_slots_merges_registry_disk_and_current() {
+        let dir = std::env::temp_dir().join(format!("gpui-slots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for slot in ["gpui", "gpui-2", "default"] {
+            let slot_dir = dir.join("accounts").join(slot);
+            std::fs::create_dir_all(&slot_dir).unwrap();
+            std::fs::write(slot_dir.join("session.db"), b"x").unwrap();
+        }
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "gpui\tMain\ngpui-9\tGone\ndefault\tEgui\n",
+        )
+        .unwrap();
+        let slots = discover_gpui_slots(&dir, Some("gpui-3"));
+        let ids: Vec<&str> = slots.iter().map(|slot| slot.id.as_str()).collect();
+        assert_eq!(ids, ["gpui", "gpui-2", "gpui-3"]);
+        assert_eq!(slots[0].label, "Main");
+        assert_eq!(slots[1].label, "");
+        // A directory holding only an archive is not
+        // switchable, but it is taken: minting over it
+        // would inherit the previous account's files.
+        let archive_only = dir.join("accounts").join("gpui-3");
+        std::fs::create_dir_all(&archive_only).unwrap();
+        std::fs::write(archive_only.join("archive.db"), b"x").unwrap();
+        assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slot_identity_follows_the_platform_file_system() {
+        // The egui `same_slot_id` rule across registry,
+        // disk and current: on a folding file system a
+        // `GPUI-2` folder and a `gpui-2` registry line
+        // are one account, one switcher row under the
+        // folder casing with the registry label kept;
+        // on a case-sensitive one the twins are two
+        // stores, two rows with their own labels, and
+        // neither label nor key check may merge them.
+        let dir = std::env::temp_dir().join(format!("gpui-slots-fold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for slot in ["GPUI", "GPUI-2"] {
+            let slot_dir = dir.join("accounts").join(slot);
+            std::fs::create_dir_all(&slot_dir).unwrap();
+            std::fs::write(slot_dir.join("session.db"), b"x").unwrap();
+        }
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "gpui-2\tWork\nGPUI-2\tDupe\ngpui\tMain\n",
+        )
+        .unwrap();
+        let parsed = parse_gpui_registry("gpui-2\tWork\nGPUI-2\tDupe\n");
+        let slots = discover_gpui_slots(&dir, Some("gpui-2"));
+        let ids: Vec<&str> = slots.iter().map(|slot| slot.id.as_str()).collect();
+        let labels: Vec<&str> = slots.iter().map(|slot| slot.label.as_str()).collect();
+        if CASE_INSENSITIVE_SLOT_FS {
+            assert_eq!(parsed.len(), 1, "the registry parse folds its duplicates");
+            assert_eq!(parsed[0].label, "Work");
+            assert_eq!(ids, ["GPUI", "GPUI-2"], "one row per store, first slot first");
+            assert_eq!(labels, ["Main", "Work"]);
+        } else {
+            assert_eq!(parsed.len(), 2, "case twins keep both registry lines");
+            assert_eq!(ids, ["GPUI", "GPUI-2", "gpui-2"], "two twin stores, two rows");
+            assert_eq!(labels, ["", "Dupe", "Work"], "no label crosses to the twin");
+        }
+        // Taken names every standing spelling, so the
+        // mint skips the roster whole either way.
+        assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-3");
+        // Recording and clearing a label land on the
+        // slot's own line: folded onto the standing
+        // line where the file system folds, appended
+        // beside the twin's line where it does not.
+        let recorded = record_registry_label("GPUI-2\tOld\ndefault\tEgui\n", "gpui-2", "Work");
+        if CASE_INSENSITIVE_SLOT_FS {
+            assert_eq!(recorded, "gpui-2\tWork\ndefault\tEgui\n");
+            assert_eq!(clear_registry_label(&recorded, "GPUI-2"), "default\tEgui\n");
+        } else {
+            assert_eq!(recorded, "GPUI-2\tOld\ndefault\tEgui\ngpui-2\tWork\n");
+            assert_eq!(
+                clear_registry_label(&recorded, "GPUI-2"),
+                "default\tEgui\ngpui-2\tWork\n",
+                "clearing the twin leaves this slot's label standing"
+            );
+        }
+        // The shared-key check follows the same rule:
+        // with the first slot gone, the `GPUI-2` store
+        // is this slot's own folder on a folding file
+        // system, and another database standing on the
+        // key where the twins are distinct, so a start
+        // fresh of `gpui-2` never moves the key away
+        // from the twin store.
+        std::fs::remove_dir_all(dir.join("accounts").join("GPUI")).unwrap();
+        assert_eq!(other_database_stands(&dir, "gpui-2"), !CASE_INSENSITIVE_SLOT_FS);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

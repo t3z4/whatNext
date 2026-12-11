@@ -54,17 +54,18 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 110 shots, the shell in both schemes on desktop
+//! report: 120 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 34
+//! shell list in both schemes, 38
 //! module surfaces in both schemes, and the
-//! ten deep settings pages plus the info drawer root,
-//! media sub-page and group root again in Indonesian in
-//! both schemes at the same 440 pt panel framing (chat list,
+//! ten deep settings pages plus the connect screen and
+//! the info drawer root, media sub-page and group root
+//! again in Indonesian in both schemes at the same
+//! 440 pt panel framing (chat list,
 //! conversation, settings root and the account, privacy,
 //! chats, notifications, storage, shortcuts, help, theme and
 //! app-lock sub-pages, status, channels,
@@ -1112,6 +1113,10 @@ mod driver {
         MediaViewer,
         Business,
         Connect,
+        ConnectCode,
+        ConnectPasskey,
+        ConnectAccounts,
+        CrashDialog,
         InfoDock,
         InfoDockMedia,
         DrawerPush,
@@ -1130,7 +1135,7 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 34] = [
+        const ALL: [(Self, &'static str, f32); 38] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1150,6 +1155,10 @@ mod driver {
             (Self::MediaViewer, "media-viewer", 1000.0),
             (Self::Business, "business", 440.0),
             (Self::Connect, "connect", 1440.0),
+            (Self::ConnectCode, "connect-code", 1440.0),
+            (Self::ConnectPasskey, "connect-passkey", 1440.0),
+            (Self::ConnectAccounts, "connect-accounts", 1440.0),
+            (Self::CrashDialog, "crash-dialog", 1000.0),
             (Self::InfoDock, "info-dock", info_dock::WIDTH),
             (Self::InfoDockMedia, "info-dock-media", info_dock::WIDTH),
             (Self::DrawerPush, "drawer-push", 1440.0),
@@ -1169,12 +1178,14 @@ mod driver {
 
         /// The surfaces the Indonesian pass repaints at
         /// the English framing: the deep settings pages
-        /// (root plus every sub-page) and the info drawer
-        /// root, media sub-page and group root.
+        /// (root plus every sub-page), the connect screen
+        /// and the info drawer root, media sub-page and
+        /// group root.
         const fn is_id_repaint(self) -> bool {
             matches!(
                 self,
-                Self::Settings
+                Self::Connect
+                    | Self::Settings
                     | Self::SettingsAccount
                     | Self::SettingsPrivacy
                     | Self::SettingsChats
@@ -1838,8 +1849,28 @@ mod driver {
                 business_payments: business::PaymentsAvailability::Unavailable(
                     "Payments are not available in this build".to_owned(),
                 ),
-                connect_state: ConnectState::default(),
-                phone_form: connect::PhoneForm::default(),
+                connect_state: {
+                    // The auth states batch 28 wired,
+                    // seeded the way the wire events seed
+                    // them. The pairing code is a labelled
+                    // fixture: it paints the tile anatomy,
+                    // never a real link.
+                    let mut state = ConnectState::default();
+                    match kind {
+                        ShotKind::ConnectCode => {
+                            state.code_ready("ABCD-1234".to_owned());
+                        }
+                        ShotKind::ConnectPasskey => {
+                            state.passkey_required("{}".to_owned());
+                        }
+                        _ => {}
+                    }
+                    state
+                },
+                phone_form: connect::PhoneForm {
+                    code_shown: kind == ShotKind::ConnectCode,
+                    ..connect::PhoneForm::default()
+                },
                 ceremony: connect::PasskeyCeremony::default(),
                 composer,
             }
@@ -2115,6 +2146,26 @@ mod driver {
                 .into_any_element()
         }
 
+        /// The crash recovery dialog as the shell anchors
+        /// it over the scrim, restart on offer (the spent
+        /// supervisor budget state). The summary is the
+        /// labelled fixture the bug center tests carry,
+        /// scrubbed the same way.
+        fn crash_dialog_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let theme = self.theme;
+            let strings = ConnectStrings::default();
+            let message = "worker stopped unexpectedly";
+            let view = connect::CrashView { message, details: None, can_restart: true };
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.colors.modal_backdrop.gpui())
+                .child(connect::crash_recovery(theme, &view, &strings, cx, ignore_connect))
+                .into_any_element()
+        }
+
         /// The update dialog in the one state that needs no
         /// invented release: the running build is current, so
         /// the dialog paints its up-to-date wording over the
@@ -2351,8 +2402,14 @@ mod driver {
                     };
                     business::render(&props, cx, ignore_business).into_any_element()
                 }
-                ShotKind::Connect => {
-                    let strings = ConnectStrings::default();
+                ShotKind::Connect
+                | ShotKind::ConnectCode
+                | ShotKind::ConnectPasskey
+                | ShotKind::ConnectAccounts => {
+                    let strings = match self.locale {
+                        Locale::Id => ConnectStrings::indonesian(),
+                        Locale::En => ConnectStrings::default(),
+                    };
                     let view = connect::ConnectView {
                         state: &self.connect_state,
                         qr: None,
@@ -2361,6 +2418,12 @@ mod driver {
                         start_error: None,
                         demo: true,
                         can_go_back: true,
+                        // The connect-accounts shot stands
+                        // the brand-bar switcher pill the
+                        // way a live shell with another
+                        // stored account paints it, so the
+                        // surface carries visual proof.
+                        has_other_accounts: self.kind == ShotKind::ConnectAccounts,
                         window_width: 1440.0,
                     };
                     connect::connect_screen(theme, &view, &strings, cx, ignore_connect)
@@ -2415,6 +2478,7 @@ mod driver {
                 }
                 ShotKind::Primitives => self.primitives_element(cx),
                 ShotKind::AccountSwitcher => self.account_switcher_element(cx),
+                ShotKind::CrashDialog => self.crash_dialog_element(cx),
                 ShotKind::UpdateDialog => self.update_dialog_element(cx),
                 // The deep location picker over its empty
                 // state: no pin, no places, no tile image, so
@@ -2498,16 +2562,17 @@ mod driver {
     /// Capture every surface at fixed sizes: the shell
     /// (light and dark, desktop and mobile framing), each
     /// module surface in light and dark, and the ten deep
-    /// settings pages plus the three info drawer surfaces
-    /// again in Indonesian at the same framing, so the
-    /// Indonesian paint stands beside its English pair
-    /// instead of resting on catalog tests alone. Writes
-    /// one PNG per shot into `out_dir` and returns the
-    /// measured report for each: 4 shell shots, the message
-    /// menu, reply bar and poll and event cards (desktop
-    /// and mobile portrait) in both schemes, 34 surfaces
-    /// times 2 schemes, and 13 Indonesian repaints times
-    /// 2 schemes.
+    /// settings pages plus the connect screen and the
+    /// three info drawer surfaces again in Indonesian at
+    /// the same framing, so the Indonesian paint stands
+    /// beside its English pair instead of resting on
+    /// catalog tests alone. Writes one PNG per shot into
+    /// `out_dir` and returns the measured report for each:
+    /// 4 shell shots, the message menu, reply bar, poll
+    /// and event cards (desktop and mobile portrait), chat
+    /// row menu and Select chats in both schemes, 38
+    /// surfaces times 2 schemes, and 14 Indonesian
+    /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -2677,7 +2742,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 106);
+        assert_eq!(reports.len(), 120);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -2727,6 +2792,7 @@ mod capture_tests {
             "settings-help",
             "settings-theme",
             "settings-app-lock",
+            "connect",
             "info-dock",
             "info-dock-media",
             "info-dock-group",

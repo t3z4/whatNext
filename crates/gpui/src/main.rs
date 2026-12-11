@@ -111,27 +111,44 @@ const ACCOUNT_ID: &str = "gpui";
 /// Opens this slot's encrypted archive for search, when the
 /// `archive` feature is built in. Returns the database key
 /// (the same key encrypts the session store, the egui app's
-/// arrangement) and the search closure to attach. Any failure
-/// degrades to session-cache search with a log line: a launch
-/// must not die because search lost its archive, and the
-/// shell never claims archive coverage it does not have.
+/// arrangement) and the search closure to attach. The key
+/// decision fails closed for a real session, the egui
+/// `key_decision`: an unreadable key aborts the start
+/// instead of handing the backend a substitute key. The
+/// fake session is the one exception (it never opens a
+/// database). An archive that will not open under a valid
+/// key still degrades to session-cache search with a log
+/// line: a launch must not die because search lost its
+/// archive, and the shell never claims archive coverage it
+/// does not have.
+///
+/// # Errors
+/// The user-facing abort reason when a real start's key
+/// could not be read.
 #[cfg(feature = "archive")]
 fn open_archive(
     data_dir: &std::path::Path,
-) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>, Option<gpui_app::live::AccountSetsStore>) {
-    let key = match store::load_or_create_key(data_dir) {
-        Ok(key) => key,
-        Err(error) => {
-            eprintln!(
-                "whatNext-gpui: database key unavailable ({error}); archive search off, \
-                 session-cache search only"
-            );
-            return ([0; 32], None, None);
-        }
-    };
+    slot: &str,
+    fake: bool,
+) -> Result<
+    ([u8; 32], Option<gpui_app::live::ArchiveSearch>, Option<gpui_app::live::AccountSetsStore>),
+    String,
+> {
+    let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());
+    let key_unreadable = key_result.is_err();
+    let key = gpui_app::backend::live_key_decision(key_result, fake)?;
+    if key_unreadable {
+        // Only the fake session reaches here, under the
+        // placeholder key: no archive opens under it.
+        eprintln!(
+            "whatNext-gpui: database key unavailable; the fake session runs without \
+             archive search"
+        );
+        return Ok((key, None, None));
+    }
     // The egui slot rule: a non-default account keeps its
     // archive beside its session store.
-    let archive_path = data_dir.join("accounts").join(ACCOUNT_ID).join("archive.db");
+    let archive_path = data_dir.join("accounts").join(slot).join("archive.db");
     if let Some(parent) = archive_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -144,29 +161,54 @@ fn open_archive(
                     std::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o600));
             }
             let shared = Arc::new(std::sync::Mutex::new(store));
-            (
+            Ok((
                 key,
                 Some(gpui_app::live::store_search(shared.clone())),
                 Some(gpui_app::live::store_account_sets(shared)),
-            )
+            ))
         }
         Err(error) => {
             eprintln!(
                 "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            (key, None, None)
+            Ok((key, None, None))
         }
     }
 }
 
-/// Spawns the backend worker and wraps its channels in the
-/// live adapter, with archive search attached when the build
-/// carries it. The wake callback is a no-op: the shell polls
-/// the adapter on its own cadence, because the entity does
-/// not exist yet when the worker spawns.
-fn spawn_live(fresh: bool) -> LiveBackend {
+/// Spawns the backend worker for one account slot and
+/// wraps its channels in the live adapter, with archive
+/// search attached when the build carries it. The wake
+/// callback is a no-op: the shell polls the adapter on
+/// its own cadence, because the entity does not exist
+/// yet when the worker spawns. `fresh` is the relink
+/// teardown after a log out; `start_fresh` is the
+/// confirmed stranded-data recovery. A slot id this
+/// binary does not own never spawns: it falls back to
+/// the first slot rather than opening another
+/// binary's session store.
+fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
+    let slot = if gpui_app::backend::is_gpui_slot(slot) { slot } else { ACCOUNT_ID };
     let data_dir = backend::data_dir();
+    let slot_dir = data_dir.join("accounts").join(slot);
+    let settings_path = slot_dir.join("settings.json");
+    let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir: slot_dir.clone() };
+    if start_fresh {
+        // The stranded move is the recovery: when it
+        // fails, nothing spawns over the half-moved
+        // slot and the failed-start panel says so, the
+        // egui `start_fresh` rule.
+        if let Err(error) = gpui_app::backend::move_stranded_gpui_slot(&data_dir, slot) {
+            eprintln!("whatNext-gpui: start fresh could not set the old data aside: {error}");
+            return LiveBackend::failed_start(format!(
+                "whatNext could not set the old data aside, so nothing was changed. {error}"
+            ))
+            .with_settings_file(settings_path)
+            .with_storage_roots(storage_roots);
+        }
+        gpui_app::live::clear_persisted_account_state(&settings_path);
+    }
     if fresh {
         // A relink respawn after a log out: the ended
         // account's persisted lock and About standing
@@ -177,24 +219,35 @@ fn spawn_live(fresh: bool) -> LiveBackend {
         // egui end-of-session teardown. A fake session
         // never owned an archive and leaves the file
         // alone. Local preferences stand.
-        let slot_dir = data_dir.join("accounts").join(ACCOUNT_ID);
-        gpui_app::live::clear_persisted_account_state(&slot_dir.join("settings.json"));
+        gpui_app::live::clear_persisted_account_state(&settings_path);
         #[cfg(feature = "whatsapp")]
         gpui_app::storage::remove_archive_files(&slot_dir);
     }
+    // A real session always carries the archive feature
+    // (the `whatsapp` feature turns it on), so its key
+    // comes from the fail-closed decision; without the
+    // feature only the fake session runs, under the
+    // placeholder key that encrypts nothing.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search, account_sets) = open_archive(&data_dir);
+    let (db_key, archive_search, account_sets) =
+        match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp")) {
+            Ok(opened) => opened,
+            Err(message) => {
+                eprintln!("whatNext-gpui: live start aborted: {message}");
+                return LiveBackend::failed_start(message)
+                    .with_settings_file(settings_path)
+                    .with_storage_roots(storage_roots);
+            }
+        };
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
-    let slot_dir = data_dir.join("accounts").join(ACCOUNT_ID);
-    let settings_path = slot_dir.join("settings.json");
-    let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir };
-    let config = backend::BackendConfig { data_dir, account_id: ACCOUNT_ID.to_owned(), db_key };
+    let config = backend::BackendConfig { data_dir, account_id: slot.to_owned(), db_key };
     #[cfg(feature = "whatsapp")]
     let channels = {
         eprintln!(
-            "whatNext-gpui: live shell with the real WhatsApp session on the gpui account \
-             slot; a stored session restores, otherwise the connect screen pairs by QR or code"
+            "whatNext-gpui: live shell with the real WhatsApp session on the {slot} \
+             account slot; a stored session restores, otherwise the connect screen \
+             pairs by QR or code"
         );
         backend::spawn_backend(
             || Box::new(backend::WhatsappBackend) as Box<dyn backend::Backend>,
@@ -205,8 +258,9 @@ fn spawn_live(fresh: bool) -> LiveBackend {
     #[cfg(not(feature = "whatsapp"))]
     let channels = {
         eprintln!(
-            "whatNext-gpui: live shell without the whatsapp feature runs FakeBackend through \
-             the live adapter; this is a scripted fake session, not a linked WhatsApp account"
+            "whatNext-gpui: live shell without the whatsapp feature runs FakeBackend \
+             through the live adapter on the {slot} slot; this is a scripted fake \
+             session, not a linked WhatsApp account"
         );
         backend::spawn_backend(
             || Box::new(backend::FakeBackend::demo()) as Box<dyn backend::Backend>,
@@ -224,7 +278,7 @@ fn spawn_live(fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(search) => {
-            eprintln!("whatNext-gpui: archive search attached to the gpui slot archive");
+            eprintln!("whatNext-gpui: archive search attached to the slot archive");
             live.with_search(search)
         }
         None => live,
@@ -335,11 +389,34 @@ fn main() {
                 if demo {
                     shell::Shell::new(window, cx)
                 } else {
+                    // The factory tracks the running slot:
+                    // a relink respawns it fresh after a
+                    // log out, a switch or added account
+                    // names its slot, and start fresh
+                    // sets the named slot's stranded
+                    // databases aside first.
+                    let mut current_slot = ACCOUNT_ID.to_owned();
                     shell::Shell::live(
                         window,
                         cx,
-                        spawn_live(false),
-                        Box::new(|| Box::new(spawn_live(true)) as Box<dyn BackendPort>),
+                        spawn_live(ACCOUNT_ID, false, false),
+                        Box::new(move |request| {
+                            let backend = match request {
+                                shell::RespawnRequest::Relink => {
+                                    spawn_live(&current_slot, true, false)
+                                }
+                                shell::RespawnRequest::Slot(slot)
+                                | shell::RespawnRequest::AddAccount(slot) => {
+                                    current_slot = slot;
+                                    spawn_live(&current_slot, false, false)
+                                }
+                                shell::RespawnRequest::StartFresh(slot) => {
+                                    current_slot = slot;
+                                    spawn_live(&current_slot, false, true)
+                                }
+                            };
+                            Box::new(backend) as Box<dyn BackendPort>
+                        }),
                     )
                 }
             });

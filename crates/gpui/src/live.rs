@@ -249,7 +249,8 @@ use std::sync::mpsc::{Receiver, Sender as CommandSender};
 use std::sync::{Mutex, MutexGuard};
 
 use backend::{
-    mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
+    mint_message_id, AccountRestrictionKind as WireRestrictionKind, BackendChannels,
+    BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
@@ -259,12 +260,14 @@ use backend::{
 };
 
 use crate::backend::{
-    assemble_snapshot, valid_user_jid, validate_label_name, validate_quick_reply, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, BlockedContact, BroadcastListInfo,
-    BusinessCatalog, BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder,
-    BusinessOrderItem, BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
-    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
-    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
+    assemble_snapshot, discover_gpui_slots, next_gpui_slot, record_registry_label,
+    taken_gpui_slots, valid_user_jid, validate_label_name, validate_quick_reply,
+    AccountRestrictionKind, AccountSlotInfo, BackendError, BackendEvent as PortEvent, BackendPort,
+    BackendResult, BlockedContact, BroadcastListInfo, BusinessCatalog, BusinessCategories,
+    BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
+    BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
+    BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
+    CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
     GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia, OutgoingMediaKind,
     OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
@@ -483,6 +486,15 @@ fn local_zone() -> Option<tz::TimeZoneRef<'static>> {
         }
         tzdb::local_tz()
     })
+}
+
+/// Seconds the device zone is ahead of UTC at
+/// `timestamp`, for day decisions outside this module
+/// (the restriction notice names its end day on the
+/// reader's local grid, the egui `fmt_day_in_zone`
+/// rule, never the UTC grid).
+pub(crate) fn local_utc_offset_seconds(timestamp: i64) -> i64 {
+    utc_offset_in_zone(timestamp, local_zone())
 }
 
 /// Seconds the zone is ahead of UTC at `timestamp`
@@ -1276,6 +1288,13 @@ fn push_pending<T>(map: &mut PendingMap<T>, key: (String, String), value: T) {
     map.entry(key).or_default().push_back(value);
 }
 
+/// Which passkey stage the wire gate stands at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PasskeyLatch {
+    AwaitingAssertion,
+    AwaitingConfirmation,
+}
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -1306,6 +1325,12 @@ pub struct LiveBackend {
     own_jid: String,
     own_lid: String,
     last_error: Option<String>,
+    /// A live start that aborted before anything
+    /// spawned (see [`LiveBackend::failed_start`]): the
+    /// user-facing reason `connect` answers, so the
+    /// shell parks on its failed-start panel instead of
+    /// pairing against a store it must not open.
+    start_error: Option<String>,
     /// Behind a mutex because port reads take `&self` and
     /// archive search must intern hit identities on read.
     ids: Mutex<Ids>,
@@ -1548,6 +1573,16 @@ pub struct LiveBackend {
     storage_roots: Option<StorageRoots>,
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
+    /// The passkey gate stage the wire last reported:
+    /// assertion outstanding, then confirmation. The
+    /// latch that refuses a submit or confirm no gate
+    /// stands behind, cleared on link, logout, failure
+    /// and crash.
+    passkey_stage: Option<PasskeyLatch>,
+    /// A park (`Shutdown`) was dispatched for an account
+    /// switch: the run is ending without unlinking, so
+    /// a second park sends nothing.
+    parked: bool,
     privacy: BTreeMap<String, String>,
     /// Confirmed privacy exception lists by wire
     /// category, adopted from `PrivacyState`'s
@@ -1639,6 +1674,7 @@ impl LiveBackend {
             own_jid: String::new(),
             own_lid: String::new(),
             last_error: None,
+            start_error: None,
             ids: Mutex::new(Ids::default()),
             chats: BTreeMap::new(),
             messages: BTreeMap::new(),
@@ -1720,6 +1756,8 @@ impl LiveBackend {
             settings_file: None,
             storage_roots: None,
             qr: None,
+            passkey_stage: None,
+            parked: false,
             privacy: BTreeMap::new(),
             privacy_exceptions: BTreeMap::new(),
             blocked_jids: HashSet::new(),
@@ -1740,6 +1778,25 @@ impl LiveBackend {
             account_sets: None,
             search: None,
         }
+    }
+
+    /// A live start that aborted before anything
+    /// spawned: no worker, no store opened, the reason
+    /// standing for `connect` to answer. The channels
+    /// are closed by construction, so nothing can be
+    /// dispatched into the aborted start; the shell's
+    /// retry and start-fresh paths respawn through the
+    /// host factory like any failed start.
+    #[must_use]
+    pub fn failed_start(message: String) -> Self {
+        let (commands, command_rx) = std::sync::mpsc::channel();
+        drop(command_rx);
+        let (event_tx, events) = std::sync::mpsc::channel();
+        drop(event_tx);
+        let mut live = Self::new(BackendChannels { commands, events });
+        live.last_error = Some(message.clone());
+        live.start_error = Some(message);
+        live
     }
 
     /// Attaches archive search (see [`store_search`]). Without
@@ -1985,6 +2042,9 @@ impl LiveBackend {
     /// connect surface owns the QR and passkey events themselves;
     /// this adapter only tracks the connected outcome.
     pub fn connect(&mut self) -> BackendResult<()> {
+        if let Some(message) = &self.start_error {
+            return Err(BackendError::StartFailed(message.clone()));
+        }
         self.send(WireCommand::ConnectQr)
     }
 
@@ -2011,6 +2071,121 @@ impl LiveBackend {
         self.send(WireCommand::Disconnect)?;
         self.logout_requested = true;
         Ok(())
+    }
+
+    /// Requests a pairing code for `phone` (digits only
+    /// after stripping the typed punctuation): the wire
+    /// `ConnectPairCode`. The code, or the passkey gate
+    /// behind it, lands as a port event.
+    pub fn request_pair_code(&mut self, phone: &str) -> BackendResult<()> {
+        let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            return Err(BackendError::Invalid("Enter your phone number first."));
+        }
+        self.send(WireCommand::ConnectPairCode { phone: digits })
+    }
+
+    /// Submits the ceremony's assertion, only while the
+    /// gate stands at the assertion stage: a stale
+    /// ceremony answering a retired gate sends nothing,
+    /// the egui poll rule.
+    pub fn submit_passkey_assertion(
+        &mut self,
+        assertion_json: Vec<u8>,
+        credential_id: Vec<u8>,
+    ) -> BackendResult<()> {
+        self.poll();
+        if self.passkey_stage != Some(PasskeyLatch::AwaitingAssertion) {
+            return Err(BackendError::Unavailable(
+                "no passkey check is waiting for an assertion".to_owned(),
+            ));
+        }
+        self.send(WireCommand::SubmitPasskeyAssertion { assertion_json, credential_id })
+    }
+
+    /// Confirms the verification code, only at the
+    /// confirmation stage. A dispatch that never left
+    /// retires the latch with the failure: the shell
+    /// settles the gate as failed, and a standing latch
+    /// would let a later confirm dispatch into a gate
+    /// that already settled.
+    pub fn confirm_passkey_link(&mut self) -> BackendResult<()> {
+        self.poll();
+        if self.passkey_stage != Some(PasskeyLatch::AwaitingConfirmation) {
+            return Err(BackendError::Unavailable(
+                "no passkey code is waiting for confirmation".to_owned(),
+            ));
+        }
+        match self.send(WireCommand::ConfirmPasskeyLink) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.passkey_stage = None;
+                Err(error)
+            }
+        }
+    }
+
+    /// Parks the session for an account switch: the wire
+    /// `Shutdown`, never the `Disconnect` that unlinks.
+    /// Latched, so a repeat park sends nothing.
+    pub fn park_session(&mut self) -> BackendResult<()> {
+        if self.parked || self.start_error.is_some() {
+            // An aborted start spawned nothing to park.
+            return Ok(());
+        }
+        self.send(WireCommand::Shutdown)?;
+        self.parked = true;
+        self.connected = false;
+        self.connected_at = None;
+        Ok(())
+    }
+
+    /// Reconnects the standing session: the wire
+    /// `ConnectQr`, which reconnects a linked account
+    /// and resumes its sync, the banner retry.
+    pub fn reconnect(&mut self) -> BackendResult<()> {
+        self.send(WireCommand::ConnectQr)
+    }
+
+    /// The slot this session runs on, from the storage
+    /// roots the host attached (`accounts/<id>`).
+    #[must_use]
+    pub fn current_account_slot(&self) -> Option<String> {
+        self.storage_roots
+            .as_ref()?
+            .slot_dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
+    /// This binary's registered slots, current included.
+    /// Without storage roots the roster is honestly
+    /// empty: no disk, no invented accounts.
+    #[must_use]
+    pub fn account_slots(&self) -> Vec<AccountSlotInfo> {
+        match &self.storage_roots {
+            Some(roots) => {
+                discover_gpui_slots(&roots.data_dir, self.current_account_slot().as_deref())
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// Records the connected account's label in the
+    /// shared registry, preserving every other line:
+    /// the switcher names stored accounts without
+    /// opening their encrypted stores, the egui rule.
+    fn record_slot_label(&self, account: &str) {
+        let (Some(roots), Some(slot)) = (&self.storage_roots, self.current_account_slot()) else {
+            return;
+        };
+        if account.trim().is_empty() {
+            return;
+        }
+        let path = roots.data_dir.join("accounts-registry.txt");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let _ = std::fs::create_dir_all(&roots.data_dir);
+        let _ = std::fs::write(&path, record_registry_label(&text, &slot, account));
     }
 
     /// Asks the wire for the channel and community lists and
@@ -2213,6 +2388,8 @@ impl LiveBackend {
                 self.logout_requested = false;
                 self.connected_at = Some(now_unix_seconds());
                 self.qr = None;
+                self.passkey_stage = None;
+                self.record_slot_label(&account);
                 self.account = Some(account);
                 self.pending.push(PortEvent::Connected);
             }
@@ -2227,6 +2404,7 @@ impl LiveBackend {
                 self.account = None;
                 self.logout_requested = false;
                 self.qr = None;
+                self.passkey_stage = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
                 self.pending.push(PortEvent::LoggedOut);
             }
@@ -2262,10 +2440,30 @@ impl LiveBackend {
                 self.presence_watch = None;
                 self.typing_sent_for = None;
                 self.connected_at = None;
-                self.last_error = Some(summary);
+                self.qr = None;
+                self.passkey_stage = None;
+                self.last_error = Some(summary.clone());
+                self.pending.push(PortEvent::WorkerCrashed { summary, restarted });
                 if !restarted {
                     self.pending.push(PortEvent::Disconnected);
                 }
+            }
+            WireEvent::PairCode { code } => {
+                self.pending.push(PortEvent::PairCodeReady(code));
+            }
+            WireEvent::PasskeyRequired { request_options_json } => {
+                self.qr = None;
+                self.passkey_stage = Some(PasskeyLatch::AwaitingAssertion);
+                self.pending.push(PortEvent::PasskeyRequired { request_options_json });
+            }
+            WireEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
+                self.passkey_stage = Some(PasskeyLatch::AwaitingConfirmation);
+                self.pending.push(PortEvent::PasskeyConfirmation { code, skip_handoff_ux });
+            }
+            WireEvent::PasskeyFailed { message, continuation } => {
+                self.passkey_stage = None;
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::PasskeyFailed { message, continuation });
             }
             WireEvent::Error { message } => {
                 // A pending community action's failure
@@ -2283,6 +2481,26 @@ impl LiveBackend {
                 if !settled && self.live_call.as_ref().is_some_and(|call| call.call_id.is_none()) {
                     self.live_call = None;
                     self.pending.push(PortEvent::ActionFailed(message.clone()));
+                }
+                // While no account is linked this error is
+                // the link attempt's answer (a refused
+                // pairing-code request lands here): forward
+                // it scrubbed so the shell settles the
+                // attempt as failed and returns to the
+                // number form, the egui `Error` arm. A
+                // linked session's errors settle above and
+                // never unsettle the link.
+                if self.account.is_none() {
+                    self.qr = None;
+                    // The settle retires a standing
+                    // passkey gate's latch with it, the
+                    // same retire the ban and QR-expiry
+                    // settles run, so no stale assertion
+                    // or confirmation can answer a later
+                    // gate.
+                    self.passkey_stage = None;
+                    self.pending
+                        .push(PortEvent::PairingFailed(core::crash::scrub_for_display(&message)));
                 }
                 self.last_error = Some(message);
             }
@@ -4281,6 +4499,34 @@ impl LiveBackend {
             }
             WireEvent::QrExpired => {
                 self.qr = None;
+                // The latch stands until the shell
+                // settles: a standing or outstanding
+                // pairing code outlives the QR budget
+                // and keeps its gate with it, so the
+                // retire runs through
+                // `retire_passkey_gate` under the
+                // shell's guard, never here.
+                self.pending.push(PortEvent::QrExpired);
+            }
+            WireEvent::TemporaryBan { code } => {
+                self.qr = None;
+                self.passkey_stage = None;
+                self.pending.push(PortEvent::TemporaryBan { code });
+            }
+            WireEvent::AccountRestricted { restriction } => {
+                // Forwarded whole: the shell words the
+                // localized notice, the egui rule, so a
+                // restricted account's silent send
+                // failures are named.
+                self.pending.push(PortEvent::AccountRestricted {
+                    kind: match restriction.kind {
+                        WireRestrictionKind::ReachoutTimelock => {
+                            AccountRestrictionKind::ReachoutTimelock
+                        }
+                        WireRestrictionKind::NewChatCap => AccountRestrictionKind::NewChatCap,
+                    },
+                    ends_at: restriction.ends_at,
+                });
             }
             WireEvent::ContactAbout { chat_jid, about } => {
                 self.apply_about(&chat_jid, &about);
@@ -12079,6 +12325,49 @@ impl BackendPort for LiveBackend {
         self.events_closed
     }
 
+    fn request_pair_code(&mut self, phone: &str) -> BackendResult<()> {
+        LiveBackend::request_pair_code(self, phone)
+    }
+
+    fn submit_passkey_assertion(
+        &mut self,
+        assertion_json: Vec<u8>,
+        credential_id: Vec<u8>,
+    ) -> BackendResult<()> {
+        LiveBackend::submit_passkey_assertion(self, assertion_json, credential_id)
+    }
+
+    fn confirm_passkey_link(&mut self) -> BackendResult<()> {
+        LiveBackend::confirm_passkey_link(self)
+    }
+
+    fn retire_passkey_gate(&mut self) {
+        self.passkey_stage = None;
+    }
+
+    fn park_session(&mut self) -> BackendResult<()> {
+        LiveBackend::park_session(self)
+    }
+
+    fn reconnect(&mut self) -> BackendResult<()> {
+        LiveBackend::reconnect(self)
+    }
+
+    fn account_slots(&self) -> Vec<AccountSlotInfo> {
+        LiveBackend::account_slots(self)
+    }
+
+    fn current_account_slot(&self) -> Option<String> {
+        LiveBackend::current_account_slot(self)
+    }
+
+    fn next_account_slot(&self) -> String {
+        match &self.storage_roots {
+            Some(roots) => next_gpui_slot(&taken_gpui_slots(&roots.data_dir)),
+            None => next_gpui_slot(&[]),
+        }
+    }
+
     fn request_lists(&mut self) -> BackendResult<()> {
         LiveBackend::request_lists(self)
     }
@@ -13140,6 +13429,98 @@ mod tests {
         });
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         assert_eq!(live.qr_payload(), None, "link retires the payload");
+    }
+
+    #[test]
+    fn pairing_error_ban_and_qr_expiry_forward_as_port_events() {
+        let (mut live, _cmd_rx) = manual();
+        // Unlinked: a wire error is the link attempt's
+        // answer, forwarded scrubbed.
+        live.apply_wire_event(WireEvent::Error {
+            message: "pairing refused for 6281234567890".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::PairingFailed(message) if !message.contains("6281234567890")
+            )),
+            "the refused code request forwards scrubbed: {events:?}"
+        );
+        live.apply_wire_event(WireEvent::TemporaryBan { code: 401 });
+        assert!(live.drain_events().contains(&PortEvent::TemporaryBan { code: 401 }));
+        // A confirmed restriction forwards whole, never
+        // into the wildcard: the shell words its notice.
+        live.apply_wire_event(WireEvent::AccountRestricted {
+            restriction: backend::AccountRestriction {
+                kind: WireRestrictionKind::NewChatCap,
+                ends_at: Some(1_800_000_000),
+            },
+        });
+        assert!(live.drain_events().contains(&PortEvent::AccountRestricted {
+            kind: AccountRestrictionKind::NewChatCap,
+            ends_at: Some(1_800_000_000),
+        }));
+        live.apply_wire_event(WireEvent::QrExpired);
+        assert!(live.drain_events().contains(&PortEvent::QrExpired));
+        // QR expiry alone never retires the latch: a
+        // standing or outstanding pairing code outlives
+        // the QR budget and keeps its gate, so the
+        // retire runs only when the shell settles.
+        live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
+        let _ = live.drain_events();
+        assert_eq!(live.passkey_stage, Some(PasskeyLatch::AwaitingAssertion));
+        live.apply_wire_event(WireEvent::QrExpired);
+        assert_eq!(
+            live.passkey_stage,
+            Some(PasskeyLatch::AwaitingAssertion),
+            "expiry keeps the gate until the shell settles"
+        );
+        live.retire_passkey_gate();
+        assert_eq!(live.passkey_stage, None, "the shell settle retires the gate latch");
+        let _ = live.drain_events();
+        live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
+        let _ = live.drain_events();
+        assert_eq!(live.passkey_stage, Some(PasskeyLatch::AwaitingAssertion));
+        live.apply_wire_event(WireEvent::Error { message: "pairing refused".to_owned() });
+        assert_eq!(live.passkey_stage, None, "the pairing failure retires the gate latch");
+        assert!(
+            live.drain_events().iter().any(|event| matches!(event, PortEvent::PairingFailed(_))),
+            "the failure still forwards"
+        );
+        // Linked: a wire error settles its action and
+        // never forwards as a pairing failure.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let _ = live.drain_events();
+        live.apply_wire_event(WireEvent::Error { message: "rename refused".to_owned() });
+        assert!(
+            !live.drain_events().iter().any(|event| matches!(event, PortEvent::PairingFailed(_))),
+            "a linked error does not unsettle the link"
+        );
+    }
+
+    #[test]
+    fn failed_passkey_confirm_retires_the_latch() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::PasskeyConfirmation {
+            code: "123456".to_owned(),
+            skip_handoff_ux: true,
+        });
+        let _ = live.drain_events();
+        drop(cmd_rx);
+        assert!(live.confirm_passkey_link().is_err(), "the dead channel refuses");
+        assert_eq!(live.passkey_stage, None, "the latch retires with the failure");
+    }
+
+    #[test]
+    fn failed_start_answers_connect_with_its_reason() {
+        let mut live = LiveBackend::failed_start("could not unlock".to_owned());
+        assert_eq!(
+            live.connect().unwrap_err().to_string(),
+            "could not unlock",
+            "the failed-start words stand whole"
+        );
+        assert!(live.park_session().is_ok(), "nothing spawned, nothing to park");
     }
 
     #[test]

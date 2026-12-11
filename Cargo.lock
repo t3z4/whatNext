@@ -344,13 +344,13 @@ dependencies = [
  "image",
  "ksni",
  "latex-rust",
- "libwebauthn",
  "macos-url",
  "notify-rust",
  "ogg",
  "open",
  "opus",
  "opusic-sys",
+ "passkey",
  "puffin 0.17.0",
  "puffin_http",
  "rfd",
@@ -3934,6 +3934,7 @@ dependencies = [
  "open",
  "opus",
  "opusic-sys",
+ "passkey",
  "serde_json",
  "store",
  "tray-icon",
@@ -7049,6 +7050,17 @@ dependencies = [
  "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "passkey"
+version = "0.2.0"
+dependencies = [
+ "backend",
+ "base64 0.22.1",
+ "libwebauthn",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
