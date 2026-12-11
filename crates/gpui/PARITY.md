@@ -5351,3 +5351,49 @@ Main and staging are never touched. PR #624 stays draft.
   landing ring and the profile root landing in a
   real GPU window with a screen reader and IME, and
   everything the earlier batch 28 entries name.
+- Batch 28 settings wire, critic round four (lane
+  `feat/gpui-settings-wire28`): the round three
+  entry overstated the About dialog. The rebuild
+  resolved the ring before the dialog stops joined
+  the entries, so opening the dialog moved the ring
+  off its thought field onto the header back stop
+  behind the modal, and Enter left the profile with
+  the dialog still open. The composition now runs
+  through one seam, `frame_focus_entries`, which
+  joins the About stops in dialog group before
+  resolving; a ring stranded while the dialog stands
+  (its emoji picker closed under the walked cell)
+  resolves to the trap's first stop, never to a page
+  stop behind the modal. A resolve also reports the
+  moved ring, and render notifies once more so the
+  resolved stop paints its ring before Enter can
+  dispatch it: a drill that strands the root ring
+  and a setup dial-to-password switch with Continue
+  unready both resolved to the header back stop
+  behind a frame that painted no ring there, with no
+  poll repaint guaranteed. The owed frame cannot
+  loop, because the resolved stop is one the painted
+  frame registered and rebuilding the same stops
+  resolves nothing. The first-frame and profile Back
+  tests now drive that same seam instead of composing
+  helpers by hand, and one new test covers the About
+  ring, the trap walk, the stranded cell, and the
+  moved-ring report settling in one frame for the
+  drill and setup cases. The render call site order
+  itself (paint, rebuild, notify on a moved ring)
+  has no unit seam; it stands proven by reading that
+  one call site, not by a test, and a headless shell
+  render asserting it stays owed. Gate on the lane
+  box (busy-heron-62096, resumed, fresh clone at
+  `fcbc4bf`, shell patch gzip sha256 verified
+  identical local and box before applying, formatted
+  shell sha256 identical after): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 666 gpui-app tests
+  passed in both configurations (665 before, 1 new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), 27 video tests, 1687 app tests
+  passed with 5 ignored. Still UNVERIFIED: the About
+  ring, the owed repaint and the trap in a real GPU
+  window with a screen reader and IME, and
+  everything the earlier batch 28 entries name.

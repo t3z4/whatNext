@@ -18549,9 +18549,14 @@ impl Shell {
     /// composer, then whichever overlay traps traversal.
     /// Runs at the end of `render`, after painting
     /// collected this frame's stops, never before it.
-    fn rebuild_focus_registry(&mut self) {
+    /// Returns whether resolving moved the ring: the
+    /// frame that just painted still shows the old stop
+    /// (or none), so the caller owes one more frame
+    /// before a key can dispatch the resolved stop
+    /// behind an invisible ring.
+    fn rebuild_focus_registry(&mut self) -> bool {
         let mut registry = FocusRegistry::new();
-        let mut entries = focus_entries(
+        let base = focus_entries(
             self.destination,
             self.platform.mode,
             self.mobile_page,
@@ -18581,38 +18586,25 @@ impl Shell {
             || self.mobile_page == MobilePage::Panel);
         let setup_active = self.settings_state.app_lock_stage != AppLockStage::Idle
             && self.destination == Destination::Surface(Surface::Settings);
-        entries = compose_focus_entries(
-            entries,
+        let about_stops: &[settings_deep::SettingsFocusStop] =
+            if self.profile_editor.about_dialog.is_some() { &self.about_focus_stops } else { &[] };
+        let (entries, resolved) = frame_focus_entries(
+            base,
             &self.settings_focus_stops,
+            about_stops,
             settings_painted,
             setup_active,
+            self.focus_stop.as_deref(),
         );
-        // A landing or a page step can leave the ring
-        // naming a stop the painted page no longer
-        // registers; resolve it onto a real stop of
-        // the standing page instead of nowhere.
-        if let Some(resolved) =
-            resolve_focus_stop(self.focus_stop.as_deref(), &entries, settings_painted, setup_active)
-        {
+        let ring_moved = resolved.is_some();
+        if let Some(resolved) = resolved {
             self.focus_stop = Some(resolved);
-        }
-        // The About modal traps Tab on its own controls:
-        // dialog-group stops make the registry return
-        // only those while it stands.
-        if self.profile_editor.about_dialog.is_some() && !self.about_focus_stops.is_empty() {
-            entries.extend(self.about_focus_stops.iter().enumerate().map(|(order, stop)| {
-                FocusEntry::new(
-                    stop.id.clone(),
-                    stop.label.clone(),
-                    FocusGroup::Dialog,
-                    order as i32,
-                )
-            }));
         }
         for entry in entries {
             let _ = registry.register(entry);
         }
         self.focus_registry = registry;
+        ring_moved
     }
 
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -18928,8 +18920,17 @@ impl Render for Shell {
         // previous frame's stops (or none on a cold
         // landing) and resolved the ring onto a stop
         // this frame never painted, with no poll
-        // repaint guaranteed to correct it.
-        self.rebuild_focus_registry();
+        // repaint guaranteed to correct it. When the
+        // rebuild resolves the ring onto another stop,
+        // this frame painted the old one, so one more
+        // frame is owed before Enter can dispatch the
+        // resolved stop. That frame cannot loop: the
+        // resolved stop is one this frame registered,
+        // so rebuilding the same painted stops resolves
+        // nothing and notifies no further.
+        if self.rebuild_focus_registry() {
+            cx.notify();
+        }
         root
     }
 }
@@ -19487,6 +19488,44 @@ fn compose_focus_entries(
         entries.extend(settings_focus_entries(stops));
     }
     entries
+}
+
+/// One painted frame's registry entries and the stop
+/// its ring resolves to, the whole composition the
+/// shell rebuild runs after painting. The About
+/// modal's stops join before the ring resolves, in
+/// dialog group so the registry traps Tab on them:
+/// resolving first read the dialog's own thought
+/// field as a stop the profile page no longer
+/// registers and moved the ring onto the header back
+/// stop behind the standing dialog, whose Enter then
+/// left the profile with the dialog still open. A
+/// ring stranded while the dialog stands (its emoji
+/// picker closed under it, say) resolves into the
+/// trap's first stop, never onto a page stop behind
+/// the modal. `None` keeps the standing ring, which
+/// is also what the next frame over the same painted
+/// stops returns once a resolve landed, so the
+/// repaint a resolve owes cannot loop.
+fn frame_focus_entries(
+    base: Vec<FocusEntry>,
+    settings_stops: &[settings_deep::SettingsFocusStop],
+    about_stops: &[settings_deep::SettingsFocusStop],
+    settings_painted: bool,
+    setup_active: bool,
+    focus_stop: Option<&str>,
+) -> (Vec<FocusEntry>, Option<String>) {
+    let mut entries = compose_focus_entries(base, settings_stops, settings_painted, setup_active);
+    entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
+        FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
+    }));
+    let resolved = match focus_stop {
+        Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
+            about_stops.first().map(|stop| stop.id.clone())
+        }
+        _ => resolve_focus_stop(focus_stop, &entries, settings_painted, setup_active),
+    };
+    (entries, resolved)
 }
 
 /// The stop the ring resolves to when it names one
@@ -20218,6 +20257,50 @@ mod tests {
         let landing = profile_back(&mut state, Destination::Surface(Surface::Settings));
         assert_eq!(state.page, SettingsPage::Root);
         assert_eq!(landing, Some(("settings-deep-search", TextTarget::SettingsSearch)));
+        // The landing then stands through the rebuild
+        // seam the next painted frame runs: the root
+        // frame registers the search stop, so the ring
+        // the Back dispatch landed keeps its place and
+        // owes no repaint, while a ring left on the
+        // editor field resolves onto that same search
+        // stop instead of stranding on the left page.
+        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+            segment: None,
+        };
+        let root_stops = vec![
+            stop("settings-deep-search", SettingsAction::EditSettingsSearch),
+            stop("settings-deep-profile", SettingsAction::EditProfile),
+        ];
+        let base = || {
+            focus_entries(
+                Destination::Surface(Surface::Settings),
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
+        };
+        let (_, resolved) =
+            frame_focus_entries(base(), &root_stops, &[], true, false, landing.map(|(id, _)| id));
+        assert_eq!(resolved, None);
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &root_stops,
+            &[],
+            true,
+            false,
+            Some("settings-profile-name-field"),
+        );
+        assert_eq!(resolved.as_deref(), Some("settings-deep-search"));
     }
 
     #[test]
@@ -20225,10 +20308,16 @@ mod tests {
         // One frame in order: a transition lands the
         // ring, the frame paints and collects that
         // page's stops, and only then does the registry
-        // rebuild from the collected stops. Rebuilding
-        // before the paint composed the previous
-        // frame's stops instead, and no poll repaint
-        // was guaranteed to correct the stale frame.
+        // rebuild from the collected stops, through
+        // frame_focus_entries, the one composition the
+        // shell rebuild runs. Rebuilding before the
+        // paint composed the previous frame's stops
+        // instead, and no poll repaint was guaranteed
+        // to correct the stale frame. The render call
+        // site order itself (paint, rebuild, notify on
+        // a moved ring) has no unit seam and stays
+        // proven by reading that one call site, as
+        // PARITY records.
         let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
             id: id.to_owned(),
             label: id.to_owned(),
@@ -20265,14 +20354,16 @@ mod tests {
             stop("settings-deep-back", SettingsAction::Back),
             stop("settings-theme-row", SettingsAction::Back),
         ];
-        let entries = compose_focus_entries(
+        let (entries, resolved) = frame_focus_entries(
             base(Destination::Surface(Surface::Theme)),
             &collected,
+            &[],
             true,
             false,
+            ring,
         );
         assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
-        assert_eq!(resolve_focus_stop(ring, &entries, true, false), None);
+        assert_eq!(resolved, None);
         // Setup from the idle app lock page: the last
         // frame collected the idle stops, starting the
         // prompt lands the ring on the back stop, and
@@ -20301,11 +20392,13 @@ mod tests {
             stop("settings-app-lock-password-toggle", SettingsAction::TogglePinPassword),
             stop("settings-app-lock-cancel", SettingsAction::CancelAppLockSetup),
         ];
-        let entries = compose_focus_entries(
+        let (entries, resolved) = frame_focus_entries(
             base(Destination::Surface(Surface::Settings)),
             &collected,
+            &[],
             true,
             true,
+            ring,
         );
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(
@@ -20319,7 +20412,7 @@ mod tests {
                 "settings-app-lock-cancel",
             ]
         );
-        assert_eq!(resolve_focus_stop(ring, &entries, true, true), None);
+        assert_eq!(resolved, None);
         // A full Tab walk cycles only stops the prompt
         // painted, and Enter on each walked stop
         // dispatches that stop, never a Continue submit
@@ -20345,14 +20438,177 @@ mod tests {
         }
         assert_eq!(current, "settings-deep-back");
         // A ring left on an idle stop resolves into the
-        // trap, and Enter then dispatches the resolved
-        // back stop instead of submitting the PIN.
-        let resolved = resolve_focus_stop(Some("settings-app-lock-enable"), &entries, true, true);
+        // trap through the same seam, and Enter then
+        // dispatches the resolved back stop instead of
+        // submitting the PIN. The resolve reports the
+        // move, so render owes the frame that paints
+        // the ring there; the frame after it, over the
+        // same painted stops, resolves nothing, so the
+        // owed repaint happens once and cannot loop.
+        let (_, resolved) = frame_focus_entries(
+            base(Destination::Surface(Surface::Settings)),
+            &collected,
+            &[],
+            true,
+            true,
+            Some("settings-app-lock-enable"),
+        );
         assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
         assert_eq!(
             setup_key_outcome("enter", resolved.as_deref(), &collected),
             SetupKey::Dispatch(SettingsAction::Back)
         );
+        let (_, resolved) = frame_focus_entries(
+            base(Destination::Surface(Surface::Settings)),
+            &collected,
+            &[],
+            true,
+            true,
+            resolved.as_deref(),
+        );
+        assert_eq!(resolved, None);
+    }
+
+    #[test]
+    fn about_dialog_ring_survives_the_rebuild_and_resolves_inside_the_trap() {
+        // Opening the About dialog lands the ring on
+        // its thought field. The rebuild seam joins
+        // the dialog stops before resolving, so that
+        // ring stands: resolving against the profile
+        // page alone moved it onto the header back
+        // stop behind the dialog, and Enter then left
+        // the profile with the dialog still open. A
+        // ring stranded inside the dialog (its emoji
+        // picker closed under the walked cell) resolves
+        // to the trap's first stop, never to Back, and
+        // reports the move so render paints the ring
+        // there on the owed frame; the next frame over
+        // the same stops resolves nothing.
+        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+            segment: None,
+        };
+        let base = || {
+            focus_entries(
+                Destination::Surface(Surface::Settings),
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            )
+        };
+        let profile_stops = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop(
+                "settings-profile-about-field",
+                SettingsAction::EditProfileField(settings_deep::ProfileField::About),
+            ),
+        ];
+        let about_stops = vec![
+            stop("settings-about-dialog-close", SettingsAction::CloseAboutDialog),
+            stop("settings-about-dialog-emoji", SettingsAction::ToggleAboutEmojiPicker),
+            stop("settings-about-dialog-field", SettingsAction::OpenAboutDialog),
+            stop("settings-about-preset-0", SettingsAction::PickAboutPreset(0)),
+            stop("settings-about-dialog-confirm", SettingsAction::ConfirmAboutDialog),
+        ];
+        let (entries, resolved) = frame_focus_entries(
+            base(),
+            &profile_stops,
+            &about_stops,
+            true,
+            false,
+            Some("settings-about-dialog-field"),
+        );
+        assert_eq!(resolved, None, "the dialog field keeps the ring it opened with");
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid about frame stop");
+        }
+        assert!(registry.is_trapped(), "the dialog group traps the walk");
+        let mut current = "settings-about-dialog-field";
+        for _ in 0..about_stops.len() {
+            assert!(
+                about_stops.iter().any(|stop| stop.id == current),
+                "{current} stands inside the dialog"
+            );
+            current = registry.next(Some(current)).expect("dialog stop").id.as_str();
+        }
+        assert_eq!(current, "settings-about-dialog-field");
+        // The emoji picker closed under its walked
+        // cell: the cell stop leaves the painted set
+        // and the ring resolves inside the trap.
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &profile_stops,
+            &about_stops,
+            true,
+            false,
+            Some("settings-about-emoji-cell-0"),
+        );
+        assert_eq!(resolved.as_deref(), Some("settings-about-dialog-close"));
+        assert_eq!(
+            settings_button_action(resolved.as_deref(), &profile_stops),
+            None,
+            "Enter answers the dialog stop, never Back behind it"
+        );
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &profile_stops,
+            &about_stops,
+            true,
+            false,
+            resolved.as_deref(),
+        );
+        assert_eq!(resolved, None, "the owed repaint settles in one frame");
+        // The same moved-ring report covers a drill
+        // that leaves the root ring unregistered and a
+        // setup mode switch that leaves a dial ring
+        // unregistered while Continue stands unready:
+        // both resolve to the header back stop, report
+        // the move for the owed repaint, and settle.
+        let drilled_stops = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-chats-theme", SettingsAction::OpenPage(SettingsPage::ThemePicker)),
+        ];
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &drilled_stops,
+            &[],
+            true,
+            false,
+            Some("settings-deep-search"),
+        );
+        assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
+        let (_, settled) =
+            frame_focus_entries(base(), &drilled_stops, &[], true, false, resolved.as_deref());
+        assert_eq!(settled, None);
+        let password_stops = vec![
+            stop("settings-deep-back", SettingsAction::Back),
+            stop("settings-app-lock-password", SettingsAction::FocusPinPassword),
+            stop("settings-app-lock-reveal", SettingsAction::TogglePinReveal),
+            stop("settings-app-lock-password-toggle", SettingsAction::TogglePinPassword),
+            stop("settings-app-lock-cancel", SettingsAction::CancelAppLockSetup),
+        ];
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &password_stops,
+            &[],
+            true,
+            true,
+            Some("settings-app-lock-digit-1"),
+        );
+        assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
+        let (_, settled) =
+            frame_focus_entries(base(), &password_stops, &[], true, true, resolved.as_deref());
+        assert_eq!(settled, None);
     }
 
     #[test]
