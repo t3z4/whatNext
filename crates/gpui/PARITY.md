@@ -5311,3 +5311,41 @@ Main and staging are never touched. PR #624 stays draft.
   the feature, 2 ignored doc tests), the 106-shot
   capture green with `missing_tiles=0` on every shot,
   box paused after.
+  The next re-critic pass found that Escape claim
+  overstated: the selection seam named only seven of
+  the twelve overlays in the full enumeration, and
+  three of the missing five had no branch above the
+  selection at all. The update dialog, which can ride
+  over a standing selection when a download finishes
+  or the rail entry opens it, had no Escape branch,
+  where egui closes it from the backdrop; the
+  channels sheet paints full-window over every
+  destination but peeled only back on Channels, so a
+  sheet carried into Chats by FocusSearch left Escape
+  releasing the picks behind it; and a live call had
+  no branch either, where egui does nothing to the
+  call and holds the press from the conversation
+  behind the stage. Escape now closes the update
+  dialog in paint order below the menu, closes the
+  channels sheet wherever it rode to (its emoji
+  picker still peels first), and holds the press
+  behind a live call without ending it, above the
+  sheet, status and gallery layers the stage paints
+  over. The separate seven-field seam is gone: the
+  selection gate reads the same twelve-overlay
+  enumeration as the control and walk gates, and one
+  shared test list enumerates all twelve for the
+  three gates, so the enumeration cannot drift apart
+  again. The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 2b90408, patch gzip sha256
+  `3b67b09a` verified identical local and box, the
+  gated shell.rs sha256 `dd67a149` identical local
+  and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without `headless-shots`, 665 tests passed in both
+  configurations (the escape test widened from seven
+  overlays to the full twelve, no new test; 1 ignored
+  capture with the feature, 2 ignored doc tests),
+  the 106-shot capture green with `missing_tiles=0`
+  on every shot, box paused after.

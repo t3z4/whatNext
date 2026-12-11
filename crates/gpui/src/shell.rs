@@ -15541,9 +15541,10 @@ impl Shell {
             }
             peeled
         } else if self.destination == Destination::Surface(Surface::Channels) {
-            if self.channels_state.sheet != channels::Sheet::None {
-                self.channels_state.apply(ChannelsAction::CloseSheet)
-            } else if self.channels_state.page.parent().is_some() {
+            // The sheet itself peels in `escape`, over
+            // any destination it rode to; only the
+            // drilled page is left for the deep layer.
+            if self.channels_state.page.parent().is_some() {
                 self.channels_state.apply(ChannelsAction::Back)
             } else {
                 false
@@ -15615,6 +15616,12 @@ impl Shell {
             self.picker_highlight = None;
         } else if self.menu.is_some() {
             self.close_menu();
+        } else if self.update_dialog_open {
+            // The egui backdrop rule: Escape closes the
+            // dialog and never cancels the work behind
+            // it, so a dialog that rode over a standing
+            // selection closes itself, not the picks.
+            self.update_dialog_open = false;
         } else if self.bug_open {
             self.bug_open = false;
             self.text_target = TextTarget::None;
@@ -15632,14 +15639,28 @@ impl Shell {
         } else if self.attach_state.open {
             self.attach_state.close();
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.escape_deep(cx) {
-            // One deep layer peeled; see `escape_deep`.
-            return;
         } else if self.channels_emoji_open {
             self.channels_emoji_open = false;
         } else if self.emoji_open {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
+        } else if self.calls_state.active.is_some() {
+            // Escape does nothing to a live call, the
+            // egui rule: the End disc stays the only
+            // terminator besides the peer, and the press
+            // reaches nothing behind the stage either,
+            // the selection included.
+        } else if self.channels_state.sheet != channels::Sheet::None {
+            // The sheet paints full-window over every
+            // destination, so it peels wherever it rode
+            // to, not only back on Channels: a sheet
+            // carried into Chats closes itself and
+            // leaves the picks behind it standing.
+            self.channels_state.apply(ChannelsAction::CloseSheet);
+            self.text_target = TextTarget::None;
+        } else if self.escape_deep(cx) {
+            // One deep layer peeled; see `escape_deep`.
+            return;
         } else if (self.destination == Destination::Surface(Surface::Media)
             || self.gallery_state.viewer.is_some())
             && self.gallery_escape(cx)
@@ -15652,24 +15673,19 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
-        } else if selection_escape_answers(
-            self.chat_selection.is_some(),
-            EscapeOverlay {
-                bug: self.bug_open,
-                account: self.account_open,
-                camera: self.camera_capture.is_some(),
-                media: self.media_overlay.is_some(),
-                attach: self.attach_state.open,
-                emoji: self.emoji_open || self.channels_emoji_open,
-                gallery_viewer: self.gallery_state.viewer.is_some(),
-            },
-        ) {
+        } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
+        {
             // The selection peels last: every overlay
             // above answers Escape first, including the
             // attach menu and gallery viewer, whose own
             // Escape keys land here, so an overlay over
             // a standing selection closes itself and
-            // leaves the picks standing.
+            // leaves the picks standing. The gate reads
+            // the same full enumeration as the control
+            // and walk gates, so an overlay that could
+            // not peel (a saving about dialog, a status
+            // layer with nothing to unwind) still holds
+            // the picks instead of dropping them.
             self.chat_selection = None;
             self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         } else if self.text_target == TextTarget::ChatSearch {
@@ -19924,44 +19940,19 @@ fn chat_list_keyboard_answers(panel_painted: bool, overlay: ChatListOverlay) -> 
     panel_painted && !overlay.blocks_controls()
 }
 
-/// The overlays Escape peels before it may release a
-/// standing chat selection, the branches standing
-/// above the selection in `escape`. The deep layers
-/// peel above it too; they answer by destination, so
-/// the chain's order covers them and they need no
-/// field here. The gallery viewer stands here because
-/// it can ride into Chats over the selection, where
-/// its own Escape key must close it, not the picks.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct EscapeOverlay {
-    bug: bool,
-    account: bool,
-    camera: bool,
-    media: bool,
-    attach: bool,
-    emoji: bool,
-    gallery_viewer: bool,
-}
-
-impl EscapeOverlay {
-    fn standing(self) -> bool {
-        self.bug
-            || self.account
-            || self.camera
-            || self.media
-            || self.attach
-            || self.emoji
-            || self.gallery_viewer
-    }
-}
-
 /// Whether Escape releases the chat selection: a
 /// selection stands and no overlay over it is still
-/// waiting to peel first, so the attach menu's and
-/// gallery viewer's own Escape keys close the overlay
-/// and leave the picks standing.
-fn selection_escape_answers(selection_standing: bool, overlay: EscapeOverlay) -> bool {
-    selection_standing && !overlay.standing()
+/// standing, read from the same full enumeration the
+/// control and walk gates use, so the three can never
+/// drift apart. Every overlay in that list answers
+/// Escape above the selection branch (the update
+/// dialog and channels sheet close, a live call holds
+/// the press, the rest peel in their own branches);
+/// this gate is the backstop for a standing overlay
+/// whose branch could not peel, which must hold the
+/// picks rather than drop them behind it.
+fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) -> bool {
+    selection_standing && !overlay.blocks_controls()
 }
 
 /// Whether a standing row menu or label checklist names
@@ -21121,17 +21112,13 @@ mod tests {
         assert!(stale_row_menu(Some(MenuKind::RowChat(ChatId(1))), &[]));
     }
 
-    #[test]
-    fn chat_list_controls_stay_shut_behind_every_overlay() {
-        // No overlay: the kebab and selection bar
-        // answer Enter and Space on their focus stops.
-        assert!(!ChatListOverlay::default().blocks_controls());
-        // Each overlay the Chats destination can carry
-        // owns the keys while it stands, so a bulk
-        // pick never fires behind the gallery viewer,
-        // the attach menu or any picker, menu or
-        // dialog over the list.
-        for overlay in [
+    /// Every overlay in the full enumeration, one
+    /// standing at a time: the single list the control,
+    /// walk and Escape gates are each checked against,
+    /// so a new overlay field joins every gate's test
+    /// by joining this list once.
+    fn every_chat_list_overlay() -> [ChatListOverlay; 12] {
+        [
             ChatListOverlay { attach: true, ..Default::default() },
             ChatListOverlay { gallery_viewer: true, ..Default::default() },
             ChatListOverlay { media_picker: true, ..Default::default() },
@@ -21144,7 +21131,20 @@ mod tests {
             ChatListOverlay { status_overlay: true, ..Default::default() },
             ChatListOverlay { about_dialog: true, ..Default::default() },
             ChatListOverlay { channels_sheet: true, ..Default::default() },
-        ] {
+        ]
+    }
+
+    #[test]
+    fn chat_list_controls_stay_shut_behind_every_overlay() {
+        // No overlay: the kebab and selection bar
+        // answer Enter and Space on their focus stops.
+        assert!(!ChatListOverlay::default().blocks_controls());
+        // Each overlay the Chats destination can carry
+        // owns the keys while it stands, so a bulk
+        // pick never fires behind the gallery viewer,
+        // the attach menu or any picker, menu or
+        // dialog over the list.
+        for overlay in every_chat_list_overlay() {
             assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
         }
     }
@@ -21187,20 +21187,7 @@ mod tests {
         // it used to name: a standing chat-list focus
         // stop walks, opens, toggles and menus nothing
         // behind a picker, menu or dialog.
-        for overlay in [
-            ChatListOverlay { attach: true, ..Default::default() },
-            ChatListOverlay { gallery_viewer: true, ..Default::default() },
-            ChatListOverlay { media_picker: true, ..Default::default() },
-            ChatListOverlay { camera: true, ..Default::default() },
-            ChatListOverlay { account_menu: true, ..Default::default() },
-            ChatListOverlay { bug_center: true, ..Default::default() },
-            ChatListOverlay { update_dialog: true, ..Default::default() },
-            ChatListOverlay { emoji_panel: true, ..Default::default() },
-            ChatListOverlay { active_call: true, ..Default::default() },
-            ChatListOverlay { status_overlay: true, ..Default::default() },
-            ChatListOverlay { about_dialog: true, ..Default::default() },
-            ChatListOverlay { channels_sheet: true, ..Default::default() },
-        ] {
+        for overlay in every_chat_list_overlay() {
             assert!(!chat_list_keyboard_answers(true, overlay), "{overlay:?} must shut the walk");
         }
         // Off the painted panel the walk answers
@@ -21214,21 +21201,16 @@ mod tests {
     fn escape_peels_every_overlay_before_the_selection() {
         // A standing selection with nothing over it:
         // Escape releases the picks.
-        assert!(selection_escape_answers(true, EscapeOverlay::default()));
-        // Each overlay over the selection peels first,
-        // so Escape closes the overlay, the attach
+        assert!(selection_escape_answers(true, ChatListOverlay::default()));
+        // Each overlay in the full enumeration holds
+        // the picks until it peels: the update dialog
+        // and the channels sheet close on Escape
+        // wherever they rode to, a live call holds
+        // the press without ending, and the attach
         // menu's and gallery viewer's own Escape keys
-        // included, and the picks stand until a later
-        // Escape with nothing over them.
-        for overlay in [
-            EscapeOverlay { bug: true, ..Default::default() },
-            EscapeOverlay { account: true, ..Default::default() },
-            EscapeOverlay { camera: true, ..Default::default() },
-            EscapeOverlay { media: true, ..Default::default() },
-            EscapeOverlay { attach: true, ..Default::default() },
-            EscapeOverlay { emoji: true, ..Default::default() },
-            EscapeOverlay { gallery_viewer: true, ..Default::default() },
-        ] {
+        // close the overlay, never the selection
+        // behind it.
+        for overlay in every_chat_list_overlay() {
             assert!(
                 !selection_escape_answers(true, overlay),
                 "{overlay:?} must peel before the selection"
@@ -21236,7 +21218,7 @@ mod tests {
         }
         // No selection standing: nothing to release,
         // overlay or not.
-        assert!(!selection_escape_answers(false, EscapeOverlay::default()));
+        assert!(!selection_escape_answers(false, ChatListOverlay::default()));
     }
 
     #[test]
