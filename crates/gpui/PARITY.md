@@ -7011,7 +7011,55 @@ report at `missing_tiles=0` in both. A fourth fix
   `headless-shots` (811 before this round, 1 net
   new; 1 ignored capture); no paint
   code changed, so no capture run this round.
-  Still
+  An eleventh fix round closed the round nine
+  critic's last gap, the converse of the tenth:
+  two painted surfaces the registry did not name.
+  The staged tray paints in the conversation
+  column beside every two-pane panel but the
+  Status share placeholder, and navigation keeps
+  the staged album and the open chat, yet its
+  stops registered only on Chats, so beside the
+  Media, Settings or Calls panel Tab could not
+  reach the painted Send, caption, view-once or
+  tile stops and the invariant re-parked a live
+  tray ring on the composer; and a single-pane
+  Status conversation page, which the in-chat
+  search shortcut reaches from any destination,
+  painted the conversation, composer and search
+  bar over an empty portrait registry that
+  cleared the ring and the focus return.
+  Registering what paints, not aligning the
+  paint away, is the native reading: the
+  conversation column beside a panel and on the
+  narrow page is the standing chat, so its
+  controls tab. One shared rule now answers
+  whether the column paints (two-pane beside
+  every panel but the Status placeholder, the
+  single-pane modes on the conversation page,
+  never behind the connect screen or a
+  full-screen drawer), and the conversation,
+  composer and tray stops all register exactly
+  while it holds. The tenth round's paint audit
+  is corrected above: it closed the stops the
+  registry misnamed, not yet every painted stop
+  it did not name. The seam is locked by one
+  headless shell test collecting the tray stops
+  and ring beside the Media, Settings, Calls,
+  Business and new-chat panels, the Status
+  portrait and single-pane conversation ids,
+  tray and ring, and the guards behind the
+  Status placeholder, the full-screen drawer,
+  the single-pane panel page and the connect
+  screen, failing on the pre-fix code and
+  passing after. Gate once on the lane box:
+  fmt clean after the rustfmt hunks were
+  applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app tests passed
+  (2 ignored doc tests), 813 with
+  `headless-shots` (812 before this round, 1 net
+  new; 1 ignored capture); no paint code
+  changed, so no capture run this round. Still
   UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted
   cursor per zone, Tab order, click ring and focus

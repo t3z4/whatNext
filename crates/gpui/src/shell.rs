@@ -5597,10 +5597,10 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
-        // Navigation moves the ring to the destination
-        // and unpaints the tray: the caption edit ends
-        // with the exit instead of painting focused on
-        // the return.
+        // Navigation moves the ring to the destination:
+        // the caption edit ends with the exit instead of
+        // painting focused beside the panel the tray
+        // still stands next to, or on the return.
         self.end_caption_edit();
         self.prune_selection();
         // The settings root search holds typing only
@@ -23693,11 +23693,13 @@ impl Shell {
         // the tray paints and no editor stage covers
         // it.
         let tray_painted = self.photo_editor.is_none()
-            && self.open_chat.is_some()
-            && self.destination == Destination::Chats
-            && (self.platform.mode == LayoutMode::TwoPane
-                || self.mobile_page == MobilePage::Conversation)
-            && !(self.platform.drawer_open && self.platform.mode.is_single_pane());
+            && conversation_column_painted(
+                self.destination,
+                self.platform.mode,
+                self.mobile_page,
+                self.open_chat.is_some(),
+                self.platform.drawer_open,
+            );
         if tray_painted && !self.staged.is_empty() {
             let items: Vec<media::StagedItem> =
                 self.staged.iter().map(|entry| entry.item.clone()).collect();
@@ -25410,6 +25412,30 @@ fn dead_ring_home(
     Some(home)
 }
 
+/// Whether the conversation column paints, the one rule
+/// the paint and the registry share: two-pane beside
+/// every panel but the Status share placeholder, the
+/// single-pane modes on the conversation page, and
+/// never behind the connect screen or a full-screen
+/// drawer. The conversation and composer stops and the
+/// staged tray stops all register exactly while this
+/// holds, so a tray beside a non-Chats panel and a
+/// Status conversation page name their stops instead
+/// of painting controls Tab cannot reach.
+fn conversation_column_painted(
+    destination: Destination,
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    chat_open: bool,
+    drawer_open: bool,
+) -> bool {
+    chat_open
+        && destination != Destination::Connect
+        && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
+        && !(drawer_open && mode.is_single_pane())
+        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation)
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -25496,7 +25522,6 @@ fn focus_entries(
     // both pages. Two-pane paints panel and conversation side
     // by side, except Status, whose right side is the share
     // placeholder with no conversation or composer.
-    let drawer_full_screen = drawer_open && mode.is_single_pane() && chat_open;
     let panel_painted =
         connect || chat_list_panel_painted(mode, mobile_page, drawer_open, chat_open);
     if panel_painted {
@@ -25560,11 +25585,8 @@ fn focus_entries(
         }
         entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
     }
-    let conversation_painted = chat_open
-        && !connect
-        && destination != Destination::Surface(Surface::Status)
-        && !drawer_full_screen
-        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation);
+    let conversation_painted =
+        conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
     if conversation_painted {
         entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
         entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
@@ -27311,6 +27333,192 @@ mod tests {
         assert!(
             faces.iter().all(|(_, passed)| *passed),
             "the registry matches the paint in portrait and under the viewer: {faces:?}"
+        );
+    }
+
+    /// The registry names every surface the frame
+    /// paints, not only the Chats one: the staged tray
+    /// beside a non-Chats two-pane panel registers its
+    /// stops and keeps its ring, and a single-pane
+    /// Status conversation page registers the
+    /// conversation it paints instead of clearing the
+    /// ring over it. The faces where the tray and the
+    /// conversation do not paint (the two-pane Status
+    /// placeholder, a full-screen drawer, the connect
+    /// screen, a single-pane panel page) keep
+    /// registering neither.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn registry_names_the_tray_and_status_conversation_it_paints() {
+        let ids = |entries: Vec<FocusEntry>| {
+            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+        };
+        let mut faces: Vec<(&str, bool)> = Vec::new();
+        let entries = |destination, mode, page, chat_open, drawer_open| {
+            ids(focus_entries(
+                destination,
+                mode,
+                page,
+                chat_open,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                drawer_open,
+                None,
+            ))
+        };
+        faces.push((
+            "status portrait conversation ids",
+            entries(
+                Destination::Surface(Surface::Status),
+                LayoutMode::Portrait,
+                MobilePage::Conversation,
+                true,
+                false,
+            ) == ["conversation", "composer"],
+        ));
+        let single = entries(
+            Destination::Surface(Surface::Status),
+            LayoutMode::SinglePane,
+            MobilePage::Conversation,
+            true,
+            false,
+        );
+        faces.push((
+            "status single-pane conversation ids",
+            single.iter().any(|id| id == "nav-chats")
+                && single.iter().any(|id| id == "conversation")
+                && single.iter().any(|id| id == "composer")
+                && !single.iter().any(|id| id == "status-panel"),
+        ));
+        let placeholder = entries(
+            Destination::Surface(Surface::Status),
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            false,
+        );
+        faces.push((
+            "status two-pane placeholder ids",
+            placeholder.iter().any(|id| id == "status-panel")
+                && !placeholder.iter().any(|id| id == "conversation")
+                && !placeholder.iter().any(|id| id == "composer"),
+        ));
+        with_headless_shell(|shell, _cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            shell.staged_sending = false;
+            shell.platform.drawer_open = false;
+            let tray_stops = [
+                "staged-edit-3",
+                "staged-remove-3",
+                "staged-hd-3",
+                "media-staged-caption",
+                "media-staged-view-once",
+                "media-staged-send",
+            ];
+            // The tray paints in the conversation column
+            // beside every two-pane panel but the Status
+            // placeholder and the connect screen, so its
+            // stops and ring stand on each of them.
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            for (name, destination) in [
+                ("tray beside the media panel", Destination::Surface(Surface::Media)),
+                ("tray beside the settings panel", Destination::Surface(Surface::Settings)),
+                ("tray beside the calls panel", Destination::Surface(Surface::Calls)),
+                ("tray beside the business panel", Destination::Business),
+                ("tray beside the new-chat panel", Destination::NewChat),
+            ] {
+                shell.destination = destination;
+                shell.focus_stop = Some("media-staged-send".to_owned());
+                shell.focus_return = Some("media-staged-caption".to_owned());
+                shell.rebuild_focus_registry();
+                let ordered = shell.focus_registry.ordered_ids();
+                faces.push((
+                    name,
+                    tray_stops.iter().all(|stop| ordered.contains(stop))
+                        && shell.focus_stop.as_deref() == Some("media-staged-send")
+                        && shell.focus_return.as_deref() == Some("media-staged-caption"),
+                ));
+            }
+            // A single-pane Status conversation page
+            // paints the conversation, composer and tray:
+            // all of them register and the ring stands.
+            for (name, mode) in [
+                ("status portrait conversation ring", LayoutMode::Portrait),
+                ("status single-pane conversation ring", LayoutMode::SinglePane),
+            ] {
+                shell.destination = Destination::Surface(Surface::Status);
+                shell.platform.mode = mode;
+                shell.mobile_page = MobilePage::Conversation;
+                shell.focus_stop = Some("media-staged-send".to_owned());
+                shell.focus_return = Some("composer".to_owned());
+                shell.rebuild_focus_registry();
+                let ordered = shell.focus_registry.ordered_ids();
+                faces.push((
+                    name,
+                    ordered.contains(&"conversation")
+                        && ordered.contains(&"composer")
+                        && tray_stops.iter().all(|stop| ordered.contains(stop))
+                        && shell.focus_stop.as_deref() == Some("media-staged-send")
+                        && shell.focus_return.as_deref() == Some("composer"),
+                ));
+            }
+            // The guards: where the conversation column
+            // does not paint, no tray stop registers and
+            // the tray ring re-parks on the live home.
+            shell.destination = Destination::Surface(Surface::Status);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_return = None;
+            shell.rebuild_focus_registry();
+            faces.push((
+                "tray behind the status placeholder",
+                !shell.focus_registry.ordered_ids().iter().any(|id| tray_stops.contains(id))
+                    && shell.focus_stop.as_deref() == Some("status-panel"),
+            ));
+            shell.destination = Destination::Surface(Surface::Media);
+            shell.platform.mode = LayoutMode::Portrait;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.platform.drawer_open = true;
+            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "tray behind the full-screen drawer",
+                !shell.focus_registry.ordered_ids().iter().any(|id| tray_stops.contains(id))
+                    && shell.focus_stop.as_deref() == Some("info-drawer"),
+            ));
+            shell.platform.drawer_open = false;
+            shell.mobile_page = MobilePage::Panel;
+            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "tray behind the single-pane panel page",
+                !shell.focus_registry.ordered_ids().iter().any(|id| tray_stops.contains(id))
+                    && shell.focus_stop.as_deref() == Some("media-gallery"),
+            ));
+            shell.destination = Destination::Connect;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.platform.connect = platform::ConnectState::default();
+            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "tray behind the connect screen",
+                !shell.focus_registry.ordered_ids().iter().any(|id| tray_stops.contains(id))
+                    && shell.focus_stop.as_deref() != Some("media-staged-send"),
+            ));
+        });
+        assert!(
+            faces.iter().all(|(_, passed)| *passed),
+            "the registry names the painted tray and status conversation: {faces:?}"
         );
     }
 
