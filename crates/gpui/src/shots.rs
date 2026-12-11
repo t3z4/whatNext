@@ -54,13 +54,13 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 120 shots, the shell in both schemes on desktop
+//! report: 122 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 38
+//! shell list in both schemes, 39
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen and
 //! the info drawer root, media sub-page and group root
@@ -1071,6 +1071,7 @@ mod driver {
     use crate::media::{self, MediaAction};
     use crate::model::{ChatKind, DemoModel, MessageKind, Sender};
     use crate::new_chat::{self, NewChatAction, NewChatState};
+    use crate::photo_editor::{self, EditorAction};
     use crate::platform::{ConnectState, UpdatePhase, UpdateState};
     use crate::primitives;
     use crate::search::{self, SearchAction, SearchState};
@@ -1132,10 +1133,11 @@ mod driver {
         AccountSwitcher,
         UpdateDialog,
         Location,
+        PhotoEditor,
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 38] = [
+        const ALL: [(Self, &'static str, f32); 39] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::Settings, "settings", 440.0),
@@ -1174,6 +1176,7 @@ mod driver {
             (Self::AccountSwitcher, "account-switcher", 440.0),
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
+            (Self::PhotoEditor, "photo-editor", 1440.0),
         ];
 
         /// The surfaces the Indonesian pass repaints at
@@ -1408,6 +1411,7 @@ mod driver {
         phone_form: connect::PhoneForm,
         ceremony: connect::PasskeyCeremony,
         composer: Entity<ComposerView>,
+        photo_editor: photo_editor::PhotoEditor,
     }
 
     impl ShotView {
@@ -1804,6 +1808,17 @@ mod driver {
                 media_items.into_iter().map(|(_, item)| item).collect();
             let mut attach_state = media::AttachState::default();
             attach_state.open_first(&[]);
+            // The editor shot stands on the demo photo
+            // fixture with the egui QA seed: pen tool, one
+            // stroke and one text over the working image.
+            let photo_editor = {
+                let image = image::load_from_memory(crate::model::DEMO_PHOTO_PNG)
+                    .expect("the demo photo fixture decodes");
+                let mut editor =
+                    photo_editor::PhotoEditor::new(1, crate::model::ChatId(1), image, Vec::new());
+                editor.seed_tools_for_qa();
+                editor
+            };
             let composer = cx.new(ComposerView::new);
             composer.update(cx, |composer, cx| {
                 composer.set_scheme(scheme, cx);
@@ -1873,6 +1888,7 @@ mod driver {
                 },
                 ceremony: connect::PasskeyCeremony::default(),
                 composer,
+                photo_editor,
             }
         }
 
@@ -2208,6 +2224,7 @@ mod driver {
     fn ignore_new_chat(_: &mut ShotView, _: NewChatAction, _: &mut Context<ShotView>) {}
     fn ignore_search(_: &mut ShotView, _: SearchAction, _: &mut Context<ShotView>) {}
     fn ignore_media(_: &mut ShotView, _: MediaAction, _: &mut Context<ShotView>) {}
+    fn ignore_editor(_: &mut ShotView, _: EditorAction, _: &mut Context<ShotView>) {}
     fn ignore_business(_: &mut ShotView, _: BusinessAction, _: &mut Context<ShotView>) {}
     fn ignore_connect(_: &mut ShotView, _: ConnectAction, _: &mut Context<ShotView>) {}
     fn ignore_info(_: &mut ShotView, _: InfoAction, _: &mut Context<ShotView>) {}
@@ -2500,6 +2517,18 @@ mod driver {
                     };
                     media::render_location(&props, cx, ignore_media)
                 }
+                ShotKind::PhotoEditor => {
+                    let props = photo_editor::EditorProps {
+                        theme,
+                        locale: self.locale,
+                        editor: &self.photo_editor,
+                        hd: true,
+                        text_focused: false,
+                        sticker_thumbs: &[],
+                        window: (1440.0, 900.0),
+                    };
+                    photo_editor::render(&props, cx, ignore_editor).into_any_element()
+                }
             };
             div()
                 .size_full()
@@ -2570,7 +2599,7 @@ mod driver {
     /// `out_dir` and returns the measured report for each:
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait), chat
-    /// row menu and Select chats in both schemes, 38
+    /// row menu and Select chats in both schemes, 39
     /// surfaces times 2 schemes, and 14 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2742,7 +2771,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 120);
+        assert_eq!(reports.len(), 122);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

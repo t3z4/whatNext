@@ -1217,6 +1217,16 @@ impl std::fmt::Debug for StagedItem {
     }
 }
 
+/// Whether a staged item offers the photo editor: a
+/// staged photo that is not a GIF. The tray kind already
+/// separates GIFs from photos, so the photo kind alone
+/// decides; a file that fails to decode is refused at
+/// open with an honest notice, the egui rule.
+#[must_use]
+pub fn staged_photo_editable(item: &StagedItem) -> bool {
+    item.kind == StagedKind::Photo
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -2219,6 +2229,10 @@ pub enum MediaAction {
     CloseAttach,
     /// Remove one staged attachment.
     RemoveStaged(u64),
+    /// Open the photo editor on one staged photo. Only a
+    /// photo tile offers it; a GIF never does, its
+    /// animation would flatten.
+    EditStaged(u64),
     /// Flip view-once on the single staged photo or video.
     ToggleStagedViewOnce,
     /// Send the staged attachments with the caption.
@@ -2375,6 +2389,8 @@ pub struct AttachProps<'a> {
 pub struct StagedProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
+    /// Interface locale, for the editor entry's label.
+    pub locale: Locale,
     /// Staged attachments in send order.
     pub items: &'a [StagedItem],
     /// Caption text, edited by the caller.
@@ -4371,12 +4387,23 @@ pub fn render_staged<T: 'static>(
                     .into_any_element(),
             };
             let id = item.id;
+            let editable = staged_photo_editable(item);
             div()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s1))
                 .child(
                     div()
+                        .id(("media-staged-tile", index))
+                        .when(editable, |tile_div| {
+                            tile_div
+                                .role(Role::Button)
+                                .aria_label(i18n::t("composer.edit_photo", props.locale))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, MediaAction::EditStaged(id), cx);
+                                }))
+                        })
                         .relative()
                         .size(px(tile))
                         .rounded(px(theme.radius.small))
@@ -4400,6 +4427,9 @@ pub fn render_staged<T: 'static>(
                                 .cursor_pointer()
                                 .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, ON_SCRIM))
                                 .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    // The badge's click is the
+                                    // badge's, never the editor's.
+                                    cx.stop_propagation();
                                     on_action(this, MediaAction::RemoveStaged(id), cx);
                                 })),
                         ),
@@ -6806,6 +6836,26 @@ mod tests {
         assert!(!view_once_offered(&[staged(StagedKind::Document)]));
         assert!(!view_once_offered(&[staged(StagedKind::Photo), staged(StagedKind::Photo)]));
         assert!(!view_once_offered(&[]));
+    }
+
+    #[test]
+    fn editor_is_offered_for_photos_but_never_gifs() {
+        let staged = |kind| StagedItem {
+            id: 1,
+            name: "file".to_string(),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+        };
+        assert!(staged_photo_editable(&staged(StagedKind::Photo)));
+        assert!(
+            !staged_photo_editable(&staged(StagedKind::Gif)),
+            "a GIF is never offered the editor"
+        );
+        assert!(!staged_photo_editable(&staged(StagedKind::Video)));
+        assert!(!staged_photo_editable(&staged(StagedKind::Document)));
+        assert!(!staged_photo_editable(&staged(StagedKind::Audio)));
     }
     #[test]
     fn open_route_follows_the_kind_and_view_once() {

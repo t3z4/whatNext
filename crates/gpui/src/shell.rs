@@ -191,6 +191,7 @@ use crate::model::{
 };
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
 use crate::new_chat::{self, NewChatAction, NewChatState};
+use crate::photo_editor::{self, EditorAction};
 use crate::platform::{
     self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction, ShortcutDecision,
     ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
@@ -1497,6 +1498,8 @@ enum TextTarget {
     /// The personal dictionary field under the spell
     /// check switch.
     SpellPersonal,
+    /// The photo editor's text draft field.
+    PhotoEditorText,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1519,6 +1522,10 @@ struct StagedEntry {
     item: media::StagedItem,
     path: PathBuf,
     mime: String,
+    /// Send in HD quality: off sends standard quality,
+    /// capped at 1600 px, the editor toggle's choice.
+    /// Only a photo reads it; a GIF is never capped.
+    hd: bool,
 }
 
 /// A live camera capture session behind the attach Camera
@@ -2328,6 +2335,12 @@ pub struct Shell {
     staged: Vec<StagedEntry>,
     staged_caption: String,
     next_staged_id: u64,
+    /// The photo editor session while its full-window
+    /// stage stands over the conversation.
+    photo_editor: Option<photo_editor::PhotoEditor>,
+    /// Sticker thumbnails for the standing editor session,
+    /// resolved once when it opens, never per frame.
+    photo_editor_sticker_thumbs: Vec<(PathBuf, ImageSource)>,
     /// Sticker packs read from this device when the
     /// picker opens, with the file behind each sticker
     /// id. Pack favorites are device-local port state,
@@ -2671,6 +2684,11 @@ impl Shell {
         // window hide API (desktop::WINDOW_HIDE_SUPPORTED),
         // so closing the window quits even while the tray
         // icon stands. Residence returns when the API does.
+        // Pasted-image temps an earlier session left
+        // behind are orphans at startup: staged state is
+        // in-memory only, so the sweep cannot take a file
+        // this process still stages, the egui startup rule.
+        photo_editor::sweep_stale_pasted_images(&backend_data_dir());
         let started = Instant::now();
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
@@ -2798,6 +2816,8 @@ impl Shell {
             staged: Vec::new(),
             staged_caption: String::new(),
             next_staged_id: 1,
+            photo_editor: None,
+            photo_editor_sticker_thumbs: Vec::new(),
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
             sticker_recents: Vec::new(),
@@ -3431,9 +3451,15 @@ impl Shell {
         self.contact_state = media::ContactState::default();
         self.poll_draft = media::PollDraft::default();
         self.event_draft = media::EventDraft::default();
-        self.staged.clear();
+        // Staged files leave with the account; a pasted
+        // or edited temp among them is deleted with its
+        // item, a picked file never is.
+        for entry in self.staged.drain(..) {
+            photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+        }
         self.staged_caption.clear();
         self.next_staged_id = 1;
+        self.photo_editor = None;
         self.sticker_packs.clear();
         self.sticker_files.clear();
         self.sticker_recents.clear();
@@ -7651,6 +7677,7 @@ impl Shell {
             status_overlay: self.status_state.overlay_open(),
             about_dialog: self.profile_editor.about_dialog.is_some(),
             channels_sheet: self.channels_state.sheet != channels::Sheet::None,
+            photo_editor: self.photo_editor.is_some(),
         }
     }
 
@@ -7677,6 +7704,7 @@ impl Shell {
             attach_menu: self.attach_state.open,
             channels_emoji: self.channels_emoji_open,
             emoji_panel: self.emoji_open,
+            photo_editor: self.photo_editor.is_some(),
         }
     }
 
@@ -14320,12 +14348,19 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::RemoveStaged(id) => {
-                self.staged.retain(|entry| entry.item.id != id);
+                // Unstaging ends the item's life: a pasted
+                // or edited temp file backing it is
+                // deleted (picked files are not).
+                if let Some(at) = self.staged.iter().position(|entry| entry.item.id == id) {
+                    let entry = self.staged.remove(at);
+                    photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+                }
                 if self.staged.is_empty() {
                     self.staged_caption.clear();
                 }
                 cx.notify();
             }
+            MediaAction::EditStaged(id) => self.open_photo_editor(id, cx),
             MediaAction::ToggleStagedViewOnce => {
                 if self.staged.len() == 1 {
                     self.staged[0].item.view_once = !self.staged[0].item.view_once;
@@ -14848,6 +14883,7 @@ impl Shell {
                 },
                 mime: attach_mime(&file.path, kind),
                 path: file.path,
+                hd: false,
             });
         }
         if let Some(refused) = selection.refused.first() {
@@ -14898,7 +14934,7 @@ impl Shell {
                 kind,
                 OutgoingMediaKind::Photo | OutgoingMediaKind::Video | OutgoingMediaKind::Document
             );
-            let data = match std::fs::read(&entry.path) {
+            let read = match std::fs::read(&entry.path) {
                 Ok(data) => data,
                 Err(error) => {
                     failure = Some(format!("Could not read {}: {error}", entry.item.name));
@@ -14906,10 +14942,23 @@ impl Shell {
                     continue;
                 }
             };
+            // A photo sent without HD rides at standard
+            // quality, capped and re-encoded like native;
+            // HD photos, GIFs, videos and documents read
+            // verbatim. Bytes that do not decode send as
+            // they stand rather than dropping the photo.
+            let standard_photo = entry.item.kind == media::StagedKind::Photo
+                && !entry.hd
+                && entry.mime != "image/gif";
+            let (data, mime) =
+                match standard_photo.then(|| photo_editor::standard_photo_bytes(&read)).flatten() {
+                    Some(transformed) => (transformed, "image/jpeg".to_owned()),
+                    None => (read, entry.mime.clone()),
+                };
             let media = OutgoingMedia {
                 kind,
                 data,
-                mime: entry.mime.clone(),
+                mime,
                 caption: if caption_pending && takes_caption {
                     caption.clone()
                 } else {
@@ -14925,6 +14974,11 @@ impl Shell {
                     if takes_caption {
                         caption_pending = false;
                     }
+                    // The bytes went out; a pasted or
+                    // edited temp backing the item has no
+                    // owner left and is deleted. A refused
+                    // file stays staged with its file.
+                    photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
                 }
                 Err(error) => {
                     failure = Some(error.to_string());
@@ -14943,6 +14997,303 @@ impl Shell {
             Some(message) => self.toast(ToastKind::Info, message, None, cx),
             None => cx.notify(),
         }
+    }
+
+    /// Stages an image pasted from the clipboard: the
+    /// encoded bytes decode to pixels and land as a
+    /// uniquely named PNG in the pasted dir, so the
+    /// staged-file flow sends them like any picked photo,
+    /// the egui paste-image flow. The file is a temp: it
+    /// is deleted when the staged item is unstaged, sent
+    /// or dropped, and any file a previous session left
+    /// behind is swept at startup.
+    fn stage_pasted_image(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        let decoded = photo_editor::decode_pasted_image(bytes).map(|image| image.to_rgba8());
+        let dir = photo_editor::pasted_dir_in(&backend_data_dir());
+        let _ = std::fs::create_dir_all(&dir);
+        let path = photo_editor::pasted_image_path_in(&dir, self.snapshot_now_unix());
+        let saved = decoded.and_then(|rgba| rgba.save(&path).map_err(|error| error.to_string()));
+        if let Err(error) = saved {
+            self.toast(
+                ToastKind::Info,
+                i18n::tf(
+                    "attach.pasted_image_save_failed",
+                    self.locale,
+                    &[("error", &error.to_string())],
+                ),
+                None,
+                cx,
+            );
+            return;
+        }
+        let selection = platform::classify_attach_paths(
+            platform::AttachPick::Drop,
+            std::slice::from_ref(&path),
+        );
+        self.stage_selection(selection, cx);
+        // Staging can refuse a file (empty, past the send
+        // cap): a refused paste was never staged, so its
+        // temp file has no owner left and is deleted
+        // right away.
+        if !self.staged.iter().any(|entry| entry.path == path) {
+            photo_editor::discard_pasted_temp(&path, &backend_data_dir());
+        }
+    }
+
+    /// The sticker files the editor's sticker tool
+    /// offers: every local pack's stickers, the same set
+    /// the composer picker offers, read once when the
+    /// editor opens. No pack is seeded or invented here;
+    /// an empty directory offers none and the tool paints
+    /// its empty state.
+    fn editor_sticker_files(&self) -> Vec<PathBuf> {
+        let root = backend_data_dir().join("plugin-state").join("stickers");
+        let mut files = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            let mut dirs: Vec<PathBuf> =
+                entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+            dirs.sort();
+            for dir in dirs {
+                let mut stickers: Vec<PathBuf> = std::fs::read_dir(&dir)
+                    .map(|read| {
+                        read.flatten()
+                            .map(|entry| entry.path())
+                            .filter(|path| {
+                                path.is_file()
+                                    && path
+                                        .extension()
+                                        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                stickers.sort();
+                files.extend(stickers);
+            }
+        }
+        files
+    }
+
+    /// Opens the photo editor on the staged photo with
+    /// this staging id. The decoded image becomes the
+    /// working image; nothing about the staged item
+    /// changes until Apply. A GIF tile never offers the
+    /// editor, and a photo that fails to decode is
+    /// refused with an honest notice.
+    fn open_photo_editor(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.staged.iter().find(|entry| entry.item.id == id) else {
+            return;
+        };
+        if !media::staged_photo_editable(&entry.item) {
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            return;
+        };
+        let path = entry.path.clone();
+        let decoded = image::ImageReader::open(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|reader| reader.with_guessed_format().map_err(|error| error.to_string()))
+            .and_then(|reader| reader.decode().map_err(|error| error.to_string()));
+        match decoded {
+            Ok(image) => {
+                let stickers = self.editor_sticker_files();
+                self.photo_editor_sticker_thumbs = stickers
+                    .iter()
+                    .map(|path| {
+                        (
+                            path.clone(),
+                            crate::asset_cache::resource_source(
+                                path.clone(),
+                                crate::asset_cache::ImageClass::Sticker,
+                            ),
+                        )
+                    })
+                    .collect();
+                self.photo_editor =
+                    Some(photo_editor::PhotoEditor::new(id, chat_id, image, stickers));
+                self.text_target = TextTarget::None;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            Err(_) => {
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("editor.open_failed", self.locale).to_owned(),
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Applies the editor's working state to the staged
+    /// item: the edited JPEG lands in the pasted scratch
+    /// dir (so the temp lifecycle disposes of it like any
+    /// app-made file) and the staged item points at the
+    /// new file. The send reads the staged path, so the
+    /// edited bytes are by construction what gets sent.
+    /// An untouched edit keeps the staged file byte for
+    /// byte.
+    fn apply_photo_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.photo_editor.take() else {
+            return;
+        };
+        self.text_target = TextTarget::None;
+        self.pending_focus = PendingFocus::Composer;
+        let valid = self.open_chat == Some(editor.chat_id)
+            && self.staged.iter().any(|entry| entry.item.id == editor.staged_id);
+        if !valid {
+            self.toast(
+                ToastKind::Info,
+                i18n::t("editor.no_longer_staged", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
+        if editor.is_noop() {
+            cx.notify();
+            return;
+        }
+        let written = editor.render_edited().and_then(|bytes| {
+            let dir = photo_editor::pasted_dir_in(&backend_data_dir());
+            std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+            let mut path = photo_editor::pasted_image_path_in(&dir, self.snapshot_now_unix());
+            path.set_extension("jpg");
+            std::fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+            Ok((path, bytes.len() as u64))
+        });
+        let (path, size) = match written {
+            Ok(written) => written,
+            Err(_) => {
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("editor.write_failed", self.locale).to_owned(),
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
+        if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == editor.staged_id)
+        {
+            let old_path = std::mem::replace(&mut entry.path, path.clone());
+            entry.mime = "image/jpeg".to_owned();
+            entry.item.thumb = Some(crate::asset_cache::resource_source(
+                path,
+                crate::asset_cache::ImageClass::Media,
+            ));
+            entry.item.size_label = format_bytes(size);
+            // The replaced file's life ends here when it
+            // was one of ours (a pasted photo or an
+            // earlier edit); a picked file on the user's
+            // disk is never touched.
+            photo_editor::discard_pasted_temp(&old_path, &backend_data_dir());
+        }
+        cx.notify();
+    }
+
+    /// One editor action from the stage: session
+    /// mutations land on the editor the shell owns, the
+    /// HD toggle flips the staged item's own quality
+    /// choice, and only Cancel or Apply closes the stage.
+    fn on_editor_action(&mut self, action: EditorAction, cx: &mut Context<Self>) {
+        match action {
+            EditorAction::Cancel => {
+                self.photo_editor = None;
+                self.text_target = TextTarget::None;
+                self.pending_focus = PendingFocus::Composer;
+            }
+            EditorAction::Apply => {
+                self.apply_photo_editor(cx);
+                return;
+            }
+            EditorAction::ToggleHd => {
+                if let Some(editor) = &self.photo_editor {
+                    if let Some(entry) =
+                        self.staged.iter_mut().find(|entry| entry.item.id == editor.staged_id)
+                    {
+                        entry.hd = !entry.hd;
+                    }
+                }
+            }
+            EditorAction::FocusText => {
+                self.text_target = TextTarget::PhotoEditorText;
+                self.pending_focus = PendingFocus::Shell;
+            }
+            EditorAction::Rotate => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.rotate();
+                }
+            }
+            EditorAction::Undo => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.undo();
+                }
+            }
+            EditorAction::Redo => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.redo();
+                }
+            }
+            EditorAction::SelectTool(tool) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.select_tool(tool);
+                }
+            }
+            EditorAction::SelectAspect(aspect) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.select_aspect(aspect);
+                }
+            }
+            EditorAction::SelectColor(index) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.select_color(index);
+                }
+            }
+            EditorAction::SetPenWidth(width) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.set_pen_width(width);
+                }
+            }
+            EditorAction::SetTextSize(size) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.set_text_size(size);
+                }
+            }
+            EditorAction::AddText => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.add_text();
+                }
+            }
+            EditorAction::DeleteSelected => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.delete_selected();
+                }
+            }
+            EditorAction::PlaceSticker(index) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.place_sticker(index);
+                }
+            }
+            EditorAction::StageDown(at) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.stage_down(at);
+                }
+            }
+            EditorAction::StageDrag(at) => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.stage_drag(at);
+                }
+            }
+            EditorAction::StageUp => {
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.stage_up();
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// Re-read the sticker packs on this device, the
@@ -17329,7 +17680,8 @@ impl Shell {
                 | ComposerEvent::AttachRequested
                 | ComposerEvent::MicPressed
                 | ComposerEvent::EmojiToggled(true)
-                | ComposerEvent::PasteAttachments(_) => return,
+                | ComposerEvent::PasteAttachments(_)
+                | ComposerEvent::PasteImage(_) => return,
                 _ => {}
             }
         }
@@ -17414,6 +17766,7 @@ impl Shell {
                 let selection = platform::classify_attach_paths(platform::AttachPick::Drop, &paths);
                 self.stage_selection(selection, cx);
             }
+            ComposerEvent::PasteImage(bytes) => self.stage_pasted_image(&bytes, cx),
             ComposerEvent::Changed { user_edit } => {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
@@ -17722,6 +18075,15 @@ impl Shell {
                     // the peer, and the press reaches
                     // nothing behind the stage either,
                     // the selection included.
+                }
+                EscapeLayer::PhotoEditor => {
+                    // Escape cancels the edit and keeps
+                    // the staged photo as it stood, the
+                    // egui editor rule; the press reaches
+                    // nothing behind the stage.
+                    self.photo_editor = None;
+                    self.text_target = TextTarget::None;
+                    self.pending_focus = PendingFocus::Composer;
                 }
                 EscapeLayer::ChannelsSheet => {
                     // The sheet paints full-window over
@@ -18088,6 +18450,42 @@ impl Shell {
         // Escape then falls through to `escape`, which
         // peels or holds at the covering layer.
         let top_layer = escape_layer(self.escape_stack());
+        // The photo editor stage owns the keyboard while
+        // it stands on top: Escape cancels, Ctrl+Z,
+        // Ctrl+Shift+Z and Ctrl+Y walk the snapshot
+        // stacks, Delete removes the selected element,
+        // and every other press holds behind the stage.
+        // While the text draft holds the keyboard those
+        // shortcuts belong to the field instead, so one
+        // press never undoes both a word and a placed
+        // element; typing then falls through to the
+        // painted-field branch below.
+        if top_layer == Some(EscapeLayer::PhotoEditor) {
+            let modifiers = event.keystroke.modifiers;
+            let command = modifiers.control || modifiers.platform;
+            let text_focused = self.text_target == TextTarget::PhotoEditorText;
+            let action = match key {
+                "escape" => {
+                    self.escape(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "z" if command && !modifiers.shift && !text_focused => Some(EditorAction::Undo),
+                "z" if command && modifiers.shift && !text_focused => Some(EditorAction::Redo),
+                "y" if command && !text_focused => Some(EditorAction::Redo),
+                "delete" | "backspace" if !text_focused => Some(EditorAction::DeleteSelected),
+                _ => None,
+            };
+            if let Some(action) = action {
+                self.on_editor_action(action, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if !text_focused {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if top_layer == Some(EscapeLayer::Dialog) {
             if let Some(nav) = nav {
                 match self.dialog_state.handle_key(nav) {
@@ -18956,6 +19354,16 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 cx.notify();
             }
+            TextTarget::PhotoEditorText => {
+                // Enter in the field places the text, the
+                // same answer the caption pill gives Enter;
+                // the field keeps the keyboard for the
+                // next line.
+                if let Some(editor) = &mut self.photo_editor {
+                    editor.add_text();
+                }
+                cx.notify();
+            }
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -19176,6 +19584,11 @@ impl Shell {
                 if self.ceremony_slot.pin_draft.chars().count() > 63 {
                     self.ceremony_slot.pin_draft =
                         self.ceremony_slot.pin_draft.chars().take(63).collect();
+                }
+            }
+            TextTarget::PhotoEditorText => {
+                if let Some(editor) = &mut self.photo_editor {
+                    edit(&mut editor.text_draft);
                 }
             }
             TextTarget::Media(field) => match field {
@@ -20412,6 +20825,7 @@ impl Shell {
                     self.staged.iter().map(|entry| entry.item.clone()).collect();
                 let props = media::StagedProps {
                     theme,
+                    locale: self.locale,
                     items: &items,
                     caption: &self.staged_caption,
                     sending: false,
@@ -21588,6 +22002,39 @@ impl Shell {
         )
     }
 
+    /// The photo editor stage over the whole window, in
+    /// the dialog layer before the call stage, the egui
+    /// overlay order: an incoming call raises its stage
+    /// over a standing edit, and Escape answers the call
+    /// first. Only Escape, the close control, Cancel or
+    /// Apply closes it.
+    fn photo_editor_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let editor = self.photo_editor.as_ref()?;
+        let hd = self
+            .staged
+            .iter()
+            .find(|entry| entry.item.id == editor.staged_id)
+            .is_some_and(|entry| entry.hd);
+        let props = photo_editor::EditorProps {
+            theme,
+            locale: self.locale,
+            editor,
+            hd,
+            text_focused: self.text_target == TextTarget::PhotoEditorText,
+            sticker_thumbs: &self.photo_editor_sticker_thumbs,
+            window: (self.platform.window.width, self.platform.window.height),
+        };
+        Some(
+            deferred(photo_editor::render(&props, cx, Self::on_editor_action))
+                .with_priority(3)
+                .into_any_element(),
+        )
+    }
+
     /// The camera capture dialog over the conversation,
     /// in the dialog layer: the live preview from the
     /// capture session, Take photo to stage the frame.
@@ -22387,6 +22834,9 @@ impl Render for Shell {
             if let Some(overlay) = self.channels_sheet_overlay(theme, cx) {
                 root = root.child(overlay);
             }
+            if let Some(overlay) = self.photo_editor_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
             if let Some(overlay) = self.calls_overlay(theme, cx) {
                 root = root.child(overlay);
             }
@@ -23078,6 +23528,7 @@ struct ChatListOverlay {
     status_overlay: bool,
     about_dialog: bool,
     channels_sheet: bool,
+    photo_editor: bool,
 }
 
 impl ChatListOverlay {
@@ -23098,6 +23549,7 @@ impl ChatListOverlay {
             || self.status_overlay
             || self.about_dialog
             || self.channels_sheet
+            || self.photo_editor
     }
 }
 
@@ -23152,12 +23604,13 @@ fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) 
 /// The deferred overlays as they stand, one flag each,
 /// for the Escape peel. The render paints them as
 /// deferred children of the root in this child order:
-/// status, channels sheet, call stage, emoji, attach,
-/// account, media, camera, bug, crash, update, menu, dialog,
-/// choice, reaction, about. Deferred priority, not
-/// child order, decides the stack between groups:
-/// priority 3 (status, sheet, call, media, camera,
-/// bug, crash, update, dialog, choice, reaction, about)
+/// status, channels sheet, photo editor, call stage,
+/// emoji, attach, account, media, camera, bug, crash,
+/// update, menu, dialog, choice, reaction, about.
+/// Deferred priority, not child order, decides the stack
+/// between groups: priority 3 (status, sheet, editor,
+/// call, media, camera, bug, crash, update, dialog,
+/// choice, reaction, about)
 /// paints over priority 2 (attach, account, menu),
 /// which paints over priority 1 (the emoji pickers).
 /// Within one priority the later child paints over
@@ -23183,6 +23636,7 @@ struct EscapeStack {
     attach_menu: bool,
     channels_emoji: bool,
     emoji_panel: bool,
+    photo_editor: bool,
 }
 
 /// One deferred layer Escape can peel or hold at, in
@@ -23202,6 +23656,7 @@ enum EscapeLayer {
     Camera,
     MediaPicker,
     ActiveCall,
+    PhotoEditor,
     ChannelsSheet,
     StatusOverlay,
     Menu,
@@ -23239,6 +23694,8 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
         Some(EscapeLayer::MediaPicker)
     } else if stack.active_call {
         Some(EscapeLayer::ActiveCall)
+    } else if stack.photo_editor {
+        Some(EscapeLayer::PhotoEditor)
     } else if stack.channels_sheet {
         Some(EscapeLayer::ChannelsSheet)
     } else if stack.status_overlay {
@@ -23311,6 +23768,7 @@ fn text_target_layer(
             | media::FieldId::EventLink,
         ) => Some(EscapeLayer::MediaPicker),
         TextTarget::Status(_) => Some(EscapeLayer::StatusOverlay),
+        TextTarget::PhotoEditorText => Some(EscapeLayer::PhotoEditor),
         TextTarget::Profile(settings_deep::ProfileField::About) if about_dialog_open => {
             Some(EscapeLayer::AboutDialog)
         }
@@ -25721,7 +26179,7 @@ mod tests {
     /// walk and Escape gates are each checked against,
     /// so a new overlay field joins every gate's test
     /// by joining this list once.
-    fn every_chat_list_overlay() -> [ChatListOverlay; 13] {
+    fn every_chat_list_overlay() -> [ChatListOverlay; 14] {
         [
             ChatListOverlay { attach: true, ..Default::default() },
             ChatListOverlay { gallery_viewer: true, ..Default::default() },
@@ -25736,6 +26194,7 @@ mod tests {
             ChatListOverlay { status_overlay: true, ..Default::default() },
             ChatListOverlay { about_dialog: true, ..Default::default() },
             ChatListOverlay { channels_sheet: true, ..Default::default() },
+            ChatListOverlay { photo_editor: true, ..Default::default() },
         ]
     }
 
@@ -25939,6 +26398,32 @@ mod tests {
             }),
             Some(ChannelsSheet)
         );
+        // The photo editor paints before the call stage
+        // and after the channels sheet and status overlay
+        // at the same priority, the egui overlay order:
+        // a call raised over a standing edit holds the
+        // press first, and the editor then peels before
+        // the sheet and status layers under it.
+        assert_eq!(
+            layer(EscapeStack {
+                active_call: true,
+                photo_editor: true,
+                channels_sheet: true,
+                status_overlay: true,
+                ..Default::default()
+            }),
+            Some(ActiveCall)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                photo_editor: true,
+                channels_sheet: true,
+                status_overlay: true,
+                menu: true,
+                ..Default::default()
+            }),
+            Some(PhotoEditor)
+        );
         // Priority 2 peels in reverse child order, all
         // of it under priority 3 and over the emoji
         // pickers at priority 1.
@@ -26031,6 +26516,11 @@ mod tests {
         assert!(!answers(about, Some(AboutDialog), false, false));
         // The staged caption is a body field, and no
         // target answers nothing.
+        // The photo editor's text draft belongs to the
+        // editor stage alone.
+        assert!(answers(TextTarget::PhotoEditorText, Some(PhotoEditor), false, false));
+        assert!(!answers(TextTarget::PhotoEditorText, Some(ActiveCall), false, false));
+        assert!(!answers(TextTarget::PhotoEditorText, None, false, false));
         let caption = TextTarget::Media(media::FieldId::Caption);
         assert!(answers(caption, None, false, false));
         assert!(!answers(caption, Some(EmojiPanel), false, false));
@@ -26056,6 +26546,7 @@ mod tests {
             Camera,
             MediaPicker,
             ActiveCall,
+            PhotoEditor,
             ChannelsSheet,
             StatusOverlay,
             Menu,
@@ -26084,6 +26575,7 @@ mod tests {
             Camera,
             MediaPicker,
             ActiveCall,
+            PhotoEditor,
             ChannelsSheet,
             StatusOverlay,
             Menu,
