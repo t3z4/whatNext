@@ -25,6 +25,11 @@
 //! Colors come only from [`Theme`], so light and dark are the same
 //! tree painted with the other table.
 //!
+//! Body and caption text paints through `rich_text`: the
+//! WhatsApp markers, mentions and links of the egui bubble,
+//! with a link tap reported as [`ConversationAction::OpenLink`]
+//! for the owner to allowlist and open.
+//!
 //! Icons paint through the `icons` facade, core strings resolve
 //! through `i18n` for the pane's locale, and interactive nodes
 //! carry `a11y` roles and labels. Known approximations, stated
@@ -59,6 +64,7 @@ use crate::model::{
     EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, PhotoBytes,
     PollMessage, Sender,
 };
+use crate::rich_text;
 use crate::theme::Theme;
 use crate::voice::VoiceSpeed;
 
@@ -194,6 +200,11 @@ pub enum ConversationAction {
     /// The event join link row tapped: open it in the
     /// system handler, on this click only.
     OpenJoinLink(MessageId),
+    /// A link run inside a body or caption tapped: the
+    /// message and the link's index in body order. The
+    /// owner resolves the URL from the raw body and hands
+    /// it to the external allowlist, on this click only.
+    OpenLink(MessageId, usize),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
 }
@@ -1350,8 +1361,8 @@ fn message_body<T: 'static>(
 ) -> Div {
     let message = &row.message;
     match message.kind {
-        MessageKind::Text => text_body(theme, &message.body),
-        MessageKind::Image => media_body(theme, row, locale),
+        MessageKind::Text => text_body(theme, row, weak, on_action),
+        MessageKind::Image => media_body(theme, row, locale, weak, on_action),
         MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
@@ -1361,11 +1372,31 @@ fn message_body<T: 'static>(
     }
 }
 
-fn text_body(theme: Theme, body: &str) -> Div {
-    div()
-        .text_size(px(theme.type_scale.body))
-        .line_height(px(theme.type_scale.leading_body))
-        .child(body.to_owned())
+/// The rich text body every text-bearing bubble paints
+/// through: a text message, a media caption, and the poll
+/// and event fallbacks share this one path, so formatting,
+/// mentions and link taps cannot drift between kinds. A
+/// link tap reports its index; the owner resolves and
+/// allowlists the URL from the raw body.
+fn text_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let id = message.id;
+    let weak_link = weak.clone();
+    div().child(rich_text::element(
+        theme,
+        ("conversation-rich-text", id.0 as usize),
+        &message.body,
+        move |index, app| {
+            let _ = weak_link.update(app, |this, cx| {
+                on_action(this, ConversationAction::OpenLink(id, index), cx);
+            });
+        },
+    ))
 }
 
 /// Whether the meta cluster overlays the media tile: only a
@@ -1463,7 +1494,13 @@ fn view_once_body(theme: Theme, message: &Message, locale: Locale) -> Option<Div
 /// the tile is an honest labelled placeholder at the native
 /// fallback proportion, never a fake photo: the vector image
 /// mark over a plain "Photo" label on the tile rung.
-fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+fn media_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
     let colors = theme.colors;
     let message = &row.message;
     // View-once photo is the sealed row only, and its
@@ -1508,7 +1545,10 @@ fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
         body
     } else {
         body.child(
-            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+            div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
+                .child(text_body(theme, row, weak, on_action)),
         )
     }
 }
@@ -1725,7 +1765,10 @@ fn video_body<T: 'static>(
         body
     } else {
         body.child(
-            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+            div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
+                .child(text_body(theme, row, weak, on_action)),
         )
     }
 }
@@ -2135,7 +2178,7 @@ fn poll_body<T: 'static>(
     let Some(poll) = &message.poll else {
         // A poll kind with no standing paints its
         // question alone, never an invented option set.
-        return text_body(theme, &message.body);
+        return text_body(theme, row, weak, on_action);
     };
     let total = poll.total_votes().max(1);
     let reveal = poll.quiz_revealed(outgoing);
@@ -2448,7 +2491,7 @@ fn event_body<T: 'static>(
     let message = &row.message;
     let outgoing = message.is_outgoing();
     let Some(event) = &message.event else {
-        return text_body(theme, &message.body);
+        return text_body(theme, row, weak, on_action);
     };
     let id = message.id;
     let tile = div()

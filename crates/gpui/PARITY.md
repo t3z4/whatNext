@@ -6602,3 +6602,77 @@ Main and staging are never touched. PR #624 stays draft.
   the four lane entries above name, none of it
   re-proven by this gate, which proves the seams
   and the paint layout only.
+
+- Batch 29 rich text lane (branch `feat/gpui-richtext29`
+  over batch 28 `b4c069a`): bubble bodies and media
+  captions paint WhatsApp rich text instead of the raw
+  markers. The new `rich_text` module ports the egui
+  `markdown.rs` grammar rule for rule: `*bold*`,
+  `_italic_`, `~strikethrough~`, `` `mono` `` and
+  triple-backtick blocks (a shorter fence stays code
+  inside a longer block, a 260-backtick opener keeps its
+  whole length), `- `/bullet/`1. ` list items with inline
+  formatting inside, `@mention` tokens (resolved
+  multi-word spans by longest match when supplied, the
+  `@+<digits>` number form, else one token with sentence
+  punctuation left plain), and http(s) URLs at a word
+  boundary as links (trailing punctuation and unmatched
+  closing brackets stay outside, matched brackets stay
+  in). No nesting beyond one level, exactly as WhatsApp
+  and egui: a marker inside a run stays literal, and a
+  link inside a bold run is bold text. Rendering is one
+  GPUI `StyledText` over the rendered text with a
+  highlight per styled run and a font-family override
+  per mono run, on the egui tokens (mention and link ink
+  `tick_read`, link underlined, mono ground
+  `bg_panel_alt`). Text messages, photo and video
+  captions, and the poll and event fallbacks share the
+  one `text_body` path. A link tap hit-tests the laid
+  out text and reports the link index; the shell
+  resolves the URL from the raw body and hands it to
+  the standing external allowlist, so painted text
+  never reaches the opener and a stale index opens
+  nothing. Rendered offsets are exact by construction,
+  so links inside list items open too, where the egui
+  offset mapping had to refuse block bodies. Copy still
+  reads the raw body, markers and all. Eighteen parser
+  tests mirror the egui `markdown_tests` cases (markers,
+  unclosed markers, no nesting, link boundary and
+  bracket rules, mention spans longest and whole,
+  number form, list and fence classification, rendered
+  link ranges) and a rich text fixture joins the shot
+  surfaces in both schemes. Gate on the worker box
+  (keen-catfish-56109, resumed warm, patch gzip sha256
+  verified identical local and box before applying; the
+  first run caught the `rgb_to_hsla` conversion boundary
+  and the click position method, fixed and rerun):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  773 gpui-app tests passed in both configurations (755
+  at batch 28, 18 new; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the
+  capture run writing 122 PNG (120 at batch 28, the
+  rich text pair), every report at `missing_tiles=0`.
+  The rich text shots were read back and inspected:
+  mention and link ink with the link underline, the
+  strike, list bullets and number, the mono code line
+  with its markers literal, and the caption runs all
+  paint in light and dark. Still UNVERIFIED: bold and
+  italic paint in the headless capture, where the
+  inherited family resolves to a single face and the
+  box carries no italic sans face at all (ink density
+  of the bold run equals the plain runs in the PNG;
+  the same single-face limit already flattens every
+  semibold surface in these shots, so this needs a
+  real GPU window with system fonts, not more headless
+  evidence); multi-word mention highlighting end to
+  end, because no resolved mention spans stand in the
+  GPUI model or backend contract yet, so mentions paint
+  by the token and number-form rules until that plumbing
+  lands; the mono run at body size where egui paints
+  one point smaller, and the mono ground invisible on
+  an incoming bubble because `bg_panel_alt` equals
+  `bubble_in` in both schemes, the egui token as-is,
+  against the native code ground; link tap hit testing
+  and the allowlist open in a real window; and
+  everything the earlier entries name.

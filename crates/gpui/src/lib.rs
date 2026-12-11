@@ -40,6 +40,7 @@ pub mod msgmenu;
 pub mod new_chat;
 pub mod platform;
 pub mod primitives;
+pub mod rich_text;
 pub mod rowmenu;
 pub mod search;
 pub mod settings_deep;
