@@ -6,13 +6,11 @@
 //! quick-reaction strip paints above these rows, then
 //! Reply, React, Copy text, Edit, Edit event, Cancel event,
 //! Forward, Star, Pin
-//! message, Report, Report to admins, Download, and the
-//! Delete form last. Report to admins is the one row the
-//! egui menu does not carry; it stands in the Report
-//! position the group surface already shipped. Message
-//! info is the one egui row not carried: no receipts
-//! surface stands behind it in this shell yet, and a row
-//! that opens nothing would be a fake door.
+//! message, Message info, Report, Report to admins,
+//! Download, and the Delete form last. Report to admins
+//! is the one row the egui menu does not carry; it
+//! stands in the Report position the group surface
+//! already shipped.
 //!
 //! The shell paints these rows and runs the picks; this
 //! module only decides, so the menu order per context is
@@ -38,6 +36,9 @@ pub enum MessageMenuRow {
     Unstar,
     Pin,
     Unpin,
+    /// The receipt panel for one of my own messages,
+    /// the egui row after Pin.
+    MessageInfo,
     Report,
     ReportToAdmins,
     Download,
@@ -67,6 +68,7 @@ impl MessageMenuRow {
             Self::Unstar => "menu.unstar",
             Self::Pin => "menu.pin_message",
             Self::Unpin => "menu.unpin_message",
+            Self::MessageInfo => "menu.message_info",
             Self::Report => "menu.report",
             Self::ReportToAdmins => "menu.report_to_admins",
             Self::Download => "menu.save_to_device",
@@ -167,6 +169,13 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if !context.in_channel {
         rows.push(if message.starred { MessageMenuRow::Unstar } else { MessageMenuRow::Star });
         rows.push(if message.pinned { MessageMenuRow::Unpin } else { MessageMenuRow::Pin });
+    }
+    // Message info reads my own message's receipts:
+    // a received message has none of mine to show, and
+    // a channel post's aggregate views are not receipts,
+    // the egui gate whole.
+    if mine && !context.in_channel {
+        rows.push(MessageMenuRow::MessageInfo);
     }
     if !mine && !context.in_channel && context.live {
         rows.push(MessageMenuRow::Report);
@@ -317,6 +326,7 @@ mod tests {
                 MessageMenuRow::Forward,
                 MessageMenuRow::Star,
                 MessageMenuRow::Pin,
+                MessageMenuRow::MessageInfo,
                 MessageMenuRow::Delete,
             ]
         );
@@ -479,6 +489,7 @@ mod tests {
                 MessageMenuRow::Forward,
                 MessageMenuRow::Star,
                 MessageMenuRow::Pin,
+                MessageMenuRow::MessageInfo,
                 MessageMenuRow::Delete,
             ]
         );
@@ -497,5 +508,24 @@ mod tests {
         let context = MessageMenuContext { in_channel: true, ..Default::default() };
         let rows = message_menu_rows(&event_message, context);
         assert!(!rows.contains(&MessageMenuRow::CancelEvent));
+    }
+
+    #[test]
+    fn message_info_gates_on_own_non_channel() {
+        // Mine outside a channel carries it, after Pin;
+        // received, channel-own and tombstone rows never do.
+        let rows = message_menu_rows(&message(true, MessageKind::Image), Default::default());
+        let pin = rows.iter().position(|row| *row == MessageMenuRow::Pin);
+        let info = rows.iter().position(|row| *row == MessageMenuRow::MessageInfo);
+        assert_eq!(info, pin.map(|index| index + 1));
+        let rows = message_menu_rows(&message(false, MessageKind::Text), Default::default());
+        assert!(!rows.contains(&MessageMenuRow::MessageInfo));
+        let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+        let rows = message_menu_rows(&message(true, MessageKind::Text), channel);
+        assert!(!rows.contains(&MessageMenuRow::MessageInfo));
+        let mut tombstone = message(true, MessageKind::Text);
+        tombstone.deleted = true;
+        let rows = message_menu_rows(&tombstone, Default::default());
+        assert!(!rows.contains(&MessageMenuRow::MessageInfo));
     }
 }

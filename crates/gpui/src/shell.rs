@@ -185,10 +185,11 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
-    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, Sender, StatusAudienceMode, StatusId,
-    StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
-    StatusVideoSource, QUICK_REACTIONS,
+    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, ReceiptKind, Sender,
+    StatusAudienceMode, StatusId, StatusKind as ModelStatusKind,
+    StatusMediaFetch as ModelStatusFetch, StatusUpdate, StatusVideoSource, QUICK_REACTIONS,
 };
+use crate::msginfo::{self, MessageSelection};
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -2574,6 +2575,15 @@ pub struct Shell {
     picker_highlight: Option<usize>,
     /// The delete-forms / pin-duration choice dialog.
     msg_choice: Option<MsgChoice>,
+    /// The Message info panel standing over one of my
+    /// own messages, bound to its chat so a chat switch
+    /// closes it instead of describing another chat's
+    /// message. Its own surface: it never takes the
+    /// drawer slot, the egui owner ruling.
+    message_info: Option<(ChatId, MessageId)>,
+    /// The standing Select messages mode, bound to the
+    /// chat it was made in; it never outlives that chat.
+    message_selection: Option<MessageSelection>,
     /// Keyboard highlight over the choice dialog rows,
     /// cancel last.
     choice_highlight: Option<usize>,
@@ -2902,6 +2912,8 @@ impl Shell {
             reaction_picker: None,
             picker_highlight: None,
             msg_choice: None,
+            message_info: None,
+            message_selection: None,
             choice_highlight: None,
             voice_speeds: HashMap::new(),
             voice_player: None,
@@ -3079,6 +3091,56 @@ impl Shell {
         }
         self.chat_selection = Some(selection);
         cx.notify();
+    }
+
+    /// Stand Message info over one message from
+    /// outside the shell: the parity shot of the
+    /// receipt panel over the conversation.
+    pub fn open_message_info_for_shot(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat {
+            self.open_message_info(chat_id, id);
+            cx.notify();
+        }
+    }
+
+    /// Stand Message info over one message, taking
+    /// keyboard focus onto its header X, the panel's
+    /// one control, and remembering the stop to hand
+    /// focus back to on close, the dialog rule.
+    fn open_message_info(&mut self, chat_id: ChatId, id: MessageId) {
+        if self.focus_stop.as_deref() != Some(FOCUS_MESSAGE_INFO_CLOSE) {
+            self.focus_return = self.focus_stop.clone();
+        }
+        self.message_info = Some((chat_id, id));
+        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+        self.text_target = TextTarget::None;
+        self.pending_focus = PendingFocus::Shell;
+    }
+
+    /// Close Message info and hand keyboard focus back
+    /// to the stop that held it when the panel opened.
+    /// Focus that moved elsewhere while the panel stood
+    /// is not stolen.
+    fn close_message_info(&mut self) {
+        if self.message_info.take().is_some()
+            && self.focus_stop.as_deref() == Some(FOCUS_MESSAGE_INFO_CLOSE)
+        {
+            self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        }
+    }
+
+    /// Stand Select messages with picks standing from
+    /// outside the shell: the parity shot of the bar
+    /// and the bubble checkboxes.
+    pub fn start_message_selection_for_shot(&mut self, ids: &[MessageId], cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat {
+            let mut selection = MessageSelection::new(chat_id);
+            for id in ids {
+                selection.toggle(*id);
+            }
+            self.message_selection = Some(selection);
+            cx.notify();
+        }
     }
 
     /// Which backend stands behind this shell.
@@ -4910,6 +4972,33 @@ impl Shell {
                 self.voice_fetching.insert(id);
             }
         }
+        // Prune the message surfaces against the rows
+        // that stand: a pick whose message left the
+        // conversation leaves the selection (disarming
+        // the delete), and an info panel whose message
+        // is gone closes instead of covering the
+        // composer over nothing.
+        if let Some(selection) = &mut self.message_selection {
+            if Some(selection.chat_id) == self.open_chat {
+                let present: HashSet<MessageId> = rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        ConversationRow::Message(row) => Some(row.message.id),
+                        _ => None,
+                    })
+                    .collect();
+                selection.retain_present(&present);
+            }
+        }
+        if let Some((chat_id, message_id)) = self.message_info {
+            let stands = Some(chat_id) == self.open_chat
+                && rows.iter().any(|row| {
+                    matches!(row, ConversationRow::Message(row) if row.message.id == message_id)
+                });
+            if !stands {
+                self.close_message_info();
+            }
+        }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
         // playhead and the fetch dim.
@@ -5254,6 +5343,9 @@ impl Shell {
     /// conversation; with no chat open the global search
     /// panel is the honest landing.
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
+        // Search and profile clear the info panel, the
+        // egui rule: the popup never stands over either.
+        self.close_message_info();
         match self.open_chat {
             Some(id) => {
                 self.search_state.in_chat.open(id);
@@ -5292,6 +5384,15 @@ impl Shell {
             return;
         }
         self.open_chat = Some(id);
+        // Message info and Select messages never cross
+        // chats: both were bound to the chat they opened
+        // in, and a switch drops them whole.
+        if self.message_info.is_some_and(|(chat_id, _)| chat_id != id) {
+            self.close_message_info();
+        }
+        if self.message_selection.as_ref().is_some_and(|selection| selection.chat_id != id) {
+            self.message_selection = None;
+        }
         self.sync_presence();
         // Opening marks read through the port, the native
         // tap transition; the drain rebuilds the snapshot
@@ -5323,6 +5424,8 @@ impl Shell {
         self.sync_typing(false);
         self.save_draft(cx);
         self.open_chat = None;
+        self.close_message_info();
+        self.message_selection = None;
         self.sync_presence();
         self.platform.drawer_open = false;
         self.mobile_page = MobilePage::Panel;
@@ -5364,6 +5467,7 @@ impl Shell {
         }
         self.platform.drawer_open = !self.platform.drawer_open;
         if self.platform.drawer_open {
+            self.close_message_info();
             self.drawer_subpage = InfoSubpage::Root;
             self.group_member_search.clear();
             self.group_member_search_open = false;
@@ -6052,15 +6156,21 @@ impl Shell {
                 })
                 .collect(),
             MenuKind::ConversationMore => {
-                let group = self
-                    .open_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.is_group());
-                let muted = self
-                    .open_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.muted);
-                vec![
+                let chat = self.open_chat.and_then(|id| self.model().chat(id));
+                let group = chat.is_some_and(|chat| chat.is_group());
+                let muted = chat.is_some_and(|chat| chat.muted);
+                // Select messages stands in the DM and
+                // group header menu after Mute, before
+                // the closing separator; channels and
+                // broadcasts carry no such row there. The
+                // egui order puts Disappearing and Add to
+                // favorites between Mute and Select
+                // messages; those rows are another lane's
+                // debt, so this seat is not yet the egui
+                // position.
+                let selectable = chat
+                    .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group));
+                let mut items = vec![
                     MenuItem::new(if group {
                         self.label("profile.group_info", "Group info")
                     } else {
@@ -6072,10 +6182,14 @@ impl Shell {
                     } else {
                         "Mute notifications"
                     }),
-                    MenuItem::separator(),
-                    MenuItem::new(self.label("profile.clear_chat", "Clear chat")),
-                    MenuItem::danger(if group { "Exit group" } else { "Block" }),
-                ]
+                ];
+                if selectable {
+                    items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new(self.label("profile.clear_chat", "Clear chat")));
+                items.push(MenuItem::danger(if group { "Exit group" } else { "Block" }));
+                items
             }
             MenuKind::RowChat(id) => {
                 let Some(chat) = self.model().chat(id) else {
@@ -6217,6 +6331,120 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether the open chat's header menu carries
+    /// Select messages: a direct or group chat, the
+    /// egui header rows; channels and broadcasts never.
+    fn conversation_selectable(&self) -> bool {
+        self.open_chat
+            .and_then(|id| self.model().chat(id))
+            .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
+    }
+
+    /// Enter Select messages for the open chat with an
+    /// empty pick, the header menu's door. A chat the
+    /// menu never offers it in enters nothing.
+    fn start_message_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.conversation_selectable() {
+            return;
+        }
+        if let Some(chat_id) = self.open_chat {
+            self.message_selection = Some(MessageSelection::new(chat_id));
+            // Focus lands on the bar's close, the first
+            // painted stop, so Tab walks the bar and the
+            // bubble picks in painted order from there.
+            self.focus_stop = Some(conversation::FOCUS_SELECTION_CLOSE.to_owned());
+            self.text_target = TextTarget::None;
+            self.pending_focus = PendingFocus::Shell;
+            // The checkboxes stand on the bubbles: the
+            // virtual list remeasures so standing rows
+            // repaint with them, the star toggle rule.
+            self.refresh_rows(RowsRefresh::Remeasure);
+            cx.notify();
+        }
+    }
+
+    /// Whether Select messages stands for the open
+    /// chat, so bubble taps toggle picks and every
+    /// other bubble action stands suppressed.
+    fn message_selection_active(&self) -> bool {
+        self.message_selection
+            .as_ref()
+            .is_some_and(|selection| Some(selection.chat_id) == self.open_chat)
+    }
+
+    /// One selection-bar pick. Copy keeps the mode
+    /// standing with its picks, the egui bar; star and
+    /// the fired delete leave the mode; the first
+    /// delete tap only arms. Every bulk action walks
+    /// the conversation in order through the same
+    /// per-message port calls the message menu uses,
+    /// and a refusal toasts instead of silently
+    /// dropping the rest.
+    fn on_selection_bar(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        let Some(selection) = self.message_selection.clone() else { return };
+        if Some(selection.chat_id) != self.open_chat {
+            self.message_selection = None;
+            cx.notify();
+            return;
+        }
+        self.text_target = TextTarget::None;
+        let messages = self.model().messages_for(selection.chat_id);
+        match action {
+            ConversationAction::SelectClose => {
+                self.message_selection = None;
+                self.focus_stop = Some("conversation".to_owned());
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            ConversationAction::SelectCopy => {
+                let text = msginfo::selected_copy_text(&messages, &selection);
+                self.focus_stop = Some(conversation::FOCUS_SELECTION_COPY.to_owned());
+                if !text.is_empty() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("conversation.copied", self.locale),
+                        None,
+                        cx,
+                    );
+                }
+            }
+            ConversationAction::SelectStar => {
+                for id in msginfo::selected_star_ids(&messages, &selection) {
+                    if let Err(error) = self.backend.set_message_starred(id, true) {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+                self.drain_backend_events();
+                self.message_selection = None;
+                self.focus_stop = Some("conversation".to_owned());
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            ConversationAction::SelectDelete => {
+                if !selection.delete_armed {
+                    // The ring stays on Delete, whose label
+                    // now names the confirmation the next
+                    // Enter or tap fires.
+                    self.focus_stop = Some(conversation::FOCUS_SELECTION_DELETE.to_owned());
+                    if let Some(standing) = &mut self.message_selection {
+                        standing.delete_armed = true;
+                    }
+                } else {
+                    for id in msginfo::selected_delete_ids(&messages, &selection) {
+                        if let Err(error) = self.backend.delete_message(id) {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                    self.drain_backend_events();
+                    self.message_selection = None;
+                    self.focus_stop = Some("conversation".to_owned());
+                    self.refresh_rows(RowsRefresh::Reset);
+                }
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
     /// One message-menu row pick, run after the menu
     /// closed. Every row settles through the port or an
     /// overlay that does; a refusal toasts its words.
@@ -6260,6 +6488,21 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            MessageMenuRow::MessageInfo => {
+                // Bound to the open chat and revalidated
+                // against the menu gate: a pick after the
+                // message left or stopped being mine
+                // opens nothing.
+                if let (Some(chat_id), Some(message)) = (self.open_chat, self.open_message(id)) {
+                    if message.sender == Sender::Me
+                        && !self.message_menu_context(id).in_channel
+                        && !message.deleted
+                    {
+                        self.open_message_info(chat_id, id);
+                        cx.notify();
+                    }
                 }
             }
             MessageMenuRow::Report => {
@@ -6779,8 +7022,22 @@ impl Shell {
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
-            (MenuKind::ConversationMore, 4) => self.confirm_open_chat(ConfirmAction::ClearChat, cx),
-            (MenuKind::ConversationMore, 5) => {
+            // The Select messages row stands only in a
+            // DM or group header menu, shifting the
+            // closing rows one index down there; the
+            // pick reads the same chat fact the painted
+            // snapshot was built from.
+            (MenuKind::ConversationMore, 3) if self.conversation_selectable() => {
+                self.start_message_selection(cx)
+            }
+            (MenuKind::ConversationMore, index)
+                if index == if self.conversation_selectable() { 5 } else { 4 } =>
+            {
+                self.confirm_open_chat(ConfirmAction::ClearChat, cx)
+            }
+            (MenuKind::ConversationMore, index)
+                if index == if self.conversation_selectable() { 6 } else { 5 } =>
+            {
                 let group = self
                     .open_chat
                     .and_then(|id| self.model().chat(id))
@@ -7661,6 +7918,7 @@ impl Shell {
     fn escape_stack(&self) -> EscapeStack {
         EscapeStack {
             about_dialog: self.profile_editor.about_dialog.is_some(),
+            message_info: self.message_info.is_some(),
             reaction_picker: self.reaction_picker.is_some(),
             msg_choice: self.msg_choice.is_some(),
             dialog: self.dialog.is_some(),
@@ -7732,6 +7990,49 @@ impl Shell {
     }
 
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        // Select messages suppresses the bubble's own
+        // actions, the egui stream rule: a bubble tap
+        // toggles its pick instead of opening the menu,
+        // and the inner controls (voice, video, poll,
+        // event, join link) answer nothing while the
+        // mode stands. The header, the bar and the
+        // scroll pill stay live.
+        if self.message_selection_active() {
+            match action {
+                ConversationAction::Message(id) => {
+                    if self.open_message(id).is_some() {
+                        if let Some(selection) = &mut self.message_selection {
+                            selection.toggle(id);
+                        }
+                        // Pointer and keyboard picks land
+                        // the ring on the same bubble stop.
+                        self.text_target = TextTarget::None;
+                        self.focus_stop = Some(conversation::selection_pick_focus_stop(id));
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    return;
+                }
+                ConversationAction::SelectClose
+                | ConversationAction::SelectCopy
+                | ConversationAction::SelectStar
+                | ConversationAction::SelectDelete => {
+                    self.on_selection_bar(action, cx);
+                    return;
+                }
+                ConversationAction::MessageAnchor(..)
+                | ConversationAction::VoicePlay(_)
+                | ConversationAction::OpenVideo(_)
+                | ConversationAction::VoiceSpeed(_)
+                | ConversationAction::VoiceSeek(..)
+                | ConversationAction::PollVote(..)
+                | ConversationAction::TogglePollVotes(_)
+                | ConversationAction::EventRsvp(..)
+                | ConversationAction::EventGuests(..)
+                | ConversationAction::OpenJoinLink(_) => return,
+                _ => {}
+            }
+        }
         match action {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.start_open_chat_call(true, cx),
@@ -7750,6 +8051,10 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
+            ConversationAction::SelectClose
+            | ConversationAction::SelectCopy
+            | ConversationAction::SelectStar
+            | ConversationAction::SelectDelete => self.on_selection_bar(action, cx),
             ConversationAction::PollVote(id, option) => match self.backend.vote_poll(id, option) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -17677,6 +17982,9 @@ impl Shell {
                         self.cancel_profile_edit(cx);
                     }
                 }
+                EscapeLayer::MessageInfo => {
+                    self.close_message_info();
+                }
                 EscapeLayer::ReactionPicker => {
                     self.reaction_picker = None;
                     self.picker_highlight = None;
@@ -17805,6 +18113,20 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
+        } else if self.message_selection_active() {
+            // Select messages peels like Select chats:
+            // every deferred overlay above answered
+            // first, so an overlay over the standing
+            // picks closes itself and leaves them; the
+            // bare press leaves the mode and drops them.
+            self.message_selection = None;
+            if self.focus_stop.as_deref().is_some_and(|stop| {
+                conversation::selection_control_action(stop).is_some()
+                    || conversation::selection_pick_id(stop).is_some()
+            }) {
+                self.focus_stop = Some("conversation".to_owned());
+            }
+            self.refresh_rows(RowsRefresh::Remeasure);
         } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
         {
             // The selection peels last: every overlay
@@ -18127,6 +18449,31 @@ impl Shell {
             return;
         }
 
+        // The Message info panel traps its one control:
+        // the header X holds a real focus stop and ring,
+        // Tab and the arrows trap onto it, and Enter or
+        // Space closes only while it holds the ring.
+        // Nothing behind the backdrop takes a key while
+        // it stands top.
+        if top_layer == Some(EscapeLayer::MessageInfo) {
+            if let Some(nav) = nav {
+                match message_info_key(nav, self.focus_stop.as_deref()) {
+                    MessageInfoKey::Close => {
+                        self.close_message_info();
+                        cx.notify();
+                    }
+                    MessageInfoKey::FocusClose => {
+                        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+                        self.pending_focus = PendingFocus::Shell;
+                        cx.notify();
+                    }
+                    MessageInfoKey::Hold => {}
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+
         // The choice dialog walks its rows (cancel last)
         // on Up, Down and Tab; Enter picks the washed row.
         let msg_choice =
@@ -18383,6 +18730,60 @@ impl Shell {
                 if chat_list_control_answers(action, self.model().filter() == ChatFilter::Archived)
                 {
                     self.on_chat_list_action(action, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
+        // The Select messages bar and bubble picks
+        // answer Enter and Space on their focus stops,
+        // the keyboard door to the same toggles and bulk
+        // actions the pointer makes, so the mode runs
+        // keyboard-only end to end. The gate mirrors
+        // the chat-list controls: no overlay stands over
+        // the pane, the pane itself paints, and no text
+        // field is being typed in, so a pick never
+        // toggles behind a picker, menu or dialog, nor
+        // off the single-pane panel page. Bulk stops
+        // register only while something is picked, and
+        // the bar dispatch itself refuses an empty pick
+        // the same way its disabled paint does.
+        if top_layer.is_none()
+            && self.message_selection_active()
+            && conversation_painted(
+                self.destination,
+                self.platform.mode,
+                self.mobile_page,
+                self.open_chat.is_some(),
+                self.platform.drawer_open,
+            )
+            && !self.chat_list_overlay().blocks_controls()
+            && self.text_target == TextTarget::None
+            && matches!(key, "enter" | "space")
+            && !event.keystroke.modifiers.shift
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+        {
+            if let Some(stop) = self.focus_stop.clone() {
+                let action = conversation::selection_control_action(&stop)
+                    .or_else(|| {
+                        conversation::selection_pick_id(&stop).map(ConversationAction::Message)
+                    })
+                    .filter(|action| {
+                        !matches!(
+                            action,
+                            ConversationAction::SelectCopy
+                                | ConversationAction::SelectStar
+                                | ConversationAction::SelectDelete
+                        ) || self
+                            .message_selection
+                            .as_ref()
+                            .is_some_and(|selection| selection.count() > 0)
+                    });
+                if let Some(action) = action {
+                    self.on_conversation_action(action, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -18898,6 +19299,13 @@ impl Shell {
                     "connect-country-search" => TextTarget::CountrySearch,
                     "connect-passkey-pin" => TextTarget::PasskeyPin,
                     "bug-search" => TextTarget::BugSearch,
+                    // Landing on a Select messages or
+                    // Message info stop ends any field
+                    // edit behind the ring, so its Enter
+                    // and Space dispatch the stop.
+                    _ if id.starts_with("message-selection-") || id == FOCUS_MESSAGE_INFO_CLOSE => {
+                        TextTarget::None
+                    }
                     _ if matches!(
                         self.text_target,
                         TextTarget::PhoneNumber
@@ -18911,6 +19319,17 @@ impl Shell {
                     _ => self.text_target,
                 };
                 self.end_settings_field_edit();
+            }
+            // Landing on a bubble pick reveals its row:
+            // the registry holds every bubble, but the
+            // bottom aligned stream paints only the
+            // tail, so Tab onto the oldest pick would
+            // ring a bubble outside the viewport and
+            // Enter would toggle it unseen. The egui
+            // focused bubble scrolls into view; the
+            // reveal is the same one the jump paths use.
+            if let Some(row) = conversation::selection_pick_row(&self.rows, &id) {
+                self.list_state.scroll_to_reveal_item(row);
             }
             self.focus_stop = Some(id);
             cx.notify();
@@ -20372,6 +20791,11 @@ impl Shell {
                 .and_then(crate::avatar::media_source);
         }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        pane.selection = self
+            .message_selection
+            .as_ref()
+            .filter(|selection| Some(selection.chat_id) == self.open_chat);
+        pane.focused_stop = self.focus_stop.as_deref();
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
@@ -21178,6 +21602,237 @@ impl Shell {
                 cx.listener(|shell, _event, _window, cx| {
                     shell.msg_choice = None;
                     shell.choice_highlight = None;
+                    cx.notify();
+                }),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.modal_backdrop.gpui())
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The Message info panel: a centred dialog over
+    /// the modal backdrop, the egui popup whole. The
+    /// message itself heads it as a mini bubble, then
+    /// the per-person receipt sections the backend log
+    /// supports (Read by, Played by, Delivered to, then
+    /// the aggregate status rows); with no section the
+    /// delivery fallback states the message's rung and
+    /// the live-only note. Escape, the header X, or a
+    /// backdrop click closes it; the panel is its own
+    /// surface and never takes the drawer slot.
+    fn message_info_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let (chat_id, message_id) = self.message_info?;
+        if self.open_chat != Some(chat_id) {
+            return None;
+        }
+        let message = self.open_message(message_id)?;
+        let chat = self.model().chat(chat_id)?;
+        let colors = theme.colors;
+        let receipts = self.backend.message_receipts(message_id);
+        let peer = (chat.kind == ChatKind::Direct).then_some(chat.name.as_str());
+        let sections = msginfo::derive_info_sections(&receipts, chat.kind, peer);
+        let locale = self.locale;
+        let status_row = |icon: Icon, color: Color, text: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element_resting(icon, icons::SIZE_BADGE, color))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(text),
+                )
+        };
+        let mut body = div()
+            .id("shell-message-info-scroll")
+            .max_h(px(msginfo::message_info_scroll_max_height(self.platform.window.height)))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2));
+        if sections.any() {
+            for (key, rows) in [
+                ("menu.read_by", &sections.read_by),
+                ("menu.played_by", &sections.played_by),
+                ("menu.delivered_to", &sections.delivered_to),
+            ] {
+                if rows.is_empty() {
+                    continue;
+                }
+                body = body.child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text_secondary.gpui())
+                        .child(i18n::t(key, locale)),
+                );
+                for row in rows {
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.body))
+                                    .text_color(colors.text_primary.gpui())
+                                    .child(row.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_faint.gpui())
+                                    .child(crate::model::format_clock(row.at_minutes)),
+                            ),
+                    );
+                }
+            }
+            for (kind, at) in &sections.status {
+                let (icon, color, word) = match kind {
+                    ReceiptKind::Sent => {
+                        (Icon::Done, colors.text_faint, i18n::t("menu.status_sent", locale))
+                    }
+                    ReceiptKind::Delivered => {
+                        (Icon::DoneAll, colors.text_faint, i18n::t("menu.status_delivered", locale))
+                    }
+                    ReceiptKind::Read | ReceiptKind::ReadSelf => {
+                        (Icon::DoneAll, colors.tick_read, i18n::t("menu.status_read", locale))
+                    }
+                    ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                        (Icon::Play, colors.text_faint, i18n::t("menu.status_played", locale))
+                    }
+                };
+                body = body.child(status_row(
+                    icon,
+                    color,
+                    format!("{word} \u{b7} {}", crate::model::format_clock(*at)),
+                ));
+            }
+        } else {
+            let (icon, color) = match message.status {
+                crate::model::MessageStatus::Failed => (Icon::X, colors.danger),
+                crate::model::MessageStatus::Sending => (Icon::Schedule, colors.text_faint),
+                crate::model::MessageStatus::Sent => (Icon::Done, colors.text_faint),
+                crate::model::MessageStatus::Delivered => (Icon::DoneAll, colors.text_faint),
+                crate::model::MessageStatus::Read => (Icon::DoneAll, colors.tick_read),
+            };
+            body = body
+                .child(status_row(
+                    icon,
+                    color,
+                    i18n::t(msginfo::fallback_status(message.status), locale).to_owned(),
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(i18n::t("menu.message_info_live_only", locale)),
+                );
+        }
+        let card = div()
+            .id("shell-message-info-card")
+            .role(gpui::Role::Dialog)
+            .aria_label(i18n::t("menu.message_info", locale))
+            .w(px(msginfo::message_info_card_width(self.platform.window.width)))
+            .p(px(theme.spacing.s4))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.dialog))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                            .child(i18n::t("menu.message_info", locale)),
+                    )
+                    .child(
+                        a11y::button(i18n::t("common.close", locale))
+                            .apply(
+                                div()
+                                    .id(FOCUS_MESSAGE_INFO_CLOSE)
+                                    .size(px(24.0))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref()
+                                            == Some(FOCUS_MESSAGE_INFO_CLOSE),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.close_message_info();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                // The message itself as a mini bubble,
+                // the native popup head.
+                div()
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .rounded(px(theme.radius.micro))
+                    .bg(colors.bubble_out.gpui())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(colors.text_primary.gpui())
+                            .child(message.preview()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_faint.gpui())
+                            .child(crate::model::format_clock(message.sent_at)),
+                    ),
+            )
+            .child(body)
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_message_info();
                     cx.notify();
                 }),
             );
@@ -22079,9 +22734,55 @@ impl Shell {
             setup_active,
             self.focus_stop.as_deref(),
         );
-        let ring_moved = resolved.is_some();
+        // The Select messages bar and bubble picks tab
+        // in painted order while the mode stands for
+        // the open chat, and the Message info X traps
+        // Tab while its panel stands. Both fold in
+        // before the ring resolves, so a stranded
+        // selection or dialog stop lands on a painted
+        // stop instead of an invisible one.
+        let selection_controls = self
+            .message_selection
+            .as_ref()
+            .filter(|selection| Some(selection.chat_id) == self.open_chat)
+            .map(|selection| MessageSelectionControls {
+                count: selection.count(),
+                delete_armed: selection.delete_armed,
+                picks: self
+                    .rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        ConversationRow::Message(row) => Some((
+                            row.message.id,
+                            format!(
+                                "{}: {}",
+                                i18n::t("conversation.select_messages", self.locale),
+                                row.message.preview()
+                            ),
+                        )),
+                        _ => None,
+                    })
+                    .collect(),
+            });
+        let entries = fold_message_focus_entries(
+            entries,
+            selection_controls.as_ref(),
+            self.message_info.is_some(),
+            self.locale,
+        );
+        let mut ring_moved = resolved.is_some();
         if let Some(resolved) = resolved {
             self.focus_stop = Some(resolved);
+        }
+        if self.message_info.is_none()
+            && self.focus_stop.as_deref() == Some(FOCUS_MESSAGE_INFO_CLOSE)
+        {
+            // The panel closed under the ring (backdrop,
+            // Escape, a prune, a chat switch): hand focus
+            // back to the stop that opened it, never
+            // strand it on the dead X.
+            self.focus_stop = self.focus_return.take().or_else(|| Some("conversation".to_owned()));
+            ring_moved = true;
         }
         for entry in entries {
             let _ = registry.register(entry);
@@ -22106,6 +22807,26 @@ impl Shell {
             let strings = self.connect_strings();
             for stop in connect::crash_focus_stops(!restarted, &strings) {
                 let _ = registry.register(stop.entry);
+            }
+        }
+        // A stranded Select messages ring resolves only
+        // now, against the registry whole: the connect,
+        // account and crash stops above replace the
+        // placeholder stops the folded entries carried,
+        // so resolving earlier could land the ring on a
+        // stop this frame never paints, and a pane that
+        // does not paint at all (the panel page, Status,
+        // a full screen drawer) registers neither the
+        // bar close nor the conversation to land on.
+        match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered_ids()) {
+            SelectionFocus::Keep => {}
+            SelectionFocus::Move(stop) => {
+                self.focus_stop = Some(stop);
+                ring_moved = true;
+            }
+            SelectionFocus::Clear => {
+                self.focus_stop = None;
+                ring_moved = true;
             }
         }
         self.focus_registry = registry;
@@ -22424,6 +23145,9 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.reaction_picker_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.message_info_overlay(theme, cx) {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
@@ -23167,6 +23891,7 @@ fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct EscapeStack {
     about_dialog: bool,
+    message_info: bool,
     reaction_picker: bool,
     msg_choice: bool,
     dialog: bool,
@@ -23193,6 +23918,7 @@ struct EscapeStack {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeLayer {
     AboutDialog,
+    MessageInfo,
     ReactionPicker,
     MsgChoice,
     Dialog,
@@ -23221,6 +23947,8 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
     // Priority 3, reverse child order.
     if stack.about_dialog {
         Some(EscapeLayer::AboutDialog)
+    } else if stack.message_info {
+        Some(EscapeLayer::MessageInfo)
     } else if stack.reaction_picker {
         Some(EscapeLayer::ReactionPicker)
     } else if stack.msg_choice {
@@ -23401,6 +24129,209 @@ struct ChatListControls {
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
+}
+
+/// The Message info dialog's one focus stop, the header
+/// X the element stamps: Tab and the arrows trap on
+/// it, and Enter or Space closes only while it holds
+/// the ring.
+const FOCUS_MESSAGE_INFO_CLOSE: &str = "shell-message-info-close";
+
+/// What the standing Select messages mode paints for
+/// the focus registry: the bar's pick count and armed
+/// delete, and every bubble pick in conversation order
+/// with the label its checkbox carries.
+struct MessageSelectionControls {
+    count: usize,
+    delete_armed: bool,
+    picks: Vec<(MessageId, String)>,
+}
+
+/// Registry entries for the Select messages bar and
+/// bubble picks in painted order: close, then Copy,
+/// Star and Delete while something is picked (disabled
+/// at an empty pick, so no stop stands there, the
+/// chat-list bar rule), then each bubble's checkbox in
+/// conversation order, before the composer.
+fn message_selection_focus_entries(
+    controls: &MessageSelectionControls,
+    locale: Locale,
+) -> Vec<FocusEntry> {
+    let mut entries = vec![FocusEntry::new(
+        conversation::FOCUS_SELECTION_CLOSE,
+        i18n::t("common.close", locale),
+        FocusGroup::Conversation,
+        0,
+    )];
+    if controls.count > 0 {
+        entries.push(FocusEntry::new(
+            conversation::FOCUS_SELECTION_COPY,
+            i18n::t("conversation.copy_selected", locale),
+            FocusGroup::Conversation,
+            1,
+        ));
+        entries.push(FocusEntry::new(
+            conversation::FOCUS_SELECTION_STAR,
+            i18n::t("conversation.star_selected", locale),
+            FocusGroup::Conversation,
+            2,
+        ));
+        entries.push(FocusEntry::new(
+            conversation::FOCUS_SELECTION_DELETE,
+            i18n::t(
+                if controls.delete_armed {
+                    "conversation.delete_selected_confirm"
+                } else {
+                    "conversation.delete_selected"
+                },
+                locale,
+            ),
+            FocusGroup::Conversation,
+            3,
+        ));
+    }
+    for (index, (id, label)) in controls.picks.iter().enumerate() {
+        entries.push(FocusEntry::new(
+            conversation::selection_pick_focus_stop(*id),
+            label.clone(),
+            FocusGroup::Conversation,
+            4 + index as i32,
+        ));
+    }
+    entries
+}
+
+/// Fold the Select messages and Message info stops
+/// into one frame's registry entries. The selection
+/// stops replace the generic conversation stop while
+/// the pane paints (its presence in the base entries
+/// is the painted proof), so Tab walks the bar and
+/// the picks in painted order and never lands on the
+/// invisible generic stop between them. The Message
+/// info X joins in dialog group, so the registry
+/// traps Tab on it while the panel stands.
+fn fold_message_focus_entries(
+    mut entries: Vec<FocusEntry>,
+    selection: Option<&MessageSelectionControls>,
+    message_info_open: bool,
+    locale: Locale,
+) -> Vec<FocusEntry> {
+    if let Some(controls) = selection {
+        if entries.iter().any(|entry| entry.id == "conversation") {
+            entries.retain(|entry| entry.id != "conversation");
+            entries.extend(message_selection_focus_entries(controls, locale));
+        }
+    }
+    if message_info_open {
+        entries.push(FocusEntry::new(
+            FOCUS_MESSAGE_INFO_CLOSE,
+            i18n::t("common.close", locale),
+            FocusGroup::Dialog,
+            2,
+        ));
+    }
+    entries
+}
+
+/// What a Select messages ring does against one
+/// frame's registry: keep standing, move to a painted
+/// stop, or clear when no stop stands at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SelectionFocus {
+    /// The ring stands on a registered stop, or names
+    /// no selection stop at all.
+    Keep,
+    /// The ring moves to this registered stop.
+    Move(String),
+    /// No stop stands: the ring clears rather than
+    /// naming a stop nothing paints, and the next Tab
+    /// lands on the first stop that stands.
+    Clear,
+}
+
+/// The resolve for a stranded Select messages ring: a
+/// bulk stop whose pick emptied, a pick whose message
+/// left, or any selection stop after the mode ended
+/// or its pane stopped painting. `ordered` is the
+/// whole registry in Tab order, traps included, so
+/// every landing is a stop the frame paints: while
+/// the bar still paints the ring lands on its close;
+/// once the mode is gone it lands back on the
+/// conversation; with neither painted it lands on
+/// the first standing stop, and with no stop standing
+/// it clears. `Keep` is also what the next frame over
+/// the same registry returns once a resolve landed,
+/// so the repaint a resolve owes cannot loop.
+fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&str]) -> SelectionFocus {
+    let Some(id) = focus_stop else {
+        return SelectionFocus::Keep;
+    };
+    let selection_stop = conversation::selection_control_action(id).is_some()
+        || conversation::selection_pick_id(id).is_some();
+    if !selection_stop || ordered.contains(&id) {
+        return SelectionFocus::Keep;
+    }
+    for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
+        if ordered.contains(&landing) {
+            return SelectionFocus::Move(landing.to_owned());
+        }
+    }
+    match ordered.first() {
+        Some(first) => SelectionFocus::Move((*first).to_owned()),
+        None => SelectionFocus::Clear,
+    }
+}
+
+/// What one key does while the Message info panel
+/// stands on top of the deferred stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MessageInfoKey {
+    /// Escape, or Enter or Space on the focused X.
+    Close,
+    /// Tab or an arrow: the trap lands on the X, the
+    /// panel's one control.
+    FocusClose,
+    /// Enter or Space with the ring elsewhere, and
+    /// every other key: held, nothing behind the
+    /// backdrop answers.
+    Hold,
+}
+
+/// The Message info key rule: the X is a real focus
+/// stop, so activation closes only while it holds the
+/// ring; Tab and the arrows trap onto it instead of
+/// walking behind the backdrop.
+fn message_info_key(nav: NavKey, focus_stop: Option<&str>) -> MessageInfoKey {
+    match nav {
+        NavKey::Escape => MessageInfoKey::Close,
+        NavKey::Activate if focus_stop == Some(FOCUS_MESSAGE_INFO_CLOSE) => MessageInfoKey::Close,
+        NavKey::Tab
+        | NavKey::BackTab
+        | NavKey::Up
+        | NavKey::Down
+        | NavKey::Left
+        | NavKey::Right => MessageInfoKey::FocusClose,
+        _ => MessageInfoKey::Hold,
+    }
+}
+
+/// Whether the conversation pane paints in this frame,
+/// the focus registry's own rule shared with the
+/// keyboard activation gate: a standing selection
+/// stop answers nothing off the painted pane.
+fn conversation_painted(
+    destination: Destination,
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    chat_open: bool,
+    drawer_open: bool,
+) -> bool {
+    let drawer_full_screen = drawer_open && mode.is_single_pane() && chat_open;
+    chat_open
+        && destination != Destination::Connect
+        && destination != Destination::Surface(Surface::Status)
+        && !drawer_full_screen
+        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation)
 }
 
 /// The notice words for a scrubbed backend error: the
@@ -23735,12 +24666,7 @@ fn focus_entries(
         }
         entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
     }
-    let conversation_painted = chat_open
-        && !connect
-        && destination != Destination::Surface(Surface::Status)
-        && !drawer_full_screen
-        && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation);
-    if conversation_painted {
+    if conversation_painted(destination, mode, mobile_page, chat_open, drawer_open) {
         entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
         entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
     }
@@ -25899,6 +26825,17 @@ mod tests {
             }),
             Some(ReactionPicker)
         );
+        // Message info paints after the reaction picker
+        // and before the about dialog, so it peels over
+        // the picker and under the about dialog.
+        assert_eq!(
+            layer(EscapeStack { message_info: true, reaction_picker: true, ..Default::default() }),
+            Some(MessageInfo)
+        );
+        assert_eq!(
+            layer(EscapeStack { about_dialog: true, message_info: true, ..Default::default() }),
+            Some(AboutDialog)
+        );
         assert_eq!(
             layer(EscapeStack { msg_choice: true, dialog: true, ..Default::default() }),
             Some(MsgChoice)
@@ -26047,6 +26984,7 @@ mod tests {
         assert!(tab_registry_answers(None));
         for top in [
             AboutDialog,
+            MessageInfo,
             ReactionPicker,
             MsgChoice,
             Dialog,
@@ -26075,6 +27013,7 @@ mod tests {
         assert!(!composer_covered(Some(AttachMenu)));
         for top in [
             AboutDialog,
+            MessageInfo,
             ReactionPicker,
             MsgChoice,
             Dialog,
@@ -26174,6 +27113,175 @@ mod tests {
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
         let archived = entries(controls(true, None));
         assert!(!archived.iter().any(|id| id == chat_list::FOCUS_KEBAB));
+    }
+
+    #[test]
+    fn message_selection_stops_tab_in_painted_order() {
+        let base = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+        );
+        let controls = MessageSelectionControls {
+            count: 1,
+            delete_armed: false,
+            picks: vec![
+                (MessageId(7), "Select messages: first".to_owned()),
+                (MessageId(9), "Select messages: second".to_owned()),
+            ],
+        };
+        let entries = fold_message_focus_entries(base.clone(), Some(&controls), false, Locale::En);
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let ordered = registry.ordered_ids();
+        let at = |id: &str| ordered.iter().position(|held| *held == id).unwrap();
+        // Bar close, Copy, Star, Delete, then the picks
+        // in conversation order, then the composer: the
+        // painted order, with no generic conversation
+        // stop standing between bar and bubbles.
+        assert!(at(conversation::FOCUS_SELECTION_CLOSE) < at(conversation::FOCUS_SELECTION_COPY));
+        assert!(at(conversation::FOCUS_SELECTION_COPY) < at(conversation::FOCUS_SELECTION_STAR));
+        assert!(at(conversation::FOCUS_SELECTION_STAR) < at(conversation::FOCUS_SELECTION_DELETE));
+        assert!(
+            at(conversation::FOCUS_SELECTION_DELETE)
+                < at(&conversation::selection_pick_focus_stop(MessageId(7)))
+        );
+        assert!(
+            at(&conversation::selection_pick_focus_stop(MessageId(7)))
+                < at(&conversation::selection_pick_focus_stop(MessageId(9)))
+        );
+        assert!(at(&conversation::selection_pick_focus_stop(MessageId(9))) < at("composer"));
+        assert!(!ordered.contains(&"conversation"));
+        // An empty pick paints the bulk buttons
+        // disabled, so only the close and the picks tab.
+        let empty =
+            MessageSelectionControls { count: 0, delete_armed: false, picks: controls.picks };
+        let entries = fold_message_focus_entries(base, Some(&empty), false, Locale::En);
+        assert!(entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_CLOSE));
+        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_COPY));
+        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_DELETE));
+        // A stranded bulk or pick ring resolves onto
+        // the bar close while the mode stands, and back
+        // to the conversation once it ends. The resolve
+        // reads the registry in Tab order, the shape
+        // the shell hands it.
+        let ordered_ids = |entries: Vec<FocusEntry>| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry).expect("valid focus entry");
+            }
+            registry.ordered_ids().into_iter().map(str::to_owned).collect::<Vec<_>>()
+        };
+        let standing = ordered_ids(entries);
+        let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &standing),
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.to_owned())
+        );
+        // A pick that still stands keeps its ring.
+        assert_eq!(
+            resolve_selection_focus(
+                Some(&conversation::selection_pick_focus_stop(MessageId(7))),
+                &standing
+            ),
+            SelectionFocus::Keep
+        );
+        let gone = ordered_ids(focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+        ));
+        let gone: Vec<&str> = gone.iter().map(String::as_str).collect();
+        assert_eq!(
+            resolve_selection_focus(
+                Some(&conversation::selection_pick_focus_stop(MessageId(7))),
+                &gone
+            ),
+            SelectionFocus::Move("conversation".to_owned())
+        );
+        assert_eq!(resolve_selection_focus(Some("composer"), &gone), SelectionFocus::Keep);
+        assert_eq!(resolve_selection_focus(None, &gone), SelectionFocus::Keep);
+        // The pane does not paint at all (the panel
+        // page, Status, a full screen drawer): neither
+        // the bar close nor the conversation stands,
+        // so the ring lands on the first standing stop
+        // instead of stranding invisible until the next
+        // Tab, and clears when no stop stands.
+        let unpainted = ["nav-chats", "chat-list"];
+        assert_eq!(
+            resolve_selection_focus(
+                Some(&conversation::selection_pick_focus_stop(MessageId(7))),
+                &unpainted
+            ),
+            SelectionFocus::Move("nav-chats".to_owned())
+        );
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &[]),
+            SelectionFocus::Clear
+        );
+    }
+
+    #[test]
+    fn message_info_traps_tab_on_its_close_stop() {
+        let base = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+        );
+        let entries = fold_message_focus_entries(base, None, true, Locale::En);
+        let mut registry = FocusRegistry::new();
+        for entry in entries {
+            registry.register(entry).expect("valid focus entry");
+        }
+        // The X is the trap's one stop: Tab walks onto
+        // it and wraps back onto itself.
+        assert!(registry.is_trapped());
+        assert_eq!(registry.ordered_ids(), [FOCUS_MESSAGE_INFO_CLOSE]);
+        assert_eq!(
+            registry.next(Some(FOCUS_MESSAGE_INFO_CLOSE)).map(|e| e.id.as_str()),
+            Some(FOCUS_MESSAGE_INFO_CLOSE)
+        );
+        // Enter closes only on the focused X; Tab and
+        // the arrows trap onto it; Escape always closes.
+        assert_eq!(
+            message_info_key(NavKey::Activate, Some(FOCUS_MESSAGE_INFO_CLOSE)),
+            MessageInfoKey::Close
+        );
+        assert_eq!(message_info_key(NavKey::Activate, Some("composer")), MessageInfoKey::Hold);
+        assert_eq!(message_info_key(NavKey::Activate, None), MessageInfoKey::Hold);
+        for nav in [NavKey::Tab, NavKey::BackTab, NavKey::Up, NavKey::Down] {
+            assert_eq!(message_info_key(nav, Some("composer")), MessageInfoKey::FocusClose);
+        }
+        assert_eq!(message_info_key(NavKey::Escape, None), MessageInfoKey::Close);
     }
 
     #[test]

@@ -54,10 +54,12 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 120 shots, the shell in both schemes on desktop
+//! report: 124 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
+//! over the shell conversation in both schemes, the
+//! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
 //! shell list in both schemes, 38
@@ -2569,8 +2571,9 @@ mod driver {
     /// catalog tests alone. Writes one PNG per shot into
     /// `out_dir` and returns the measured report for each:
     /// 4 shell shots, the message menu, reply bar, poll
-    /// and event cards (desktop and mobile portrait), chat
-    /// row menu and Select chats in both schemes, 38
+    /// and event cards (desktop and mobile portrait),
+    /// Message info, Select messages, chat row menu and
+    /// Select chats in both schemes, 38
     /// surfaces times 2 schemes, and 14 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2687,6 +2690,45 @@ mod driver {
             )?);
             reports.push(capture_one(
                 out_dir,
+                &format!("shell-message-info-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        // The seeded own read message and
+                        // its labelled demo receipt
+                        // history, the panel's sections
+                        // standing over the conversation.
+                        shell.open_message_info_for_shot(crate::model::MessageId(2), cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-select-messages-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        // Picks on the bubbles the tail
+                        // framing actually shows, so the
+                        // filled discs and wash paint in
+                        // the shot, not above the fold.
+                        shell.start_message_selection_for_shot(
+                            &[crate::model::MessageId(4), crate::model::MessageId(5)],
+                            cx,
+                        );
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
                 &format!("shell-reply-bar-{scheme_slug}-desktop"),
                 1440.0,
                 900.0,
@@ -2742,7 +2784,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 120);
+        assert_eq!(reports.len(), 124);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
