@@ -19529,6 +19529,14 @@ impl Shell {
                         return false;
                     }
                     if shell.recorder.as_ref().is_some_and(voice::Recorder::capped) {
+                        // The cap finishes beside the
+                        // painted bar only; behind a gate
+                        // or beside a whole-window screen
+                        // the take stands and the cadence
+                        // keeps watching for the lift.
+                        if shell.opening_blocked() {
+                            return true;
+                        }
                         shell.finish_recording(cx);
                         return false;
                     }
@@ -19546,6 +19554,13 @@ impl Shell {
     /// keeps recording, and a plain click (a press too
     /// short to be a hold) locks, the desktop gesture.
     fn mic_released(&mut self, cx: &mut Context<Self>) {
+        // The release gesture answers beside the
+        // painted bar only: behind a gate or beside
+        // a whole-window screen the held take and
+        // its press stamp stand whole.
+        if self.opening_blocked() {
+            return;
+        }
         let Some(state) = self.recording else { return };
         let held_for = self.recording_press_at.map_or(Duration::ZERO, |at| at.elapsed());
         self.recording_press_at = None;
@@ -19562,6 +19577,13 @@ impl Shell {
     }
 
     fn toggle_recording_pause(&mut self, cx: &mut Context<Self>) {
+        // The pause disc paints in the recording
+        // bar, so behind a gate or beside a
+        // whole-window screen it neither pauses
+        // the take nor blurs the caption.
+        if self.opening_blocked() {
+            return;
+        }
         // The pause disc is a direct click outside the
         // conversation funnel: a caption re-armed
         // beside the recording bar blurs like every
@@ -19606,6 +19628,15 @@ impl Shell {
     /// out, exactly as a composing state ends before
     /// its message, the egui finish.
     fn finish_recording(&mut self, cx: &mut Context<Self>) {
+        // The send disc paints in the recording
+        // bar, so behind a gate or beside a
+        // whole-window screen the take and any
+        // caption edit beside it stand whole, the
+        // SendPtt chord rule at the door itself.
+        // Cancelling stays allowed everywhere.
+        if self.opening_blocked() {
+            return;
+        }
         // The send disc blurs a caption re-armed
         // beside the bar, the funnel rule.
         self.leave_caption_edit("composer");
@@ -19652,6 +19683,13 @@ impl Shell {
     /// restart an ended one, play held bytes, or fetch
     /// the note's bytes first.
     fn voice_play(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        // The play disc paints in the note row, so
+        // behind a gate or beside a whole-window
+        // screen nothing starts, pauses or refuses
+        // invisibly.
+        if self.opening_blocked() {
+            return;
+        }
         if self.voice_is_view_once(id) {
             self.refuse_view_once_voice(id, cx);
             return;
@@ -19681,6 +19719,11 @@ impl Shell {
     /// scrub is the note at that fraction, never a
     /// playhead painted over silence.
     fn voice_seek(&mut self, id: MessageId, fraction: f32, cx: &mut Context<Self>) {
+        // The waveform paints in the note row, the
+        // play disc rule.
+        if self.opening_blocked() {
+            return;
+        }
         if self.voice_is_view_once(id) {
             self.refuse_view_once_voice(id, cx);
             return;
@@ -19830,6 +19873,13 @@ impl Shell {
     /// Speed pill tap: cycle this message's rate and
     /// apply it to the standing session at once.
     fn cycle_voice_speed(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        // The speed pill paints in the note row, so
+        // behind a gate or beside a whole-window
+        // screen the rate map stands, the chord
+        // rule at the pill door itself.
+        if self.opening_blocked() {
+            return;
+        }
         let next = self.voice_speeds.get(&id).copied().unwrap_or_default().next();
         self.apply_voice_speed(id, next, cx);
     }
@@ -19938,7 +19988,8 @@ impl Shell {
         // of leaving, a covered edit states no typing and
         // parks no draft, and the attach, mic, emoji and
         // paste doors stay shut. A recording already
-        // standing finishes its own gesture, and the
+        // standing finishes its own gesture beside
+        // the painted bar, and the
         // emoji panel and attach menu, the composer's own
         // popovers, never cover it.
         if composer_holds(escape_layer(self.escape_stack()), self.gate.is_some()) {
@@ -19963,8 +20014,10 @@ impl Shell {
         // the drawer page or the panel page acts on no
         // chat the frame does not show, the send
         // restoring its text as the standing draft like
-        // a covered send. Finishing a recording and
-        // closing the picker stay allowed everywhere.
+        // a covered send. Finishing or locking a
+        // recording answers beside the painted bar
+        // only; cancelling it and closing the picker
+        // stay allowed everywhere.
         if !self.conversation_painted() {
             match event {
                 ComposerEvent::Send(text) => {
@@ -20047,15 +20100,21 @@ impl Shell {
                 self.start_recording(cx);
             }
             ComposerEvent::MicReleased => {
-                self.leave_caption_edit("composer");
-                self.mic_released(cx);
+                // The release answers beside the
+                // painted bar only, caption included.
+                if !self.opening_blocked() {
+                    self.leave_caption_edit("composer");
+                    self.mic_released(cx);
+                }
             }
             ComposerEvent::MicLock => {
-                self.leave_caption_edit("composer");
-                if let Some(state) = &mut self.recording {
-                    state.lock();
+                if !self.opening_blocked() {
+                    self.leave_caption_edit("composer");
+                    if let Some(state) = &mut self.recording {
+                        state.lock();
+                    }
+                    cx.notify();
                 }
-                cx.notify();
             }
             ComposerEvent::MicCancel => {
                 self.leave_caption_edit("composer");
@@ -25349,12 +25408,17 @@ impl Render for Shell {
                 self.start_call_to(chat_id, false, cx);
             }
         }
-        if let Some((message_id, bytes)) = self.pending_voice_start.take() {
-            let seek = self
-                .voice_pending_seek
-                .take_if(|(id, _)| *id == message_id)
-                .map(|(_, fraction)| fraction);
-            self.start_voice_player(message_id, &bytes, seek, cx);
+        // A fetched note starts beside its painted
+        // row only; behind a gate or beside a
+        // whole-window screen the start parks whole.
+        if !self.opening_blocked() {
+            if let Some((message_id, bytes)) = self.pending_voice_start.take() {
+                let seek = self
+                    .voice_pending_seek
+                    .take_if(|(id, _)| *id == message_id)
+                    .map(|(_, fraction)| fraction);
+                self.start_voice_player(message_id, &bytes, seek, cx);
+            }
         }
         // The composer entity takes typing and Enter on
         // its own focus, past the shell's key handler, so
@@ -33200,6 +33264,219 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "send doors stand down beside whole-window screens: {faces:?}"
+            );
+        });
+    }
+
+    /// The direct recording doors and the voice
+    /// pill stand down beside a whole-window screen
+    /// and behind a gate, where their bar and note
+    /// row paint nowhere, and keep answering beside
+    /// the painted conversation; cancelling a take
+    /// stays allowed everywhere.
+    #[test]
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn recording_and_voice_doors_stand_down_beside_whole_window_screens() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination, gate: bool| {
+                shell.mode = ShellMode::Live;
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.gate = gate.then(|| GateState::new(GatePurpose::App));
+                shell.recording = None;
+                shell.recorder = None;
+                shell.recording_press_at = None;
+                shell.voice_wanted = None;
+                shell.voice_speeds.clear();
+                shell.platform.connect.linked();
+                shell.toasts.dismiss();
+                arm_caption_edit(shell);
+            };
+            let caption_stands = |shell: &Shell| {
+                shell.text_target == TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused == Some(media::FieldId::Caption)
+            };
+            let chats = Destination::Chats;
+            let connect = Destination::Connect;
+            let lock = Destination::Surface(Surface::Lock);
+            let message = shell
+                .model()
+                .messages_for(chat)
+                .first()
+                .map(|message| message.id)
+                .expect("the demo chat has a message");
+            let composer = shell.composer.clone();
+
+            // The send disc takes nothing and ends no
+            // caption beside a screen or behind the
+            // gate, and finishes beside Chats.
+            for (name, destination, gate) in [
+                ("finish beside connect stands", connect, false),
+                ("finish beside lock stands", lock, false),
+                ("finish behind gate stands", chats, true),
+            ] {
+                reset(shell, destination, gate);
+                shell.recording = Some(RecordingState::locked(chat));
+                shell.finish_recording(cx);
+                faces.push((name, shell.recording.is_some() && caption_stands(shell)));
+            }
+            reset(shell, chats, false);
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.finish_recording(cx);
+            faces.push((
+                "finish beside chats finishes",
+                shell.recording.is_none() && !caption_stands(shell),
+            ));
+
+            // The pause disc pauses and blurs nothing
+            // beside a screen or behind the gate, and
+            // pauses beside Chats.
+            for (name, destination, gate) in [
+                ("pause beside connect stands", connect, false),
+                ("pause beside lock stands", lock, false),
+                ("pause behind gate stands", chats, true),
+            ] {
+                reset(shell, destination, gate);
+                shell.recording = Some(RecordingState::locked(chat));
+                shell.toggle_recording_pause(cx);
+                faces.push((
+                    name,
+                    shell.recording.is_some_and(|state| !state.paused) && caption_stands(shell),
+                ));
+            }
+            reset(shell, chats, false);
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.toggle_recording_pause(cx);
+            faces.push((
+                "pause beside chats pauses",
+                shell.recording.is_some_and(|state| state.paused) && !caption_stands(shell),
+            ));
+
+            // A mic release locks no held take and
+            // clears no press stamp beside a screen
+            // or behind the gate, through the door
+            // and through the composer event alike;
+            // beside Chats the short press locks.
+            for (name, destination, gate) in [
+                ("release beside connect stands", connect, false),
+                ("release beside lock stands", lock, false),
+                ("release behind gate stands", chats, true),
+            ] {
+                reset(shell, destination, gate);
+                shell.recording = Some(RecordingState::held(chat));
+                shell.recording_press_at = Some(Instant::now());
+                shell.mic_released(cx);
+                faces.push((
+                    name,
+                    shell.recording.is_some_and(|state| !state.locked)
+                        && shell.recording_press_at.is_some()
+                        && caption_stands(shell),
+                ));
+            }
+            reset(shell, connect, false);
+            shell.recording = Some(RecordingState::held(chat));
+            shell.recording_press_at = Some(Instant::now());
+            shell.on_composer_event(&composer, ComposerEvent::MicReleased, cx);
+            faces.push((
+                "release event beside connect stands",
+                shell.recording.is_some_and(|state| !state.locked)
+                    && shell.recording_press_at.is_some()
+                    && caption_stands(shell),
+            ));
+            reset(shell, chats, false);
+            shell.recording = Some(RecordingState::held(chat));
+            shell.recording_press_at = Some(Instant::now());
+            shell.mic_released(cx);
+            faces.push((
+                "release beside chats locks",
+                shell.recording.is_some_and(|state| state.locked)
+                    && shell.recording_press_at.is_none(),
+            ));
+
+            // The lock gesture stands the same way and
+            // locks beside Chats.
+            for (name, destination, gate) in [
+                ("lock beside connect stands", connect, false),
+                ("lock behind gate stands", chats, true),
+            ] {
+                reset(shell, destination, gate);
+                shell.recording = Some(RecordingState::held(chat));
+                shell.on_composer_event(&composer, ComposerEvent::MicLock, cx);
+                faces.push((
+                    name,
+                    shell.recording.is_some_and(|state| !state.locked) && caption_stands(shell),
+                ));
+            }
+            reset(shell, chats, false);
+            shell.recording = Some(RecordingState::held(chat));
+            shell.on_composer_event(&composer, ComposerEvent::MicLock, cx);
+            faces.push((
+                "lock beside chats locks",
+                shell.recording.is_some_and(|state| state.locked) && !caption_stands(shell),
+            ));
+
+            // Cancelling is a closing door and answers
+            // beside the whole-window screen.
+            reset(shell, connect, false);
+            shell.recording = Some(RecordingState::locked(chat));
+            shell.cancel_recording(cx);
+            faces.push((
+                "cancel beside connect answers",
+                shell.recording.is_none() && !caption_stands(shell),
+            ));
+
+            // The speed pill mutates no rate map
+            // beside a screen or behind the gate, and
+            // cycles beside Chats.
+            for (name, destination, gate) in [
+                ("speed pill beside connect stands", connect, false),
+                ("speed pill beside lock stands", lock, false),
+                ("speed pill behind gate stands", chats, true),
+            ] {
+                reset(shell, destination, gate);
+                shell.cycle_voice_speed(message, cx);
+                faces.push((name, shell.voice_speeds.is_empty()));
+            }
+            reset(shell, chats, false);
+            shell.cycle_voice_speed(message, cx);
+            faces.push((
+                "speed pill beside chats cycles",
+                shell.voice_speeds.get(&message) == Some(&VoiceSpeed::OneHalf),
+            ));
+
+            // The play disc and the waveform start and
+            // refuse nothing beside Connect or behind
+            // the gate, and answer beside Chats.
+            for (name, destination, gate, seek) in [
+                ("voice play beside connect stands", connect, false, false),
+                ("voice play behind gate stands", chats, true, false),
+                ("voice seek beside connect stands", connect, false, true),
+                ("voice seek behind gate stands", chats, true, true),
+            ] {
+                reset(shell, destination, gate);
+                if seek {
+                    shell.voice_seek(message, 0.5, cx);
+                } else {
+                    shell.voice_play(message, cx);
+                }
+                faces
+                    .push((name, shell.voice_wanted.is_none() && shell.toasts.current().is_none()));
+            }
+            reset(shell, chats, false);
+            shell.voice_play(message, cx);
+            faces.push((
+                "voice play beside chats answers",
+                shell.voice_wanted.is_some() || shell.toasts.current().is_some(),
+            ));
+
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "recording and voice doors stand down beside whole-window screens: {faces:?}"
             );
         });
     }

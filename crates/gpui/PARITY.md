@@ -7208,8 +7208,10 @@ report at `missing_tiles=0` in both. A fourth fix
   the column, the composer send, paste, mic
   press and user edit only beside the column
   (the send restoring its text as the standing
-  draft, finishing a recording and closing the
-  picker still allowed everywhere), the tray
+  draft, finishing a recording then still
+  allowed everywhere and narrowed by the
+  twenty-fifth round below, closing the picker
+  still allowed everywhere), the tray
   arms only beside their painted tray, a media
   field focus only where the field paints, and
   the group field focus and saves only beside
@@ -8019,3 +8021,63 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic
   on re-review.
+
+  A twenty-fifth fix round closed the round
+  twenty-three critic's last gap, the direct
+  recording doors and the voice-speed pill still
+  answering beside Connect and behind the gate.
+  The send disc now finishes a standing
+  recording only beside its painted bar, so
+  beside Connect, beside Lock or behind a gate
+  the take and any caption edit beside it stand
+  whole, the SendPtt chord rule at the door
+  itself, while the painted disc beside Chats
+  still finishes and the five-minute cap keeps
+  watching behind a screen instead of stranding
+  the take. The pause disc, a mic release and
+  the lock gesture stand down the same way
+  before any pause, lock, press-stamp clear or
+  caption blur, through the composer event
+  arms as well as the doors, and still answer
+  beside Chats; cancelling a take stays a
+  closing door and answers beside Connect. The
+  speed pill mutates no rate map beside a
+  whole-window screen or behind a gate and
+  cycles beside Chats, the chord rule at the
+  pill door itself. The same sweep guards the
+  play disc and the waveform seek, which start
+  and refuse nothing beside Connect or behind
+  the gate and answer beside Chats, and a
+  fetched note parks its start behind a screen
+  instead of playing where its row paints
+  nowhere. The composer comment that finishing
+  a recording stays allowed everywhere is
+  reconciled to the painted bar in the same
+  commit. The seam is locked by one headless
+  shell test collecting 26 faces across
+  the finish, pause, release, lock, cancel,
+  speed, play and seek doors, with the
+  beside-Chats and closing guards, failing at
+  `9bd044b` with the 19 defect
+  faces false and the 7 guards true, passing with
+  the fix. Gate once on the lane box: fmt clean
+  after the one rustfmt hunk was applied, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 827
+  with `headless-shots` (826 before this
+  round, 1 net new; 1 ignored capture). No paint code
+  changed, so no capture run this round. Still
+  UNVERIFIED: the stage in a real GPU window
+  (pointer drags, the painted cursor per zone,
+  Tab order, click ring and focus return with a
+  screen reader and IME), a live send of an
+  edited or pasted photo through the worker
+  against a real linked account (no QR scan),
+  sticker packs beyond the empty state, Windows
+  and macOS, and the native screenshot pair;
+  the stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.
