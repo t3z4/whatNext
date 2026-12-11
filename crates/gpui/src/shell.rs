@@ -3884,10 +3884,13 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
-        // The settings root search paints a query but has
-        // no focus action; the shell edits it while the
-        // settings panel stands and the root holds focus.
-        self.text_target = if destination == Destination::Surface(Surface::Settings) {
+        // The settings root search holds typing only
+        // while the root page paints it; on a drilled
+        // page typing must not edit the invisible query
+        // or swallow a focused row's Enter and Space.
+        self.text_target = if destination == Destination::Surface(Surface::Settings)
+            && self.settings_state.page == SettingsPage::Root
+        {
             TextTarget::SettingsSearch
         } else {
             TextTarget::None
@@ -3944,14 +3947,21 @@ impl Shell {
         }
         // Focus lands on the destination's own nav stop, so
         // Tab continues from where the user just navigated.
-        // Settings has no rail stop, so its panel stop takes
-        // the landing instead.
+        // Settings has no rail stop: the root search field
+        // takes the landing on the root page, the panel
+        // stop on a drilled page or a door page.
         self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
-            matches!(
-                destination,
-                Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
-            )
-            .then(|| "settings-panel".to_owned())
+            if destination == Destination::Surface(Surface::Settings)
+                && self.settings_state.page == SettingsPage::Root
+            {
+                Some("settings-deep-search".to_owned())
+            } else {
+                matches!(
+                    destination,
+                    Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+                )
+                .then(|| "settings-panel".to_owned())
+            }
         });
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -6320,12 +6330,25 @@ impl Shell {
         }
         self.drain_backend_events();
         self.settings_state.page = SettingsPage::Profile;
+        self.go(Destination::Surface(Surface::Settings), cx);
+        // After the navigation, which resets typing to
+        // the root search: the open field (or the About
+        // dialog's thought field) takes typing and the
+        // standing stop, so Tab walks from the field.
         self.text_target = match field {
             Some(field) => TextTarget::Profile(field),
             None => TextTarget::None,
         };
+        self.focus_stop = match field {
+            Some(settings_deep::ProfileField::Name) => {
+                Some("settings-profile-name-field".to_owned())
+            }
+            Some(settings_deep::ProfileField::About) => {
+                Some("settings-about-dialog-field".to_owned())
+            }
+            None => self.focus_stop.clone(),
+        };
         self.pending_focus = PendingFocus::Shell;
-        self.go(Destination::Surface(Surface::Settings), cx);
         cx.notify();
     }
 
@@ -6410,6 +6433,16 @@ impl Shell {
         if self.profile_editor.saving {
             return;
         }
+        // The thought field's own tap while the dialog
+        // stands only refocuses it; reseeding would
+        // discard the typed draft whole.
+        if self.profile_editor.about_dialog.is_some() {
+            self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
+            self.focus_stop = Some("settings-about-dialog-field".to_owned());
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
         if self.profile_editor.failed.is_none() {
             let settings = self.backend.settings();
             self.profile_editor.seed(&settings.profile_name, &settings.about);
@@ -6418,6 +6451,7 @@ impl Shell {
         self.profile_editor.editing = None;
         self.profile_editor.open_about_dialog();
         self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
+        self.focus_stop = Some("settings-about-dialog-field".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -6804,6 +6838,11 @@ impl Shell {
                 cx.notify();
                 true
             }
+            SettingsAction::FocusPinPassword => {
+                self.focus_stop = Some("settings-app-lock-password".to_owned());
+                cx.notify();
+                true
+            }
             SettingsAction::CancelAppLockSetup => {
                 self.cancel_lock_setup(cx);
                 true
@@ -6831,19 +6870,44 @@ impl Shell {
         }
     }
 
+    /// End the standing settings field edit, when
+    /// one stands: a button stop or an outside
+    /// control taking focus blurs the field, so its
+    /// Enter and Space dispatch that control
+    /// instead of submitting or typing behind it.
+    fn end_settings_field_edit(&mut self) {
+        if is_settings_field_target(self.text_target) {
+            self.text_target = TextTarget::None;
+        }
+    }
+
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
         // A row click must not strand keyboard focus on
         // the row element: the shell root holds it, so
         // Escape, shortcuts and the registry walk keep
         // working after any settings tap.
         self.pending_focus = PendingFocus::Shell;
-        // Tapping any other row ends a dictionary edit:
+        // Activating any control other than a text
+        // field itself ends the standing field edit:
         // its keys must not keep landing in the field
-        // from another page.
-        if action != SettingsAction::EditSpellPersonal
-            && self.text_target == TextTarget::SpellPersonal
-        {
-            self.text_target = TextTarget::None;
+        // from another control or page, and a focused
+        // row's Enter and Space must dispatch instead
+        // of typing into the field behind it. The
+        // field-focus actions keep their routing; the
+        // clear control refocuses the search field in
+        // its own handler below.
+        let focuses_field = matches!(
+            action,
+            SettingsAction::EditSettingsSearch
+                | SettingsAction::EditSpellPersonal
+                | SettingsAction::EditProfileField(_)
+                | SettingsAction::OpenAboutDialog
+                | SettingsAction::EditGradientStop { .. }
+                | SettingsAction::FocusPinPassword
+                | SettingsAction::ClearSearch
+        );
+        if !focuses_field {
+            self.end_settings_field_edit();
         }
         if self.on_lock_settings_action(action, cx) {
             return;
@@ -6886,6 +6950,10 @@ impl Shell {
             }
             SettingsAction::ClearSearch => {
                 self.settings_search.clear();
+                // The clear control leaves with the query,
+                // so focus returns to the search field.
+                self.text_target = TextTarget::SettingsSearch;
+                self.focus_stop = Some("settings-deep-search".to_owned());
                 cx.notify();
                 return;
             }
@@ -6983,6 +7051,13 @@ impl Shell {
                     self.profile_editor.editing = Some(field);
                     self.profile_editor.failed = None;
                     self.text_target = TextTarget::Profile(field);
+                    self.focus_stop = Some(
+                        match field {
+                            settings_deep::ProfileField::Name => "settings-profile-name-field",
+                            settings_deep::ProfileField::About => "settings-profile-about-field",
+                        }
+                        .to_owned(),
+                    );
                     self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
@@ -7064,13 +7139,20 @@ impl Shell {
                 return;
             }
             SettingsAction::EditGradientStop { from } => {
-                let hex = if from {
-                    self.settings_state.gradient_from
-                } else {
-                    self.settings_state.gradient_to
-                };
-                self.gradient_editor = Some(settings_deep::GradientEditorState::open(from, hex));
+                // The hex field's own tap while its editor
+                // stands only refocuses it; reopening would
+                // discard the typed draft whole.
+                if self.gradient_editor.as_ref().is_none_or(|editor| editor.from != from) {
+                    let hex = if from {
+                        self.settings_state.gradient_from
+                    } else {
+                        self.settings_state.gradient_to
+                    };
+                    self.gradient_editor =
+                        Some(settings_deep::GradientEditorState::open(from, hex));
+                }
                 self.text_target = TextTarget::GradientStop;
+                self.focus_stop = Some("settings-gradient-hex-field".to_owned());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
@@ -7191,7 +7273,23 @@ impl Shell {
             cx.notify();
             return;
         }
+        if action == SettingsAction::EditSettingsSearch {
+            self.text_target = TextTarget::SettingsSearch;
+            self.focus_stop = Some("settings-deep-search".to_owned());
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
         if self.settings_state.apply(action) {
+            // Landing back on the root page refocuses its
+            // search field, the entry rule in go().
+            if action == SettingsAction::Back
+                && self.destination == Destination::Surface(Surface::Settings)
+                && self.settings_state.page == SettingsPage::Root
+            {
+                self.text_target = TextTarget::SettingsSearch;
+                self.focus_stop = Some("settings-deep-search".to_owned());
+            }
             if let Err(error) = self.sync_settings(cx) {
                 // sync_settings already reseeded the
                 // paint from the standing backend
@@ -13255,6 +13353,7 @@ impl Shell {
     }
 
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
+        self.end_settings_field_edit();
         self.platform.bugs.mark_opened();
         self.bug_open = true;
         self.focus_return = self.focus_stop.clone();
@@ -14401,7 +14500,13 @@ impl Shell {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
             } else if matches!(key, "enter" | "space")
                 && self.focus_stop.as_deref().is_some_and(|id| {
-                    id.starts_with("settings-app-lock-")
+                    // The password field stop keeps typing
+                    // whole: Enter submits and Space is a
+                    // password character there. The header
+                    // back stop dispatches like the setup
+                    // controls, not as a Continue submit.
+                    id != "settings-app-lock-password"
+                        && (id.starts_with("settings-app-lock-") || id == "settings-deep-back")
                         && self.settings_focus_stops.iter().any(|stop| stop.id == id)
                 })
             {
@@ -14443,8 +14548,16 @@ impl Shell {
         // reach sync_spell_personal, never die on the
         // focus guard below.
         if self.text_target == TextTarget::SpellPersonal {
-            self.text_target_key(event, cx);
-            return;
+            if settings_button_action(self.focus_stop.as_deref(), &self.settings_focus_stops)
+                .is_none()
+            {
+                self.text_target_key(event, cx);
+                return;
+            }
+            // A button stop holds the ring: the
+            // dictionary edit ended when focus moved,
+            // so keys answer the stop, not the field.
+            self.end_settings_field_edit();
         }
         if window.focused(cx) != Some(self.focus_handle.clone()) {
             // Escape still leaves settings when a row
@@ -14636,17 +14749,40 @@ impl Shell {
             }
         }
 
-        // The About modal's stops dispatch on Enter and
-        // Space; with no dialog stop focused the thought
-        // field keeps its text routing whole.
+        // The About modal's button stops dispatch on
+        // Enter and Space; the thought field stop keeps
+        // its text routing whole (Enter confirms, Space
+        // types), as does no dialog stop focused.
         if self.profile_editor.about_dialog.is_some()
             && matches!(event.keystroke.key.as_str(), "enter" | "space")
+            && self.focus_stop.as_deref() != Some("settings-about-dialog-field")
         {
             if let Some(action) = self
                 .focus_stop
                 .as_deref()
                 .and_then(|id| self.about_focus_stops.iter().find(|stop| stop.id == id))
                 .map(|stop| stop.action)
+            {
+                self.on_settings_action(action, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        // A settings button stop dispatches Enter and
+        // Space ahead of any standing field edit, so
+        // the stop under the ring always answers,
+        // never the field behind it. Field stops
+        // return no action here and keep their text
+        // routing below.
+        if matches!(key, "enter" | "space")
+            && matches!(
+                self.destination,
+                Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+            )
+        {
+            if let Some(action) =
+                settings_button_action(self.focus_stop.as_deref(), &self.settings_focus_stops)
             {
                 self.on_settings_action(action, cx);
                 cx.stop_propagation();
@@ -14767,12 +14903,15 @@ impl Shell {
             let id = entry.id.clone();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
-            // Tabbing onto the dictionary field edits
-            // it; tabbing away ends the edit.
-            if id == "settings-chats-spell-personal" {
-                self.text_target = TextTarget::SpellPersonal;
-            } else if self.text_target == TextTarget::SpellPersonal {
-                self.text_target = TextTarget::None;
+            // Tabbing onto a settings text field edits
+            // it; tabbing onto any other stop ends the
+            // standing settings field edit, so the stop's
+            // Enter and Space dispatch instead of typing
+            // into the field behind the ring.
+            if let Some(target) = settings_field_text_target(&id) {
+                self.text_target = target;
+            } else {
+                self.end_settings_field_edit();
             }
             self.focus_stop = Some(id);
             cx.notify();
@@ -15364,6 +15503,7 @@ impl Shell {
                     .on_click(cx.listener(|shell, _event, _window, cx| {
                         shell.account_open = !shell.account_open;
                         if shell.account_open {
+                            shell.end_settings_field_edit();
                             shell.focus_return = shell.focus_stop.clone();
                             shell.focus_stop = Some("account-switcher".to_owned());
                         }
@@ -17339,6 +17479,57 @@ fn voice_prefetch_marks(
     candidates.into_iter().filter(|id| matches!(prefetch(*id), Ok(true))).collect()
 }
 
+/// The typing target a settings text-field stop owns,
+/// when the registry walk lands on it. Every other
+/// stop owns none, and landing there ends the standing
+/// settings field edit (see `walk_focus`). The app
+/// lock password field is absent on purpose: the
+/// setup keyboard owns its typing beside the walk.
+fn settings_field_text_target(id: &str) -> Option<TextTarget> {
+    match id {
+        "settings-deep-search" => Some(TextTarget::SettingsSearch),
+        "settings-profile-name-field" => {
+            Some(TextTarget::Profile(settings_deep::ProfileField::Name))
+        }
+        "settings-profile-about-field" | "settings-about-dialog-field" => {
+            Some(TextTarget::Profile(settings_deep::ProfileField::About))
+        }
+        "settings-gradient-hex-field" => Some(TextTarget::GradientStop),
+        "settings-chats-spell-personal" => Some(TextTarget::SpellPersonal),
+        _ => None,
+    }
+}
+
+/// Whether `target` is a settings field edit, the
+/// typing a button stop or an outside control ends.
+fn is_settings_field_target(target: TextTarget) -> bool {
+    matches!(
+        target,
+        TextTarget::SettingsSearch
+            | TextTarget::Profile(_)
+            | TextTarget::GradientStop
+            | TextTarget::SpellPersonal
+    )
+}
+
+/// The action Enter and Space dispatch from the
+/// standing settings stop, when that stop is a
+/// button. A text-field stop returns `None`: its
+/// Enter submits and its Space types, the field
+/// rule. The app lock password field is a field
+/// here too, even though the setup keyboard, not
+/// a `TextTarget`, owns its typing.
+fn settings_button_action(
+    focus_stop: Option<&str>,
+    stops: &[settings_deep::SettingsFocusStop],
+) -> Option<SettingsAction> {
+    let id = focus_stop?;
+    if settings_field_text_target(id).is_some() || id == "settings-app-lock-password" {
+        return None;
+    }
+    stops.iter().find(|stop| stop.id == id).map(|stop| stop.action)
+}
+
 /// What one dictionary-editor key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SpellEditorKey {
@@ -18167,6 +18358,82 @@ mod tests {
             },
         );
         assert_eq!(marks, [MessageId(1)]);
+    }
+
+    #[test]
+    fn settings_field_stops_own_their_typing_targets() {
+        // Every painted settings text field is a stop
+        // the walk can land back on; button stops own
+        // no typing, so landing there frees Enter and
+        // Space to dispatch the stop.
+        assert_eq!(
+            settings_field_text_target("settings-deep-search"),
+            Some(TextTarget::SettingsSearch)
+        );
+        assert_eq!(
+            settings_field_text_target("settings-profile-name-field"),
+            Some(TextTarget::Profile(settings_deep::ProfileField::Name))
+        );
+        assert_eq!(
+            settings_field_text_target("settings-about-dialog-field"),
+            Some(TextTarget::Profile(settings_deep::ProfileField::About))
+        );
+        assert_eq!(
+            settings_field_text_target("settings-gradient-hex-field"),
+            Some(TextTarget::GradientStop)
+        );
+        assert_eq!(
+            settings_field_text_target("settings-chats-spell-personal"),
+            Some(TextTarget::SpellPersonal)
+        );
+        for button in [
+            "settings-deep-search-clear",
+            "settings-profile-name-cancel",
+            "settings-gradient-save",
+            "settings-about-preset-0",
+            "settings-app-lock-password",
+            "settings-deep-back",
+        ] {
+            assert_eq!(settings_field_text_target(button), None, "{button}");
+        }
+    }
+
+    #[test]
+    fn settings_button_stops_dispatch_ahead_of_field_edits() {
+        // Tabbing from the gradient hex field to its
+        // Cancel stop frees Enter to cancel; the
+        // field stop itself and the password field
+        // keep their text routing, and an unpainted
+        // stop dispatches nothing.
+        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+            segment: None,
+        };
+        let stops = [
+            stop("settings-gradient-hex-field", SettingsAction::EditGradientStop { from: true }),
+            stop("settings-gradient-cancel", SettingsAction::CancelGradientStop),
+            stop("settings-app-lock-password", SettingsAction::FocusPinPassword),
+            stop("settings-deep-search", SettingsAction::EditSettingsSearch),
+        ];
+        assert_eq!(
+            settings_button_action(Some("settings-gradient-cancel"), &stops),
+            Some(SettingsAction::CancelGradientStop)
+        );
+        for field in [
+            "settings-gradient-hex-field",
+            "settings-app-lock-password",
+            "settings-deep-search",
+            "settings-gradient-save",
+        ] {
+            assert_eq!(settings_button_action(Some(field), &stops), None, "{field}");
+        }
+        assert_eq!(settings_button_action(None, &stops), None);
+        assert!(is_settings_field_target(TextTarget::GradientStop));
+        assert!(is_settings_field_target(TextTarget::SettingsSearch));
+        assert!(!is_settings_field_target(TextTarget::None));
+        assert!(!is_settings_field_target(TextTarget::ChatSearch));
     }
 
     #[test]

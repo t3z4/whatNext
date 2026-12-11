@@ -1952,6 +1952,8 @@ impl SettingsDeepState {
             // confirmations, external pages, file and list
             // pickers, and anything that leaves this panel.
             SettingsAction::ClearSearch
+            | SettingsAction::EditSettingsSearch
+            | SettingsAction::FocusPinPassword
             | SettingsAction::EditSpellPersonal
             | SettingsAction::EditProfile
             | SettingsAction::EditAbout
@@ -2020,6 +2022,13 @@ pub enum SettingsAction {
     /// Root search clear control. The query text itself is
     /// caller-owned input, like the composer draft.
     ClearSearch,
+    /// Root search field tapped or tabbed to: the caller
+    /// routes typing into the query.
+    EditSettingsSearch,
+    /// App lock password field tapped or tabbed to: the
+    /// setup keyboard already owns typing, so the caller
+    /// only records the standing stop.
+    FocusPinPassword,
     /// A switch row flipped.
     Toggle(SettingToggle),
     /// Chats: the personal dictionary field was tapped;
@@ -3117,6 +3126,11 @@ fn search_field<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let query = props.search_query;
+    register_button_stop(
+        "settings-deep-search",
+        label("settings.panel_search", "Search", props.locale).to_string(),
+        SettingsAction::EditSettingsSearch,
+    );
     if !query.is_empty() {
         register_button_stop(
             "settings-deep-search-clear",
@@ -3124,74 +3138,86 @@ fn search_field<T: 'static>(
             SettingsAction::ClearSearch,
         );
     }
+    let search_focused = stop_focused(props, "settings-deep-search");
     let clear_focused = stop_focused(props, "settings-deep-search-clear");
     div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(
-        div()
-            .h(px(theme.layout.search_pill))
-            .rounded_full()
-            .px(px(theme.spacing.s4))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .bg(theme.colors.bg_search.gpui())
-            .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, theme.colors.text_faint))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .truncate()
-                    .text_color(
-                        if query.is_empty() {
-                            theme.colors.text_secondary
-                        } else {
-                            theme.colors.text_primary
-                        }
-                        .gpui(),
-                    )
-                    .text_size(px(theme.type_scale.dialog_body))
-                    .child(
-                        if query.is_empty() {
-                            label("settings.panel_search", "Search", props.locale)
-                        } else {
-                            query
-                        }
-                        .to_string(),
-                    ),
-            )
-            .when(!query.is_empty(), |field| {
-                field.child(
-                    a11y::button(
-                        label("settings.clear_search", "Clear search", props.locale).to_string(),
-                    )
-                    .apply(div().id("settings-deep-search-clear"))
-                    .size(px(theme.layout.hit_target_min))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .when(clear_focused, |el| {
-                        el.border_1().border_color(theme.colors.focus_ring.gpui())
-                    })
-                    .child(icons::element_resting(
-                        Icon::X,
-                        icons::SIZE_ROW,
-                        theme.colors.text_secondary,
-                    ))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_action(this, SettingsAction::ClearSearch, cx);
-                    }))
-                    .on_key_down(cx.listener(
-                        move |this, event: &KeyDownEvent, _window, cx| {
-                            if row_key_activates(event.keystroke.key.as_str()) {
-                                cx.stop_propagation();
-                                on_action(this, SettingsAction::ClearSearch, cx);
-                            }
-                        },
-                    )),
+        a11y::text_input(
+            label("settings.panel_search", "Search", props.locale).to_string(),
+            query.to_string(),
+            label("settings.panel_search", "Search", props.locale).to_string(),
+        )
+        .apply(div().id("settings-deep-search"))
+        .h(px(theme.layout.search_pill))
+        .rounded_full()
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .bg(theme.colors.bg_search.gpui())
+        .when(search_focused, |field| field.border_1().border_color(theme.colors.focus_ring.gpui()))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::EditSettingsSearch, cx);
+        }))
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, theme.colors.text_faint))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_color(
+                    if query.is_empty() {
+                        theme.colors.text_secondary
+                    } else {
+                        theme.colors.text_primary
+                    }
+                    .gpui(),
                 )
-            }),
+                .text_size(px(theme.type_scale.dialog_body))
+                .child(
+                    if query.is_empty() {
+                        label("settings.panel_search", "Search", props.locale)
+                    } else {
+                        query
+                    }
+                    .to_string(),
+                ),
+        )
+        .when(!query.is_empty(), |field| {
+            field.child(
+                a11y::button(
+                    label("settings.clear_search", "Clear search", props.locale).to_string(),
+                )
+                .apply(div().id("settings-deep-search-clear"))
+                .size(px(theme.layout.hit_target_min))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(clear_focused, |el| {
+                    el.border_1().border_color(theme.colors.focus_ring.gpui())
+                })
+                .child(icons::element_resting(
+                    Icon::X,
+                    icons::SIZE_ROW,
+                    theme.colors.text_secondary,
+                ))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    cx.stop_propagation();
+                    on_action(this, SettingsAction::ClearSearch, cx);
+                }))
+                .on_key_down(cx.listener(
+                    move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::ClearSearch, cx);
+                        }
+                    },
+                )),
+            )
+        }),
     )
 }
 
@@ -3678,36 +3704,54 @@ fn profile_field_section<T: 'static>(
             }
         };
         let shown = if draft.is_empty() { placeholder.to_owned() } else { draft.to_owned() };
+        let field_id = match field {
+            ProfileField::Name => "settings-profile-name-field",
+            ProfileField::About => "settings-profile-about-field",
+        };
+        register_button_stop(
+            field_id,
+            label(field.label_key(), field.label(), props.locale).to_string(),
+            SettingsAction::EditProfileField(field),
+        );
+        let field_focused = stop_focused(props, field_id);
         section = section.child(
             div().px(px(theme.spacing.s4)).child(
-                div()
-                    .id(match field {
-                        ProfileField::Name => "settings-profile-name-field",
-                        ProfileField::About => "settings-profile-about-field",
-                    })
-                    .min_h(px(theme.layout.search_pill))
-                    .px(px(theme.spacing.s4))
-                    .py(px(theme.spacing.s2_5))
-                    .flex()
-                    .items_center()
-                    .rounded(px(theme.radius.micro))
-                    .border_1()
-                    .border_color(theme.colors.accent.gpui())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_size(px(theme.type_scale.body))
-                            .text_color(
-                                if draft.is_empty() {
-                                    theme.colors.text_secondary
-                                } else {
-                                    theme.colors.text_primary
-                                }
-                                .gpui(),
-                            )
-                            .child(shown),
-                    ),
+                a11y::text_input(
+                    label(field.label_key(), field.label(), props.locale).to_string(),
+                    draft.to_string(),
+                    placeholder.to_string(),
+                )
+                .apply(div().id(field_id))
+                .min_h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.micro))
+                .border_1()
+                .border_color(
+                    if field_focused { theme.colors.focus_ring } else { theme.colors.accent }
+                        .gpui(),
+                )
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::EditProfileField(field), cx);
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.body))
+                        .text_color(
+                            if draft.is_empty() {
+                                theme.colors.text_secondary
+                            } else {
+                                theme.colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .child(shown),
+                ),
             ),
         );
         let note = match field {
@@ -4106,6 +4150,12 @@ pub fn render_about_dialog<T: 'static>(
     } else {
         draft.clone()
     };
+    register_button_stop(
+        "settings-about-dialog-field",
+        label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        SettingsAction::OpenAboutDialog,
+    );
+    let field_focused = stop_focused(props, "settings-about-dialog-field");
     children.push(
         div()
             .flex()
@@ -4113,33 +4163,41 @@ pub fn render_about_dialog<T: 'static>(
             .gap(px(theme.spacing.s2))
             .child(emoji_button)
             .child(
-                div()
-                    .id("settings-about-dialog-field")
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .min_h(px(48.0))
-                    .px(px(theme.spacing.s4))
-                    .py(px(theme.spacing.s2_5))
-                    .flex()
-                    .items_center()
-                    .rounded(px(theme.radius.small))
-                    .border_1()
-                    .border_color(colors.accent.gpui())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_size(px(theme.type_scale.body))
-                            .text_color(
-                                if draft.is_empty() {
-                                    colors.text_secondary
-                                } else {
-                                    colors.text_primary
-                                }
-                                .gpui(),
-                            )
-                            .child(shown),
-                    ),
+                a11y::text_input(
+                    label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+                    draft.clone(),
+                    label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+                )
+                .apply(div().id("settings-about-dialog-field"))
+                .flex_1()
+                .min_w(px(0.0))
+                .min_h(px(48.0))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .border_1()
+                .border_color(if field_focused { colors.focus_ring } else { colors.accent }.gpui())
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::OpenAboutDialog, cx);
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.body))
+                        .text_color(
+                            if draft.is_empty() {
+                                colors.text_secondary
+                            } else {
+                                colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .child(shown),
+                ),
             )
             .into_any_element(),
     );
@@ -6216,6 +6274,17 @@ fn gradient_stop_editor<T: 'static>(
     let theme = props.theme;
     let parsed = editor.parsed();
     let shown = if editor.draft.is_empty() { "#RRGGBB".to_owned() } else { editor.draft.clone() };
+    let field_label = if editor.from {
+        label("custom_theme.gradient_from", "From", props.locale)
+    } else {
+        label("custom_theme.gradient_to", "To", props.locale)
+    };
+    register_button_stop(
+        "settings-gradient-hex-field",
+        field_label.to_string(),
+        SettingsAction::EditGradientStop { from: editor.from },
+    );
+    let field_focused = stop_focused(props, "settings-gradient-hex-field");
     div()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -6237,24 +6306,39 @@ fn gradient_stop_editor<T: 'static>(
                         .border_color(theme.colors.border.gpui()),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .px(px(theme.spacing.s3))
-                        .py(px(theme.spacing.s2))
-                        .rounded(px(theme.radius.micro))
-                        .border_1()
-                        .border_color(theme.colors.accent.gpui())
-                        .text_size(px(theme.type_scale.body))
-                        .text_color(
-                            if editor.draft.is_empty() {
-                                theme.colors.text_secondary
-                            } else {
-                                theme.colors.text_primary
-                            }
+                    a11y::text_input(
+                        field_label.to_string(),
+                        editor.draft.clone(),
+                        "#RRGGBB".to_string(),
+                    )
+                    .apply(div().id("settings-gradient-hex-field"))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s2))
+                    .rounded(px(theme.radius.micro))
+                    .border_1()
+                    .border_color(
+                        if field_focused { theme.colors.focus_ring } else { theme.colors.accent }
                             .gpui(),
-                        )
-                        .child(shown),
+                    )
+                    .cursor_pointer()
+                    .on_click(cx.listener({
+                        let from = editor.from;
+                        move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::EditGradientStop { from }, cx);
+                        }
+                    }))
+                    .text_size(px(theme.type_scale.body))
+                    .text_color(
+                        if editor.draft.is_empty() {
+                            theme.colors.text_secondary
+                        } else {
+                            theme.colors.text_primary
+                        }
+                        .gpui(),
+                    )
+                    .child(shown),
                 ),
         )
         .child(
@@ -6537,10 +6621,15 @@ fn custom_theme_body<T: 'static>(
     // bounds; the step buttons beside it carry registry
     // stops, so the value steps by keyboard too, the egui
     // slider's arrow rule in button form.
+    let radius_value = state.radius_slider.value;
     let step_button = |id: &'static str, icon: Icon, steps: i32, stop_label: &'static str| {
-        register_button_stop(id, stop_label.to_string(), SettingsAction::RadiusStep(steps));
+        // The label carries the standing value, the egui
+        // slider's widget_info value in button form; the
+        // track itself paints visual only.
+        let stop_label = format!("{stop_label}: {radius_value:.2}");
+        register_button_stop(id, stop_label.clone(), SettingsAction::RadiusStep(steps));
         let focused = stop_focused(props, id);
-        a11y::button(stop_label.to_string())
+        a11y::button(stop_label)
             .apply(div().id(id))
             .size(px(theme.layout.hit_target_min))
             .rounded_full()
@@ -6902,7 +6991,7 @@ fn password_setup_field<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
-) -> Div {
+) -> AnyElement {
     let theme = props.theme;
     let colors = theme.colors;
     let reveal_label = if props.state.pin_reveal {
@@ -6911,59 +7000,74 @@ fn password_setup_field<T: 'static>(
         label("updates.show", "Show", props.locale)
     };
     register_button_stop(
+        "settings-app-lock-password",
+        label("app_lock.password", "Password", props.locale).to_string(),
+        SettingsAction::FocusPinPassword,
+    );
+    register_button_stop(
         "settings-app-lock-reveal",
         reveal_label.to_string(),
         SettingsAction::TogglePinReveal,
     );
+    let field_focused = stop_focused(props, "settings-app-lock-password");
     let reveal_focused = stop_focused(props, "settings-app-lock-reveal");
-    div()
-        .w(px(312.0))
-        .h(px(44.0))
-        .rounded(px(theme.radius.button_medium))
-        .bg(colors.bg_search.gpui())
-        .border_1()
-        .border_color(colors.border.gpui())
-        .flex()
-        .items_center()
-        .px(px(theme.spacing.s4))
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child(if props.pin_masked.is_empty() {
-                    label("app_lock.password", "Password", props.locale).to_owned()
-                } else {
-                    props.pin_masked.to_owned()
-                }),
-        )
-        .child(
-            a11y::button(reveal_label.to_string())
-                .apply(div().id("settings-app-lock-reveal"))
-                .px(px(theme.spacing.s2))
-                .py(px(theme.spacing.s1))
-                .rounded(px(theme.radius.small))
-                .when(reveal_focused, |button| {
-                    button.border_1().border_color(colors.focus_ring.gpui())
-                })
-                .text_color(colors.accent.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                .child(reveal_label)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
+    a11y::text_input(
+        label("app_lock.password", "Password", props.locale).to_string(),
+        props.pin_masked.to_string(),
+        label("app_lock.password", "Password", props.locale).to_string(),
+    )
+    .apply(div().id("settings-app-lock-password"))
+    .w(px(312.0))
+    .h(px(44.0))
+    .rounded(px(theme.radius.button_medium))
+    .bg(colors.bg_search.gpui())
+    .border_1()
+    .border_color(if field_focused { colors.focus_ring } else { colors.border }.gpui())
+    .cursor_pointer()
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, SettingsAction::FocusPinPassword, cx);
+    }))
+    .flex()
+    .items_center()
+    .px(px(theme.spacing.s4))
+    .gap(px(theme.spacing.s2))
+    .child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_color(colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.body))
+            .child(if props.pin_masked.is_empty() {
+                label("app_lock.password", "Password", props.locale).to_owned()
+            } else {
+                props.pin_masked.to_owned()
+            }),
+    )
+    .child(
+        a11y::button(reveal_label.to_string())
+            .apply(div().id("settings-app-lock-reveal"))
+            .px(px(theme.spacing.s2))
+            .py(px(theme.spacing.s1))
+            .rounded(px(theme.radius.small))
+            .when(reveal_focused, |button| button.border_1().border_color(colors.focus_ring.gpui()))
+            .text_color(colors.accent.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .cursor_pointer()
+            .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+            .child(reveal_label)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::TogglePinReveal, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
                     on_action(this, SettingsAction::TogglePinReveal, cx);
-                }))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-                    if row_key_activates(event.keystroke.key.as_str()) {
-                        cx.stop_propagation();
-                        on_action(this, SettingsAction::TogglePinReveal, cx);
-                    }
-                })),
-        )
+                }
+            })),
+    )
+    .into_any_element()
 }
 
 /// Parse the personal dictionary editor's text the

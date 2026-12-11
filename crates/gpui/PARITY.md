@@ -4751,3 +4751,50 @@ Main and staging are never touched. PR #624 stays draft.
   About trap and the PIN setup walk in a real GPU
   window with a screen reader, and voice tap
   recovery against live media.
+  Sixth critic round (independent, over
+  `d8c450c`, verdict BELUM at that head, fixed in
+  this round): a settings button stop reached by
+  Tab while a field edit stood had its Enter and
+  Space swallowed by the field, so Tab to the
+  gradient Cancel stop and Enter saved instead
+  of cancelling, and the painted text fields
+  carried no registry stop to tab back to. Every
+  painted settings text field now registers a
+  stop with a text-input role, value and focus
+  ring in painted order (root search, profile
+  name and About, the About dialog thought
+  field, the gradient hex field and the app
+  lock password field, beside the dictionary
+  field that already stood), and the walk
+  routes typing by the stop it lands on:
+  landing on a field edits it, landing on any
+  other stop ends the standing field edit.
+  Activating a non-field control, by tap, Enter
+  or Space, ends the edit the same way, a
+  button stop dispatches ahead of any standing
+  edit, and the account disc and bug center
+  blur the field when they open. Field stops
+  keep the field rule whole: Enter submits and
+  Space types, the password field included,
+  whose setup keyboard keeps owning its typing
+  beside the walk. The root search takes typing
+  and the landing stop only while the root page
+  paints it, clearing it returns focus to the
+  field, landing back on the root refocuses it,
+  and a field tap while its editor or dialog
+  stands refocuses without discarding the
+  draft. The radius step stops carry the
+  standing value in their label, the egui
+  slider widget-info value in button form.
+  Gate on the lane box (busy-heron-62096
+  resumed, the two changed files sha256
+  verified identical local and box, the
+  formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean with and without
+  `headless-shots`, 613 gpui-app tests passed
+  in both configurations (611 before, 2 new).
+  Still UNVERIFIED: the field stops and the
+  button dispatch in a real GPU window with a
+  screen reader and IME, and voice tap recovery
+  against live media.
