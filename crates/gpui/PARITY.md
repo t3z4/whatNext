@@ -6602,3 +6602,52 @@ Main and staging are never touched. PR #624 stays draft.
   the four lane entries above name, none of it
   re-proven by this gate, which proves the seams
   and the paint layout only.
+
+- Batch 29 photo editor lane (branch
+  `feat/gpui-photoeditor29`, base `b4c069a`): the
+  full-window photo editor stage before send, ported
+  from the egui editor and overlay with its geometry,
+  wording and file lifecycle. A staged photo tile (never
+  a GIF) opens the stage; the toolbar carries close and
+  title, the HD chip, undo, redo, rotate, Cancel and
+  Apply, and the tool row carries crop, pen, text and
+  sticker with their controls (aspect presets Free,
+  Original, 1:1, 4:3, 3:4, 16:9 and 9:16, the eight
+  colour swatches, pen and text sizes, the text draft
+  with Add, and the local sticker row with its empty
+  state). Crop drags answer the press zone (corner, edge,
+  move, new) under the aspect lock, elements turn and
+  composite with the image, undo and redo walk bounded
+  snapshots, and only Escape, the close control, Cancel
+  or Apply closes the stage. Apply writes the edited
+  JPEG into the pasted scratch dir and repoints the
+  staged item; an untouched edit keeps the staged file
+  byte for byte. The lane also wires clipboard image
+  paste into photo staging through the pasted-temp
+  lifecycle (unique names, discard on unstage, send and
+  account reset, startup sweep) and standard-quality
+  sending for photos without HD (long side capped at
+  1600 px, JPEG quality 80; HD, GIF, video and document
+  bytes stay verbatim). One dependency joins the crate:
+  `ab_glyph` 0.2, the same crate and major line the egui
+  app carries, for placed-text rasterization in the
+  composite. Gate once on the lane box
+  (pet-joey-22339, fresh clone at `b4c069a`, patch gzip
+  sha256 verified identical local and box before
+  applying, formatted patch sha256 verified identical on
+  the way back; system packages for dbus, fontconfig,
+  wayland and xkbcommon installed on the fresh box
+  first): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 774 gpui-app tests
+  passed in both configurations (755 at batch 28, 19
+  net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 122 PNG (120 at batch 28, the photo editor
+  in both schemes), every report at `missing_tiles=0`.
+  Still UNVERIFIED: the stage in a real GPU window
+  (pointer drags, text field IME, Tab order and screen
+  reader over the editor controls), a live send of an
+  edited or pasted photo, sticker packs beyond the
+  empty state, and the native screenshot pair; the
+  1:1 verdict belongs to the independent critic.
