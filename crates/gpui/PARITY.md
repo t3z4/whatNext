@@ -6905,3 +6905,73 @@ Main and staging are never touched. PR #624 stays draft.
   fail. No capture run: no paint changed. Still
   UNVERIFIED: the Indonesian paint in a real GPU window
   with a screen reader and IME.
+  A fifth critic round then returned BELUM on the guard's
+  enumeration again, executed on its own box: the plain
+  module-path form already used 47 times in the tree
+  (`calls::s` in shell, `status::s`/`sf` in video_stage)
+  was not scanned at all, and alias chains, cross-file
+  `pub use` re-exports, a `macro_rules!` wrapper,
+  parenthesised, block and cast arguments, `self::t`
+  inside `i18n.rs`, statically named keys reaching a
+  lookup indirectly (let, lowercase and chained and
+  cross-file and scoped and type-alias consts, array
+  index, closure, wrapper function and method, branch,
+  function-pointer array, `concat!(..).into()`), a
+  dynamic `include!`, a `cfg_attr` path, a new `build.rs`
+  and an explicit extra `[[bin]]` all passed both guards,
+  while no paint was wrong and the 47 plain sites all
+  resolved. Closed here with no paint change. The text
+  scan is replaced by an AST guard: every scanned source
+  is parsed with `syn` (a test-only dev-dependency, the
+  shipped binary carries no parser), every call's callee
+  is resolved through imports, alias chains, re-exports,
+  glob imports, function-pointer and closure bindings and
+  crate-defined wrappers (a parameter flowing into a
+  lookup, free function, method or `macro_rules!`), and
+  every statically named key argument folds (literal in
+  any spelling, let/const/static binding in any file,
+  branch, array, tuple or struct field, `concat!`, fully
+  literal `format!`, string constructors, a crate
+  function or method returning a static key, resolved
+  against the receiver's impl type). A static form the
+  guard cannot fold is an error, never a silent pass.
+  The enumeration now counts 2312 statically named lookup
+  keys, each resolving in the table its lookup searches,
+  beside the dotted inventory's 5504 key-shaped literals
+  resolving in some table with per-file exact allowances;
+  the allowance swap through a let fails the literal
+  guard against the lookup's own table. The source list
+  is pinned against the files the scanned sources
+  declare, with `#[path]` and literal `include!` targets
+  resolved as the compiler resolves them (against the
+  declaring file's directory) and a dynamic include, a
+  `cfg_attr` path or a macro declaring a module rejected;
+  the manifest surface is pinned (target discovery off,
+  exactly the one binary target at `src/main.rs`, no
+  build script declared or present, no cargo config
+  redirecting compilation), so no unscanned file compiles
+  through a target, a build script or a generated
+  include. The two explicit scopes stand as the critic
+  accepted them: a `format!` key with a runtime hole
+  joins the pinned template inventory (the month and
+  weekday templates) with its runtime value unverified,
+  and a genuinely runtime key (a parameter, a field, an
+  external function or macro expansion) is asserted only
+  where its literal is named, in some table, by the
+  dotted inventory, not against the table its lookup
+  searches. Regression probes in the guard tests pin each
+  bypass form the critic executed, and the combined
+  real-file probe fails the new guards on the box where
+  it passed the old ones in the critic's execution. Gate
+  once on the lane box (classic-seagull-36892, resumed,
+  patch gzip sha256 verified identical local and box
+  before applying, formatted file sha256-identical back,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 766 gpui-app tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture run:
+  no paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, and the runtime values of the two pinned format
+  templates.
