@@ -333,6 +333,15 @@ pub enum BackendEvent {
     /// backend (the wire `ChatDeleted`); a shell standing
     /// in it closes the pane.
     ChatDeleted(ChatId),
+    /// A dispatched clear never reached the server (the
+    /// wire `ClearChatFailed`); nothing was staged
+    /// locally, so the shell only retires the busy notice
+    /// its own pending clear armed and shows `message`.
+    ChatClearFailed { chat_id: ChatId, message: String },
+    /// A dispatched delete never reached the server (the
+    /// wire `DeleteChatFailed`); the delete counterpart
+    /// of [`BackendEvent::ChatClearFailed`].
+    ChatDeleteFailed { chat_id: ChatId, message: String },
     /// A dispatched action failed on the wire and any
     /// optimistic half was rolled back; the message is
     /// the wire's user words for the shell's notice.
@@ -1405,6 +1414,20 @@ pub trait BackendPort {
     /// readable and searchable.
     fn set_archived(&mut self, id: ChatId, archived: bool) -> BackendResult<()>;
     fn set_muted(&mut self, id: ChatId, muted: bool) -> BackendResult<()>;
+    /// Mutes a chat for one of the row menu's durations
+    /// (8 hours, 1 week, always). The live adapter sends
+    /// the wire `MuteUntil` end (or the indefinite `Mute`)
+    /// first, flips [`Chat::muted`] optimistically under
+    /// the same pending snapshot `set_muted` rides, and
+    /// rolls back on a mute `ChatActionFailed`. The demo
+    /// backend flips locally. The default refuses.
+    fn mute_chat_for(
+        &mut self,
+        _id: ChatId,
+        _choice: crate::rowmenu::MuteChoice,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("mute chat for a duration"))
+    }
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()>;
     fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()>;
     /// Moves a chat into or out of the locked-chats
@@ -3921,6 +3944,17 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn mute_chat_for(
+        &mut self,
+        id: ChatId,
+        _choice: crate::rowmenu::MuteChoice,
+    ) -> BackendResult<()> {
+        self.require_chat(id)?;
+        self.model.set_muted(id, true);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()> {
         if self.require_chat(id)?.pinned == pinned {
             return Ok(());
@@ -4019,7 +4053,11 @@ impl BackendPort for DemoBackend {
     }
 
     fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
-        self.require_chat(id)?;
+        // A channel is never cleared from the chat list:
+        // it lives in the Channels list, the egui rule.
+        if self.require_chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("clearing a channel chat"));
+        }
         self.model.clear_chat(id, keep_starred);
         self.events.push(BackendEvent::ChatCleared(id));
         self.push_chat_upsert(id);
@@ -4027,7 +4065,9 @@ impl BackendPort for DemoBackend {
     }
 
     fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
-        self.require_chat(id)?;
+        if self.require_chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("deleting a channel chat"));
+        }
         self.model.delete_chat(id);
         self.events.push(BackendEvent::ChatDeleted(id));
         Ok(())
@@ -6266,6 +6306,12 @@ mod tests {
         backend.set_favorite(ChatId(4), true).unwrap();
         assert!(chat_ids(&backend.chats(ChatFilter::Favorites, "")).contains(&4));
 
+        backend.mute_chat_for(ChatId(3), crate::rowmenu::MuteChoice::Week).unwrap();
+        assert!(backend.chat(ChatId(3)).unwrap().muted);
+        assert_eq!(
+            backend.mute_chat_for(ChatId(99), crate::rowmenu::MuteChoice::Always),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
         assert_eq!(backend.set_muted(ChatId(99), true), Err(BackendError::UnknownChat(ChatId(99))));
         assert_eq!(backend.mark_read(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }

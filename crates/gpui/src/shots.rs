@@ -54,11 +54,13 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 106 shots, the shell in both schemes on desktop
+//! report: 110 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
-//! over the shell conversation in both schemes, 34
+//! over the shell conversation in both schemes, the
+//! chat row menu and Select chats standing over the
+//! shell list in both schemes, 34
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the info drawer root,
 //! media sub-page and group root again in Indonesian in
@@ -2567,6 +2569,20 @@ mod driver {
             )?);
             reports.push(capture_one(
                 out_dir,
+                &format!("shell-row-menu-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.open_row_menu_for_shot(crate::model::ChatId(1), cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
                 &format!("shell-poll-event-{scheme_slug}-mobile"),
                 405.0,
                 720.0,
@@ -2581,6 +2597,23 @@ mod driver {
                         shell.show_conversation(
                             crate::model::ChatId(2),
                             Some(crate::model::MessageId(14)),
+                            cx,
+                        );
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-select-chats-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.start_selection_for_shot(
+                            &[crate::model::ChatId(1), crate::model::ChatId(3)],
                             cx,
                         );
                         shell

@@ -301,7 +301,6 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 /// the subset grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
-    ("conversation.more_options", "More options"),
     ("privacy.status_close_friends_include", "Include people"),
     ("privacy.status_cross_post_caption", "Also share my status to"),
     ("privacy.status_except", "My contacts except"),
@@ -382,7 +381,6 @@ pub const EN: &[(&str, &str)] = &[
 /// it has not translated carry the English value, the
 /// fallback the egui shell shows.
 pub const ID: &[(&str, &str)] = &[
-    ("conversation.more_options", "Opsi lainnya"),
     ("privacy.status_close_friends_include", "Sertakan orang"),
     ("privacy.status_cross_post_caption", "Bagikan juga status saya ke"),
     ("privacy.status_except", "Kontak saya kecuali"),

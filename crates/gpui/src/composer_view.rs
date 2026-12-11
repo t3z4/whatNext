@@ -387,6 +387,14 @@ pub struct ComposerView {
     /// send button sends. The shell feeds it from the
     /// port settings, like the scheme.
     enter_to_send: bool,
+    /// A deferred layer or the app gate stands over the
+    /// composer, which holds its own focus past the
+    /// shell's key handler: typing, editing commands and
+    /// the send hold where they stand until the shell
+    /// reports the cover lifted. The emoji panel and
+    /// the attach menu are the composer's own popovers
+    /// and never set this.
+    covered: bool,
     /// Last painted field bounds, recorded by the input canvas so
     /// `bounds_for_range` can answer between frames.
     field_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
@@ -414,6 +422,7 @@ impl ComposerView {
             formatting_visible: false,
             emoji_open: false,
             enter_to_send: true,
+            covered: false,
             field_bounds: Rc::new(RefCell::new(None)),
             mic_press: None,
             mic_slide_reported: false,
@@ -442,6 +451,16 @@ impl ComposerView {
         self.enter_to_send = enter_to_send;
     }
 
+    /// Report whether a layer covers the composer. The
+    /// shell calls this each render; only a change
+    /// repaints, so a steady frame stays quiet.
+    pub fn set_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
+        if self.covered != covered {
+            self.covered = covered;
+            cx.notify();
+        }
+    }
+
     pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
         if self.scheme != scheme {
             self.scheme = scheme;
@@ -463,6 +482,12 @@ impl ComposerView {
     /// Insert a picked emoji as its own undo step and refocus the
     /// field, so typing continues where the picker interrupted it.
     pub fn insert_emoji(&mut self, emoji: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // Covered, the pick holds in the shell until the
+        // cover lifts; it never lands or steals focus
+        // behind a backdrop.
+        if self.covered {
+            return;
+        }
         if self.state.insert_emoji(emoji) {
             self.after_edit(window, cx);
         }
@@ -502,6 +527,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.covered {
+            return false;
+        }
         let candidates = self.mention_candidates();
         let Some(candidate) =
             candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
@@ -555,6 +583,9 @@ impl ComposerView {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.complete_highlighted_mention(window, cx) {
             return;
         }
@@ -572,6 +603,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         let Some(payload) = payload else { return };
         match self.state.paste(payload) {
             PasteOutcome::Inserted => self.after_edit(window, cx),
@@ -588,6 +622,11 @@ impl ComposerView {
     // Left/right are visual: in an RTL paragraph the left arrow
     // moves to the next logical grapheme. ComposerState movement
     // is logical, so the mapping flips here, once.
+    //
+    // Every handler holds while a layer covers the composer
+    // (`covered`), Escape and Tab excepted: those propagate so
+    // the covering layer peels or holds the press itself, and
+    // no popup of the composer's own closes behind a backdrop.
 
     fn move_horizontal(
         &mut self,
@@ -622,6 +661,9 @@ impl ComposerView {
     }
 
     fn on_send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         match enter_action(self.enter_to_send, self.mention_open()) {
             EnterAction::CompleteMention | EnterAction::Send => self.send(window, cx),
             EnterAction::NewLine => {
@@ -632,17 +674,26 @@ impl ComposerView {
     }
 
     fn on_new_line(&mut self, _: &NewLine, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.insert_newline();
         self.after_edit(window, cx);
     }
 
     fn on_backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.state.delete_backward() {
             self.after_edit(window, cx);
         }
     }
 
     fn on_delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.state.delete_forward() {
             self.after_edit(window, cx);
         }
@@ -654,6 +705,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         if self.state.delete_word_backward() {
             self.after_edit(window, cx);
         }
@@ -665,28 +719,46 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         if self.state.delete_word_forward() {
             self.after_edit(window, cx);
         }
     }
 
     fn on_left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_horizontal(true, false, window, cx);
     }
 
     fn on_right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_horizontal(false, false, window, cx);
     }
 
     fn on_select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_horizontal(true, true, window, cx);
     }
 
     fn on_select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_horizontal(false, true, window, cx);
     }
 
     fn on_up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.mention_open() {
             self.mention_highlight = self.mention_highlight.saturating_sub(1);
             cx.notify();
@@ -699,6 +771,9 @@ impl ComposerView {
     }
 
     fn on_down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         let count = self.mention_candidates().len();
         if count > 0 {
             self.mention_highlight = (self.mention_highlight + 1).min(count - 1);
@@ -712,20 +787,32 @@ impl ComposerView {
     }
 
     fn on_select_up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.move_up(true);
         self.after_selection(window, cx);
     }
 
     fn on_select_down(&mut self, _: &SelectDown, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.move_down(true);
         self.after_selection(window, cx);
     }
 
     fn on_word_left(&mut self, _: &WordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_word(true, false, window, cx);
     }
 
     fn on_word_right(&mut self, _: &WordRight, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.move_word(false, false, window, cx);
     }
 
@@ -735,6 +822,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.move_word(true, true, window, cx);
     }
 
@@ -744,15 +834,24 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.move_word(false, true, window, cx);
     }
 
     fn on_line_start(&mut self, _: &LineStart, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.move_line_start(false);
         self.after_selection(window, cx);
     }
 
     fn on_line_end(&mut self, _: &LineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.move_line_end(false);
         self.after_selection(window, cx);
     }
@@ -763,6 +862,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.move_line_start(true);
         self.after_selection(window, cx);
     }
@@ -773,6 +875,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.move_line_end(true);
         self.after_selection(window, cx);
     }
@@ -783,11 +888,17 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.move_document_start(false);
         self.after_selection(window, cx);
     }
 
     fn on_document_end(&mut self, _: &DocumentEnd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.move_document_end(false);
         self.after_selection(window, cx);
     }
@@ -798,6 +909,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.move_document_start(true);
         self.after_selection(window, cx);
     }
@@ -808,33 +922,51 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.move_document_end(true);
         self.after_selection(window, cx);
     }
 
     fn on_select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.select_all();
         self.after_selection(window, cx);
     }
 
     fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.state.undo() {
             self.after_edit(window, cx);
         }
     }
 
     fn on_redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         if self.state.redo() {
             self.after_edit(window, cx);
         }
     }
 
     fn on_copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         let mut clipboard = GpuiClipboard::new(cx);
         self.state.copy_to(&mut clipboard);
     }
 
     fn on_cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         let mut clipboard = GpuiClipboard::new(cx);
         if self.state.cut_to(&mut clipboard) {
             self.after_edit(window, cx);
@@ -842,6 +974,9 @@ impl ComposerView {
     }
 
     fn on_paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         let mut clipboard = GpuiClipboard::new(cx);
         let payload = clipboard.read();
         self.paste_payload(payload, window, cx);
@@ -861,6 +996,13 @@ impl ComposerView {
     }
 
     fn on_dismiss_popup(&mut self, _: &DismissPopup, _window: &mut Window, cx: &mut Context<Self>) {
+        // Covered, Escape belongs to the covering layer:
+        // propagate instead of closing a popup of the
+        // composer's own behind its backdrop.
+        if self.covered {
+            cx.propagate();
+            return;
+        }
         if let Some(query) = self.state.mention_query() {
             if self.mention_open() {
                 self.mention_dismissed = Some(query.query);
@@ -881,16 +1023,25 @@ impl ComposerView {
     }
 
     fn toggle_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.toggle_format(format);
         self.after_edit(window, cx);
         self.focus(window, cx);
     }
 
     fn on_toggle_bold(&mut self, _: &ToggleBold, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.toggle_format(Format::Bold, window, cx);
     }
 
     fn on_toggle_italic(&mut self, _: &ToggleItalic, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.toggle_format(Format::Italic, window, cx);
     }
 
@@ -900,6 +1051,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.toggle_format(Format::Strikethrough, window, cx);
     }
 
@@ -909,6 +1063,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.toggle_format(Format::Monospace, window, cx);
     }
 
@@ -918,6 +1075,9 @@ impl ComposerView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.formatting_visible = !self.formatting_visible;
         cx.notify();
     }
@@ -1008,6 +1168,9 @@ impl EntityInputHandler for ComposerView {
     }
 
     fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered {
+            return;
+        }
         self.state.unmark_text();
         self.changed(cx);
     }
@@ -1019,6 +1182,9 @@ impl EntityInputHandler for ComposerView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         // Enter arriving as typed text (some platforms) sends,
         // matching the key binding; a pasted or composed newline
         // inside longer text stays text.
@@ -1051,6 +1217,9 @@ impl EntityInputHandler for ComposerView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.replace_and_mark_text_in_range_utf16(range, new_text, new_selected_range);
         self.changed(cx);
     }
@@ -1098,6 +1267,9 @@ impl EntityInputHandler for ComposerView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.covered {
+            return;
+        }
         self.state.set_selected_text_range_utf16(range_utf16);
         self.changed_programmatic(cx);
     }
@@ -1115,6 +1287,9 @@ impl ComposerView {
     /// Mention completion for the platform-text Enter path, which
     /// has no `Window` to notify. Same outcome as the key path.
     fn complete_highlighted_mention_text_only(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.covered {
+            return false;
+        }
         let candidates = self.mention_candidates();
         let Some(candidate) =
             candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
@@ -1296,7 +1471,7 @@ impl ComposerView {
                             }),
                     )
                     .on_click(cx.listener(move |this, _event, window, cx| {
-                        if this.state.complete_mention(&name) {
+                        if !this.covered && this.state.complete_mention(&name) {
                             this.mention_highlight = 0;
                             this.mention_dismissed = None;
                             this.after_edit(window, cx);
@@ -1465,7 +1640,12 @@ impl ComposerView {
             .size_full(),
         )
         .on_click(cx.listener(|this, _event, window, cx| {
-            this.focus(window, cx);
+            // Covered, a press that reached the field
+            // past a backdrop never steals the focus the
+            // covering layer holds.
+            if !this.covered {
+                this.focus(window, cx);
+            }
         }))
     }
 
@@ -1503,6 +1683,12 @@ impl ComposerView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, _window, cx| {
+                    // Covered, no take starts; a press that
+                    // began uncovered still finishes its
+                    // gesture through move and release.
+                    if this.covered {
+                        return;
+                    }
                     this.mic_press = Some(event.position);
                     this.mic_slide_reported = false;
                     cx.emit(ComposerEvent::MicPressed);
@@ -1616,6 +1802,13 @@ impl Render for ComposerView {
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
+                                // Covered, the toggle holds:
+                                // flipping the local flag while
+                                // the shell drops the event
+                                // would leave the two apart.
+                                if this.covered {
+                                    return;
+                                }
                                 this.emoji_open = !this.emoji_open;
                                 cx.emit(ComposerEvent::EmojiToggled(this.emoji_open));
                                 cx.notify();
@@ -1632,8 +1825,10 @@ impl Render for ComposerView {
                             false,
                         )
                         .on_click(cx.listener(
-                            |_this, _event, _window, cx| {
-                                cx.emit(ComposerEvent::AttachRequested);
+                            |this, _event, _window, cx| {
+                                if !this.covered {
+                                    cx.emit(ComposerEvent::AttachRequested);
+                                }
                             },
                         )),
                     )

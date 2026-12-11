@@ -152,9 +152,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, RenderImage, Subscription, Task,
-    Window, WindowOptions,
+    deferred, div, prelude::*, px, App, Context, Div, Entity, FocusHandle, FontWeight, ImageSource,
+    KeyDownEvent, ListState, MouseButton, RenderImage, ScrollHandle, Subscription, Task, Window,
+    WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -198,6 +198,9 @@ use crate::platform::{
 use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
+};
+use crate::rowmenu::{
+    self, BulkAction, ChatSelection, KebabRow, MuteChoice, PendingBusy, RowMenuRow,
 };
 use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{
@@ -506,6 +509,12 @@ fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
 
 /// The WhatsApp Help Center the settings Help row
 /// opens, the egui help page's address.
+/// The Portrait bottom bar's painted height: the 64 pt
+/// tab row over its 1 pt top border. The chat list
+/// viewport ends above it, so the Page step measures
+/// to there, not the window foot.
+const BOTTOM_BAR_H: f32 = 65.0;
+
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the settings Help row
 /// opens, the egui help page's address.
@@ -1518,7 +1527,20 @@ enum MenuKind {
     ListKebab,
     ConversationMore,
     Message(MessageId),
+    /// The chat-row context menu for one chat, anchored
+    /// at the right-click point or under its hover
+    /// chevron. Its Mute flyout stands beside it.
+    RowChat(ChatId),
+    /// The label checklist for one chat, opened from the
+    /// row menu's list row; toggles apply at once and
+    /// the menu stays open until dismissed.
+    RowLabels(ChatId),
 }
+
+/// The open menu's snapshot: kind, painted items, and
+/// the row sets picks map back through (message rows,
+/// chat rows, label ids), as they stood at open.
+type MenuSnapshot = (MenuKind, Vec<MenuItem>, Vec<MessageMenuRow>, Vec<RowMenuRow>, Vec<String>);
 
 /// A destructive or consequential action waiting on the
 /// confirm dialog. Only transitions the model really has run
@@ -2043,7 +2065,39 @@ pub struct Shell {
     /// The open menu's items and message rows as they
     /// stood at open: a pick reads this snapshot, never
     /// a recomputation whose indices moved under it.
-    menu_snapshot: Option<(MenuKind, Vec<MenuItem>, Vec<MessageMenuRow>)>,
+    menu_snapshot: Option<MenuSnapshot>,
+    /// The open menu's painted width: the row menu hugs
+    /// its longest label inside the measured native box,
+    /// the other menus stand at 240.
+    menu_width: f32,
+    /// The row menu's mute flyout standing beside it, for
+    /// this chat; keyboard focus rides `flyout_focused`.
+    mute_flyout: Option<ChatId>,
+    flyout_state: MenuState,
+    flyout_focused: bool,
+    /// The open kebab's rows as they stood at open, so a
+    /// business answer landing under the menu cannot
+    /// re-mean an index.
+    kebab_rows: Vec<KebabRow>,
+    /// The label checklist's scroll, tracked so keyboard
+    /// highlight reveals its row inside the capped
+    /// surface.
+    checklist_scroll: ScrollHandle,
+    /// The standing Select chats mode, entered from the
+    /// list kebab and left by its close, Escape, or a
+    /// bulk action.
+    chat_selection: Option<ChatSelection>,
+    /// The clear-chat dialog's keep-starred choice: the
+    /// user's last choice stands, default off, no open
+    /// site re-arms it.
+    clear_keep_starred: bool,
+    /// The clear and delete dispatches awaiting their
+    /// confirming or failure report: the busy notice
+    /// retires only when its own last report lands.
+    pending_busy: PendingBusy,
+    /// The point that opened the row menu (right-click
+    /// or hover chevron), captured for native anchoring.
+    row_menu_point: Option<(ChatId, f32, f32)>,
     /// The bubble point that opened the message menu,
     /// captured on mouse down, for native anchoring.
     menu_anchor_point: Option<(MessageId, f32, f32)>,
@@ -2391,6 +2445,16 @@ impl Shell {
             context_menu_state: ContextMenuState::new(),
             menu_origin: (0.0, 0.0),
             menu_snapshot: None,
+            menu_width: 240.0,
+            mute_flyout: None,
+            flyout_state: MenuState::new(),
+            flyout_focused: false,
+            kebab_rows: Vec::new(),
+            checklist_scroll: ScrollHandle::new(),
+            chat_selection: None,
+            clear_keep_starred: false,
+            pending_busy: PendingBusy::new(),
+            row_menu_point: None,
             menu_anchor_point: None,
             strip_highlight: None,
             dialog: None,
@@ -2577,6 +2641,25 @@ impl Shell {
         self.activate_chat(chat_id, cx);
     }
 
+    /// Open one chat's row menu from outside the shell:
+    /// the parity shot of the menu a right-click opens,
+    /// anchored over the list like the egui QA hook.
+    pub fn open_row_menu_for_shot(&mut self, id: ChatId, cx: &mut Context<Self>) {
+        self.open_row_menu(id, 84.0, 236.0, cx);
+    }
+
+    /// Stand Select chats with two chats picked from
+    /// outside the shell: the parity shot of the
+    /// selection bar and check discs.
+    pub fn start_selection_for_shot(&mut self, ids: &[ChatId], cx: &mut Context<Self>) {
+        let mut selection = ChatSelection::new();
+        for id in ids {
+            selection.toggle(*id);
+        }
+        self.chat_selection = Some(selection);
+        cx.notify();
+    }
+
     /// Which backend stands behind this shell.
     #[must_use]
     pub fn mode(&self) -> ShellMode {
@@ -2639,10 +2722,30 @@ impl Shell {
         // the port when a chat opens or a message lands in
         // the open chat, never as a snapshot side effect.
         view.set_selected_chat(self.open_chat);
+        // The selection narrows to the visible list on
+        // every snapshot rebuild, below, once the new
+        // view stands.
         if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.own_photo.as_ref() {
             self.own_photo = photo_source(view.settings.own_photo.as_ref());
         }
         self.view = view;
+        self.prune_selection();
+        self.prune_stale_row_menu();
+    }
+
+    /// A row menu or label checklist whose chat left the
+    /// visible list under it (a delete, a filter move, a
+    /// remote archive) closes instead of painting stale
+    /// rows or picking into a chat that is gone, the egui
+    /// list-body rule. Runs on every snapshot rebuild, so
+    /// the drain that carries the roster change closes it
+    /// in the same frame.
+    fn prune_stale_row_menu(&mut self) {
+        let visible: Vec<ChatId> =
+            self.model().visible_chats().iter().map(|chat| chat.id).collect();
+        if stale_row_menu(self.menu, &visible) {
+            self.close_menu();
+        }
     }
 
     /// An own-profile save settled on the backend's
@@ -2937,6 +3040,13 @@ impl Shell {
         self.context_menu_state = ContextMenuState::new();
         self.menu_origin = (0.0, 0.0);
         self.menu_snapshot = None;
+        self.mute_flyout = None;
+        self.flyout_state = MenuState::new();
+        self.flyout_focused = false;
+        self.kebab_rows = Vec::new();
+        self.checklist_scroll = ScrollHandle::new();
+        self.chat_selection = None;
+        self.pending_busy = PendingBusy::new();
         self.menu_anchor_point = None;
         self.strip_highlight = None;
         self.dialog = None;
@@ -3033,6 +3143,12 @@ impl Shell {
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatNext-gpui: list fetch failed: {error}");
                     }
+                    // The kebab's business rows key off the
+                    // own profile; ask at link time (the
+                    // port latches) so the answer stands
+                    // before the first kebab open, the egui
+                    // header ask.
+                    let _ = self.backend.request_own_business_profile(false);
                     if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
@@ -3155,10 +3271,19 @@ impl Shell {
                     roster_moved = true;
                 }
                 BackendEvent::ChatCleared(chat_id) => {
+                    // Only this shell's own pending clear
+                    // retiring last clears the busy notice;
+                    // another device's clear leaves it.
+                    if self.pending_busy.settle_clear(chat_id) {
+                        self.toasts.clear_busy();
+                    }
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
                 BackendEvent::ChatDeleted(chat_id) => {
+                    if self.pending_busy.settle_delete(chat_id) {
+                        self.toasts.clear_busy();
+                    }
                     roster_moved = true;
                     if Some(chat_id) == self.open_chat {
                         self.open_chat = None;
@@ -3183,7 +3308,27 @@ impl Shell {
                     }
                     self.pending_notices.push(message);
                 }
-                BackendEvent::BusinessChanged => {}
+                BackendEvent::ChatClearFailed { chat_id, message } => {
+                    if self.pending_busy.settle_clear(chat_id) {
+                        self.toasts.clear_busy();
+                    }
+                    self.pending_notices.push(message);
+                }
+                BackendEvent::ChatDeleteFailed { chat_id, message } => {
+                    if self.pending_busy.settle_delete(chat_id) {
+                        self.toasts.clear_busy();
+                    }
+                    self.pending_notices.push(message);
+                }
+                BackendEvent::BusinessChanged => {
+                    // The own-business answer landing under
+                    // an open kebab gains its Labels and
+                    // Business tools rows live, the egui
+                    // per-frame recompute.
+                    if self.menu == Some(MenuKind::ListKebab) {
+                        self.refresh_kebab_rows();
+                    }
+                }
                 BackendEvent::BusinessSaveSettled { success, message } => {
                     self.settle_business_save(success, message);
                 }
@@ -3706,6 +3851,10 @@ impl Shell {
                     self.refresh_sticker_marks();
                 }
                 BackendEvent::LabelsChanged => {
+                    // A label rollback landing under the
+                    // open checklist repaints through
+                    // `menu_items`, which reads the checks
+                    // live; nothing to restamp here.
                     if matches!(
                         self.pending_business_save,
                         Some(BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel)
@@ -4210,6 +4359,11 @@ impl Shell {
         }
         if destination == Destination::Chats {
             self.request_list_contact_details();
+            // Entering Chats asks for the own business
+            // profile the kebab gates on; the port
+            // latches, so this is the egui header ask
+            // without a per-frame call.
+            let _ = self.backend.request_own_business_profile(false);
         }
         if destination == Destination::Business {
             match self.business_browse_chat {
@@ -4248,6 +4402,7 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
+        self.prune_selection();
         // The settings root search paints a query but has
         // no focus action; the shell edits it while the
         // settings panel stands and the root holds focus.
@@ -5077,23 +5232,54 @@ impl Shell {
         // The open menu paints and picks from its open-time
         // snapshot, so a row set that moved underneath
         // never repaints or re-means an index.
-        if let Some((open_kind, items, _)) = &self.menu_snapshot {
+        if let Some((open_kind, items, _, row_rows, label_ids)) = &self.menu_snapshot {
             if *open_kind == kind {
-                return items.clone();
+                let mut items = items.clone();
+                // The label checklist's checks follow the
+                // standing associations, not the open-time
+                // snapshot: a toggle (or its rollback
+                // landing under the open menu) repaints
+                // the row it flipped, the egui picker
+                // painting from live state every frame.
+                // The row order stays the snapshot's, so
+                // a pick index never re-means.
+                if let MenuKind::RowLabels(id) = kind {
+                    let labeled: HashSet<String> = self
+                        .backend
+                        .labels()
+                        .iter()
+                        .filter(|label| label.chat_ids.contains(&id))
+                        .map(|label| label.id.clone())
+                        .collect();
+                    for (item, checked) in
+                        items.iter_mut().zip(rowmenu::checklist_checked(label_ids, &labeled))
+                    {
+                        item.checked = Some(checked);
+                    }
+                }
+                // The mute row's expanded state follows
+                // the standing flyout, not the open-time
+                // snapshot.
+                if let Some(index) = row_rows.iter().position(|row| *row == RowMenuRow::Mute) {
+                    if let Some(item) = items.get_mut(index) {
+                        item.submenu_expanded = self.mute_flyout.is_some();
+                    }
+                }
+                return items;
             }
         }
         match kind {
-            MenuKind::ListKebab => vec![
-                MenuItem::new(self.label("chats.new_group", "New group")),
-                MenuItem::new(self.label("profile.starred_messages", "Starred messages")),
-                MenuItem::new(self.label("business.tools", "Business tools")),
-                MenuItem::new(self.label("profile.media", "Media, links and docs")),
-                MenuItem::separator(),
-                MenuItem::new(self.label("settings.panel_shortcuts", "Keyboard shortcuts")),
-                MenuItem::new(self.label("nav.settings", "Settings")),
-                MenuItem::new(self.label("connect.linked_devices", "Linked devices")),
-                MenuItem::new(self.label("settings.about", "About")),
-            ],
+            MenuKind::ListKebab => self
+                .kebab_rows
+                .iter()
+                .map(|row| {
+                    if *row == KebabRow::Separator {
+                        MenuItem::separator()
+                    } else {
+                        MenuItem::new(i18n::t(row.label_key(), self.locale)).with_icon(row.icon())
+                    }
+                })
+                .collect(),
             MenuKind::ConversationMore => {
                 let group = self
                     .open_chat
@@ -5119,6 +5305,46 @@ impl Shell {
                     MenuItem::new(self.label("profile.clear_chat", "Clear chat")),
                     MenuItem::danger(if group { "Exit group" } else { "Block" }),
                 ]
+            }
+            MenuKind::RowChat(id) => {
+                let Some(chat) = self.model().chat(id) else {
+                    return Vec::new();
+                };
+                let has_list = self.chat_has_list(id);
+                rowmenu::row_menu_rows(chat)
+                    .iter()
+                    .map(|row| {
+                        let label = i18n::t(row.label_key(has_list), self.locale);
+                        let item = if row.danger() {
+                            MenuItem::danger(label)
+                        } else {
+                            MenuItem::new(label)
+                        }
+                        .with_icon(row.icon());
+                        if row.submenu() {
+                            item.submenu()
+                        } else {
+                            item
+                        }
+                    })
+                    .collect()
+            }
+            MenuKind::RowLabels(id) => {
+                let labels = self.backend.labels();
+                if labels.is_empty() {
+                    // The empty checklist paints its
+                    // pictogram header alone, the egui
+                    // inline empty state.
+                    return Vec::new();
+                }
+                labels
+                    .iter()
+                    .map(|label| {
+                        MenuItem::new(label.name.clone())
+                            .with_dot(business::label_color(label.color))
+                            .checked(label.chat_ids.contains(&id))
+                    })
+                    .collect()
             }
             MenuKind::Message(id) => self
                 .message_menu_rows(id)
@@ -5384,12 +5610,73 @@ impl Shell {
         self.event_draft.clone()
     }
 
+    /// Recompute the kebab rows from the own-business
+    /// fact as it stands now, repainting the open menu's
+    /// snapshot when the kebab stands: the row set gains
+    /// or loses its business rows without reopening.
+    fn refresh_kebab_rows(&mut self) {
+        let is_business =
+            matches!(self.backend.own_business_profile(), BusinessProfileState::Loaded(_));
+        self.kebab_rows = rowmenu::kebab_rows(is_business);
+        if self.menu == Some(MenuKind::ListKebab) {
+            let items: Vec<MenuItem> = self
+                .kebab_rows
+                .iter()
+                .map(|row| {
+                    if *row == KebabRow::Separator {
+                        MenuItem::separator()
+                    } else {
+                        MenuItem::new(i18n::t(row.label_key(), self.locale)).with_icon(row.icon())
+                    }
+                })
+                .collect();
+            // The hug follows the new row set: the right
+            // edge stands where the kebab anchored it and
+            // the width re-hugs the longest label.
+            let width = rowmenu::kebab_menu_width(
+                items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0),
+            );
+            self.menu_origin.0 += self.menu_width - width;
+            self.menu_width = width;
+            if let Some((_, snapshot_items, _, _, _)) = &mut self.menu_snapshot {
+                *snapshot_items = items;
+            }
+            if let Some(highlighted) = self.menu_state.highlighted {
+                self.menu_state.highlighted =
+                    Some(highlighted.min(self.kebab_rows.len().saturating_sub(1)));
+            }
+        }
+    }
+
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
         let viewport = (self.platform.window.width, self.platform.window.height);
         let rows = match kind {
             MenuKind::Message(id) => self.message_menu_rows(id),
             _ => Vec::new(),
         };
+        let row_rows = match kind {
+            MenuKind::RowChat(id) => {
+                self.model().chat(id).map_or_else(Vec::new, rowmenu::row_menu_rows)
+            }
+            _ => Vec::new(),
+        };
+        let label_ids = match kind {
+            MenuKind::RowLabels(_) => {
+                self.backend.labels().into_iter().map(|label| label.id).collect()
+            }
+            _ => Vec::new(),
+        };
+        if kind == MenuKind::ListKebab {
+            // The business rows key off the account's own
+            // business profile, asked on Chats entry and
+            // at link time; ask again here for the shell
+            // that never passed either door. Until the
+            // answer lands the menu is the personal one,
+            // and `BusinessChanged` refreshes it live.
+            let _ = self.backend.request_own_business_profile(false);
+            self.drain_backend_events();
+            self.refresh_kebab_rows();
+        }
         let items = self.menu_items(kind);
         let strip = match kind {
             MenuKind::Message(id) => self
@@ -5397,17 +5684,35 @@ impl Shell {
                 .is_some_and(|message| msgmenu::reaction_strip_allowed(&message)),
             _ => false,
         };
-        let height = if matches!(kind, MenuKind::Message(_)) {
+        let context =
+            matches!(kind, MenuKind::Message(_) | MenuKind::RowChat(_) | MenuKind::RowLabels(_));
+        let height = if matches!(kind, MenuKind::RowLabels(_)) {
+            rowmenu::checklist_height(items.len(), viewport.1)
+        } else if context {
             items.len() as f32 * primitives::CONTEXT_ROW_H
                 + primitives::CONTEXT_PAD_Y * 2.0
                 + if strip { 44.0 } else { 0.0 }
         } else {
             items.len() as f32 * primitives::MENU_ROW_H + 16.0
         };
+        // The row menu and the kebab hug their longest
+        // label inside the measured native boxes, the
+        // egui popup rule; the label checklist stands at
+        // the egui menu width.
+        self.menu_width = match kind {
+            MenuKind::RowChat(_) => rowmenu::row_menu_width(
+                items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0),
+            ),
+            MenuKind::ListKebab => rowmenu::kebab_menu_width(
+                items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0),
+            ),
+            MenuKind::RowLabels(_) => 240.0_f32.min((viewport.0 - 40.0).max(0.0)),
+            _ => 240.0,
+        };
         let (x, y) = match kind {
             MenuKind::ListKebab => {
                 let rail = if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
-                (rail + platform::LIST_PANEL_WIDTH - 256.0, 56.0)
+                (rail + platform::LIST_PANEL_WIDTH - 16.0 - self.menu_width, 56.0)
             }
             MenuKind::ConversationMore => (viewport.0 - 272.0, 56.0),
             MenuKind::Message(id) => {
@@ -5434,12 +5739,39 @@ impl Shell {
                 };
                 msgmenu::menu_anchor_origin(point, outgoing, (240.0, height), viewport)
             }
+            MenuKind::RowChat(id) => {
+                let point = match self.row_menu_point {
+                    Some((anchor_id, x, y)) if anchor_id == id => (x, y),
+                    _ => (120.0, 240.0),
+                };
+                rowmenu::row_menu_origin(point, (self.menu_width, height), viewport)
+            }
+            MenuKind::RowLabels(_) => {
+                // Anchored where the row menu's list row
+                // stood: the pick stashed the point in
+                // row_menu_point before opening.
+                let point = self.row_menu_point.map_or((120.0, 240.0), |(_, x, y)| (x, y));
+                rowmenu::checklist_origin(point, (self.menu_width, height), viewport)
+            }
         };
-        self.menu_origin = primitives::clamp_origin(x, y, 240.0, height, viewport, 8.0);
+        self.menu_origin = if matches!(kind, MenuKind::RowLabels(_)) {
+            // The checklist clamp already ran at the egui
+            // margins; the generic 8 pt clamp would undo
+            // its right less 32.
+            (x, y)
+        } else {
+            primitives::clamp_origin(x, y, self.menu_width, height, viewport, 8.0)
+        };
+        if matches!(kind, MenuKind::RowLabels(_)) {
+            self.checklist_scroll.set_offset(gpui::Point::default());
+        }
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("shell-menu".to_owned());
         self.menu = Some(kind);
-        self.menu_snapshot = Some((kind, items, rows));
+        self.menu_snapshot = Some((kind, items, rows, row_rows, label_ids));
+        self.mute_flyout = None;
+        self.flyout_state.close();
+        self.flyout_focused = false;
         self.strip_highlight = None;
         self.menu_state.open_pointer();
         self.context_menu_state.open_at(self.menu_origin.0, self.menu_origin.1);
@@ -5449,44 +5781,230 @@ impl Shell {
 
     fn close_menu(&mut self) {
         if self.menu.is_some() {
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
         }
         self.menu = None;
         self.menu_snapshot = None;
         self.strip_highlight = None;
+        self.mute_flyout = None;
+        self.flyout_state.close();
+        self.flyout_focused = false;
         self.menu_state.close();
         self.context_menu_state.close();
     }
 
+    /// Whether any label carries this chat, the row
+    /// menu's Add to list / Change list wording.
+    fn chat_has_list(&self, id: ChatId) -> bool {
+        self.backend.labels().iter().any(|label| label.chat_ids.contains(&id))
+    }
+
+    /// Open one chat's row menu at a window point. While
+    /// Select chats stands no menu opens. A right-click
+    /// on another row while the menu stands closes it
+    /// instead of re-anchoring in one gesture, the named
+    /// PARITY deviation: the dismissal catcher owns that
+    /// click.
+    fn open_row_menu(&mut self, id: ChatId, x: f32, y: f32, cx: &mut Context<Self>) {
+        // A channel carries no row menu: it lives in the
+        // Channels list, never the chat list.
+        if self.chat_selection.is_some()
+            || self.model().chat(id).is_none_or(|chat| chat.is_channel())
+        {
+            return;
+        }
+        self.row_menu_point = Some((id, x, y));
+        self.open_menu(MenuKind::RowChat(id), cx);
+    }
+
+    /// Open the mute flyout beside the standing row menu,
+    /// optionally taking keyboard focus into it.
+    fn open_mute_flyout(&mut self, id: ChatId, focus: bool, cx: &mut Context<Self>) {
+        self.mute_flyout = Some(id);
+        self.flyout_focused = focus;
+        if focus {
+            let items = self.mute_flyout_items();
+            self.flyout_state.open_first(&items);
+        } else {
+            self.flyout_state.open_pointer();
+        }
+        cx.notify();
+    }
+
+    fn close_mute_flyout(&mut self) {
+        self.mute_flyout = None;
+        self.flyout_state.close();
+        self.flyout_focused = false;
+    }
+
+    fn mute_flyout_items(&self) -> Vec<MenuItem> {
+        MuteChoice::ALL
+            .iter()
+            .map(|choice| {
+                MenuItem::new(i18n::t(choice.label_key(), self.locale))
+                    .with_icon(crate::icons::Icon::BellOff)
+            })
+            .collect()
+    }
+
+    /// Hover over a row-menu row: the Mute row opens its
+    /// flyout, a sibling row drops it, the native submenu
+    /// rule. Hover inside the flyout washes its row.
+    /// The native log out confirm, worded as the egui
+    /// shell words it; the confirm button is the accent
+    /// primary, not danger, because nothing is deleted,
+    /// only this linked session ends. Shared by the
+    /// account menu and the list kebab.
+    fn confirm_log_out(&mut self, cx: &mut Context<Self>) {
+        if self.backend.can_log_out() {
+            let title = self.label("account.log_out_title", "Log out?");
+            let body = self.label("account.log_out_body", "Do you want to log out?");
+            let label = self.label("account.log_out", "Log out");
+            self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
+        } else {
+            self.unavailable("Log out", cx);
+        }
+    }
+
+    fn on_menu_hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(MenuKind::RowChat(id)) = self.menu else { return };
+        self.menu_state.highlighted = Some(index);
+        let rows =
+            self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, _, rows, _)| rows.clone());
+        match rows.get(index) {
+            Some(RowMenuRow::Mute) => {
+                if self.mute_flyout != Some(id) {
+                    self.open_mute_flyout(id, false, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            _ => {
+                if self.mute_flyout.is_some() {
+                    self.close_mute_flyout();
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn on_flyout_hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.flyout_state.highlighted = Some(index);
+        cx.notify();
+    }
+
+    /// Hover over a checklist or kebab row: the one
+    /// highlight follows the pointer, so the hover wash
+    /// and the keyboard row never stand apart, the egui
+    /// menu row rule.
+    fn on_menu_row_hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.menu_state.highlighted != Some(index) {
+            self.menu_state.highlighted = Some(index);
+            cx.notify();
+        }
+    }
+
     fn on_menu_pick(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(kind) = self.menu else { return };
+        // The label checklist stays open across toggles:
+        // each pick applies at once through the port and
+        // the rows repaint from the standing associations,
+        // the egui picker rule. Only an outside click or
+        // Escape dismisses it.
+        if let MenuKind::RowLabels(id) = kind {
+            let label_ids =
+                self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, _, _, ids)| ids.clone());
+            let Some(label_id) = label_ids.get(index).cloned() else { return };
+            let labeled = self
+                .backend
+                .labels()
+                .iter()
+                .find(|label| label.id == label_id)
+                .is_some_and(|label| label.chat_ids.contains(&id));
+            match self.backend.set_chat_label(&label_id, id, !labeled) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    // Repaint the checklist from the new
+                    // associations without moving its
+                    // anchor or dropping the highlight.
+                    let highlighted = self.menu_state.highlighted;
+                    let items = self.menu_items(kind);
+                    if let Some((_, snapshot_items, _, _, _)) = &mut self.menu_snapshot {
+                        *snapshot_items = items;
+                    }
+                    self.menu_state.highlighted = highlighted;
+                    cx.notify();
+                }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            }
+            return;
+        }
         let items = self.menu_items(kind);
         let snapshot_rows =
-            self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, rows)| rows.clone());
+            self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, rows, _, _)| rows.clone());
+        let snapshot_row_rows =
+            self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, _, rows, _)| rows.clone());
         if self.menu_state.pick(&items, index).is_none() {
             return;
         }
+        // The Mute row opens its flyout instead of
+        // closing: the menu stands, the flyout takes
+        // keyboard focus, the native submenu step.
+        if let (MenuKind::RowChat(id), Some(RowMenuRow::Mute)) =
+            (kind, snapshot_row_rows.get(index).copied())
+        {
+            self.menu_state.open_pointer();
+            self.open_mute_flyout(id, true, cx);
+            return;
+        }
+        let menu_origin = self.menu_origin;
+        let menu_width = self.menu_width;
         self.close_menu();
         match (kind, index) {
-            (MenuKind::ListKebab, 0) => {
-                self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
+            (MenuKind::ListKebab, index) => {
+                match self.kebab_rows.get(index).copied() {
+                    Some(KebabRow::NewGroup) => {
+                        self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
+                    }
+                    Some(KebabRow::Starred) => {
+                        self.open_search_page(search::SearchPage::Starred, cx)
+                    }
+                    Some(KebabRow::Labels) => self.open_search_page(search::SearchPage::Labels, cx),
+                    Some(KebabRow::SelectChats) => {
+                        // Select chats enters the
+                        // multi-select mode with an empty
+                        // selection, the egui kebab door;
+                        // the row menu carries no such row,
+                        // exactly as native.
+                        self.chat_selection = Some(ChatSelection::new());
+                        // Focus lands on the row list, so
+                        // the keyboard walk toggles rows
+                        // with Enter at once.
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        cx.notify();
+                    }
+                    Some(KebabRow::LogOut) => self.confirm_log_out(cx),
+                    Some(KebabRow::BusinessTools) => {
+                        // The tools entry always stands on
+                        // the own business, never a browsed
+                        // chat's catalog.
+                        self.business_browse_chat = None;
+                        self.business_state.page = business::BusinessPage::Tools;
+                        self.go(Destination::Business, cx);
+                    }
+                    Some(KebabRow::Media) => {
+                        self.gallery_state = GalleryState::global();
+                        self.go(Destination::Surface(Surface::Media), cx);
+                    }
+                    Some(KebabRow::Shortcuts) => self.open_dialog(DialogKind::Shortcuts, cx),
+                    Some(KebabRow::Settings) => {
+                        self.go(Destination::Surface(Surface::Settings), cx)
+                    }
+                    Some(KebabRow::LinkedDevices) => self.go(Destination::Connect, cx),
+                    Some(KebabRow::About) => self.go(Destination::Surface(Surface::About), cx),
+                    Some(KebabRow::Separator) | None => {}
+                }
             }
-            (MenuKind::ListKebab, 1) => self.open_search_page(search::SearchPage::Starred, cx),
-            (MenuKind::ListKebab, 2) => {
-                // The tools entry always stands on the own
-                // business, never a browsed chat's catalog.
-                self.business_browse_chat = None;
-                self.business_state.page = business::BusinessPage::Tools;
-                self.go(Destination::Business, cx);
-            }
-            (MenuKind::ListKebab, 3) => {
-                self.gallery_state = GalleryState::global();
-                self.go(Destination::Surface(Surface::Media), cx);
-            }
-            (MenuKind::ListKebab, 5) => self.open_dialog(DialogKind::Shortcuts, cx),
-            (MenuKind::ListKebab, 6) => self.go(Destination::Surface(Surface::Settings), cx),
-            (MenuKind::ListKebab, 7) => self.go(Destination::Connect, cx),
-            (MenuKind::ListKebab, 8) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
@@ -5509,7 +6027,102 @@ impl Shell {
                     self.on_message_menu_row(id, row, cx);
                 }
             }
+            (MenuKind::RowChat(id), index) => {
+                if let Some(row) = snapshot_row_rows.get(index).copied() {
+                    self.on_row_menu_row(id, row, menu_origin, menu_width, index, cx);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// One row-menu pick, run after the menu closed.
+    /// Every row settles through the port (dispatch first,
+    /// optimistic flip, rollback on the failure event
+    /// inside the adapter) or a confirm that does; a
+    /// refusal toasts its words. No success toast speaks
+    /// for archive, mute, pin, mark, favorite or block:
+    /// the flip is the feedback, the egui rule.
+    fn on_row_menu_row(
+        &mut self,
+        id: ChatId,
+        row: RowMenuRow,
+        menu_origin: (f32, f32),
+        menu_width: f32,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
+        // The chat may have left the roster under the
+        // open menu; a pick for a gone chat dispatches
+        // nothing.
+        if self.model().chat(id).is_none() {
+            return;
+        }
+        let result = match row {
+            RowMenuRow::SetArchived(archived) => {
+                let result = self.backend.set_archived(id, archived);
+                if result.is_ok() && archived && self.open_chat == Some(id) {
+                    // Archiving the open chat closes the
+                    // pane, the native move.
+                    self.open_chat = None;
+                    self.platform.drawer_open = false;
+                    self.mobile_page = MobilePage::Panel;
+                }
+                result
+            }
+            RowMenuRow::Mute => return,
+            RowMenuRow::Unmute => self.backend.set_muted(id, false),
+            RowMenuRow::SetPinned(pinned) => self.backend.set_pinned(id, pinned),
+            RowMenuRow::MarkUnread => self.backend.mark_unread(id),
+            RowMenuRow::MarkRead => self.backend.mark_read(id),
+            RowMenuRow::SetFavorite(favorite) => self.backend.set_favorite(id, favorite),
+            RowMenuRow::List => {
+                // The checklist hangs from the list row's
+                // right edge, the egui anchor.
+                self.row_menu_point = Some((
+                    id,
+                    menu_origin.0 + menu_width + 4.0,
+                    menu_origin.1
+                        + primitives::CONTEXT_PAD_Y
+                        + index as f32 * primitives::CONTEXT_ROW_H,
+                ));
+                self.open_menu(MenuKind::RowLabels(id), cx);
+                return;
+            }
+            RowMenuRow::SetBlocked(blocked) => self.backend.set_blocked(id, blocked),
+            RowMenuRow::ClearChat => {
+                self.confirm_chat(id, ConfirmAction::ClearChat, cx);
+                return;
+            }
+            RowMenuRow::DeleteChat => {
+                self.confirm_chat(id, ConfirmAction::DeleteChat, cx);
+                return;
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// One mute-flyout pick: the duration settles through
+    /// the port and both menu surfaces close.
+    fn on_mute_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(id) = self.mute_flyout else { return };
+        let Some(choice) = MuteChoice::ALL.get(index).copied() else { return };
+        self.close_menu();
+        if self.model().chat(id).is_none() {
+            return;
+        }
+        match self.backend.mute_chat_for(id, choice) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
         }
     }
 
@@ -5544,12 +6157,34 @@ impl Shell {
 
     fn open_dialog(&mut self, kind: DialogKind, cx: &mut Context<Self>) {
         self.close_menu();
+        // The clear dialog's keep-starred checkbox is a
+        // third trap stop between cancel and confirm.
+        self.dialog_state.focus_count =
+            if matches!(kind, DialogKind::Confirm { action: ConfirmAction::ClearChat(_), .. }) {
+                3
+            } else {
+                2
+            };
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("shell-dialog".to_owned());
         self.dialog = Some(kind);
         self.dialog_state.open();
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
+    }
+
+    /// Close the standing dialog and hand keyboard focus
+    /// back to the stop that held it when the dialog
+    /// opened, the egui modal rule. Every exit runs
+    /// through here (Cancel, Confirm, backdrop, Escape,
+    /// the shortcuts close), so no path strands focus on
+    /// the dead dialog stop. Returns the dialog that
+    /// stood, for the confirm dispatch.
+    fn close_dialog(&mut self) -> Option<DialogKind> {
+        let kind = self.dialog.take()?;
+        self.dialog_state.close();
+        self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        Some(kind)
     }
 
     fn open_confirm(
@@ -5576,17 +6211,41 @@ impl Shell {
     /// Confirm dialog for a chat-scoped danger action, worded
     /// with the chat's real name.
     fn confirm_open_chat(&mut self, make: fn(ChatId) -> ConfirmAction, cx: &mut Context<Self>) {
-        let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
+        let Some(id) = self.open_chat else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
-        let (id, name) = (chat.id, chat.name.clone());
+        self.confirm_chat(id, make, cx);
+    }
+
+    /// Confirm dialog for one chat-scoped danger action,
+    /// worded with the chat's real name. Clear and delete
+    /// carry the native wording the egui modal carries:
+    /// a title alone, no invented body, and the clear
+    /// dialog's keep-starred checkbox.
+    fn confirm_chat(
+        &mut self,
+        id: ChatId,
+        make: fn(ChatId) -> ConfirmAction,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = self.model().chat(id) else {
+            return;
+        };
+        let name = chat.name.clone();
         let action = make(id);
+        // Clear and delete never name a channel, however
+        // the confirm was reached.
+        if chat.is_channel()
+            && matches!(action, ConfirmAction::ClearChat(_) | ConfirmAction::DeleteChat(_))
+        {
+            return;
+        }
         let (title, body, label) = match action {
             ConfirmAction::ClearChat(_) => (
-                format!("Clear chat with {name}?"),
-                "All messages in this chat will be cleared.".to_owned(),
-                "Clear",
+                i18n::t("chat.clear_title", self.locale).to_owned(),
+                String::new(),
+                i18n::t("chat.clear_confirm", self.locale),
             ),
             ConfirmAction::BlockChat(_) => (
                 format!("Block {name}?"),
@@ -5599,9 +6258,9 @@ impl Shell {
                 "Report",
             ),
             ConfirmAction::DeleteChat(_) => (
-                format!("Delete chat with {name}?"),
-                "This chat will be deleted from your chat list.".to_owned(),
-                "Delete",
+                i18n::tf("chat.delete_title", self.locale, &[("name", &name)]),
+                String::new(),
+                i18n::t("common.delete", self.locale),
             ),
             ConfirmAction::ExitGroup(_) => (
                 format!("Exit {name}?"),
@@ -5645,14 +6304,20 @@ impl Shell {
 
     fn on_dialog_action(&mut self, action: DialogAction, cx: &mut Context<Self>) {
         match action {
+            DialogAction::ToggleCheckbox => {
+                self.clear_keep_starred = !self.clear_keep_starred;
+                // Focus follows the click: the ring, the
+                // next Enter and the next Tab stand on
+                // the checkbox just touched.
+                self.dialog_state.focus_click(1);
+                cx.notify();
+            }
             DialogAction::Cancel => {
-                self.dialog = None;
-                self.dialog_state.close();
+                self.close_dialog();
                 cx.notify();
             }
             DialogAction::Confirm => {
-                let kind = self.dialog.take();
-                self.dialog_state.close();
+                let kind = self.close_dialog();
                 if let Some(DialogKind::Confirm { action, .. }) = kind {
                     self.run_confirm(action, cx);
                 }
@@ -5688,18 +6353,27 @@ impl Shell {
                 }
             }
             ConfirmAction::ClearChat(id) => {
-                // The confirm dialog carries no keep-starred
-                // checkbox, so the standing default stands:
-                // starred messages clear with the rest. The
+                // The dialog's keep-starred choice rides
+                // the dispatch, the egui modal rule. The
                 // toast names the dispatch; the stream
                 // empties when the backend confirms.
-                match self.backend.clear_chat(id, false) {
+                match self.backend.clear_chat(id, self.clear_keep_starred) {
                     Ok(()) => {
+                        self.pending_busy.arm_clear(id);
+                        // Busy until the confirming or
+                        // failure report, the egui notice;
+                        // raised before the drain so an
+                        // immediate report retires it.
+                        self.toast(
+                            ToastKind::Busy,
+                            i18n::t("notice.clearing_chat", self.locale),
+                            None,
+                            cx,
+                        );
                         self.drain_backend_events();
                         if Some(id) == self.open_chat {
                             self.refresh_rows(RowsRefresh::Reset);
                         }
-                        self.toast(ToastKind::Info, "Clearing chat", None, cx);
                     }
                     Err(error) => {
                         self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -5729,9 +6403,15 @@ impl Shell {
             }
             ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
                 Ok(()) => {
+                    self.pending_busy.arm_deletes([id]);
+                    self.toast(
+                        ToastKind::Busy,
+                        i18n::t("notice.deleting_chat", self.locale),
+                        None,
+                        cx,
+                    );
                     self.drain_backend_events();
                     self.refresh_rows(RowsRefresh::Reset);
-                    self.toast(ToastKind::Info, "Deleting chat", None, cx);
                 }
                 Err(error) => {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -5878,10 +6558,22 @@ impl Shell {
     /// list, clearing and deleting cover archived chats
     /// too, so nothing hides from the danger rows.
     fn all_chats_scope(&self, kind: AllChats) -> Vec<ChatId> {
-        let unarchived: Vec<ChatId> =
-            self.backend.chats(ChatFilter::All, "").into_iter().map(|chat| chat.id).collect();
-        let archived: Vec<ChatId> =
-            self.backend.chats(ChatFilter::Archived, "").into_iter().map(|chat| chat.id).collect();
+        // A channel rides no all-chats sweep, archived
+        // in its state folder included.
+        let unarchived: Vec<ChatId> = self
+            .backend
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .filter(|chat| !chat.is_channel())
+            .map(|chat| chat.id)
+            .collect();
+        let archived: Vec<ChatId> = self
+            .backend
+            .chats(ChatFilter::Archived, "")
+            .into_iter()
+            .filter(|chat| !chat.is_channel())
+            .map(|chat| chat.id)
+            .collect();
         all_chats_ids(&unarchived, &archived, kind)
     }
 
@@ -5960,6 +6652,7 @@ impl Shell {
         let ids = self.all_chats_scope(kind);
         let total = ids.len();
         let mut accepted = 0usize;
+        let mut accepted_ids: Vec<ChatId> = Vec::new();
         let mut first_error: Option<String> = None;
         for id in ids {
             let result = match kind {
@@ -5968,13 +6661,24 @@ impl Shell {
                 AllChats::Delete => self.backend.delete_chat(id),
             };
             match result {
-                Ok(()) => accepted += 1,
+                Ok(()) => {
+                    accepted += 1;
+                    accepted_ids.push(id);
+                }
                 Err(error) => {
                     if first_error.is_none() {
                         first_error = Some(error.to_string());
                     }
                 }
             }
+        }
+        // The sweep's clears and deletes are this
+        // shell's own pending work: their reports retire
+        // the busy notice by identity, never a stranger's.
+        match kind {
+            AllChats::Clear => self.pending_busy.arm_clears(accepted_ids),
+            AllChats::Delete => self.pending_busy.arm_deletes(accepted_ids),
+            AllChats::Archive => {}
         }
         self.drain_backend_events();
         self.refresh_rows(RowsRefresh::Reset);
@@ -6000,15 +6704,25 @@ impl Shell {
 
     fn on_chat_list_action(&mut self, action: ChatListAction, cx: &mut Context<Self>) {
         match action {
-            ChatListAction::OpenChat(id) => self.activate_chat(id, cx),
+            ChatListAction::OpenChat(id) => {
+                self.chat_list_state.focused = Some(id);
+                self.focus_stop = Some("chat-list".to_owned());
+                self.activate_chat(id, cx);
+            }
             ChatListAction::SelectFilter(filter) => {
                 self.filter = filter;
                 self.view.set_filter(filter);
+                self.prune_selection();
                 cx.notify();
             }
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
-            ChatListAction::OpenMenu => self.open_menu(MenuKind::ListKebab, cx),
+            ChatListAction::OpenMenu => {
+                // Focus records the kebab itself, so the
+                // menu close hands focus back to it.
+                self.focus_stop = Some(chat_list::FOCUS_KEBAB.to_owned());
+                self.open_menu(MenuKind::ListKebab, cx);
+            }
             ChatListAction::FocusSearch => {
                 self.search_text = self.search_query.clone();
                 self.text_target = TextTarget::ChatSearch;
@@ -6019,8 +6733,198 @@ impl Shell {
                 self.search_text.clear();
                 self.search_query.clear();
                 self.view.clear_search();
+                self.prune_selection();
                 cx.notify();
             }
+            ChatListAction::RowMenu(id, x, y) => self.open_row_menu(id, x, y, cx),
+            ChatListAction::HoverRow(id) => {
+                if self.chat_list_state.hovered != id {
+                    self.chat_list_state.hovered = id;
+                    cx.notify();
+                }
+            }
+            ChatListAction::ToggleSelect(id) => {
+                if self.model().chat(id).is_some_and(|chat| chat.is_channel()) {
+                    return;
+                }
+                self.chat_list_state.focused = Some(id);
+                self.focus_stop = Some("chat-list".to_owned());
+                if let Some(selection) = &mut self.chat_selection {
+                    selection.toggle(id);
+                    cx.notify();
+                }
+            }
+            ChatListAction::SelectionClose => {
+                self.chat_selection = None;
+                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                cx.notify();
+            }
+            ChatListAction::SelectionBulk(action) => {
+                self.focus_stop = Some(chat_list::bulk_focus_stop(action).to_owned());
+                self.run_bulk(action, cx);
+            }
+        }
+    }
+
+    /// One selection-bar bulk pick, settled chat by chat
+    /// through the same per-chat port verbs the row menu
+    /// uses, in roster order. Delete arms on the first
+    /// click and fires on the second; every other action
+    /// leaves the mode once dispatched. A refusal names
+    /// itself and the rest still dispatch, the all-chats
+    /// sweep's accounting.
+    fn run_bulk(&mut self, action: BulkAction, cx: &mut Context<Self>) {
+        // Prune at the bulk door too: a bulk action never
+        // reaches a chat the user can no longer see
+        // picked, the egui select rule.
+        self.prune_selection();
+        let Some(selection) = self.chat_selection.clone() else { return };
+        if selection.count() == 0 {
+            // The bulk buttons leave with the last pick;
+            // focus stands on the bar's close, never a
+            // button that no longer paints.
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
+            cx.notify();
+            return;
+        }
+        if action == BulkAction::Delete && !selection.delete_armed() {
+            if let Some(selection) = &mut self.chat_selection {
+                selection.arm_delete();
+            }
+            cx.notify();
+            return;
+        }
+        let plan = rowmenu::bulk_plan(action, &selection, self.model().chats());
+        let mut first_error: Option<String> = None;
+        let mut accepted_ids: Vec<ChatId> = Vec::new();
+        for id in plan.ids {
+            let result = match action {
+                BulkAction::Archive => self.backend.set_archived(id, plan.archive_target),
+                BulkAction::Mute => self.backend.mute_chat_for(id, MuteChoice::Always),
+                BulkAction::MarkRead => self.backend.mark_read(id),
+                BulkAction::Delete => self.backend.delete_chat(id),
+            };
+            let accepted = result.is_ok();
+            match result {
+                Ok(()) => accepted_ids.push(id),
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error.to_string());
+                    }
+                }
+            }
+            // Dispatch first: only an accepted archive
+            // closes the open pane, the single row's rule.
+            // A refused dispatch leaves the pane standing.
+            if rowmenu::bulk_archive_closes_pane(
+                action,
+                plan.archive_target,
+                self.open_chat,
+                id,
+                accepted,
+            ) {
+                self.open_chat = None;
+                self.platform.drawer_open = false;
+                self.mobile_page = MobilePage::Panel;
+            }
+        }
+        self.chat_selection = None;
+        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+        if action == BulkAction::Delete {
+            self.pending_busy.arm_deletes(accepted_ids);
+            // The busy notice stands until the deleting
+            // reports land, the egui per-chat rule; raised
+            // before the drain so an immediate confirming
+            // report retires it instead of stranding it.
+            self.toast(ToastKind::Busy, i18n::t("notice.deleting_chat", self.locale), None, cx);
+        }
+        self.drain_backend_events();
+        if action == BulkAction::Delete {
+            self.refresh_rows(RowsRefresh::Reset);
+        }
+        if let Some(error) = first_error {
+            self.toast(ToastKind::Info, error, None, cx);
+        }
+        cx.notify();
+    }
+
+    /// The overlays standing over the chat list right
+    /// now, for the keyboard gates that must not fire
+    /// a list control behind one of them.
+    fn chat_list_overlay(&self) -> ChatListOverlay {
+        ChatListOverlay {
+            attach: self.attach_state.open,
+            gallery_viewer: self.gallery_state.viewer.is_some(),
+            media_picker: self.media_overlay.is_some(),
+            camera: self.camera_capture.is_some(),
+            account_menu: self.account_open,
+            bug_center: self.bug_open,
+            update_dialog: self.update_dialog_open,
+            emoji_panel: self.emoji_open || self.channels_emoji_open,
+            active_call: self.calls_state.active.is_some(),
+            status_overlay: self.status_state.overlay_open(),
+            about_dialog: self.profile_editor.about_dialog.is_some(),
+            channels_sheet: self.channels_state.sheet != channels::Sheet::None,
+        }
+    }
+
+    /// The deferred overlay stack as it stands right
+    /// now, for the Escape peel and the early key
+    /// handlers that must answer only while their own
+    /// layer stands on top of it.
+    fn escape_stack(&self) -> EscapeStack {
+        EscapeStack {
+            about_dialog: self.profile_editor.about_dialog.is_some(),
+            reaction_picker: self.reaction_picker.is_some(),
+            msg_choice: self.msg_choice.is_some(),
+            dialog: self.dialog.is_some(),
+            update_dialog: self.update_dialog_open,
+            bug_center: self.bug_open,
+            camera: self.camera_capture.is_some(),
+            media_picker: self.media_overlay.is_some(),
+            active_call: self.calls_state.active.is_some(),
+            channels_sheet: self.channels_state.sheet != channels::Sheet::None,
+            status_overlay: self.status_state.overlay_open(),
+            menu: self.menu.is_some(),
+            account_menu: self.account_open,
+            attach_menu: self.attach_state.open,
+            channels_emoji: self.channels_emoji_open,
+            emoji_panel: self.emoji_open,
+        }
+    }
+
+    /// Narrow the standing selection to the chats the
+    /// list currently shows, so a chat that left the
+    /// roster or the visible list leaves the selection
+    /// with it and the bar's count never names a chat it
+    /// cannot act on.
+    fn prune_selection(&mut self) {
+        if self.chat_selection.is_none() {
+            return;
+        }
+        // A channel never stands picked, even archived
+        // in its state folder: bulk reaches no channel.
+        let visible: Vec<ChatId> = self
+            .model()
+            .visible_chats()
+            .iter()
+            .filter(|chat| !chat.is_channel())
+            .map(|chat| chat.id)
+            .collect();
+        let emptied = match &mut self.chat_selection {
+            Some(selection) => {
+                selection.retain_visible(&visible);
+                selection.count() == 0
+            }
+            None => false,
+        };
+        if emptied
+            && self.focus_stop.as_deref().is_some_and(|stop| {
+                chat_list::control_action(stop)
+                    .is_some_and(|action| matches!(action, ChatListAction::SelectionBulk(_)))
+            })
+        {
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
         }
     }
 
@@ -14029,19 +14933,7 @@ impl Shell {
             }
             ConnectAction::LogOut => {
                 self.account_open = false;
-                if self.backend.can_log_out() {
-                    // The native confirm, worded as the
-                    // egui shell words it; the confirm
-                    // button is the accent primary, not
-                    // danger, because nothing is deleted,
-                    // only this linked session ends.
-                    let title = self.label("account.log_out_title", "Log out?");
-                    let body = self.label("account.log_out_body", "Do you want to log out?");
-                    let label = self.label("account.log_out", "Log out");
-                    self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
-                } else {
-                    self.unavailable("Log out", cx);
-                }
+                self.confirm_log_out(cx);
             }
             ConnectAction::BannerRetry => {
                 self.banner_dismissed = false;
@@ -14643,6 +15535,35 @@ impl Shell {
         event: ComposerEvent,
         cx: &mut Context<Self>,
     ) {
+        // The composer entity holds its own focus, so a
+        // layer raised over it, an incoming call or an
+        // update dialog, never reaches the shell's key
+        // handler; the entity is told it stands covered
+        // each render and holds its typing and send
+        // itself. This gate is the second line for a
+        // press that raced that sync: a covered send
+        // restores its text as the standing draft instead
+        // of leaving, a covered edit states no typing and
+        // parks no draft, and the attach, mic, emoji and
+        // paste doors stay shut. A recording already
+        // standing finishes its own gesture, and the
+        // emoji panel and attach menu, the composer's own
+        // popovers, never cover it.
+        if composer_holds(escape_layer(self.escape_stack()), self.gate.is_some()) {
+            match event {
+                ComposerEvent::Send(text) => {
+                    composer.update(cx, |composer, cx| composer.set_text(&text, cx));
+                    cx.notify();
+                    return;
+                }
+                ComposerEvent::Changed { user_edit: true }
+                | ComposerEvent::AttachRequested
+                | ComposerEvent::MicPressed
+                | ComposerEvent::EmojiToggled(true)
+                | ComposerEvent::PasteAttachments(_) => return,
+                _ => {}
+            }
+        }
         match event {
             ComposerEvent::Send(text) => {
                 self.sync_typing(false);
@@ -14771,8 +15692,7 @@ impl Shell {
         match self.shortcut_gate().decision(action) {
             ShortcutDecision::Suppress => return,
             ShortcutDecision::CloseShortcutsDialog => {
-                self.dialog = None;
-                self.dialog_state.close();
+                self.close_dialog();
                 cx.notify();
                 return;
             }
@@ -14907,9 +15827,10 @@ impl Shell {
             }
             peeled
         } else if self.destination == Destination::Surface(Surface::Channels) {
-            if self.channels_state.sheet != channels::Sheet::None {
-                self.channels_state.apply(ChannelsAction::CloseSheet)
-            } else if self.channels_state.page.parent().is_some() {
+            // The sheet itself peels in `escape`, over
+            // any destination it rode to; only the
+            // drilled page is left for the deep layer.
+            if self.channels_state.page.parent().is_some() {
                 self.channels_state.apply(ChannelsAction::Back)
             } else {
                 false
@@ -14960,55 +15881,132 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
+        // The deferred stack peels first, in paint
+        // order: `escape_layer` reads the same stack
+        // the render paints, so an overlay an async
+        // event raised over a standing menu, attach
+        // menu or emoji panel (a finished download
+        // opening the update dialog, an incoming call
+        // raising its stage) answers the press itself
+        // instead of the covered layer under its
+        // backdrop. A layer that cannot peel, a live
+        // call or an about dialog whose save is in
+        // flight, holds the press here: nothing behind
+        // it answers either. Only with no deferred
+        // layer standing do the body layers below
+        // answer, in their standing order.
+        if let Some(layer) = escape_layer(self.escape_stack()) {
+            match layer {
+                EscapeLayer::AboutDialog => {
+                    // A save in flight cannot be
+                    // cancelled from here, the close
+                    // button's own refusal, so the press
+                    // stops at the dialog instead of
+                    // leaking to the search, recording,
+                    // drawer or destination behind it.
+                    if !self.profile_editor.saving {
+                        self.cancel_profile_edit(cx);
+                    }
+                }
+                EscapeLayer::ReactionPicker => {
+                    self.reaction_picker = None;
+                    self.picker_highlight = None;
+                }
+                EscapeLayer::MsgChoice => {
+                    self.msg_choice = None;
+                    self.choice_highlight = None;
+                }
+                EscapeLayer::Dialog => {
+                    self.close_dialog();
+                }
+                EscapeLayer::UpdateDialog => {
+                    // The egui backdrop rule: Escape
+                    // closes the dialog and never
+                    // cancels the work behind it, so a
+                    // dialog that rode over a standing
+                    // selection closes itself, not the
+                    // picks.
+                    self.update_dialog_open = false;
+                }
+                EscapeLayer::BugCenter => {
+                    self.bug_open = false;
+                    self.text_target = TextTarget::None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::Camera => {
+                    self.camera_capture = None;
+                    self.camera_timer = None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::MediaPicker => {
+                    self.media_overlay = None;
+                    self.text_target = TextTarget::None;
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::ActiveCall => {
+                    // Escape does nothing to a live
+                    // call, the egui rule: the End disc
+                    // stays the only terminator besides
+                    // the peer, and the press reaches
+                    // nothing behind the stage either,
+                    // the selection included.
+                }
+                EscapeLayer::ChannelsSheet => {
+                    // The sheet paints full-window over
+                    // every destination, so it peels
+                    // wherever it rode to, not only back
+                    // on Channels: a sheet carried into
+                    // Chats closes itself and leaves the
+                    // picks behind it standing.
+                    self.channels_state.apply(ChannelsAction::CloseSheet);
+                    self.text_target = TextTarget::None;
+                }
+                EscapeLayer::StatusOverlay => {
+                    // The status layer unwinds inside
+                    // `escape_deep`, viewer and composer
+                    // included; a posting composer holds
+                    // the press there.
+                    self.escape_deep(cx);
+                    return;
+                }
+                EscapeLayer::Menu => self.close_menu(),
+                EscapeLayer::AccountMenu => {
+                    self.account_open = false;
+                }
+                EscapeLayer::AttachMenu => {
+                    self.attach_state.close();
+                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                }
+                EscapeLayer::ChannelsEmoji => {
+                    self.channels_emoji_open = false;
+                }
+                EscapeLayer::EmojiPanel => {
+                    self.emoji_open = false;
+                    self.text_target = TextTarget::None;
+                }
+            }
+            cx.notify();
+            return;
+        }
         if self.gradient_editor.is_some() {
             self.gradient_editor = None;
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
             cx.notify();
-        } else if (self.profile_editor.about_dialog.is_some()
-            || self.profile_editor.editing.is_some())
-            && !self.profile_editor.saving
-        {
-            self.cancel_profile_edit(cx);
-        } else if self.dialog.is_some() {
-            self.dialog = None;
-            self.dialog_state.close();
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.msg_choice.is_some() {
-            self.msg_choice = None;
-            self.choice_highlight = None;
-        } else if self.reaction_picker.is_some() {
-            self.reaction_picker = None;
-            self.picker_highlight = None;
-        } else if self.menu.is_some() {
-            self.close_menu();
-        } else if self.bug_open {
-            self.bug_open = false;
-            self.text_target = TextTarget::None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.account_open {
-            self.account_open = false;
-        } else if self.camera_capture.is_some() {
-            self.camera_capture = None;
-            self.camera_timer = None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.media_overlay.is_some() {
-            self.media_overlay = None;
-            self.text_target = TextTarget::None;
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-        } else if self.attach_state.open {
-            self.attach_state.close();
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        } else if self.profile_editor.editing.is_some() {
+            // The inline editor is a body layer: a save
+            // in flight holds the press here too,
+            // instead of dropping it to the branches
+            // behind the profile page.
+            if !self.profile_editor.saving {
+                self.cancel_profile_edit(cx);
+            }
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
             return;
-        } else if self.channels_emoji_open {
-            self.channels_emoji_open = false;
-        } else if self.emoji_open {
-            self.emoji_open = false;
-            self.text_target = TextTarget::None;
-        } else if self.destination == Destination::Surface(Surface::Media)
+        } else if (self.destination == Destination::Surface(Surface::Media)
+            || self.gallery_state.viewer.is_some())
             && self.gallery_escape(cx)
         {
             // Menu, viewer, then selection unwind inside
@@ -15019,11 +16017,26 @@ impl Shell {
                 self.drop_conv_video();
                 self.conv_video_timer = None;
             }
+        } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
+        {
+            // The selection peels last: every overlay
+            // above answers Escape first, including the
+            // attach menu and gallery viewer, whose own
+            // Escape keys land here, so an overlay over
+            // a standing selection closes itself and
+            // leaves the picks standing. The gate reads
+            // the same full enumeration as the control
+            // and walk gates, so a standing overlay
+            // holds the picks instead of dropping them
+            // behind it.
+            self.chat_selection = None;
+            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         } else if self.text_target == TextTarget::ChatSearch {
             self.text_target = TextTarget::None;
             self.search_text.clear();
             self.search_query.clear();
             self.view.clear_search();
+            self.prune_selection();
         } else if self.recording.is_some() {
             // Escape cancels a live recording before it
             // can close the chat over a hot microphone,
@@ -15168,6 +16181,26 @@ impl Shell {
             return;
         }
         if window.focused(cx) != Some(self.focus_handle.clone()) {
+            // The composer entity holds its own focus, so
+            // its Escape and Tab arrive here only after
+            // its own popup handlers propagated them: a
+            // covered Escape peels or holds at the
+            // covering layer instead of dying at this
+            // guard, an uncovered one peels the body
+            // layers as the egui global rule does, and a
+            // Tab under a deferred layer holds instead of
+            // landing focus behind its backdrop. Every
+            // other press stays the composer's.
+            match event.keystroke.key.as_str() {
+                "escape" => {
+                    self.escape(cx);
+                    cx.stop_propagation();
+                }
+                "tab" if escape_layer(self.escape_stack()).is_some() => {
+                    cx.stop_propagation();
+                }
+                _ => {}
+            }
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -15193,11 +16226,21 @@ impl Shell {
                 .map(NavKey::Char),
         };
 
-        if self.dialog.is_some() {
+        // The early layer handlers answer only while
+        // their own layer stands on top of the deferred
+        // stack, the paint order `escape` peels in: a
+        // menu, choice, reaction picker or dialog an
+        // async overlay covered (the update dialog, a
+        // call stage, the about dialog) takes no arrow,
+        // Enter or Escape from behind that backdrop.
+        // Escape then falls through to `escape`, which
+        // peels or holds at the covering layer.
+        let top_layer = escape_layer(self.escape_stack());
+        if top_layer == Some(EscapeLayer::Dialog) {
             if let Some(nav) = nav {
                 match self.dialog_state.handle_key(nav) {
                     primitives::DialogOutcome::Cancelled => {
-                        self.dialog = None;
+                        self.close_dialog();
                         cx.notify();
                     }
                     primitives::DialogOutcome::Confirmed => {
@@ -15206,11 +16249,20 @@ impl Shell {
                     primitives::DialogOutcome::None => {
                         if nav == NavKey::Activate {
                             // Enter runs the trapped focus: the
-                            // safe action first, confirm second.
-                            let action = if self.dialog_state.focus_index == 0 {
-                                DialogAction::Cancel
-                            } else {
-                                DialogAction::Confirm
+                            // safe action first, the clear
+                            // dialog's checkbox between, confirm
+                            // last.
+                            let clear = matches!(
+                                self.dialog,
+                                Some(DialogKind::Confirm {
+                                    action: ConfirmAction::ClearChat(_),
+                                    ..
+                                })
+                            );
+                            let action = match (clear, self.dialog_state.focus_index) {
+                                (_, 0) => DialogAction::Cancel,
+                                (true, 1) => DialogAction::ToggleCheckbox,
+                                _ => DialogAction::Confirm,
                             };
                             self.on_dialog_action(action, cx);
                         } else {
@@ -15225,7 +16277,9 @@ impl Shell {
 
         // The choice dialog walks its rows (cancel last)
         // on Up, Down and Tab; Enter picks the washed row.
-        if let Some(choice) = self.msg_choice {
+        let msg_choice =
+            if top_layer == Some(EscapeLayer::MsgChoice) { self.msg_choice } else { None };
+        if let Some(choice) = msg_choice {
             if let Some(nav) = nav {
                 let rows = match choice {
                     MsgChoice::DeleteForms { everyone, for_me, .. } => {
@@ -15264,7 +16318,12 @@ impl Shell {
         // The reaction picker walks its grid (eight cells
         // a row) on the arrows and Tab; Enter picks the
         // washed glyph through the strip toggle.
-        if let Some(id) = self.reaction_picker {
+        let reaction_picker = if top_layer == Some(EscapeLayer::ReactionPicker) {
+            self.reaction_picker
+        } else {
+            None
+        };
+        if let Some(id) = reaction_picker {
             if let Some(nav) = nav {
                 let glyphs = Self::reaction_picker_glyphs();
                 let step = match nav {
@@ -15301,7 +16360,8 @@ impl Shell {
             return;
         }
 
-        if let Some(kind) = self.menu {
+        let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
+        if let Some(kind) = menu {
             if let Some(nav) = nav {
                 // Left and Right walk the reaction strip
                 // over a message menu; Enter then picks
@@ -15352,6 +16412,64 @@ impl Shell {
                 if matches!(nav, NavKey::Up | NavKey::Down) {
                     self.strip_highlight = None;
                 }
+                // The row menu's submenu keyboard: Right
+                // on the Mute row opens the flyout and
+                // enters it, Right on the list row opens
+                // the checklist; inside the flyout, Left
+                // and Escape step back to the Mute row and
+                // only a bare menu closes outright, the
+                // egui layer rule.
+                if let MenuKind::RowChat(id) = kind {
+                    if self.flyout_focused && self.mute_flyout == Some(id) {
+                        let items = self.mute_flyout_items();
+                        match nav {
+                            NavKey::Left | NavKey::Escape => {
+                                self.close_mute_flyout();
+                                let rows = self
+                                    .menu_snapshot
+                                    .as_ref()
+                                    .map_or_else(Vec::new, |(_, _, _, rows, _)| rows.clone());
+                                self.menu_state.highlighted =
+                                    rows.iter().position(|row| *row == RowMenuRow::Mute);
+                                cx.notify();
+                            }
+                            NavKey::Activate => {
+                                if let Some(index) = self.flyout_state.highlighted {
+                                    self.on_mute_pick(index, cx);
+                                }
+                            }
+                            _ => {
+                                self.flyout_state.handle_key(&items, nav);
+                                cx.notify();
+                            }
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if nav == NavKey::Right {
+                        let rows = self
+                            .menu_snapshot
+                            .as_ref()
+                            .map_or_else(Vec::new, |(_, _, _, rows, _)| rows.clone());
+                        let highlighted =
+                            self.menu_state.highlighted.and_then(|index| rows.get(index).copied());
+                        match highlighted {
+                            Some(RowMenuRow::Mute) => {
+                                self.open_mute_flyout(id, true, cx);
+                                cx.stop_propagation();
+                                return;
+                            }
+                            Some(RowMenuRow::List) => {
+                                if let Some(index) = self.menu_state.highlighted {
+                                    self.on_menu_pick(index, cx);
+                                }
+                                cx.stop_propagation();
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let items = self.menu_items(kind);
                 match self.menu_state.handle_key(&items, nav) {
                     primitives::MenuOutcome::Picked(index) => self.on_menu_pick(index, cx),
@@ -15359,7 +16477,14 @@ impl Shell {
                         self.close_menu();
                         cx.notify();
                     }
-                    primitives::MenuOutcome::Highlighted => cx.notify(),
+                    primitives::MenuOutcome::Highlighted => {
+                        if matches!(kind, MenuKind::RowLabels(_)) {
+                            if let Some(index) = self.menu_state.highlighted {
+                                self.checklist_scroll.scroll_to_item(index);
+                            }
+                        }
+                        cx.notify();
+                    }
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
@@ -15368,7 +16493,200 @@ impl Shell {
             return;
         }
 
-        if self.attach_state.open {
+        // The header kebab and selection bar answer Enter
+        // and Space on their focus stops, the keyboard
+        // door to the same picks the pointer makes, so
+        // Select chats runs keyboard-only end to end.
+        // No overlay stands over the list while they
+        // answer: Space belongs to the gallery viewer's
+        // play toggle and Enter to the attach menu, and
+        // a bulk pick, delete included, never fires
+        // behind a picker, menu or dialog. The dialog,
+        // choice, reaction and menu layers above already
+        // returned, so they need no second gate here.
+        // The panel itself must paint, the focus
+        // registry's own rule: a standing stop on the
+        // single-pane conversation page or behind a
+        // full-screen drawer answers nothing, and the
+        // kebab stop answers nothing in the Archived
+        // destination, whose header paints the back
+        // chevron instead of the kebab.
+        let panel_painted = chat_list_panel_painted(
+            self.platform.mode,
+            self.mobile_page,
+            self.platform.drawer_open,
+            self.open_chat.is_some(),
+        );
+        if self.destination == Destination::Chats
+            && top_layer.is_none()
+            && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
+            && self.text_target == TextTarget::None
+            && matches!(key, "enter" | "space")
+            && !event.keystroke.modifiers.shift
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+        {
+            if let Some(action) = self.focus_stop.as_deref().and_then(chat_list::control_action) {
+                if chat_list_control_answers(action, self.model().filter() == ChatFilter::Archived)
+                {
+                    self.on_chat_list_action(action, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
+        // The chat list keyboard walk: arrows, Home, End
+        // and Page keys move the focused row, Enter opens
+        // or toggles it, and the Menu key or Shift+F10
+        // opens its row menu under the row, the egui doors.
+        // Down from the search pill enters at the first row.
+        // The walk answers under the same gate as the
+        // header and selection-bar controls above: no
+        // overlay stands over the list and the panel
+        // itself paints, so a standing chat-list focus
+        // stop never walks, opens, toggles or menus a
+        // row behind a picker, menu or dialog, nor off
+        // the single-pane conversation page.
+        let modifiers = event.keystroke.modifiers;
+        let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
+        if self.destination == Destination::Chats
+            && top_layer.is_none()
+            && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
+            && ((bare
+                && self.focus_stop.as_deref() == Some("chat-list")
+                && self.text_target == TextTarget::None)
+                || (bare && self.text_target == TextTarget::ChatSearch && key == "down")
+                || (self.focus_stop.as_deref() == Some("chat-list")
+                    && self.text_target == TextTarget::None
+                    && media::is_item_menu_key(
+                        key,
+                        modifiers.shift,
+                        modifiers.control,
+                        modifiers.alt,
+                        modifiers.platform,
+                    )))
+        {
+            let visible: Vec<ChatId> =
+                self.model().visible_chats().iter().map(|chat| chat.id).collect();
+            // Down from the search pill enters at the
+            // first row, never from a stale focused row,
+            // the egui walk rule.
+            let from_search = self.text_target == TextTarget::ChatSearch;
+            let current = if from_search {
+                None
+            } else {
+                self.chat_list_state
+                    .focused
+                    .and_then(|id| visible.iter().position(|held| *held == id))
+            };
+            // The list viewport ends above the Portrait
+            // bottom bar when it stands, not at the
+            // window foot.
+            let list_bottom = if self.platform.mode == LayoutMode::Portrait
+                && self.mobile_page == MobilePage::Panel
+                && !self.platform.drawer_open
+            {
+                self.platform.window.height - BOTTOM_BAR_H
+            } else {
+                self.platform.window.height
+            };
+            let page = rowmenu::page_rows(
+                self.chat_list_state.rows_top().unwrap_or(0.0),
+                list_bottom,
+                chat_list::ROW_H,
+            );
+            let delta = match key {
+                "down" => Some(1),
+                "up" => Some(-1),
+                "pagedown" => Some(2),
+                "pageup" => Some(-2),
+                _ => None,
+            };
+            if let Some(delta) = delta {
+                if let Some(target) = rowmenu::focus_target(current, visible.len(), delta, page) {
+                    self.chat_list_state.focused = Some(visible[target]);
+                    self.chat_list_state.reveal(target);
+                    self.focus_stop = Some("chat-list".to_owned());
+                    if self.text_target == TextTarget::ChatSearch {
+                        self.text_target = TextTarget::None;
+                    }
+                    cx.notify();
+                }
+                cx.stop_propagation();
+                return;
+            }
+            if matches!(key, "home" | "end") && !visible.is_empty() {
+                let target = if key == "home" { 0 } else { visible.len() - 1 };
+                self.chat_list_state.focused = Some(visible[target]);
+                self.chat_list_state.reveal(target);
+                self.focus_stop = Some("chat-list".to_owned());
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if let Some(index) = current {
+                let id = visible[index];
+                if matches!(key, "enter" | "space") {
+                    if self.chat_selection.is_some() {
+                        // The archived channel in its
+                        // state folder takes no pick,
+                        // the pointer toggle door's
+                        // refusal on the keyboard too.
+                        if !self.model().chat(id).is_some_and(|chat| chat.is_channel()) {
+                            if let Some(selection) = &mut self.chat_selection {
+                                selection.toggle(id);
+                            }
+                            cx.notify();
+                        }
+                    } else {
+                        self.activate_chat(id, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                if media::is_item_menu_key(
+                    key,
+                    event.keystroke.modifiers.shift,
+                    event.keystroke.modifiers.control,
+                    event.keystroke.modifiers.alt,
+                    event.keystroke.modifiers.platform,
+                ) {
+                    // Anchor under the focused row at the
+                    // egui inset, from the row list's
+                    // painted top: the Archived explainer
+                    // wraps, so no flat chrome estimate
+                    // stands in for the real top edge.
+                    let rail =
+                        if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
+                    let top = self.chat_list_state.rows_top().unwrap_or_else(|| {
+                        let mut top = 8.0 + 40.0;
+                        if self.chat_selection.is_some() {
+                            top += 40.0;
+                        }
+                        if self.model().filter() != ChatFilter::Archived {
+                            top += 8.0 + 40.0 + 6.0 + 28.0;
+                            if self.model().filter() == ChatFilter::All
+                                && self.model().search_query().is_empty()
+                                && self.model().archived_count() > 0
+                            {
+                                top += 4.0 + chat_list::ENTRY_ROW_H;
+                            }
+                        }
+                        top + 4.0
+                    });
+                    let y = top
+                        + (index as f32 + 1.0) * chat_list::ROW_H
+                        + self.chat_list_state.scroll_offset_y();
+                    self.open_row_menu(id, rail + 16.0 + 52.0, y, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
+        if top_layer == Some(EscapeLayer::AttachMenu) {
             if let Some(nav) = nav {
                 if let Some(kind) = self.attach_state.handle_key(nav, &[]) {
                     self.on_attach_kind(kind, cx);
@@ -15382,7 +16700,10 @@ impl Shell {
             return;
         }
 
-        if self.gallery_state.viewer.is_some() {
+        // The gallery viewer is a body layer: it takes
+        // its keys only while no deferred overlay
+        // stands over it.
+        if top_layer.is_none() && self.gallery_state.viewer.is_some() {
             if let Some(nav) = nav {
                 match viewer_key_action(nav) {
                     ViewerKeyAction::Step => {
@@ -15423,7 +16744,8 @@ impl Shell {
 
         // The status viewer's arrow keys step the run,
         // unless the reply field is being typed in.
-        if self.status_state.viewer.is_some()
+        if top_layer == Some(EscapeLayer::StatusOverlay)
+            && self.status_state.viewer.is_some()
             && self.text_target != TextTarget::Status(status::Field::Reply)
             && matches!(key, "left" | "right")
         {
@@ -15449,7 +16771,7 @@ impl Shell {
         // The new-chat highlight walks its rows on the nav
         // keys, typing or not; Enter fires the row through
         // the text branch below.
-        if self.destination == Destination::NewChat {
+        if top_layer.is_none() && self.destination == Destination::NewChat {
             if let Some(nav) = nav {
                 if matches!(
                     nav,
@@ -15471,22 +16793,53 @@ impl Shell {
             }
         }
 
+        // A painted field answers typing only while the
+        // layer that owns it stands on top of the deferred
+        // stack: a body field (the chat search, a panel
+        // search) answers only with no layer standing, and
+        // a layer's own field (the about dialog's thought,
+        // the bug center's search, a media picker's draft,
+        // the status reply, the emoji picker's search)
+        // only while that layer is the top one. An async
+        // overlay over a standing field, an incoming call
+        // over the chat search or the status reply, an
+        // update dialog over either, holds Enter,
+        // Backspace and typed text where they stand, so
+        // nothing edits or sends behind its backdrop and
+        // the chat search never prunes the selection
+        // behind a call. Escape still reaches `escape`,
+        // which peels or holds at the covering layer, and
+        // Tab walks the registry only with no layer
+        // standing, the registry's stops naming the body
+        // behind every layer but the dialog, menu, choice,
+        // reaction and attach handlers above, which walk
+        // their own rows and already returned.
         if self.text_target != TextTarget::None {
+            let answers = text_target_answers(
+                self.text_target,
+                top_layer,
+                self.profile_editor.about_dialog.is_some(),
+                self.channels_emoji_open,
+            );
             match key {
-                "enter" => {
+                "escape" => self.escape(cx),
+                "enter" if answers => {
                     self.text_target_enter(cx);
                     cx.stop_propagation();
                 }
-                "backspace" => {
+                "backspace" if answers => {
                     self.edit_text_target(|text| {
                         text.pop();
                     });
                     cx.notify();
                     cx.stop_propagation();
                 }
-                "escape" => self.escape(cx),
-                "tab" => self.walk_focus(event.keystroke.modifiers.shift, cx),
-                _ => {
+                "tab" if answers && tab_registry_answers(top_layer) => {
+                    self.walk_focus(event.keystroke.modifiers.shift, cx);
+                    cx.stop_propagation();
+                }
+                "enter" | "backspace" | "tab" => cx.stop_propagation(),
+                _ if answers => {
                     if let Some(text) = event.keystroke.key_char.as_deref() {
                         if !text.chars().any(char::is_control) {
                             let text = text.to_owned();
@@ -15496,6 +16849,7 @@ impl Shell {
                         }
                     }
                 }
+                _ => cx.stop_propagation(),
             }
             return;
         }
@@ -15503,9 +16857,15 @@ impl Shell {
         // Tab walks the accessibility focus registry; the
         // stop it lands on is the shell's focus record, and
         // the composer stop hands real focus to the composer
-        // entity, every other stop to the shell root.
+        // entity, every other stop to the shell root. The
+        // walk answers only with no deferred layer
+        // standing, for the reason above: a layer whose
+        // handler did not already take the press holds it
+        // instead of landing focus behind its backdrop.
         if key == "tab" {
-            self.walk_focus(event.keystroke.modifiers.shift, cx);
+            if tab_registry_answers(top_layer) {
+                self.walk_focus(event.keystroke.modifiers.shift, cx);
+            }
             cx.stop_propagation();
         } else if key == "escape" {
             self.escape(cx);
@@ -15609,6 +16969,7 @@ impl Shell {
                 self.search_query = self.search_text.trim().to_owned();
                 let query = self.search_query.clone();
                 self.view.set_search_query(&query);
+                self.prune_selection();
             }
             TextTarget::SettingsSearch => edit(&mut self.settings_search),
             TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
@@ -16286,7 +17647,7 @@ impl Shell {
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
             .child(div().w_full().h(px(1.0)).bg(colors.border.gpui()))
-            .child(div().h(px(64.0)).flex().items_center().children(items))
+            .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
     /// The list panel: chat list or one secondary surface, at
@@ -16442,10 +17803,15 @@ impl Shell {
         let mut list_theme = theme;
         list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
         let content: gpui::AnyElement = match self.destination {
-            Destination::Chats => chat_list::render(
+            Destination::Chats => chat_list::render_localized(
                 list_theme,
                 self.model(),
                 &self.chat_list_state,
+                self.locale,
+                self.chat_selection.as_ref(),
+                (self.text_target == TextTarget::None)
+                    .then_some(self.focus_stop.as_deref())
+                    .flatten(),
                 cx,
                 Self::on_chat_list_action,
             )
@@ -17397,53 +18763,138 @@ impl Shell {
         // it: the context menu paint reads its own state,
         // so it mirrors the keyboard state every frame.
         self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
-        let surface = if let MenuKind::Message(id) = kind {
-            // A tombstone menu carries no reaction strip.
-            let strip = self
-                .open_message(id)
-                .filter(msgmenu::reaction_strip_allowed)
-                .map(|_| self.reaction_strip(id, theme, cx));
-            primitives::context_menu_with_header(
+        let surface = match kind {
+            MenuKind::Message(id) => {
+                // A tombstone menu carries no reaction strip.
+                let strip = self
+                    .open_message(id)
+                    .filter(msgmenu::reaction_strip_allowed)
+                    .map(|_| self.reaction_strip(id, theme, cx));
+                primitives::context_menu_with_header(
+                    theme,
+                    &self.context_menu_state,
+                    &items,
+                    240.0,
+                    "shell-context-menu",
+                    cx,
+                    Self::on_menu_pick,
+                    strip,
+                )
+                .into_any_element()
+            }
+            MenuKind::RowChat(_) => primitives::context_menu_with_hover(
                 theme,
                 &self.context_menu_state,
                 &items,
-                240.0,
-                "shell-context-menu",
+                self.menu_width,
+                "shell-row-menu",
                 cx,
                 Self::on_menu_pick,
-                strip,
+                Self::on_menu_hover,
             )
-        } else {
-            primitives::menu(
+            .into_any_element(),
+            MenuKind::RowLabels(_) => {
+                // An empty label set paints the pictogram
+                // empty state alone at the egui height.
+                let header = items.is_empty().then(|| {
+                    div()
+                        .h(px(182.0))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(theme.spacing.s2))
+                        .child(icons::element_resting(
+                            crate::icons::Icon::Label,
+                            40.0,
+                            theme.colors.text_faint,
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .text_color(theme.colors.text_secondary.gpui())
+                                .child(i18n::t("labels.empty", self.locale)),
+                        )
+                });
+                primitives::context_menu_capped(
+                    theme,
+                    &self.context_menu_state,
+                    &items,
+                    self.menu_width,
+                    rowmenu::checklist_height(items.len(), self.platform.window.height),
+                    &self.checklist_scroll,
+                    "shell-label-menu",
+                    cx,
+                    Self::on_menu_pick,
+                    Self::on_menu_row_hover,
+                    header,
+                )
+                .into_any_element()
+            }
+            MenuKind::ListKebab | MenuKind::ConversationMore => primitives::menu_with_hover(
                 theme,
                 &self.menu_state,
                 &items,
-                240.0,
+                self.menu_width,
                 "shell-menu",
                 cx,
                 Self::on_menu_pick,
+                Self::on_menu_row_hover,
             )
+            .into_any_element(),
         };
-        let wrapped = div()
-            .id("shell-menu-dismiss")
-            .on_mouse_up_out(
-                MouseButton::Left,
+        // The mute flyout stands beside the row menu, the
+        // native submenu anatomy: both surfaces paint,
+        // hover and keyboard move between them.
+        let flyout = self.mute_flyout.map(|_| {
+            let viewport = (self.platform.window.width, self.platform.window.height);
+            let flyout_height = 3.0 * primitives::CONTEXT_ROW_H + primitives::CONTEXT_PAD_Y * 2.0;
+            let origin = rowmenu::mute_flyout_origin(
+                self.menu_origin,
+                self.menu_width,
+                flyout_height,
+                viewport,
+            );
+            let state = ContextMenuState { menu: self.flyout_state, origin };
+            let items = self.mute_flyout_items();
+            swallow_menu_presses(div().absolute().left(px(origin.0)).top(px(origin.1)), &mut *cx)
+                .child(primitives::context_menu_with_hover(
+                    theme,
+                    &state,
+                    &items,
+                    rowmenu::MUTE_FLYOUT_W,
+                    "shell-mute-flyout",
+                    cx,
+                    Self::on_mute_pick,
+                    Self::on_flyout_hover,
+                ))
+        });
+        // The catcher owns the dismissal press, every
+        // button: it never activates what stands under
+        // the menu. The surface swallows every button,
+        // so a press inside never reaches the catcher.
+        let mut root =
+            div().id("shell-menu-dismiss").absolute().top(px(0.0)).left(px(0.0)).size_full();
+        for button in MENU_PRESS_BUTTONS {
+            root = root.on_mouse_down(
+                button,
                 cx.listener(|shell, _event, _window, cx| {
+                    cx.stop_propagation();
                     shell.close_menu();
                     cx.notify();
                 }),
+            );
+        }
+        let root = root
+            .child(
+                swallow_menu_presses(
+                    div().absolute().left(px(self.menu_origin.0)).top(px(self.menu_origin.1)),
+                    cx,
+                )
+                .child(surface),
             )
-            .child(surface);
-        Some(
-            deferred(
-                anchored()
-                    .position(point(px(self.menu_origin.0), px(self.menu_origin.1)))
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(wrapped),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+            .when_some(flyout, |root, flyout| root.child(flyout));
+        Some(deferred(root).with_priority(2).into_any_element())
     }
 
     /// Settle one choice-dialog pick. The dialog bound
@@ -17766,17 +19217,23 @@ impl Shell {
     fn dialog_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let kind = self.dialog.clone()?;
         let element = match kind {
-            DialogKind::Confirm { title, body, confirm_label, danger, .. } => {
-                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(primitives::dialog(
-                    theme,
-                    &title,
-                    &body,
-                    self.label("common.cancel", "Cancel"),
-                    &confirm_label,
-                    danger,
-                    cx,
-                    Self::on_dialog_action,
-                ))
+            DialogKind::Confirm { title, body, confirm_label, danger, action } => {
+                let checkbox = matches!(action, ConfirmAction::ClearChat(_))
+                    .then(|| (i18n::t("chat.keep_starred", self.locale), self.clear_keep_starred));
+                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(
+                    primitives::dialog_with_checkbox(
+                        theme,
+                        &title,
+                        &body,
+                        checkbox,
+                        self.label("common.cancel", "Cancel"),
+                        &confirm_label,
+                        danger,
+                        self.dialog_state.focus_index,
+                        cx,
+                        Self::on_dialog_action,
+                    ),
+                )
             }
             DialogKind::Shortcuts => self.shortcuts_dialog(theme, cx),
         };
@@ -17811,6 +19268,10 @@ impl Shell {
                     )
             })
             .collect();
+        // The backdrop answers a press with the close,
+        // the egui dialog rule; the card swallows its
+        // own presses so reading the table never
+        // dismisses it.
         div()
             .absolute()
             .top(px(0.0))
@@ -17820,8 +19281,19 @@ impl Shell {
             .items_center()
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_dialog();
+                    cx.notify();
+                }),
+            )
             .child(
                 primitives::surface(theme)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|_shell, _event, _window, cx| cx.stop_propagation()),
+                    )
                     .w(px(560.0))
                     .max_h(px(560.0))
                     .p(px(theme.layout.dialog_padding))
@@ -17854,8 +19326,7 @@ impl Shell {
                                     .hover(move |style| style.bg(colors.bg_search.gpui()))
                                     .child("\u{2715}")
                                     .on_click(cx.listener(|shell, _event, _window, cx| {
-                                        shell.dialog = None;
-                                        shell.dialog_state.close();
+                                        shell.close_dialog();
                                         cx.notify();
                                     })),
                             ),
@@ -18264,6 +19735,14 @@ impl Shell {
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
+            Some(ChatListControls {
+                archived: self.model().filter() == ChatFilter::Archived,
+                selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
+                all_archived: self.chat_selection.as_ref().is_some_and(|selection| {
+                    rowmenu::selection_all_archived(selection, self.model().chats())
+                }),
+                delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
+            }),
         ) {
             let _ = registry.register(entry);
         }
@@ -18374,10 +19853,22 @@ impl Render for Shell {
                 .map(|(_, fraction)| fraction);
             self.start_voice_player(message_id, &bytes, seek, cx);
         }
-        if let Some(glyph) = self.pending_emoji.take() {
-            self.composer.update(cx, |composer, cx| {
-                composer.insert_emoji(&glyph, window, cx);
-            });
+        // The composer entity takes typing and Enter on
+        // its own focus, past the shell's key handler, so
+        // each render tells it whether a deferred layer
+        // or a standing gate covers it; the setter
+        // answers only on a change, so a steady frame
+        // stays quiet. A picked emoji waits out a cover
+        // raised between the pick and this frame, then
+        // lands when it lifts.
+        let covered = composer_holds(escape_layer(self.escape_stack()), self.gate.is_some());
+        self.composer.update(cx, |composer, cx| composer.set_covered(covered, cx));
+        if !covered {
+            if let Some(glyph) = self.pending_emoji.take() {
+                self.composer.update(cx, |composer, cx| {
+                    composer.insert_emoji(&glyph, window, cx);
+                });
+            }
         }
         self.rebuild_focus_registry();
         match std::mem::take(&mut self.pending_focus) {
@@ -18766,6 +20257,394 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
         .map(|item| item.id)
 }
 
+/// The pointer buttons a menu press answers: every one
+/// dismisses from outside the menu surface and every one
+/// is swallowed inside it, so a right or middle press
+/// inside the menu never closes it and a middle press
+/// outside never leaves it standing, the egui outside
+/// rect rule.
+const MENU_PRESS_BUTTONS: [MouseButton; 3] =
+    [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+
+/// Swallow every menu press button on one surface, so
+/// no press inside it reaches the dismissal catcher.
+fn swallow_menu_presses(mut element: Div, cx: &mut Context<Shell>) -> Div {
+    for button in MENU_PRESS_BUTTONS {
+        element = element.on_mouse_down(
+            button,
+            cx.listener(|_shell, _event, _window, cx| cx.stop_propagation()),
+        );
+    }
+    element
+}
+
+/// The focus stop a closing overlay hands back: the
+/// stop that held focus when it opened, or the standing
+/// stop when nothing was recorded, never a dead overlay
+/// stop left behind.
+fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<String> {
+    return_to.or(current)
+}
+
+/// The overlays that can stand over the chat list
+/// while a header, selection-bar or chat-list focus
+/// stop still stands behind them. The list keys belong
+/// to the overlay while any of them stands: Enter and
+/// Space on the controls, and the walk's arrows, Home,
+/// End, Page, Enter, Space, Menu and Shift+F10 keys,
+/// plus Down out of the search pill, widened from the
+/// walk's old attach and gallery rule to every picker,
+/// menu and dialog the Chats destination can carry.
+/// The enumeration is the shell render's global
+/// overlay stack, one disposition each: status,
+/// channels sheet, call, emoji (both pickers),
+/// attach, account, media, camera, bug, update
+/// dialog and about stand here; the shell dialog
+/// (shortcuts included), choice, reaction and menu
+/// layers answer in the key handler only while they
+/// stand on top of the deferred stack, and the
+/// control and walk gates additionally require no
+/// deferred layer at all; the app-lock gate
+/// answers before all of them; the toast and update
+/// toast are bottom notices that cover no header or
+/// bar control and claim no Enter. Panel-internal
+/// sheets (communities, calls, search, settings,
+/// business, new chat) paint only on their own
+/// destination, and the drawer and composer popups
+/// paint beside the two-pane panel, never over it,
+/// while single-pane already answers nothing off
+/// the panel page. A new global overlay belongs in
+/// this list or in the early answers, nowhere else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ChatListOverlay {
+    attach: bool,
+    gallery_viewer: bool,
+    media_picker: bool,
+    camera: bool,
+    account_menu: bool,
+    bug_center: bool,
+    update_dialog: bool,
+    emoji_panel: bool,
+    active_call: bool,
+    status_overlay: bool,
+    about_dialog: bool,
+    channels_sheet: bool,
+}
+
+impl ChatListOverlay {
+    /// Whether any overlay stands, so the header kebab,
+    /// the selection bar and the list walk keep their
+    /// hands off the keys until it closes.
+    fn blocks_controls(self) -> bool {
+        self.attach
+            || self.gallery_viewer
+            || self.media_picker
+            || self.camera
+            || self.account_menu
+            || self.bug_center
+            || self.update_dialog
+            || self.emoji_panel
+            || self.active_call
+            || self.status_overlay
+            || self.about_dialog
+            || self.channels_sheet
+    }
+}
+
+/// Whether the chat-list panel itself paints, the focus
+/// registry's own rule: two-pane always paints it beside
+/// the conversation, single-pane only on the panel page,
+/// and a full-screen drawer over an open chat replaces
+/// both pages. A standing kebab or selection-bar stop
+/// answers Enter and Space only while this holds.
+fn chat_list_panel_painted(
+    mode: LayoutMode,
+    mobile_page: MobilePage,
+    drawer_open: bool,
+    chat_open: bool,
+) -> bool {
+    (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel)
+        && !(drawer_open && mode.is_single_pane() && chat_open)
+}
+
+/// Whether a painted header or selection-bar control
+/// answers its focus stop: every control does, except
+/// the kebab in the Archived destination, whose header
+/// paints the back chevron instead of the kebab.
+fn chat_list_control_answers(action: ChatListAction, archived: bool) -> bool {
+    action != ChatListAction::OpenMenu || !archived
+}
+
+/// Whether the chat list's keyboard doors answer at
+/// all: the panel itself paints and no overlay stands
+/// over it. One gate for the header kebab and
+/// selection bar and for the row walk, so the two
+/// never drift apart again.
+fn chat_list_keyboard_answers(panel_painted: bool, overlay: ChatListOverlay) -> bool {
+    panel_painted && !overlay.blocks_controls()
+}
+
+/// Whether Escape releases the chat selection: a
+/// selection stands and no overlay over it is still
+/// standing, read from the same full enumeration the
+/// control and walk gates use, so the three can never
+/// drift apart. Every overlay in that list answers
+/// Escape above the selection branch (the update
+/// dialog and channels sheet close, a live call holds
+/// the press, the rest peel in their own branches);
+/// this gate is the backstop for a standing overlay
+/// whose branch could not peel, which must hold the
+/// picks rather than drop them behind it.
+fn selection_escape_answers(selection_standing: bool, overlay: ChatListOverlay) -> bool {
+    selection_standing && !overlay.blocks_controls()
+}
+
+/// The deferred overlays as they stand, one flag each,
+/// for the Escape peel. The render paints them as
+/// deferred children of the root in this child order:
+/// status, channels sheet, call stage, emoji, attach,
+/// account, media, camera, bug, update, menu, dialog,
+/// choice, reaction, about. Deferred priority, not
+/// child order, decides the stack between groups:
+/// priority 3 (status, sheet, call, media, camera,
+/// bug, update, dialog, choice, reaction, about)
+/// paints over priority 2 (attach, account, menu),
+/// which paints over priority 1 (the emoji pickers).
+/// Within one priority the later child paints over
+/// the earlier. The toast and update toast paint at
+/// priority 4 but claim no Escape, so they stand
+/// outside this stack.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct EscapeStack {
+    about_dialog: bool,
+    reaction_picker: bool,
+    msg_choice: bool,
+    dialog: bool,
+    update_dialog: bool,
+    bug_center: bool,
+    camera: bool,
+    media_picker: bool,
+    active_call: bool,
+    channels_sheet: bool,
+    status_overlay: bool,
+    menu: bool,
+    account_menu: bool,
+    attach_menu: bool,
+    channels_emoji: bool,
+    emoji_panel: bool,
+}
+
+/// One deferred layer Escape can peel or hold at, in
+/// the order `escape_layer` returns them: priority 3
+/// in reverse child order, then priority 2 in reverse
+/// child order, then priority 1, the channels emoji
+/// picker before the conversation one it paints over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EscapeLayer {
+    AboutDialog,
+    ReactionPicker,
+    MsgChoice,
+    Dialog,
+    UpdateDialog,
+    BugCenter,
+    Camera,
+    MediaPicker,
+    ActiveCall,
+    ChannelsSheet,
+    StatusOverlay,
+    Menu,
+    AccountMenu,
+    AttachMenu,
+    ChannelsEmoji,
+    EmojiPanel,
+}
+
+/// The topmost standing deferred layer, the one
+/// Escape peels or holds at and the one whose early
+/// key handler may answer. `None` leaves Escape to
+/// the body layers: the gradient and profile
+/// editors, the deep destinations, the gallery, the
+/// selection and the conversation behind them.
+fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
+    // Priority 3, reverse child order.
+    if stack.about_dialog {
+        Some(EscapeLayer::AboutDialog)
+    } else if stack.reaction_picker {
+        Some(EscapeLayer::ReactionPicker)
+    } else if stack.msg_choice {
+        Some(EscapeLayer::MsgChoice)
+    } else if stack.dialog {
+        Some(EscapeLayer::Dialog)
+    } else if stack.update_dialog {
+        Some(EscapeLayer::UpdateDialog)
+    } else if stack.bug_center {
+        Some(EscapeLayer::BugCenter)
+    } else if stack.camera {
+        Some(EscapeLayer::Camera)
+    } else if stack.media_picker {
+        Some(EscapeLayer::MediaPicker)
+    } else if stack.active_call {
+        Some(EscapeLayer::ActiveCall)
+    } else if stack.channels_sheet {
+        Some(EscapeLayer::ChannelsSheet)
+    } else if stack.status_overlay {
+        Some(EscapeLayer::StatusOverlay)
+    // Priority 2, reverse child order: the menu
+    // paints over the account and attach menus, and
+    // all three paint under every priority 3 layer,
+    // however late the menu child stands.
+    } else if stack.menu {
+        Some(EscapeLayer::Menu)
+    } else if stack.account_menu {
+        Some(EscapeLayer::AccountMenu)
+    } else if stack.attach_menu {
+        Some(EscapeLayer::AttachMenu)
+    // Priority 1: the channels picker paints in
+    // place of the conversation one.
+    } else if stack.channels_emoji {
+        Some(EscapeLayer::ChannelsEmoji)
+    } else if stack.emoji_panel {
+        Some(EscapeLayer::EmojiPanel)
+    } else {
+        None
+    }
+}
+
+/// The deferred layer that owns a painted text field,
+/// `None` for a body field no layer owns. The about
+/// thought belongs to its dialog only while the dialog
+/// stands, the same field editing inline on the profile
+/// page otherwise; the emoji picker's search belongs to
+/// whichever picker paints it, the channels one over
+/// the create name field or the conversation one over
+/// the composer. The staged caption rides the tray
+/// above the composer, a body field; every other media
+/// field stands in a media picker. The channels fields
+/// paint on the channels pages themselves, the sheet
+/// over them carrying menus only, and the calls fields
+/// on the calls pages, the call stage painting over
+/// both.
+fn text_target_layer(
+    target: TextTarget,
+    about_dialog_open: bool,
+    channels_emoji_open: bool,
+) -> Option<EscapeLayer> {
+    match target {
+        TextTarget::PickerSearch | TextTarget::Media(media::FieldId::PickerSearch) => {
+            Some(if channels_emoji_open {
+                EscapeLayer::ChannelsEmoji
+            } else {
+                EscapeLayer::EmojiPanel
+            })
+        }
+        TextTarget::BugSearch => Some(EscapeLayer::BugCenter),
+        TextTarget::LocationSearch
+        | TextTarget::ContactSearch
+        | TextTarget::Media(
+            media::FieldId::LocationSearch
+            | media::FieldId::LocationName
+            | media::FieldId::ContactSearch
+            | media::FieldId::ForwardSearch
+            | media::FieldId::PollQuestion
+            | media::FieldId::PollOption(_)
+            | media::FieldId::EventName
+            | media::FieldId::EventDescription
+            | media::FieldId::EventStartDate
+            | media::FieldId::EventStartTime
+            | media::FieldId::EventEndDate
+            | media::FieldId::EventEndTime
+            | media::FieldId::EventLocation
+            | media::FieldId::EventLink,
+        ) => Some(EscapeLayer::MediaPicker),
+        TextTarget::Status(_) => Some(EscapeLayer::StatusOverlay),
+        TextTarget::Profile(settings_deep::ProfileField::About) if about_dialog_open => {
+            Some(EscapeLayer::AboutDialog)
+        }
+        TextTarget::None
+        | TextTarget::ChatSearch
+        | TextTarget::SettingsSearch
+        | TextTarget::GallerySearch
+        | TextTarget::Business(_)
+        | TextTarget::Channels(_)
+        | TextTarget::Communities(_)
+        | TextTarget::Calls(_)
+        | TextTarget::NewChat(_)
+        | TextTarget::SearchPage
+        | TextTarget::InChatSearch
+        | TextTarget::Media(media::FieldId::GallerySearch | media::FieldId::Caption)
+        | TextTarget::GroupInfo(_)
+        | TextTarget::Profile(_)
+        | TextTarget::GradientStop => None,
+    }
+}
+
+/// Whether a painted field takes typing now: its owning
+/// layer is the top deferred layer, a body field
+/// answering only while no layer stands.
+fn text_target_answers(
+    target: TextTarget,
+    top_layer: Option<EscapeLayer>,
+    about_dialog_open: bool,
+    channels_emoji_open: bool,
+) -> bool {
+    target != TextTarget::None
+        && text_target_layer(target, about_dialog_open, channels_emoji_open) == top_layer
+}
+
+/// Whether Tab walks the focus registry now. The
+/// registry names the rail, the standing panel, the
+/// conversation and the composer, so a walk under any
+/// deferred layer lands focus behind that layer; the
+/// dialog, choice, reaction, menu and attach handlers
+/// walk their own rows before Tab reaches the registry.
+fn tab_registry_answers(top_layer: Option<EscapeLayer>) -> bool {
+    top_layer.is_none()
+}
+
+/// Whether a deferred layer covers the composer entity,
+/// which holds its own focus and takes typing and Enter
+/// without the shell's key handler ever seeing them.
+/// The emoji panel and the attach menu are the
+/// composer's own popovers and never cover it; every
+/// other standing layer, a call stage or an update
+/// dialog raised over a focused composer included,
+/// holds its typing and its send.
+fn composer_covered(top_layer: Option<EscapeLayer>) -> bool {
+    !matches!(top_layer, None | Some(EscapeLayer::EmojiPanel | EscapeLayer::AttachMenu))
+}
+
+/// Whether the composer holds now: a covering deferred
+/// layer, or any standing gate. The folder gate replaces
+/// the whole window exactly as the app gate does, so it
+/// covers the composer the same way even though the app
+/// itself is not locked.
+fn composer_holds(top_layer: Option<EscapeLayer>, gate_open: bool) -> bool {
+    composer_covered(top_layer) || gate_open
+}
+
+/// Whether a standing row menu or label checklist names
+/// a chat the visible list no longer carries.
+fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
+    match menu {
+        Some(MenuKind::RowChat(id) | MenuKind::RowLabels(id)) => !visible.contains(&id),
+        _ => false,
+    }
+}
+
+/// The chat-list header and selection-bar controls as
+/// they stand this frame, for the focus registry: the
+/// kebab stands only off the Archived destination, the
+/// bar only while Select chats stands, and its bulk
+/// buttons only while something is picked, exactly as
+/// painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChatListControls {
+    archived: bool,
+    selection_count: Option<usize>,
+    all_archived: bool,
+    delete_armed: bool,
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -18787,6 +20666,7 @@ fn focus_entries(
     attach_open: bool,
     account_open: bool,
     drawer_open: bool,
+    chat_controls: Option<ChatListControls>,
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
     let connect = destination == Destination::Connect;
@@ -18857,6 +20737,64 @@ fn focus_entries(
     let panel_painted =
         connect || (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Panel);
     if panel_painted && !drawer_full_screen {
+        // The chat-list header kebab and the selection
+        // bar tab before the row list, in painted order,
+        // so Select chats is reachable and operable by
+        // keyboard alone, the egui doors. Their labels
+        // are the painted buttons' own.
+        if destination == Destination::Chats {
+            if let Some(controls) = chat_controls {
+                if !controls.archived {
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_KEBAB,
+                        i18n::t("conversation.more_options", locale),
+                        FocusGroup::ChatList,
+                        -6,
+                    ));
+                }
+                if let Some(count) = controls.selection_count {
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_SELECTION_CLOSE,
+                        i18n::t("common.close", locale),
+                        FocusGroup::ChatList,
+                        -5,
+                    ));
+                    if count > 0 {
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_SELECTION_ARCHIVE,
+                            i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
+                            FocusGroup::ChatList,
+                            -4,
+                        ));
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_SELECTION_MUTE,
+                            i18n::t("chats.mute_selected", locale),
+                            FocusGroup::ChatList,
+                            -3,
+                        ));
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_SELECTION_READ,
+                            i18n::t("chats.mark_read_selected", locale),
+                            FocusGroup::ChatList,
+                            -2,
+                        ));
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_SELECTION_DELETE,
+                            i18n::t(
+                                if controls.delete_armed {
+                                    "chats.delete_selected_confirm"
+                                } else {
+                                    "chats.delete_selected"
+                                },
+                                locale,
+                            ),
+                            FocusGroup::ChatList,
+                            -1,
+                        ));
+                    }
+                }
+            }
+        }
         entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
     }
     let conversation_painted = chat_open
@@ -19628,6 +21566,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         ) {
             registry.register(entry).expect("valid focus entry");
         }
@@ -19653,6 +21592,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         ) {
             trapped.register(entry).expect("valid focus entry");
         }
@@ -19684,6 +21624,7 @@ mod tests {
                 false,
                 false,
                 false,
+                None,
             );
             assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
@@ -19745,6 +21686,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         ));
         assert_eq!(
             portrait,
@@ -19763,6 +21705,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         ));
         assert!(!idle.iter().any(|id| id == "conversation" || id == "composer"));
         // Connect stands whole-window: only its own stop.
@@ -19778,6 +21721,7 @@ mod tests {
             false,
             false,
             false,
+            None,
         ));
         assert_eq!(connect, ["connect-screen"]);
         // A full-screen drawer replaces both single-pane pages.
@@ -19793,9 +21737,486 @@ mod tests {
             false,
             false,
             true,
+            None,
         ));
         assert!(drawer.iter().any(|id| id == "info-drawer"));
         assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
+    }
+
+    #[test]
+    fn dialog_close_hands_focus_back_to_the_opener() {
+        // The stop recorded at open wins over the dead
+        // dialog stop, on every close path that runs the
+        // one helper.
+        assert_eq!(
+            restored_focus(Some("chat-list".to_owned()), Some("shell-dialog".to_owned())),
+            Some("chat-list".to_owned())
+        );
+        assert_eq!(
+            restored_focus(
+                Some(chat_list::FOCUS_KEBAB.to_owned()),
+                Some("shell-dialog".to_owned())
+            ),
+            Some(chat_list::FOCUS_KEBAB.to_owned())
+        );
+        // Nothing recorded: the standing stop stands,
+        // never nothing while a stop exists.
+        assert_eq!(
+            restored_focus(None, Some("chat-list".to_owned())),
+            Some("chat-list".to_owned())
+        );
+        assert_eq!(restored_focus(None, None), None);
+    }
+
+    #[test]
+    fn stale_row_menu_closes_when_its_chat_leaves() {
+        let visible = [ChatId(1), ChatId(2)];
+        assert!(!stale_row_menu(Some(MenuKind::RowChat(ChatId(1))), &visible));
+        assert!(stale_row_menu(Some(MenuKind::RowChat(ChatId(9))), &visible));
+        assert!(stale_row_menu(Some(MenuKind::RowLabels(ChatId(9))), &visible));
+        assert!(!stale_row_menu(Some(MenuKind::ListKebab), &visible));
+        assert!(!stale_row_menu(None, &visible));
+        assert!(stale_row_menu(Some(MenuKind::RowChat(ChatId(1))), &[]));
+    }
+
+    /// Every overlay in the full enumeration, one
+    /// standing at a time: the single list the control,
+    /// walk and Escape gates are each checked against,
+    /// so a new overlay field joins every gate's test
+    /// by joining this list once.
+    fn every_chat_list_overlay() -> [ChatListOverlay; 12] {
+        [
+            ChatListOverlay { attach: true, ..Default::default() },
+            ChatListOverlay { gallery_viewer: true, ..Default::default() },
+            ChatListOverlay { media_picker: true, ..Default::default() },
+            ChatListOverlay { camera: true, ..Default::default() },
+            ChatListOverlay { account_menu: true, ..Default::default() },
+            ChatListOverlay { bug_center: true, ..Default::default() },
+            ChatListOverlay { update_dialog: true, ..Default::default() },
+            ChatListOverlay { emoji_panel: true, ..Default::default() },
+            ChatListOverlay { active_call: true, ..Default::default() },
+            ChatListOverlay { status_overlay: true, ..Default::default() },
+            ChatListOverlay { about_dialog: true, ..Default::default() },
+            ChatListOverlay { channels_sheet: true, ..Default::default() },
+        ]
+    }
+
+    #[test]
+    fn chat_list_controls_stay_shut_behind_every_overlay() {
+        // No overlay: the kebab and selection bar
+        // answer Enter and Space on their focus stops.
+        assert!(!ChatListOverlay::default().blocks_controls());
+        // Each overlay the Chats destination can carry
+        // owns the keys while it stands, so a bulk
+        // pick never fires behind the gallery viewer,
+        // the attach menu or any picker, menu or
+        // dialog over the list.
+        for overlay in every_chat_list_overlay() {
+            assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
+        }
+    }
+
+    #[test]
+    fn chat_list_controls_answer_only_while_the_panel_paints() {
+        use LayoutMode::{Portrait, SinglePane, TwoPane};
+        use MobilePage::{Conversation, Panel};
+        // Two-pane paints the panel beside the
+        // conversation and beside the drawer alike.
+        assert!(chat_list_panel_painted(TwoPane, Conversation, false, true));
+        assert!(chat_list_panel_painted(TwoPane, Panel, true, true));
+        // Single-pane paints it only on the panel page,
+        // and a full-screen drawer over an open chat
+        // replaces it; a drawer with no chat open stands
+        // over nothing, the registry's own rule.
+        assert!(chat_list_panel_painted(SinglePane, Panel, false, true));
+        assert!(!chat_list_panel_painted(SinglePane, Conversation, false, true));
+        assert!(!chat_list_panel_painted(Portrait, Panel, true, true));
+        assert!(chat_list_panel_painted(SinglePane, Panel, true, false));
+        assert!(!chat_list_panel_painted(Portrait, Conversation, false, false));
+        // The kebab stop answers nothing in Archived,
+        // whose header paints the back chevron; the
+        // selection bar answers there as painted.
+        assert!(!chat_list_control_answers(ChatListAction::OpenMenu, true));
+        assert!(chat_list_control_answers(ChatListAction::OpenMenu, false));
+        assert!(chat_list_control_answers(ChatListAction::SelectionClose, true));
+    }
+
+    #[test]
+    fn chat_list_walk_stays_shut_behind_every_overlay() {
+        // Painted panel, no overlay: the walk answers
+        // its arrows, Home, End, Page, Enter, Space,
+        // Menu and Shift+F10 keys, and Down out of the
+        // search pill.
+        assert!(chat_list_keyboard_answers(true, ChatListOverlay::default()));
+        // Every overlay that shuts the header and
+        // selection-bar controls shuts the walk too,
+        // not just the attach menu and gallery viewer
+        // it used to name: a standing chat-list focus
+        // stop walks, opens, toggles and menus nothing
+        // behind a picker, menu or dialog.
+        for overlay in every_chat_list_overlay() {
+            assert!(!chat_list_keyboard_answers(true, overlay), "{overlay:?} must shut the walk");
+        }
+        // Off the painted panel the walk answers
+        // nothing either, overlay or not: the standing
+        // stop on the single-pane conversation page or
+        // behind a full-screen drawer is stale.
+        assert!(!chat_list_keyboard_answers(false, ChatListOverlay::default()));
+    }
+
+    #[test]
+    fn escape_peels_every_overlay_before_the_selection() {
+        // A standing selection with nothing over it:
+        // Escape releases the picks.
+        assert!(selection_escape_answers(true, ChatListOverlay::default()));
+        // Each overlay in the full enumeration holds
+        // the picks until it peels: the update dialog
+        // and the channels sheet close on Escape
+        // wherever they rode to, a live call holds
+        // the press without ending, and the attach
+        // menu's and gallery viewer's own Escape keys
+        // close the overlay, never the selection
+        // behind it.
+        for overlay in every_chat_list_overlay() {
+            assert!(
+                !selection_escape_answers(true, overlay),
+                "{overlay:?} must peel before the selection"
+            );
+        }
+        // No selection standing: nothing to release,
+        // overlay or not.
+        assert!(!selection_escape_answers(false, ChatListOverlay::default()));
+    }
+
+    #[test]
+    fn escape_peels_the_deferred_stack_in_paint_order() {
+        use EscapeLayer::*;
+        let layer = |stack: EscapeStack| escape_layer(stack);
+        // Nothing standing: Escape reaches the body
+        // layers.
+        assert_eq!(layer(EscapeStack::default()), None);
+        // A finished download raises the update dialog
+        // over a standing row menu without closing it:
+        // the dialog paints at priority 3 over the
+        // menu at priority 2, so it peels first and
+        // the covered menu stands for the next press.
+        assert_eq!(
+            layer(EscapeStack { menu: true, update_dialog: true, ..Default::default() }),
+            Some(UpdateDialog)
+        );
+        // An incoming call raises its stage over a
+        // standing menu, attach menu or emoji panel
+        // the same way: the stage holds the press
+        // before any of them peels behind it.
+        for covered in [
+            EscapeStack { menu: true, ..Default::default() },
+            EscapeStack { attach_menu: true, ..Default::default() },
+            EscapeStack { emoji_panel: true, ..Default::default() },
+            EscapeStack { channels_emoji: true, ..Default::default() },
+        ] {
+            assert_eq!(
+                layer(EscapeStack { active_call: true, ..covered }),
+                Some(ActiveCall),
+                "{covered:?} must not peel behind the call stage"
+            );
+        }
+        // Priority 3 peels in reverse child order: the
+        // about dialog over the reaction picker, choice
+        // and dialog it paints after, and the dialog
+        // over the update, bug, camera and media layers
+        // painted before it.
+        assert_eq!(
+            layer(EscapeStack {
+                about_dialog: true,
+                reaction_picker: true,
+                msg_choice: true,
+                dialog: true,
+                ..Default::default()
+            }),
+            Some(AboutDialog)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                reaction_picker: true,
+                msg_choice: true,
+                dialog: true,
+                ..Default::default()
+            }),
+            Some(ReactionPicker)
+        );
+        assert_eq!(
+            layer(EscapeStack { msg_choice: true, dialog: true, ..Default::default() }),
+            Some(MsgChoice)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                dialog: true,
+                update_dialog: true,
+                bug_center: true,
+                camera: true,
+                media_picker: true,
+                active_call: true,
+                channels_sheet: true,
+                status_overlay: true,
+                ..Default::default()
+            }),
+            Some(Dialog)
+        );
+        // The call stage paints after the channels
+        // sheet and status overlay at the same
+        // priority, so it holds before either peels;
+        // the sheet then peels before the status layer.
+        assert_eq!(
+            layer(EscapeStack {
+                active_call: true,
+                channels_sheet: true,
+                status_overlay: true,
+                ..Default::default()
+            }),
+            Some(ActiveCall)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                channels_sheet: true,
+                status_overlay: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(ChannelsSheet)
+        );
+        // Priority 2 peels in reverse child order, all
+        // of it under priority 3 and over the emoji
+        // pickers at priority 1.
+        assert_eq!(
+            layer(EscapeStack {
+                menu: true,
+                account_menu: true,
+                attach_menu: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(Menu)
+        );
+        assert_eq!(
+            layer(EscapeStack {
+                account_menu: true,
+                attach_menu: true,
+                emoji_panel: true,
+                ..Default::default()
+            }),
+            Some(AccountMenu)
+        );
+        assert_eq!(
+            layer(EscapeStack { attach_menu: true, emoji_panel: true, ..Default::default() }),
+            Some(AttachMenu)
+        );
+        assert_eq!(
+            layer(EscapeStack { channels_emoji: true, emoji_panel: true, ..Default::default() }),
+            Some(ChannelsEmoji)
+        );
+        // The about dialog is the top layer whether or
+        // not its save is in flight: `escape` holds
+        // the press at a saving dialog instead of
+        // falling through to the search, recording,
+        // drawer or destination branches behind it,
+        // because a standing layer always answers
+        // before the body chain runs.
+        assert_eq!(
+            layer(EscapeStack { about_dialog: true, ..Default::default() }),
+            Some(AboutDialog)
+        );
+    }
+
+    #[test]
+    fn text_fields_answer_only_under_their_owning_layer() {
+        use EscapeLayer::*;
+        let answers = |target, top, about, channels_emoji| {
+            text_target_answers(target, top, about, channels_emoji)
+        };
+        // A body field answers with no layer standing
+        // and holds under every one: the chat search
+        // under an incoming call or an update dialog
+        // takes no typing, Backspace or Enter, so it
+        // never edits or prunes the selection behind
+        // the backdrop.
+        assert!(answers(TextTarget::ChatSearch, None, false, false));
+        for top in [ActiveCall, UpdateDialog, StatusOverlay, Menu, EmojiPanel] {
+            assert!(
+                !answers(TextTarget::ChatSearch, Some(top), false, false),
+                "chat search must hold under {top:?}"
+            );
+        }
+        // A layer's own field answers while that layer
+        // stands on top and holds under any other: the
+        // status reply under its viewer, never under a
+        // call covering it, where Enter would send the
+        // reply behind the call stage.
+        let reply = TextTarget::Status(status::Field::Reply);
+        assert!(answers(reply, Some(StatusOverlay), false, false));
+        assert!(!answers(reply, Some(ActiveCall), false, false));
+        assert!(!answers(reply, None, false, false));
+        assert!(answers(TextTarget::BugSearch, Some(BugCenter), false, false));
+        assert!(!answers(TextTarget::BugSearch, Some(UpdateDialog), false, false));
+        let poll = TextTarget::Media(media::FieldId::PollQuestion);
+        assert!(answers(poll, Some(MediaPicker), false, false));
+        assert!(!answers(poll, Some(ActiveCall), false, false));
+        assert!(answers(TextTarget::LocationSearch, Some(MediaPicker), false, false));
+        // The emoji picker's search belongs to whichever
+        // picker paints it.
+        assert!(answers(TextTarget::PickerSearch, Some(EmojiPanel), false, false));
+        assert!(answers(TextTarget::PickerSearch, Some(ChannelsEmoji), false, true));
+        assert!(!answers(TextTarget::PickerSearch, Some(ChannelsEmoji), false, false));
+        // The about thought belongs to its dialog only
+        // while the dialog stands; inline on the profile
+        // page it is a body field.
+        let about = TextTarget::Profile(settings_deep::ProfileField::About);
+        assert!(answers(about, Some(AboutDialog), true, false));
+        assert!(!answers(about, Some(ActiveCall), true, false));
+        assert!(answers(about, None, false, false));
+        assert!(!answers(about, Some(AboutDialog), false, false));
+        // The staged caption is a body field, and no
+        // target answers nothing.
+        let caption = TextTarget::Media(media::FieldId::Caption);
+        assert!(answers(caption, None, false, false));
+        assert!(!answers(caption, Some(EmojiPanel), false, false));
+        assert!(!answers(TextTarget::None, None, false, false));
+    }
+
+    #[test]
+    fn tab_registry_and_composer_hold_under_covering_layers() {
+        use EscapeLayer::*;
+        // Tab walks the registry only with no deferred
+        // layer standing; the dialog, choice, reaction,
+        // menu and attach handlers walk their own rows
+        // before the registry is reached.
+        assert!(tab_registry_answers(None));
+        for top in [
+            AboutDialog,
+            ReactionPicker,
+            MsgChoice,
+            Dialog,
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            ActiveCall,
+            ChannelsSheet,
+            StatusOverlay,
+            Menu,
+            AccountMenu,
+            AttachMenu,
+            ChannelsEmoji,
+            EmojiPanel,
+        ] {
+            assert!(!tab_registry_answers(Some(top)), "tab must hold under {top:?}");
+        }
+        // The composer answers uncovered and under its
+        // own emoji panel and attach menu, and holds
+        // under every other layer, a call stage or an
+        // update dialog raised over its focus included.
+        assert!(!composer_covered(None));
+        assert!(!composer_covered(Some(EmojiPanel)));
+        assert!(!composer_covered(Some(AttachMenu)));
+        for top in [
+            AboutDialog,
+            ReactionPicker,
+            MsgChoice,
+            Dialog,
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            ActiveCall,
+            ChannelsSheet,
+            StatusOverlay,
+            Menu,
+            AccountMenu,
+            ChannelsEmoji,
+        ] {
+            assert!(composer_covered(Some(top)), "composer must hold under {top:?}");
+        }
+        // Any standing gate covers it too, the folder
+        // gate replacing the whole window exactly as
+        // the app gate does; no gate and no layer, or
+        // only its own popovers, leaves it answering.
+        assert!(composer_holds(None, true));
+        assert!(composer_holds(Some(EmojiPanel), true));
+        assert!(!composer_holds(None, false));
+        assert!(!composer_holds(Some(AttachMenu), false));
+    }
+
+    #[test]
+    fn menu_presses_answer_every_button() {
+        // Outside dismisses and inside swallows, for
+        // left, right and middle alike.
+        assert_eq!(
+            MENU_PRESS_BUTTONS,
+            [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+        );
+    }
+
+    #[test]
+    fn chat_list_controls_tab_before_the_row_list() {
+        let ids = |entries: Vec<FocusEntry>| {
+            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+        };
+        let controls = |archived, selection_count| {
+            Some(ChatListControls {
+                archived,
+                selection_count,
+                all_archived: false,
+                delete_armed: false,
+            })
+        };
+        let entries = |chat_controls| {
+            ids(focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                chat_controls,
+            ))
+        };
+        // The kebab alone stands before the list.
+        let plain = entries(controls(false, None));
+        let kebab = plain.iter().position(|id| id == chat_list::FOCUS_KEBAB).unwrap();
+        let list = plain.iter().position(|id| id == "chat-list").unwrap();
+        assert!(kebab < list);
+        assert!(!plain.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
+        // Select chats with picks: close and the four
+        // bulk buttons tab in painted order before the
+        // list, so the mode runs keyboard-only.
+        let selecting = entries(controls(false, Some(2)));
+        let bar: Vec<&str> = selecting
+            .iter()
+            .map(String::as_str)
+            .filter(|id| id.starts_with("chat-list-selection"))
+            .collect();
+        assert_eq!(
+            bar,
+            [
+                chat_list::FOCUS_SELECTION_CLOSE,
+                chat_list::FOCUS_SELECTION_ARCHIVE,
+                chat_list::FOCUS_SELECTION_MUTE,
+                chat_list::FOCUS_SELECTION_READ,
+                chat_list::FOCUS_SELECTION_DELETE,
+            ]
+        );
+        // Nothing picked: only the close stands, as
+        // painted. Archived: no kebab, the back chevron
+        // stands instead.
+        let empty = entries(controls(false, Some(0)));
+        assert!(empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
+        assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
+        let archived = entries(controls(true, None));
+        assert!(!archived.iter().any(|id| id == chat_list::FOCUS_KEBAB));
     }
 
     #[test]

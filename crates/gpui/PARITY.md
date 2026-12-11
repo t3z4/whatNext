@@ -5142,3 +5142,507 @@ Main and staging are never touched. PR #624 stays draft.
   lane), a real GPU window, and the arrival order of
   a vote failure against a connection drop on the
   real wire.
+- Batch 28 chat row menu and multi-select (surface map
+  A8). The chat list carries the native row menu the
+  egui shell measured: right-click on a row or its hover
+  chevron opens Archive, Mute with the 8 hours / 1 week
+  / always flyout beside the menu (hover opens it, a
+  sibling row drops it, Right enters it, Left and Escape
+  step back), Pin, Mark unread or read, Favorite, Add
+  to list or Change list opening the label checklist
+  (toggles apply at once through the port, the menu
+  stays open until dismissed, an empty label set paints
+  its honest empty row), Block or unblock on direct
+  chats only with no confirm, Clear and Delete behind
+  the native title-alone confirms, the clear dialog
+  carrying the keep-starred checkbox at the user's last
+  choice. Every row settles through the backend port
+  dispatch-first with the adapter's pending-snapshot
+  rollback; timed mute is the new port verb
+  `mute_chat_for` sending the wire `MuteUntil` end the
+  egui arithmetic computes, and no success toast speaks
+  for a flip. Select chats enters from the list kebab
+  only, exactly as native: the bar under the header
+  carries close, the live count and bulk archive (which
+  unarchives an all-archived selection and says so),
+  mute always on the unmuted picks, mark read on the
+  unread picks, and a two-click delete whose arm dies
+  with the mode or an emptied selection; rows toggle
+  with the avatar check disc and picked wash, the row
+  menu stays shut while selecting, the selection prunes
+  to the visible list on every snapshot rebuild, filter
+  or search change, destination change and bulk entry,
+  and
+  Escape or the close leaves the mode. Menu rows carry
+  the egui icon set through the primitives gutter, the
+  menu hugs its longest label inside the measured
+  184..=244 box and flips up at the window foot, and
+  every new string resolves through i18n in both
+  locales (25 keys added in this lane, EN and ID
+  identical; 23 copied from the egui catalogs, and
+  `business.tools` plus `connect.linked_devices`
+  coined here because the egui catalogs carry neither
+  key, for the shell rows the kebab already carried).
+  The capture grows 102 to 106 shots: the row menu and
+  Select chats standing over the shell list in both
+  schemes. Named deviations: the kebab keeps the extra
+  rows this shell already carried after the native row
+  set (New group, Starred, Labels for a known business
+  account, Select chats, Log out, each with its glyph,
+  the menu hugging its longest label inside the egui
+  popup range instead of a fixed slab; Business tools
+  gated on the same known-business fact); a right-click on
+  another row while
+  the menu stands closes it instead of re-anchoring in
+  one gesture. The independent critic pass closed the
+  gaps it found against the egui shell: the keyboard
+  walk over the rows (arrows, Home, End and Page keys
+  with the focus ring and the focused row scrolled into
+  view, Enter opens or toggles, the Menu key or
+  Shift+F10 opens the focused row's menu under the row,
+  Down from search enters the list), the timed mute end
+  standing on the adapter entry, lifting locally at its
+  end with no wire event, and surviving a refused
+  unmute whole, the label
+  checklist rows carrying the egui color dot and accent
+  check with the checkbox node and a scroll-capped
+  surface, the empty checklist at the egui height with
+  the label glyph standing in for the raster pictogram
+  until the asset pipeline lands, the clear dialog
+  checkbox inside the keyboard
+  trap, Select chats in its native kebab slot, the
+  submenu expanded state following the flyout, hover
+  washing the row-menu highlight and dropping the
+  flyout from a sibling row, the dismissal catcher
+  owning its click, and the clearing and deleting
+  notices resolving through i18n (2 of the 25 keys above).
+  The second independent critic pass closed its twelve
+  gaps: selection pruning on filter, search, destination
+  and bulk entry so bulk never reaches an invisible
+  pick; the roster upsert protecting the known mute
+  flag and timed end together (a spent end carries as
+  unmuted); the check disc centred at the avatar centre
+  plus 15; context rows at the measured anatomy (icon
+  centre 30, label 52 truncating, WDS ChevronRight at
+  right less 18) and checklist rows at theirs (dot
+  centre 18, name 40 truncating, 16 pt check at right
+  less 16); the native kebab set above; the clear and
+  delete dialog cancelling on backdrop click, painting
+  its trapped focus ring, and splitting Cancel left
+  from the confirm right; clearing and deleting as
+  busy notices that stand until the confirming or
+  failure report, bulk delete included; the keyboard
+  walk entering at the first row from search, Tab and
+  Shift+Tab cycling inside menus, flyout and checklist,
+  Page stepping the list viewport, the menu anchor
+  reading the painted row-list top under the wrapping
+  Archived explainer, and the focus ring standing only
+  while the list holds focus; the checklist clamped at
+  the egui screen margins, capped to the viewport less
+  16, with keyboard highlight scrolling its row into
+  view; the hover chevron anchoring from its painted
+  bounds on the row surface fill; the Block row
+  carrying its painted target; and the open chat's
+  selected fill standing through Select chats with the
+  picked wash over it. The third independent critic
+  pass closed its seven gaps: the label checklist
+  checks reading the live associations in open-time
+  row order, so a toggle and its rollback repaint the
+  row they flipped; the own business profile asked at
+  link time and on Chats entry with the open kebab
+  gaining its business rows when the answer lands;
+  the clearing and deleting busy notice owned by the
+  pending clear and delete chat ids (single, bulk and
+  all-chats sweep), retiring only on its own last
+  confirming or failure report, the failure reports
+  carrying their chat through the port; the clear
+  dialog checkbox click moving the keyboard trap to
+  it; the picked wash compositing over the selected
+  fill; the menu label truncation reserves at the
+  egui 36 pt submenu and 32 pt checklist budgets; and
+  the Page step measuring the list viewport above the
+  Portrait bottom bar.
+  Gate once on the lane box (folk-upstash-localsettle27,
+  proud-boxer-80526, reset to the lane head, patch gzip
+  sha256 `32686faf` verified identical local and box,
+  the formatted tree pulled back byte-identical): fmt
+  clean, clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 646 tests
+  passed in both configurations (645 at the lane head,
+  the focus walk seam 1 new; 1 ignored capture with
+  the feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every shot
+  including the row-menu and Select chats pairs in
+  both schemes, box paused after. The second critic
+  fix gated once on the same lane box (reset to the
+  lane head, patch gzip sha256 `6b3e3a20` verified
+  identical local and box, the formatted tree pulled
+  back byte-identical, tree diff sha256 `d4ddd075`):
+  fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 649 tests passed in both
+  configurations (646 at the lane head, the kebab
+  gating, checklist placement and mute protection
+  seams 3 new; 1 ignored capture with the feature,
+  2 ignored doc tests), the 106-shot capture green
+  with `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after. The third critic fix gated once
+  on the same lane box (reset to 3fc732e, patch gzip
+  sha256 `e92cad11` verified identical local and box,
+  tree diff sha256 `150a1a7d`): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 652 tests passed in
+  both configurations (649 at the lane head, the
+  checklist check, pending busy and picked wash
+  seams 3 new; 1 ignored capture with the feature,
+  2 ignored doc tests), the 106-shot capture green
+  with `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after. The fourth independent critic pass
+  closed its nine gaps: dialog focus returning to the
+  opener on every exit (Cancel, Confirm, backdrop,
+  Escape, the shortcuts close) through one close
+  helper; the header kebab and the selection bar as
+  real Tab stops in painted order with focus rings,
+  accessibility ids and Enter or Space activation, so
+  Select chats runs keyboard-only end to end and focus
+  lands on the row list on entry and on leave; the
+  hover chevron absolute over the snippet line's right
+  end at the egui rect, the preview keeping its 38 pt
+  truncation reserve, so hover no longer raises the
+  text column or shifts the title; hover washing the
+  label checklist and kebab rows with the one highlight
+  following the pointer, as the row menu already did; a
+  refused bulk archive leaving the open pane standing,
+  dispatch first as the single row; a row menu or
+  checklist whose chat leaves the visible list closing
+  on the snapshot rebuild instead of painting stale
+  rows; menu dismissal answering every pointer button
+  outside the surface and swallowing every button
+  inside it and the flyout, middle included; channels
+  leaving the chat list entirely (the egui filter rule,
+  archived channels in their state folder only) with no
+  row menu, no selection pick, no bulk or all-chats
+  reach and clear or delete refused at both backends,
+  the Channels surface untouched; and the kebab hugging
+  its longest label inside the egui 168 to 256 popup
+  range, its right edge anchored when the business rows
+  land, with the key count above corrected to the 25
+  this lane added. Still UNVERIFIED, inherited with
+  every earlier menu surface: the egui menu entrance
+  motion (the popup fade and scale) has no GPUI motion
+  primitive yet, so these menus paint settled; no
+  motion was invented in this lane. The fourth critic
+  fix gated once on its own lane box
+  (folk-upstash-rowmenu28, quiet-sailfish-83289,
+  created for this lane, cloned at 30c9789, dev
+  packages including dbus and cmake installed, patch
+  gzip sha256 `d7267c3d` verified identical local and
+  box, the formatted tree hash-identical local and box,
+  tree diff sha256 `1cf6a9a2`): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 660 tests passed in
+  both configurations (652 at the lane head, the dialog
+  focus, stale menu, dismissal, focus controls, chevron
+  overlay, control activation, bulk refusal and channel
+  seams 8 new; 1 ignored capture with the feature, 2
+  ignored doc tests), the 106-shot capture green with
+  `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes, box
+  paused after. Still UNVERIFIED: every wire
+  write against a real linked account (no QR scan in
+  this lane), the menu, flyout, checklist and selection
+  bar in a real GPU window, and hover chevron paint
+  under a real pointer.
+  The re-critic pass closed its two gaps: the archived
+  channel in its state folder now carries its flag in
+  the row snapshot, so it paints no dead hover
+  chevron, no check disc and no checkbox node while
+  Select chats stands, a stale pick never washes it,
+  and the list walk's Enter or Space refuses the pick
+  exactly as the pointer toggle door does; and the
+  header kebab and selection bar answer Enter or
+  Space only while no overlay stands over the list,
+  so Space keeps the gallery viewer's play toggle and
+  no bulk pick, delete included, fires behind the
+  attach menu, a media picker, the camera, the
+  account menu, the bug center or the update dialog
+  (the dialog, choice, reaction and menu layers
+  already answered earlier in the key handler). Two
+  observations rode along: the shortcuts dialog
+  backdrop closes on a press, the egui rule, with the
+  card swallowing its own presses, and the
+  focus-registry doc comment stands over
+  `focus_entries` again instead of the controls
+  struct. The fix gated once on the same lane box
+  (folk-upstash-rowmenu28, quiet-sailfish-83289, reset
+  to 16861ef, patch gzip sha256 `4fb40943` verified
+  identical local and box, the formatted tree pulled
+  back with tree diff sha256 `baa9b9b0` identical
+  local and box): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 662 tests passed
+  in both configurations (660 at the lane head, the
+  archived channel row and overlay control seams 2
+  new; 1 ignored capture with the feature, 2 ignored
+  doc tests), the 106-shot capture green with
+  `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after.
+  The next re-critic pass closed its two gaps: the
+  header kebab and selection bar answer Enter or
+  Space only while the chat-list panel itself paints
+  (never on the single-pane conversation page or
+  behind a full-screen drawer, where a standing focus
+  stop would fire a bulk pick, delete included, on a
+  surface nobody can see), the kebab stop answers
+  nothing in the Archived destination whose header
+  paints the back chevron instead, and the overlay
+  gate also covers the emoji panel, an active call
+  and the status overlay; and the hover chevron's
+  preview truncation reserve is the egui 38 pt right
+  limit (the square's left edge 32 pt short of the
+  row edge, the preview 6 pt short of that), not
+  the 40 pt the earlier pass painted.
+  The fix gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `03691f7a` verified identical local and box, tree
+  diff sha256 `2f829b5b` identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 662 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot including the row-menu and Select chats
+  pairs in both schemes, box paused after.
+  The next re-critic pass found the overlay gate
+  still missed two overlays the Chats destination
+  can carry in from elsewhere: the channels emoji
+  picker, which navigation does not clear and the
+  emoji overlay paints over any destination, and
+  the profile about dialog, which renders as a
+  global modal; both now block the kebab and
+  selection bar like every other overlay, and the
+  panel-painted and Archived-kebab rules stand as
+  pure seams with their own test.
+  The fix gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `0723e05f` verified identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 663 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
+  The exhaustive re-critic pass enumerated the
+  whole global overlay stack against the gate and
+  found one more carried overlay: the channels
+  sheet, which paints full-window over any
+  destination, is cleared only by rail navigation,
+  and rides into Chats on the shortcut, deep-link
+  and reconnect paths that set the destination
+  directly; it now blocks the kebab and selection
+  bar like every other overlay, and the gate
+  comment carries the full enumeration (early
+  answers, gated overlays, bottom notices,
+  panel-internal sheets, drawer and composer
+  popups beside the panel) so a new global
+  overlay has a named place to land. The fix
+  gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `5a2d68b0` verified identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 663 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
+  The next re-critic pass found the list walk itself
+  still leaked behind overlays: its arrows, Home, End
+  and Page keys, Enter or Space opening or toggling a
+  row, the Menu key and Shift+F10 row menu, and Down
+  out of the search pill excluded only the attach menu
+  and gallery viewer, while the full overlay gate
+  covered just the header kebab and selection bar, and
+  the chat-list focus stop stands uncleared when an
+  overlay opens. The walk now answers under the same
+  gate as the controls, panel painted and no overlay
+  standing, through one shared seam. Escape also
+  released a standing chat selection before peeling
+  the bug center, account menu, camera, media picker,
+  attach menu or emoji panel over it, so the attach
+  menu's and gallery viewer's own Escape keys dropped
+  the picks and left the overlay standing; the
+  selection branch now sits below every overlay, the
+  gallery viewer peels even when it rode into Chats,
+  and a seam refuses the release while any of those
+  overlays stands. The fix gated once on its own lane
+  box (folk-upstash-rowmenu28fix, literate-racer-85512,
+  created for this lane, cloned at bfdd846, dev
+  packages including dbus and cmake installed, patch
+  gzip sha256 `1b9a1a10` verified identical local and
+  box, the gated shell.rs sha256 `161e8bb3` identical
+  local and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and without
+  `headless-shots`, 665 tests passed in both
+  configurations (663 at the lane head, the walk gate
+  and escape order seams 2 new; 1 ignored capture with
+  the feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every shot,
+  box paused after.
+  The next re-critic pass found that Escape claim
+  overstated: the selection seam named only seven of
+  the twelve overlays in the full enumeration, and
+  three of the missing five had no branch above the
+  selection at all. The update dialog, which can ride
+  over a standing selection when a download finishes
+  or the rail entry opens it, had no Escape branch,
+  where egui closes it from the backdrop; the
+  channels sheet paints full-window over every
+  destination but peeled only back on Channels, so a
+  sheet carried into Chats by FocusSearch left Escape
+  releasing the picks behind it; and a live call had
+  no branch either, where egui does nothing to the
+  call and holds the press from the conversation
+  behind the stage. Escape now closes the update
+  dialog in paint order below the menu, closes the
+  channels sheet wherever it rode to (its emoji
+  picker still peels first), and holds the press
+  behind a live call without ending it, above the
+  sheet, status and gallery layers the stage paints
+  over. The separate seven-field seam is gone: the
+  selection gate reads the same twelve-overlay
+  enumeration as the control and walk gates, and one
+  shared test list enumerates all twelve for the
+  three gates, so the enumeration cannot drift apart
+  again. The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 2b90408, patch gzip sha256
+  `3b67b09a` verified identical local and box, the
+  gated shell.rs sha256 `dd67a149` identical local
+  and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without `headless-shots`, 665 tests passed in both
+  configurations (the escape test widened from seven
+  overlays to the full twelve, no new test; 1 ignored
+  capture with the feature, 2 ignored doc tests),
+  the 106-shot capture green with `missing_tiles=0`
+  on every shot, box paused after.
+  The next re-critic pass found the paint-order claim
+  above wrong in two places, and the peel order
+  followed the claim instead of the paint. Escape
+  peeled in child order, not deferred priority
+  order: the menu, attach and account menus paint at
+  priority 2 and the emoji pickers at priority 1,
+  under the priority 3 update dialog, call stage,
+  channels sheet, status, bug, camera and media
+  backdrops, yet the early key handlers and the
+  escape chain answered the covered menu, attach
+  menu and emoji panel first. A finished download
+  raises the update dialog over a standing row menu
+  without closing it, and an incoming call raises
+  its stage over a standing menu, attach menu or
+  emoji panel, so the first Escape closed a layer
+  hidden under a backdrop and a live call did not
+  hold the press while any of them stood; inside
+  priority 3 the dialog handler also answered
+  before the choice, reaction and about layers
+  painted after it. The update dialog therefore
+  never sat below the menu in paint order, and the
+  channels emoji picker, at priority 1, never sat
+  above the channels sheet at priority 3. The same
+  pass found the about dialog leaking while its
+  save stood in flight: its branch required no save
+  running, so the chain fell past the blocked
+  selection to the chat search, recording, drawer,
+  destination and close-conversation branches
+  behind the priority 3 dialog. Escape now reads
+  one seam for the whole deferred stack, priority 3
+  in reverse child order (about, reaction, choice,
+  dialog, update, bug, camera, media, call,
+  channels sheet, status), then priority 2 in
+  reverse child order (menu, account, attach), then
+  priority 1 (channels emoji, emoji): the escape
+  chain peels or holds at that layer before any
+  body layer answers, the early dialog, choice,
+  reaction, menu and attach handlers answer only
+  while their layer stands on top, and the chat
+  list, gallery and new-chat keys require no
+  deferred layer at all. A layer that cannot peel
+  holds the press where it stands: a live call as
+  before, and an about dialog whose save is in
+  flight, the close button's own refusal, instead
+  of leaking behind it; the inline profile editor
+  holds the same way. The twelve-overlay
+  enumeration and its three gates stand unchanged.
+  The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 213e31e, patch gzip sha256
+  `af9d60cc` verified identical local and box, the
+  gated shell.rs sha256 `9e27ff03` identical local
+  and box): fmt clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without `headless-shots`, 666 tests passed in both
+  configurations (665 at the lane head, the deferred
+  stack peel order test 1 new, covering the
+  menu-under-update and emoji, attach and
+  menu-under-call async stacks and the about dialog
+  standing on top; 1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
+  The next re-critic pass found the focus paths under
+  the deferred stack still leaking: the composer entity
+  holds its own focus past the shell key handler, so
+  typing, editing commands, paste, formatting, mention
+  completion and Enter sent behind an async call stage
+  or update dialog raised over it, painted text fields
+  answered Enter, Backspace and typed text under any
+  layer but their own (the chat search pruning the
+  selection behind a call, the status reply sending
+  behind its stage), and Tab walked the focus registry
+  behind every layer whose handler had not already
+  taken the press. The shell now tells the composer
+  each render whether a deferred layer or a standing
+  gate covers it, the folder gate replacing the whole
+  window exactly as the app gate does, and the entity
+  holds every handler while covered, Escape and Tab
+  excepted: those propagate, and the shell, which
+  previously dropped them at its focus guard, now
+  peels or holds at the covering layer and holds Tab
+  under any deferred layer. The emoji panel and attach
+  menu are the composer's own popovers and never cover
+  it; a picked emoji waits out a cover raised between
+  the pick and the frame, the field, emoji, attach and
+  mic presses hold while covered (a recording already
+  standing still finishes its gesture), and the shell
+  event gate is the second line for a press that raced
+  the sync, restoring a covered send as the standing
+  draft. Painted fields answer only while their owning
+  layer stands on top, a body field only with no layer
+  standing, through pure seams naming every field's
+  owner. The fix gated once on its own lane box
+  (folk-upstash-rowmenu28fix, literate-racer-85512,
+  resumed and reset to 34322f3, patch gzip sha256
+  `7f64e190` verified identical local and box, the
+  gated files sha256 `dded2855` and `934ad753`
+  identical local and box): fmt clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  with and without `headless-shots`, 668 tests passed
+  in both configurations (666 at the lane head, the
+  painted field owner and tab registry and composer
+  cover seams 2 new; 1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot capture
+  green with `missing_tiles=0` on every shot, box
+  paused after. Still UNVERIFIED: the covered
+  composer, painted fields and Tab hold in a real GPU
+  window under a real pointer and IME, and every wire
+  write against a real linked account (no QR scan in
+  this lane).

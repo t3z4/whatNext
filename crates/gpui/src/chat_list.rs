@@ -44,10 +44,12 @@
 //! font weights need the bundled families registered before the
 //! medium/semibold steps paint as measured.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful, UniformListScrollHandle,
+    canvas, div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful,
+    UniformListScrollHandle,
 };
 
 use crate::a11y;
@@ -56,6 +58,7 @@ use crate::icons::{self, Icon};
 use crate::model::{
     format_clock, format_day_label, Chat, ChatFilter, ChatId, DemoModel, MessageStatus, Sender,
 };
+use crate::rowmenu::{self, BulkAction, ChatSelection};
 use crate::theme::{Color, Theme};
 
 /// Chat row height. The theme's 49 pt list avatar plus the
@@ -75,6 +78,77 @@ const HEADER_DISC: f32 = 40.0;
 /// Text column offset from the row's left edge (ui-kit `TEXT_X`):
 /// the 49 pt avatar ends at 56.5, the text starts at 68.
 const TEXT_X: f32 = 68.0;
+/// The hover chevron's square, the egui `hover_menu_rect`
+/// measure, and the snippet reserve it keeps: the square
+/// ends 4 pt short of the row's right edge, so its left
+/// edge stands 32 pt short, and the preview truncates
+/// 6 pt short of that, 38 pt short of the row's right
+/// edge, the egui right limit while the chevron stands.
+pub const CHEVRON_SIZE: f32 = 28.0;
+/// The preview truncation reserve while the chevron stands.
+pub const CHEVRON_RESERVE: f32 = 38.0;
+
+/// Focus stop ids for the header kebab and the selection
+/// bar, the same strings the elements stamp, so the
+/// shell registry, the painted ring and the keyboard
+/// activation cannot disagree about identity.
+pub const FOCUS_KEBAB: &str = "chat-list-menu";
+/// The selection bar's close stop.
+pub const FOCUS_SELECTION_CLOSE: &str = "chat-list-selection-close";
+/// The selection bar's archive stop.
+pub const FOCUS_SELECTION_ARCHIVE: &str = "chat-list-selection-archive";
+/// The selection bar's mute stop.
+pub const FOCUS_SELECTION_MUTE: &str = "chat-list-selection-mute";
+/// The selection bar's mark-read stop.
+pub const FOCUS_SELECTION_READ: &str = "chat-list-selection-read";
+/// The selection bar's delete stop.
+pub const FOCUS_SELECTION_DELETE: &str = "chat-list-selection-delete";
+/// The row list's own stop.
+pub const FOCUS_LIST: &str = "chat-list";
+
+/// The action one header or selection-bar focus stop
+/// activates on Enter or Space, the keyboard door to the
+/// same picks the pointer makes. `None` for any other
+/// stop, the row list included: its Enter opens or
+/// toggles the focused row through the list walk.
+#[must_use]
+pub fn control_action(stop: &str) -> Option<ChatListAction> {
+    match stop {
+        FOCUS_KEBAB => Some(ChatListAction::OpenMenu),
+        FOCUS_SELECTION_CLOSE => Some(ChatListAction::SelectionClose),
+        FOCUS_SELECTION_ARCHIVE => Some(ChatListAction::SelectionBulk(BulkAction::Archive)),
+        FOCUS_SELECTION_MUTE => Some(ChatListAction::SelectionBulk(BulkAction::Mute)),
+        FOCUS_SELECTION_READ => Some(ChatListAction::SelectionBulk(BulkAction::MarkRead)),
+        FOCUS_SELECTION_DELETE => Some(ChatListAction::SelectionBulk(BulkAction::Delete)),
+        _ => None,
+    }
+}
+
+/// The focus stop one selection-bar bulk action stands
+/// on, so a pointer pick and the keyboard record agree.
+#[must_use]
+pub fn bulk_focus_stop(action: BulkAction) -> &'static str {
+    match action {
+        BulkAction::Archive => FOCUS_SELECTION_ARCHIVE,
+        BulkAction::Mute => FOCUS_SELECTION_MUTE,
+        BulkAction::MarkRead => FOCUS_SELECTION_READ,
+        BulkAction::Delete => FOCUS_SELECTION_DELETE,
+    }
+}
+
+/// Where the hover chevron stands inside the snippet
+/// line: absolute at its right end, ending 4 pt short of
+/// the row's right edge (the text column pads 6, so 2 pt
+/// past the line's right edge) and centred on the line,
+/// overlaying the pin and badge end exactly as the egui
+/// `hover_menu_rect` overlays them. Returns the right
+/// and top offsets; the chevron never stands in flow, so
+/// its 28 pt square cannot raise the text column or
+/// shift the title when it appears.
+#[must_use]
+pub fn chevron_offsets(snippet_height: f32) -> (f32, f32) {
+    (-2.0, (snippet_height - CHEVRON_SIZE) / 2.0)
+}
 
 /// Caller-owned list state: the scroll handle that must survive
 /// across frames for `uniform_list` to keep its position.
@@ -82,6 +156,18 @@ const TEXT_X: f32 = 68.0;
 pub struct ChatListState {
     /// Scroll position of the row list.
     pub scroll: UniformListScrollHandle,
+    /// The row under the pointer, whose hover chevron
+    /// stands (the native visible door to the row menu).
+    pub hovered: Option<ChatId>,
+    /// The keyboard-focused row, whose focus ring stands
+    /// and whose menu the Menu key opens.
+    pub focused: Option<ChatId>,
+    /// The row list's painted top edge in window points,
+    /// captured each frame: the keyboard walk's page size
+    /// and menu anchor read the real chrome height (the
+    /// Archived explainer wraps), never a flat estimate.
+    /// Zero until the first paint.
+    pub rows_top: Rc<Cell<f32>>,
 }
 
 impl ChatListState {
@@ -90,12 +176,35 @@ impl ChatListState {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Scroll the row at `index` into view with the
+    /// least movement, the keyboard walk's landing: a
+    /// row already fully visible does not move the list.
+    pub fn reveal(&self, index: usize) {
+        self.scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+    }
+
+    /// The list's standing scroll offset in points, zero
+    /// at the top and negative as it scrolls down, from
+    /// the last painted frame.
+    #[must_use]
+    pub fn scroll_offset_y(&self) -> f32 {
+        f32::from(self.scroll.0.borrow().base_handle.offset().y)
+    }
+
+    /// The painted row-list top, when a frame has
+    /// captured it.
+    #[must_use]
+    pub fn rows_top(&self) -> Option<f32> {
+        let top = self.rows_top.get();
+        (top > 0.0).then_some(top)
+    }
 }
 
 /// Everything the panel can ask its owner to do. The owner
 /// applies the mutation to the model and notifies; this module
 /// never mutates anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ChatListAction {
     /// Open a chat (the owner marks it read, like a native tap).
     OpenChat(ChatId),
@@ -111,6 +220,20 @@ pub enum ChatListAction {
     FocusSearch,
     /// The search clear disc, or the search empty state's link.
     ClearSearch,
+    /// Open the chat-row context menu at a window point:
+    /// a right-click on the row, or its hover chevron.
+    RowMenu(ChatId, f32, f32),
+    /// The pointer entered or left a row; the owner
+    /// stamps [`ChatListState::hovered`] so the hover
+    /// chevron paints on that row alone.
+    HoverRow(Option<ChatId>),
+    /// Toggle one chat in the standing Select chats
+    /// selection instead of opening it.
+    ToggleSelect(ChatId),
+    /// Leave Select chats from the selection bar's close.
+    SelectionClose,
+    /// One bulk action from the selection bar.
+    SelectionBulk(BulkAction),
 }
 
 /// Callback into the caller entity, a plain function pointer so
@@ -128,21 +251,34 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    render_localized(theme, model, state, Locale::default(), cx, on_action)
+    render_localized(theme, model, state, Locale::default(), None, Some(FOCUS_LIST), cx, on_action)
 }
 
 /// [`render`] in the caller's locale: core strings and every
 /// accessibility label resolve through `i18n` for `locale`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_localized<T: 'static>(
     theme: Theme,
     model: &DemoModel,
     state: &ChatListState,
     locale: Locale,
+    selection: Option<&ChatSelection>,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let archived = model.filter() == ChatFilter::Archived;
-    let rows: Rc<[RowData]> = snapshot(model, locale).into();
+    // The focus ring stands only while the list itself
+    // holds keyboard focus, the egui rule: a focused row
+    // left behind by a focus move paints no ring.
+    let rows: Rc<[RowData]> = snapshot(
+        model,
+        locale,
+        selection,
+        state.hovered,
+        if focused_stop == Some(FOCUS_LIST) { state.focused } else { None },
+    )
+    .into();
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -154,7 +290,21 @@ pub fn render_localized<T: 'static>(
         .border_r_1()
         .border_color(theme.colors.border.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(theme, archived, locale, cx, on_action));
+        .child(header(theme, archived, locale, focused_stop, cx, on_action));
+    // The selection bar stands under the header while
+    // Select chats stands, the egui placement: close, the
+    // live count, and the bulk actions.
+    if let Some(selection) = selection {
+        panel = panel.child(selection_bar(
+            theme,
+            model,
+            selection,
+            locale,
+            focused_stop,
+            cx,
+            on_action,
+        ));
+    }
     if archived {
         panel = panel.child(archived_explainer(theme, locale));
     } else {
@@ -180,6 +330,7 @@ fn header<T: 'static>(
     theme: Theme,
     archived: bool,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -197,6 +348,7 @@ fn header<T: 'static>(
                 i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
                 None,
+                false,
                 cx,
                 on_action,
                 ChatListAction::SelectFilter(ChatFilter::All),
@@ -206,12 +358,12 @@ fn header<T: 'static>(
     row.child(div().flex_1().min_w(px(0.0)).child(title))
         .child(icon_disc(
             theme,
-            "chat-list-menu",
+            FOCUS_KEBAB,
             Icon::MoreVert,
-            // No core i18n key for the overflow label yet.
-            "More options".to_owned(),
+            i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
             None,
+            focused_stop == Some(FOCUS_KEBAB),
             cx,
             on_action,
             ChatListAction::OpenMenu,
@@ -223,6 +375,7 @@ fn header<T: 'static>(
             i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
+            false,
             cx,
             on_action,
             ChatListAction::NewChat,
@@ -239,6 +392,7 @@ fn icon_disc<T: 'static>(
     label: String,
     ink: Color,
     fill: Option<Color>,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
     action: ChatListAction,
@@ -246,6 +400,7 @@ fn icon_disc<T: 'static>(
     let hover =
         fill.map_or(theme.colors.bg_search, |fill| fill.mix(theme.colors.text_primary, 0.08));
     a11y::button(label)
+        .with_accessibility_id(id)
         .apply(
             div()
                 .id(id)
@@ -256,6 +411,7 @@ fn icon_disc<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(focused, |disc| disc.border_2().border_color(theme.colors.focus_ring.gpui()))
                 .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
                 .hover(move |style| style.bg(hover.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
@@ -484,6 +640,11 @@ struct RowData {
     /// direct rows the person form; the kind is the chat's
     /// fact, snapshotted with the rest of the row.
     group: bool,
+    /// A channel row, standing only in the Archived
+    /// destination: it carries no row menu and no
+    /// Select chats pick, so it paints no hover
+    /// chevron, no check disc and no checkbox node.
+    channel: bool,
     /// The Meta AI bot row wears the gradient flower
     /// avatar; the flag is the chat's fact (bot address in
     /// live data, the labelled demo fixture in demo data),
@@ -507,14 +668,41 @@ struct RowData {
     pinned: bool,
     muted: bool,
     selected: bool,
+    /// Select chats stands: a click toggles, the avatar
+    /// wears its check disc, the row menu stays shut.
+    selecting: bool,
+    /// Picked in the standing selection.
+    picked: bool,
+    /// The pointer stands on this row: its hover chevron
+    /// paints at the snippet line's right end.
+    hovered: bool,
+    /// Keyboard focus stands on this row.
+    focused: bool,
 }
 
-fn snapshot(model: &DemoModel, locale: Locale) -> Vec<RowData> {
-    model.visible_chats().into_iter().map(|chat| RowData::from_chat(model, chat, locale)).collect()
+fn snapshot(
+    model: &DemoModel,
+    locale: Locale,
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> Vec<RowData> {
+    model
+        .visible_chats()
+        .into_iter()
+        .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
+        .collect()
 }
 
 impl RowData {
-    fn from_chat(model: &DemoModel, chat: &Chat, locale: Locale) -> Self {
+    fn from_chat(
+        model: &DemoModel,
+        chat: &Chat,
+        locale: Locale,
+        selection: Option<&ChatSelection>,
+        hovered: Option<ChatId>,
+        focused: Option<ChatId>,
+    ) -> Self {
         let last = model.last_message(chat.id);
         let preview = match last {
             // Group rows name the sender, first name only, the
@@ -544,6 +732,7 @@ impl RowData {
             id: chat.id,
             name: chat.name.clone(),
             group: chat.is_group(),
+            channel: chat.is_channel(),
             meta_ai: chat.meta_ai,
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
@@ -555,7 +744,29 @@ impl RowData {
             pinned: chat.pinned,
             muted: chat.muted,
             selected: model.selected_chat() == Some(chat.id),
+            selecting: selection.is_some(),
+            picked: !chat.is_channel()
+                && selection.is_some_and(|selection| selection.contains(chat.id)),
+            hovered: hovered == Some(chat.id),
+            focused: focused == Some(chat.id),
         }
+    }
+}
+
+impl RowData {
+    /// Whether this row takes a Select chats pick: the
+    /// mode stands and the row is no channel, the same
+    /// gate the shell's toggle door answers.
+    fn pickable(&self) -> bool {
+        self.selecting && !self.channel
+    }
+
+    /// Whether the hover chevron paints: the pointer
+    /// stands on a row whose menu can open, never
+    /// while Select chats stands and never on a
+    /// channel, whose menu door is shut.
+    fn shows_chevron(&self) -> bool {
+        self.hovered && !self.selecting && !self.channel
     }
 }
 
@@ -578,6 +789,18 @@ fn row_washes(theme: Theme) -> (Color, Color) {
     (colors.bg_panel.mix(colors.bg_search, 0.55), colors.bg_search)
 }
 
+/// The Select chats picked wash: accent at low alpha
+/// composited over the row's own surface, so a picked
+/// open chat keeps its selected fill under the wash and
+/// stays distinct from any other picked row, the egui
+/// overlay-after-the-row rule.
+fn picked_wash(theme: Theme, selected: bool) -> Color {
+    let colors = theme.colors;
+    let (_, selected_fill) = row_washes(theme);
+    let under = if selected { selected_fill } else { colors.bg_panel };
+    colors.accent.mix(under, 0.89)
+}
+
 fn row_list<T: 'static>(
     theme: Theme,
     rows: Rc<[RowData]>,
@@ -587,19 +810,40 @@ fn row_list<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let count = rows.len();
-    div().flex_1().min_w(px(0.0)).w_full().pt(px(theme.spacing.s1)).child(
-        uniform_list(
-            "chat-list-rows",
-            count,
-            cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
-                range
-                    .map(|index| chat_row(theme, &rows[index], index, count, locale, cx, on_action))
-                    .collect::<Vec<_>>()
-            }),
+    let rows_top = state.rows_top.clone();
+    div()
+        .relative()
+        .flex_1()
+        .min_w(px(0.0))
+        .w_full()
+        .pt(px(theme.spacing.s1))
+        .child(
+            canvas(
+                move |bounds, _window, _cx| {
+                    rows_top.set(f32::from(bounds.origin.y));
+                },
+                |_bounds, _state, _window, _cx| {},
+            )
+            .absolute()
+            .top(px(theme.spacing.s1))
+            .left(px(0.0))
+            .size(px(1.0)),
         )
-        .track_scroll(&state.scroll)
-        .size_full(),
-    )
+        .child(
+            uniform_list(
+                "chat-list-rows",
+                count,
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    range
+                        .map(|index| {
+                            chat_row(theme, &rows[index], index, count, locale, cx, on_action)
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&state.scroll)
+            .size_full(),
+        )
 }
 
 fn chat_row<T: 'static>(
@@ -615,18 +859,32 @@ fn chat_row<T: 'static>(
     let (hover, selected_fill) = row_washes(theme);
     let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
     let id = row.id;
+    let selecting = row.selecting;
+    let pickable = row.pickable();
+    let channel = row.channel;
+    let selected = row.selected;
     let description = row.draft.as_deref().unwrap_or(&row.preview);
-    a11y::chat_row(
-        &row.name,
-        Some(description),
-        row.unread,
-        row.muted,
-        row.pinned,
-        row.selected,
-        index + 1,
-        count,
-    )
-    .apply(
+    // While Select chats stands the row is a checkable
+    // pick, not an opener: its node carries the picked
+    // state the check disc paints.
+    let node = if pickable {
+        a11y::checkbox(
+            a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned),
+            if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
+        )
+    } else {
+        a11y::chat_row(
+            &row.name,
+            Some(description),
+            row.unread,
+            row.muted,
+            row.pinned,
+            row.selected,
+            index + 1,
+            count,
+        )
+    };
+    node.apply(
         div()
             .id(("chat-list-row", id.0 as usize))
             // Full panel width with a shrinkable text column:
@@ -642,7 +900,10 @@ fn chat_row<T: 'static>(
             .flex()
             .items_center()
             .rounded(px(theme.radius.small))
+            .border_1()
+            .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
             .when(row.selected, |row| row.bg(selected_fill.gpui()))
+            .when(row.picked, |div| div.bg(picked_wash(theme, selected).gpui()))
             .hover(move |style| style.bg(hover.gpui()))
             .child(avatar(theme, row))
             .child(
@@ -655,11 +916,35 @@ fn chat_row<T: 'static>(
                     .flex_col()
                     .gap(px(theme.spacing.half))
                     .child(title_line(theme, row))
-                    .child(snippet_line(theme, row, locale)),
+                    .child(snippet_line(theme, row, hover, locale, cx, on_action)),
             ),
     )
+    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+        on_action(this, ChatListAction::HoverRow(hovered.then_some(id)), cx);
+    }))
+    .on_mouse_down(
+        gpui::MouseButton::Right,
+        cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+            // A right-click opens the row menu at the
+            // pointer; while Select chats stands the menu
+            // stays shut and the click toggles nothing,
+            // the egui rule.
+            if !selecting && !channel {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+            }
+        }),
+    )
     .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, ChatListAction::OpenChat(id), cx);
+        // A channel row in Select chats is inert: no
+        // pick stands for it and the mode keeps every
+        // row from opening, the toggle door's refusal
+        // painted honestly.
+        if pickable {
+            on_action(this, ChatListAction::ToggleSelect(id), cx);
+        } else if !selecting {
+            on_action(this, ChatListAction::OpenChat(id), cx);
+        }
     }))
 }
 
@@ -678,14 +963,44 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
     } else {
         crate::avatar::AvatarKind::Person
     };
-    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
-        theme,
-        &row.name,
-        kind,
-        row.photo.as_deref(),
-        theme.layout.avatar_list,
-        row.avatar_seed,
-    ))
+    let seat =
+        div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
+            theme,
+            &row.name,
+            kind,
+            row.photo.as_deref(),
+            theme.layout.avatar_list,
+            row.avatar_seed,
+        ));
+    if !row.pickable() {
+        return seat;
+    }
+    // The check disc over the avatar's lower right while
+    // Select chats stands: accent filled with the check
+    // when picked, panel filled with a faint ring when
+    // not, the egui overlay's 22 pt disc.
+    let colors = theme.colors;
+    div().relative().child(seat).child(
+        div()
+            .absolute()
+            .left(px(TEXT_X / 2.0 + 4.0))
+            // Centre at the avatar centre +15/+15, r 11,
+            // the egui disc: the seat is the 49 pt avatar
+            // centred in the row, so the disc top sits at
+            // 49/2 + 15 - 11 inside the seat.
+            .top(px(theme.layout.avatar_list / 2.0 + 4.0))
+            .size(px(22.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if row.picked { colors.accent } else { colors.text_faint }.gpui())
+            .bg(if row.picked { colors.accent } else { colors.bg_panel }.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(row.picked, |disc| {
+                disc.child(icons::element_resting(Icon::Check, 14.0, colors.on_accent))
+            }),
+    )
 }
 
 /// Name, then the timestamp and the muted bell at the right
@@ -723,9 +1038,18 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
 
 /// Ticks or draft prefix, the preview, then pin and unread badge
 /// at the right edge, pin stepped left of the badge.
-fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
+fn snippet_line<T: 'static>(
+    theme: Theme,
+    row: &RowData,
+    surface: Color,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Div {
     let colors = theme.colors;
-    let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
+    // Relative, so the hover chevron can stand absolute
+    // over the line's right end without raising it.
+    let mut line = div().relative().flex().items_center().gap(px(theme.spacing.s1_5));
     if let Some(draft) = &row.draft {
         line = line
             .child(
@@ -743,6 +1067,81 @@ fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
             line = line.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
         }
         line = line.child(preview_text(theme, row.preview.clone()));
+    }
+    if row.shows_chevron() {
+        // The hover chevron absolute at the snippet
+        // line's right end, the visible door to the same
+        // menu a right-click opens; the pin and badge
+        // rest covered under it while it stands, as in
+        // the reference, and the preview keeps its 38 pt
+        // truncation reserve through a zero-height spacer
+        // where the square overlays: the spacer plus the
+        // 6 pt flex gap plus the text column's 6 pt right
+        // padding is the reserve, so the spacer stands
+        // 2 pt narrower than the square. In flow the 28 pt
+        // square raised the text column and shifted the
+        // title 4 pt on hover; absolute, nothing moves.
+        // Its click anchors the menu under the chevron
+        // and never opens the chat.
+        line = line.child(div().w(px(CHEVRON_RESERVE - 12.0)).h(px(0.0)).flex_none());
+        let (chevron_right, chevron_top) = chevron_offsets(theme.type_scale.leading_body2);
+        let id = row.id;
+        // The chevron's painted bounds, captured at
+        // prepaint: the menu anchors at the chevron
+        // rect's left-bottom exactly, wherever inside
+        // the 28 pt seat the click lands, the egui rule.
+        let chevron_anchor: Rc<Cell<(f32, f32)>> = Rc::new(Cell::new((0.0, 0.0)));
+        let captured = chevron_anchor.clone();
+        line = line.child(
+            a11y::button(i18n::t("conversation.more_options", locale))
+                .apply(
+                    div()
+                        .id(("chat-list-row-menu", id.0 as usize))
+                        .absolute()
+                        .right(px(chevron_right))
+                        .top(px(chevron_top))
+                        .size(px(CHEVRON_SIZE))
+                        .flex_none()
+                        .rounded(px(theme.radius.micro))
+                        .bg(surface.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(
+                            canvas(
+                                move |bounds, _window, _cx| {
+                                    captured.set((
+                                        f32::from(bounds.origin.x),
+                                        f32::from(bounds.origin.y + bounds.size.height),
+                                    ));
+                                },
+                                |_bounds, _state, _window, _cx| {},
+                            )
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full(),
+                        )
+                        .child(icons::element_resting(
+                            Icon::ChevronDown,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
+                )
+                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _window, cx| {
+                    let (x, y) = chevron_anchor.get();
+                    let (x, y) = if x > 0.0 || y > 0.0 {
+                        (x, y)
+                    } else {
+                        let position = event.position();
+                        (f32::from(position.x) - 14.0, f32::from(position.y) + 14.0)
+                    };
+                    on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+                    cx.stop_propagation();
+                })),
+        );
+        return line;
     }
     if row.pinned {
         line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
@@ -796,6 +1195,135 @@ fn badge_label(unread: u32) -> String {
     } else {
         unread.to_string()
     }
+}
+
+/// The selection bar under the header while Select chats
+/// stands: close, the live count, and the bulk actions as
+/// icon buttons at the right edge (archive, mute, mark
+/// read, delete in reading order). The buttons stand only
+/// while something is picked; delete's label arms on the
+/// first click and names the confirmation on the second,
+/// the egui bar's discipline. Escape leaves the mode
+/// through the shell's layer peel.
+fn selection_bar<T: 'static>(
+    theme: Theme,
+    model: &DemoModel,
+    selection: &ChatSelection,
+    locale: Locale,
+    focused_stop: Option<&str>,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let count = selection.count();
+    let all_archived = rowmenu::selection_all_archived(selection, model.chats());
+    let mut bar = div()
+        .mt(px(theme.spacing.s1))
+        .px(px(theme.spacing.s2))
+        .py(px(theme.spacing.s1))
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_panel_alt.gpui())
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(selection_button(
+            theme,
+            FOCUS_SELECTION_CLOSE,
+            Icon::X,
+            i18n::t("common.close", locale).to_owned(),
+            focused_stop == Some(FOCUS_SELECTION_CLOSE),
+            cx,
+            on_action,
+            ChatListAction::SelectionClose,
+        ))
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(theme.type_scale.caption)).child(
+            i18n::tf("conversation.selected_count", locale, &[("count", &count.to_string())]),
+        ));
+    if count > 0 {
+        let delete_label = i18n::t(
+            if selection.delete_armed() {
+                "chats.delete_selected_confirm"
+            } else {
+                "chats.delete_selected"
+            },
+            locale,
+        )
+        .to_owned();
+        bar = bar
+            .child(selection_button(
+                theme,
+                FOCUS_SELECTION_ARCHIVE,
+                Icon::Archive,
+                i18n::t(rowmenu::archive_label_key(all_archived), locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_ARCHIVE),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Archive),
+            ))
+            .child(selection_button(
+                theme,
+                FOCUS_SELECTION_MUTE,
+                Icon::BellOff,
+                i18n::t("chats.mute_selected", locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_MUTE),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Mute),
+            ))
+            .child(selection_button(
+                theme,
+                FOCUS_SELECTION_READ,
+                Icon::CheckCircle,
+                i18n::t("chats.mark_read_selected", locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_READ),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::MarkRead),
+            ))
+            .child(selection_button(
+                theme,
+                FOCUS_SELECTION_DELETE,
+                Icon::Delete,
+                delete_label,
+                focused_stop == Some(FOCUS_SELECTION_DELETE),
+                cx,
+                on_action,
+                ChatListAction::SelectionBulk(BulkAction::Delete),
+            ));
+    }
+    bar
+}
+
+/// One 28 pt icon button of the selection bar.
+#[allow(clippy::too_many_arguments)]
+fn selection_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    icon: Icon,
+    label: String,
+    focused: bool,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+    action: ChatListAction,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    a11y::button(label)
+        .with_accessibility_id(id)
+        .apply(
+            div()
+                .id(id)
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
+                .hover(move |style| style.bg(colors.bg_search.gpui()))
+                .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_secondary)),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
 }
 
 // ----------------------------------------------------------------
@@ -940,7 +1468,7 @@ mod tests {
     #[test]
     fn snapshot_orders_pinned_first_and_hides_archived() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
         // The model's visible order: pinned Alya, Studio, then by
         // activity; archived Dimas stays behind the entry row.
@@ -953,7 +1481,7 @@ mod tests {
     #[test]
     fn group_preview_names_the_sender_and_outgoing_wears_ticks() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "Citra: Virtual list holds at ten thousand rows.");
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
@@ -965,7 +1493,7 @@ mod tests {
     fn draft_replaces_the_preview() {
         let mut model = DemoModel::demo();
         model.set_draft(ChatId(3), "half typed");
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.draft.as_deref(), Some("half typed"));
     }
@@ -979,6 +1507,84 @@ mod tests {
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
         assert!(!show_archived_entry(&model));
+    }
+
+    #[test]
+    fn archived_channel_row_paints_no_menu_or_pick_affordance() {
+        // The archived channel is the one channel the
+        // chat list paints, in its state folder. Its
+        // row menu door is shut and Select chats cannot
+        // pick it, so the snapshot must carry the flag
+        // that keeps the chevron, the check disc and
+        // the checkbox node off the row, even hovered
+        // with a stale pick standing in the selection.
+        let model = DemoModel::demo();
+        let mut channel = model.chats()[0].clone();
+        channel.kind = crate::model::ChatKind::Channel;
+        channel.archived = true;
+        let mut selection = ChatSelection::new();
+        selection.toggle(channel.id);
+        let row = RowData::from_chat(
+            &model,
+            &channel,
+            Locale::En,
+            Some(&selection),
+            Some(channel.id),
+            None,
+        );
+        assert!(row.channel && row.selecting);
+        assert!(!row.pickable(), "no check disc, no checkbox node");
+        assert!(!row.picked, "a stale pick never washes the row");
+        assert!(!row.shows_chevron(), "no dead menu door on hover");
+        // Off Select chats the chevron stays shut too,
+        // while an ordinary hovered row keeps its own.
+        let idle = RowData::from_chat(&model, &channel, Locale::En, None, Some(channel.id), None);
+        assert!(!idle.shows_chevron());
+        let plain = RowData::from_chat(
+            &model,
+            &model.chats()[0],
+            Locale::En,
+            None,
+            Some(model.chats()[0].id),
+            None,
+        );
+        assert!(!plain.channel && plain.shows_chevron());
+        let picking =
+            RowData::from_chat(&model, &model.chats()[0], Locale::En, Some(&selection), None, None);
+        assert!(picking.pickable());
+    }
+
+    #[test]
+    fn chevron_overlays_without_raising_the_snippet_line() {
+        // Centred on the 20 pt snippet line, ending 4 pt
+        // short of the row edge: the text column pads 6,
+        // so the square stands 2 past the line's edge.
+        assert_eq!(chevron_offsets(20.0), (-2.0, -4.0));
+        // The reserve the preview truncates against: the
+        // square's left edge 32 pt short of the row edge,
+        // the preview 6 pt short of that, the egui right
+        // limit. The spacer is the reserve less the 6 pt
+        // flex gap and the 6 pt column pad.
+        assert_eq!(CHEVRON_RESERVE, CHEVRON_SIZE + 4.0 + 6.0);
+        assert_eq!(CHEVRON_RESERVE - 12.0, CHEVRON_SIZE - 2.0);
+    }
+
+    #[test]
+    fn control_stops_activate_their_pointer_picks() {
+        assert_eq!(control_action(FOCUS_KEBAB), Some(ChatListAction::OpenMenu));
+        assert_eq!(control_action(FOCUS_SELECTION_CLOSE), Some(ChatListAction::SelectionClose));
+        for action in
+            [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
+        {
+            assert_eq!(
+                control_action(bulk_focus_stop(action)),
+                Some(ChatListAction::SelectionBulk(action))
+            );
+        }
+        // The row list and foreign stops activate nothing
+        // here; the list walk owns its Enter.
+        assert_eq!(control_action(FOCUS_LIST), None);
+        assert_eq!(control_action("nav-chats"), None);
     }
 
     #[test]
@@ -1007,9 +1613,24 @@ mod tests {
     }
 
     #[test]
+    fn picked_wash_overlays_the_selected_fill() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let colors = theme.colors;
+            let (_, selected_fill) = row_washes(theme);
+            assert_eq!(picked_wash(theme, false), colors.accent.mix(colors.bg_panel, 0.89));
+            assert_eq!(picked_wash(theme, true), colors.accent.mix(selected_fill, 0.89));
+            assert_ne!(
+                picked_wash(theme, true),
+                picked_wash(theme, false),
+                "a picked open chat stays distinct from other picked rows"
+            );
+        }
+    }
+
+    #[test]
     fn snapshot_carries_the_avatar_kind_fact() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         // Studio Slicing and Keluarga are the demo groups;
         // every other visible row is a direct chat, so the
         // facade paints the group glyph only where native
