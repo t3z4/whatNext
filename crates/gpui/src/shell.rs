@@ -3043,13 +3043,20 @@ impl Shell {
                 BackendEvent::TemporaryBan { code } => {
                     // The ban ends any code on screen and
                     // resets the shown latch, the egui
-                    // `apply_temporary_ban`.
+                    // `apply_temporary_ban`. Over a linked
+                    // session the banner names it in the
+                    // chat list, the egui surface; the
+                    // connect gate never re-raises.
                     self.pair_code_at = None;
                     self.phone_form.code_shown = false;
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.platform.connect.temporary_ban(code);
-                    self.destination = Destination::Connect;
+                    self.connection = ConnectionState::Banned;
+                    self.banner_dismissed = false;
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
                 }
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
@@ -3072,6 +3079,7 @@ impl Shell {
                         // ceremony with it.
                         self.ceremony_slot.retire();
                         self.ceremony_slot.submitted = false;
+                        self.backend.retire_passkey_gate();
                         self.pair_code_at = None;
                         self.phone_form.code_shown = false;
                         self.destination = Destination::Connect;
@@ -3088,7 +3096,10 @@ impl Shell {
                     }
                 }
                 BackendEvent::WorkerCrashed { summary, restarted } => {
-                    self.connection = ConnectionState::Offline;
+                    // The list banner names the terminal
+                    // state in the danger voice, the egui
+                    // chat list rule, not a plain offline.
+                    self.connection = ConnectionState::Crashed(summary.clone());
                     self.banner_dismissed = false;
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
@@ -17721,6 +17732,13 @@ impl Shell {
     /// connect, account-switcher and crash surfaces.
     /// Returns whether a stop claimed the key.
     fn activate_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        // An overlay over these surfaces owns the key:
+        // the crash dialog through its own stops below,
+        // the bug center and update dialog by refusing
+        // activation of the controls behind them.
+        if self.crash.is_none() && (self.bug_open || self.update_dialog_open) {
+            return false;
+        }
         let Some(stop) = self.focus_stop.clone() else { return false };
         let strings = self.connect_strings();
         let stops = if let Some((_, restarted, _)) = &self.crash {

@@ -2957,10 +2957,16 @@ impl ConnectState {
 
     /// The server temporarily banned this account, the
     /// egui `apply_temporary_ban`: the QR and any code
-    /// on screen retire and the phase names the ban.
+    /// on screen retire and the phase names the ban. A
+    /// linked session keeps its phase, the crash rule:
+    /// egui names the ban in the chat list banner and
+    /// never re-raises the connect gate over a linked
+    /// account, and the shell's banner speaks here.
     pub fn temporary_ban(&mut self, code: u32) {
         self.clear_pairing_secrets();
-        self.phase = ConnectPhase::Banned(code);
+        if !self.phase.is_linked() {
+            self.phase = ConnectPhase::Banned(code);
+        }
     }
 
     /// The QR rotation budget ran out, the egui
@@ -4140,6 +4146,14 @@ mod tests {
         banned.temporary_ban(401);
         assert_eq!(banned.pair_code, None);
         assert_eq!(banned.phase, ConnectPhase::Banned(401));
+        // A ban over a linked session keeps the linked
+        // phase: the banner names it, the gate stands
+        // down, the egui list surface.
+        let mut linked_banned = ConnectState::default();
+        linked_banned.linked();
+        linked_banned.temporary_ban(401);
+        assert_eq!(linked_banned.phase, ConnectPhase::Linked);
+        assert!(!linked_banned.gate_holds());
         // QR expiry settles failed, unless a code stands
         // or its request is outstanding.
         let mut waiting = ConnectState::default();

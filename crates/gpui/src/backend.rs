@@ -3283,6 +3283,17 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("passkey confirmation"))
     }
 
+    /// Retires a standing passkey gate's latch without
+    /// dispatching anything: the shell settled the link
+    /// attempt around the gate (a QR expiry with no code
+    /// standing), so no stale assertion or confirmation
+    /// may answer a later gate. The shell owns the
+    /// settle guard (a standing or outstanding pairing
+    /// code outlives the QR budget, gate included), so
+    /// the retire runs there, never unconditionally in
+    /// the adapter. A backend with no gate ignores it.
+    fn retire_passkey_gate(&mut self) {}
+
     /// Parks this session without unlinking it (the wire
     /// `Shutdown`): the worker stops, the slot's session
     /// store and archive stay on disk ready to resume,

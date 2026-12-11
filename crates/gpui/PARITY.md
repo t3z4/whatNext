@@ -4673,10 +4673,10 @@ Main and staging are never touched. PR #624 stays draft.
     table's local copy retired into them) while the
     failed phase keeps the scrubbed server words; the
     three settles retire the passkey gate uniformly
-    (QR expiry now retires the ceremony slot in the
-    shell and the stage latch in the live adapter, a
-    pairing failure retires the latch, as the ban
-    already did); a start fresh keeps `db.key` while
+    (QR expiry retires the ceremony slot in the shell
+    and, under the same settle guard, the stage latch
+    through the port, a pairing failure retires the
+    latch, as the ban already did); a start fresh keeps `db.key` while
     any other slot's archive stands on it, an
     archive-only slot included; the account switcher
     traps Tab in its own focus group under a dialog,
@@ -4704,3 +4704,30 @@ Main and staging are never touched. PR #624 stays draft.
     screen-reader operation in a real window; the
     seam tests prove the stops, actions and
     settlements only.
+  - Independent critic round four (the linked-ban and
+    latch-guard fix): a QR expiry no longer retires
+    the passkey stage latch in the live adapter, where
+    a standing or outstanding pairing code keeps its
+    gate; the shell retires the latch through the
+    port only when its settle guard fires. A
+    temporary ban over a linked session keeps the
+    linked phase and names itself in the chat list
+    banner, the egui surface, instead of re-raising
+    the connect gate; a worker crash names itself in
+    the same banner's terminal voice instead of a
+    plain offline. Enter and Space refuse to activate
+    connect, account or crash stops behind the bug
+    center or update dialog. Critic gate on the same
+    box (patch gzip sha256 verified identical local
+    and box, PARITY hunk excluded on the box, docs
+    only): fmt clean, clippy `--all-targets
+    -D warnings` clean for gpui-app in both
+    configurations and for app, 611 gpui-app tests
+    passed in both configurations, 1677 app tests
+    with 5 ignored, 275 core tests, and the capture
+    wrote 98 PNG with `missing_tiles=0` on every
+    shot. Still UNVERIFIED: the
+    live behaviours above against a real account, and
+    keyboard and screen-reader operation in a real
+    window; the seam tests prove the stops, actions
+    and settlements only.

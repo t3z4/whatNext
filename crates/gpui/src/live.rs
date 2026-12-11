@@ -3292,11 +3292,13 @@ impl LiveBackend {
             }
             WireEvent::QrExpired => {
                 self.qr = None;
-                // The expiry settle retires a standing
-                // passkey gate's latch, as the ban
-                // settle below does, so the three
-                // settles retire the gate uniformly.
-                self.passkey_stage = None;
+                // The latch stands until the shell
+                // settles: a standing or outstanding
+                // pairing code outlives the QR budget
+                // and keeps its gate with it, so the
+                // retire runs through
+                // `retire_passkey_gate` under the
+                // shell's guard, never here.
                 self.pending.push(PortEvent::QrExpired);
             }
             WireEvent::TemporaryBan { code } => {
@@ -9405,6 +9407,10 @@ impl BackendPort for LiveBackend {
         LiveBackend::confirm_passkey_link(self)
     }
 
+    fn retire_passkey_gate(&mut self) {
+        self.passkey_stage = None;
+    }
+
     fn park_session(&mut self) -> BackendResult<()> {
         LiveBackend::park_session(self)
     }
@@ -10494,14 +10500,21 @@ mod tests {
         assert!(live.drain_events().contains(&PortEvent::TemporaryBan { code: 401 }));
         live.apply_wire_event(WireEvent::QrExpired);
         assert!(live.drain_events().contains(&PortEvent::QrExpired));
-        // Every settle retires a standing passkey gate's
-        // latch: QR expiry with the gate standing, and a
-        // pairing failure answering while it stands.
+        // QR expiry alone never retires the latch: a
+        // standing or outstanding pairing code outlives
+        // the QR budget and keeps its gate, so the
+        // retire runs only when the shell settles.
         live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
         let _ = live.drain_events();
         assert_eq!(live.passkey_stage, Some(PasskeyLatch::AwaitingAssertion));
         live.apply_wire_event(WireEvent::QrExpired);
-        assert_eq!(live.passkey_stage, None, "QR expiry retires the gate latch");
+        assert_eq!(
+            live.passkey_stage,
+            Some(PasskeyLatch::AwaitingAssertion),
+            "expiry keeps the gate until the shell settles"
+        );
+        live.retire_passkey_gate();
+        assert_eq!(live.passkey_stage, None, "the shell settle retires the gate latch");
         let _ = live.drain_events();
         live.apply_wire_event(WireEvent::PasskeyRequired { request_options_json: "{}".to_owned() });
         let _ = live.drain_events();
