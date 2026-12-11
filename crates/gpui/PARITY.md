@@ -6780,3 +6780,49 @@ Main and staging are never touched. PR #624 stays draft.
   in a real GPU window with a screen reader and IME, and
   every catalogued key whose surface GPUI has not painted
   yet, counted above.
+  A second critic round then returned BELUM on three
+  gaps in that fix round, closed here. (1) The connect
+  Starting line resolved `connect.status_connecting`
+  through the central catalog while the key lived in the
+  calls table, so it painted the raw key in both locales;
+  the key now lives in the central catalog (the calls
+  `s()` falls back to central first, so call paint is
+  unchanged), the connect mapping test asserts `try_t`
+  is `Some` for every one of its rows instead of comparing
+  against `t` alone, and a new guard enumerates every
+  literal lookup in the crate (1151 sites: central `t` /
+  `tf` / `try_t` / `plural`, `label(key, fallback)`, and
+  module `s` / `sf`) and asserts each key resolves in
+  the table that lookup searches, so the raw-key class
+  fails a test wherever it reappears. (2) The update
+  dialog and toast and the bug center still painted
+  English literals beside catalog keys that existed:
+  the dialog Ready bodies, the toast Available,
+  Downloading and Ready lines, and `Fixed in {version}`
+  now paint through their nine catalog keys as new
+  `ConnectStrings` fields (136 fields, 124 catalog, the
+  same 12 paired no-key fields), templates filled at
+  the paint site. (3) The chat-list archived empty state
+  painted a hardcoded English title; it and the search
+  archived page now share the GPUI-only central key
+  `chats.archived_empty` (the egui catalogs carry no
+  such line), and the filter empty state's unreachable
+  English fallback is an exhaustive match over the
+  filter enum. The catalog now stands at 1677 unique
+  keys (1441 central, calls 50, channels 65,
+  communities 54, status 67; 195 GPUI-only), and the
+  catalogued-but-unwired count drops to 613 of 1677
+  (about_page 58 of 90, bug_center 26 of 53, the other
+  groups as counted above), still ahead of paint or
+  behind standing struct wiring, not claimed wired.
+  Gate once on the lane box
+  (classic-seagull-36892, resumed, patch gzip sha256
+  verified identical local and box before applying, paused
+  after): fmt clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  764 gpui-app tests passed in both configurations (763
+  before, 1 new literal-lookup guard; 1 ignored capture
+  with the feature, 2 ignored doc tests in both), and
+  the capture run writing 128 PNG, every report at
+  `missing_tiles=0`. Still UNVERIFIED: the Indonesian paint
+  in a real GPU window with a screen reader and IME.

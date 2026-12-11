@@ -427,6 +427,27 @@ pub struct ConnectStrings {
     pub update_retry: &'static str,
     /// Update checking body and busy toast.
     pub update_checking: &'static str,
+    /// Update toast offer line template, `{version}` filled
+    /// (the catalog `about_page.status_available`).
+    pub update_available: &'static str,
+    /// Update toast offer line with no version named.
+    pub update_available_generic: &'static str,
+    /// Update toast downloading template, `{percent}` filled
+    /// (the catalog `about_page.dialog_downloading`).
+    pub update_downloading: &'static str,
+    /// Update toast downloading line with no fraction known.
+    pub update_downloading_unknown: &'static str,
+    /// Update dialog ready body template, `{version}` filled
+    /// (the catalog `about_page.dialog_ready_body`).
+    pub update_ready_body: &'static str,
+    /// Update dialog ready body, staged installer template,
+    /// `{version}` filled (the catalog
+    /// `about_page.dialog_ready_body_installer`).
+    pub update_ready_body_installer: &'static str,
+    /// Update toast ready line, staged build.
+    pub update_status_ready: &'static str,
+    /// Update toast ready line, staged installer.
+    pub update_status_ready_installer: &'static str,
     /// Update up-to-date body.
     pub update_up_to_date: &'static str,
     /// System-package update body.
@@ -487,6 +508,9 @@ pub struct ConnectStrings {
     pub bug_filter_reported: &'static str,
     /// Bug filter chip and state label: fixed.
     pub bug_filter_fixed: &'static str,
+    /// Bug entry fixed-in template, `{version}` filled
+    /// (the catalog `bug_center.fixed_in`).
+    pub bug_fixed_in: &'static str,
     /// Bug severity label: low.
     pub bug_severity_low: &'static str,
     /// Bug severity label: medium.
@@ -607,6 +631,14 @@ impl ConnectStrings {
             update_install_now: i18n::t("about_page.install_now", locale),
             update_retry: i18n::t("about_page.dialog_retry", locale),
             update_checking: i18n::t("about_page.status_checking", locale),
+            update_available: i18n::t("about_page.status_available", locale),
+            update_available_generic: i18n::t("about_page.status_available_generic", locale),
+            update_downloading: i18n::t("about_page.dialog_downloading", locale),
+            update_downloading_unknown: i18n::t("about_page.dialog_downloading_unknown", locale),
+            update_ready_body: i18n::t("about_page.dialog_ready_body", locale),
+            update_ready_body_installer: i18n::t("about_page.dialog_ready_body_installer", locale),
+            update_status_ready: i18n::t("about_page.status_ready", locale),
+            update_status_ready_installer: i18n::t("about_page.status_ready_installer", locale),
             update_up_to_date: i18n::t("about_page.status_up_to_date", locale),
             update_system_package_body: i18n::t("about_page.system_package_body", locale),
             update_release_page: i18n::t("about_page.release_page", locale),
@@ -637,6 +669,7 @@ impl ConnectStrings {
             bug_filter_seen: i18n::t("bug_center.state_seen", locale),
             bug_filter_reported: i18n::t("bug_center.state_reported", locale),
             bug_filter_fixed: i18n::t("bug_center.state_fixed", locale),
+            bug_fixed_in: i18n::t("bug_center.fixed_in", locale),
             bug_severity_low: i18n::t("bug_center.severity_low", locale),
             bug_severity_medium: i18n::t("bug_center.severity_medium", locale),
             bug_severity_high: i18n::t("bug_center.severity_high", locale),
@@ -3492,12 +3525,9 @@ fn update_dialog_body<T: 'static>(
         UpdatePresentation::Ready => {
             let version = view.state.offered_version.as_deref().unwrap_or_default();
             body_text(if view.staged_installer {
-                format!(
-                    "The version {version} installer is downloaded and verified. \
-                     Run it to finish updating; whatNext will close while it installs."
-                )
+                strings.update_ready_body_installer.replace("{version}", version)
             } else {
-                format!("Version {version} is installed. Restart whatNext to use it.")
+                strings.update_ready_body.replace("{version}", version)
             })
         }
         UpdatePresentation::Failed => match &view.state.phase {
@@ -3553,26 +3583,25 @@ pub fn update_toast<T: 'static>(
         UpdatePhase::UpToDate => (strings.update_up_to_date.to_owned(), None, false, false),
         UpdatePhase::Available => {
             let text = match &view.state.offered_version {
-                Some(version) => format!("Version {version} is available."),
-                None => "A new version is available.".to_owned(),
+                Some(version) => strings.update_available.replace("{version}", version),
+                None => strings.update_available_generic.to_owned(),
             };
             (text, Some(strings.update_now), false, false)
         }
         UpdatePhase::Downloading => {
             let text = match view.state.fraction() {
-                Some(fraction) => format!(
-                    "Downloading the new version\u{2026} {}%",
-                    (fraction * 100.0).round() as u32
-                ),
-                None => "Downloading the new version\u{2026}".to_owned(),
+                Some(fraction) => strings
+                    .update_downloading
+                    .replace("{percent}", &((fraction * 100.0).round() as u32).to_string()),
+                None => strings.update_downloading_unknown.to_owned(),
             };
             (text, None, true, false)
         }
         UpdatePhase::Ready => (
             if view.staged_installer {
-                "The installer is downloaded and verified. Run it to finish updating.".to_owned()
+                strings.update_status_ready_installer.to_owned()
             } else {
-                "The update is installed. Restart whatNext to finish.".to_owned()
+                strings.update_status_ready.to_owned()
             },
             Some(if view.staged_installer {
                 strings.update_install_now
@@ -4102,7 +4131,7 @@ fn bug_entry_row<T: 'static>(
         Severity::Critical => strings.bug_severity_critical,
     };
     let state_label = match (&entry.state, &entry.fixed_in) {
-        (IssueState::Fixed, Some(version)) => format!("Fixed in {version}"),
+        (IssueState::Fixed, Some(version)) => strings.bug_fixed_in.replace("{version}", version),
         (IssueState::New, _) => strings.bug_filter_new.to_owned(),
         (IssueState::Seen, _) => strings.bug_filter_seen.to_owned(),
         (IssueState::Reported, _) => strings.bug_filter_reported.to_owned(),
@@ -4656,7 +4685,7 @@ mod tests {
         // struct copy drifting from the catalog fails here.
         let en = ConnectStrings::for_locale(Locale::En);
         let id = ConnectStrings::for_locale(Locale::Id);
-        for (field, key, en_value, id_value) in [
+        let entries = [
             ("back", "common.back", en.back, id.back),
             ("title", "connect.title", en.title, id.title),
             ("step_open_phone", "connect.step_open_phone", en.step_open_phone, id.step_open_phone),
@@ -4958,6 +4987,54 @@ mod tests {
                 id.update_checking,
             ),
             (
+                "update_available",
+                "about_page.status_available",
+                en.update_available,
+                id.update_available,
+            ),
+            (
+                "update_available_generic",
+                "about_page.status_available_generic",
+                en.update_available_generic,
+                id.update_available_generic,
+            ),
+            (
+                "update_downloading",
+                "about_page.dialog_downloading",
+                en.update_downloading,
+                id.update_downloading,
+            ),
+            (
+                "update_downloading_unknown",
+                "about_page.dialog_downloading_unknown",
+                en.update_downloading_unknown,
+                id.update_downloading_unknown,
+            ),
+            (
+                "update_ready_body",
+                "about_page.dialog_ready_body",
+                en.update_ready_body,
+                id.update_ready_body,
+            ),
+            (
+                "update_ready_body_installer",
+                "about_page.dialog_ready_body_installer",
+                en.update_ready_body_installer,
+                id.update_ready_body_installer,
+            ),
+            (
+                "update_status_ready",
+                "about_page.status_ready",
+                en.update_status_ready,
+                id.update_status_ready,
+            ),
+            (
+                "update_status_ready_installer",
+                "about_page.status_ready_installer",
+                en.update_status_ready_installer,
+                id.update_status_ready_installer,
+            ),
+            (
                 "update_up_to_date",
                 "about_page.status_up_to_date",
                 en.update_up_to_date,
@@ -5036,6 +5113,7 @@ mod tests {
                 en.bug_filter_fixed,
                 id.bug_filter_fixed,
             ),
+            ("bug_fixed_in", "bug_center.fixed_in", en.bug_fixed_in, id.bug_fixed_in),
             (
                 "bug_severity_low",
                 "bug_center.severity_low",
@@ -5067,9 +5145,30 @@ mod tests {
                 id.enter_number_first,
             ),
             ("code_expired", "connect.code_expired", en.code_expired, id.code_expired),
-        ] {
-            assert_eq!(en_value, i18n::t(key, Locale::En), "{field}");
-            assert_eq!(id_value, i18n::t(key, Locale::Id), "{field}");
+        ];
+        let mut checked = 0;
+        for (field, key, en_value, id_value) in entries {
+            checked += 1;
+            // `try_t` first: comparing against `t` alone
+            // cannot catch a key that lives in a module table
+            // instead of the central catalog, because both
+            // sides would be the raw key itself.
+            assert_eq!(
+                i18n::try_t(key, Locale::En),
+                Some(en_value),
+                "{field} {key} does not resolve in the central catalog"
+            );
+            assert_eq!(
+                i18n::try_t(key, Locale::Id),
+                Some(id_value),
+                "{field} {key} does not resolve in the central catalog"
+            );
+            assert_ne!(en_value, key, "{field} resolves to itself");
+            assert_ne!(id_value, key, "{field} resolves to itself");
         }
+        // The count is pinned so a catalog field added to
+        // the struct without a mapping row fails here
+        // instead of standing outside the guard.
+        assert_eq!(checked, 124, "catalog field mapping rows");
     }
 }

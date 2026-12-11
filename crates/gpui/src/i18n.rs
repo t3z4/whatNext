@@ -7,12 +7,12 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1439 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (237
+//! this central catalog (1441 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, including keys for
 //! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 194 keys only GPUI carries. Extend this table
+//! one), plus 195 keys only GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -36,7 +36,11 @@
 //! words (`chats.row_pinned`, `chats.row_muted`) are
 //! GPUI-only: no egui key carries the adjective, so their
 //! Indonesian takes the catalogs' passive forms
-//! (`Disematkan`, `dibisukan`) in label case.
+//! (`Disematkan`, `dibisukan`) in label case. The archived
+//! empty title (`chats.archived_empty`) is GPUI-only the
+//! same way: the egui catalogs carry no such line, so its
+//! wording is the one the search and chat-list empty
+//! states already painted, now in one place.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -577,6 +581,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.add_contact", "Add contact"),
     ("chats.archive_chat", "Archive chat"),
     ("chats.archive_selected", "Archive selected"),
+    ("chats.archived_empty", "No archived chats"),
     ("chats.archived_explainer", "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."),
     ("chats.checking_username", "Checking the username..."),
     ("chats.connection_stopped", "Connection stopped."),
@@ -761,6 +766,7 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.start_fresh_title", "Start fresh?"),
     ("connect.status_banned", "This account is temporarily banned (reason {code})."),
     ("connect.status_code_ready", "Code ready, enter it on your phone."),
+    ("connect.status_connecting", "Connecting\u{2026}"),
     ("connect.status_crashed", "The connection stopped: {summary}"),
     ("connect.status_linked", "Linked, this computer is connected."),
     ("connect.status_logged_out", "Logged out, link again to continue."),
@@ -2034,6 +2040,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.add_contact", "Tambah kontak"),
     ("chats.archive_chat", "Arsipkan chat"),
     ("chats.archive_selected", "Arsipkan yang dipilih"),
+    ("chats.archived_empty", "Tidak ada chat yang diarsipkan"),
     ("chats.archived_explainer", "Chat ini tetap diarsipkan ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
     ("chats.checking_username", "Memeriksa nama pengguna..."),
     ("chats.connection_stopped", "Koneksi berhenti."),
@@ -2218,6 +2225,7 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.start_fresh_title", "Mulai dari awal?"),
     ("connect.status_banned", "Akun ini diblokir sementara (alasan {code})."),
     ("connect.status_code_ready", "Kode siap, masukkan di telepon Anda."),
+    ("connect.status_connecting", "Menghubungkan\u{2026}"),
     ("connect.status_crashed", "Koneksi berhenti: {summary}"),
     ("connect.status_linked", "Tertaut, komputer ini terhubung."),
     ("connect.status_logged_out", "Sudah keluar, tautkan lagi untuk melanjutkan."),
@@ -3123,7 +3131,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1439, "central catalog key count");
+            assert_eq!(table.len(), 1441, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3137,7 +3145,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (192), with no key in two tables: a duplicate would
+        // (195), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3157,7 +3165,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1676, "1482 egui keys plus 194 GPUI-only");
+        assert_eq!(seen.len(), 1677, "1482 egui keys plus 195 GPUI-only");
     }
 
     #[test]
@@ -3302,6 +3310,8 @@ mod tests {
             "privacy.blocked",
             "profile.message",
             "search.no_results",
+            "connect.status_connecting",
+            "chats.archived_empty",
         ];
         for key in CORE {
             for locale in Locale::ALL {
@@ -3545,9 +3555,218 @@ mod tests {
     }
 
     #[test]
+    fn literal_lookups_resolve_in_the_table_they_name() {
+        // The raw-key class, closed by enumeration: every
+        // literal key a lookup names in this crate resolves
+        // in the table that lookup searches. A central
+        // lookup (`t`, `tf`, `try_t`, `plural`, and the
+        // `label(key, fallback)` helpers) naming a key that
+        // lives only in a module table paints the raw key,
+        // because the central fallback is the key itself;
+        // that is how the connect Starting line shipped
+        // `connect.status_connecting` while the key sat in
+        // the calls table. A module `s` lookup may name its
+        // own table or the central one, since `s` falls
+        // back to central first. Dynamic keys (a variable,
+        // a formatted month) name no literal and stand
+        // outside this scan; their callers pin them.
+        // A new source file joins the list below in the
+        // same change that adds it, or its lookups stand
+        // outside the guard.
+        const SOURCES: &[(&str, &str)] = &[
+            ("a11y.rs", include_str!("a11y.rs")),
+            ("app_lock.rs", include_str!("app_lock.rs")),
+            ("asset_cache.rs", include_str!("asset_cache.rs")),
+            ("avatar.rs", include_str!("avatar.rs")),
+            ("backend.rs", include_str!("backend.rs")),
+            ("business.rs", include_str!("business.rs")),
+            ("calls.rs", include_str!("calls.rs")),
+            ("channels.rs", include_str!("channels.rs")),
+            ("chat_list.rs", include_str!("chat_list.rs")),
+            ("communities.rs", include_str!("communities.rs")),
+            ("composer.rs", include_str!("composer.rs")),
+            ("composer_view.rs", include_str!("composer_view.rs")),
+            ("connect.rs", include_str!("connect.rs")),
+            ("conversation.rs", include_str!("conversation.rs")),
+            ("desktop.rs", include_str!("desktop.rs")),
+            ("emoji_font.rs", include_str!("emoji_font.rs")),
+            ("frame_probe.rs", include_str!("frame_probe.rs")),
+            ("harness.rs", include_str!("harness.rs")),
+            ("i18n.rs", include_str!("i18n.rs")),
+            ("icons.rs", include_str!("icons.rs")),
+            ("icons_data.rs", include_str!("icons_data.rs")),
+            ("info_dock.rs", include_str!("info_dock.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+            ("live.rs", include_str!("live.rs")),
+            ("main.rs", include_str!("main.rs")),
+            ("media.rs", include_str!("media.rs")),
+            ("model.rs", include_str!("model.rs")),
+            ("msgmenu.rs", include_str!("msgmenu.rs")),
+            ("new_chat.rs", include_str!("new_chat.rs")),
+            ("platform.rs", include_str!("platform.rs")),
+            ("primitives.rs", include_str!("primitives.rs")),
+            ("rowmenu.rs", include_str!("rowmenu.rs")),
+            ("search.rs", include_str!("search.rs")),
+            ("settings_deep.rs", include_str!("settings_deep.rs")),
+            ("shell.rs", include_str!("shell.rs")),
+            ("shots.rs", include_str!("shots.rs")),
+            ("status.rs", include_str!("status.rs")),
+            ("storage.rs", include_str!("storage.rs")),
+            ("surfaces.rs", include_str!("surfaces.rs")),
+            ("theme.rs", include_str!("theme.rs")),
+            ("update.rs", include_str!("update.rs")),
+            ("video_stage.rs", include_str!("video_stage.rs")),
+            ("virtual.rs", include_str!("virtual.rs")),
+            ("voice.rs", include_str!("voice.rs")),
+        ];
+        // The literal after a call opening, when the first
+        // argument is one: `None` for a variable key.
+        fn literal_after(source: &str, at: usize) -> Option<(&str, usize)> {
+            let rest = source[at..].trim_start();
+            let rest = rest.strip_prefix('"')?;
+            let end = rest.find('"')?;
+            Some((&rest[..end], source.len() - rest.len() + end + 1))
+        }
+        fn call_sites<'a>(source: &'a str, opening: &str) -> Vec<&'a str> {
+            let mut found = Vec::new();
+            let mut at = 0;
+            while let Some(hit) = source[at..].find(opening) {
+                let after = at + hit + opening.len();
+                if let Some((key, _)) = literal_after(source, after) {
+                    found.push(key);
+                }
+                at = after;
+            }
+            found
+        }
+        let module_table = |name: &str| -> Table {
+            match name {
+                "calls" => crate::calls::EN,
+                "channels" => crate::channels::EN,
+                "communities" => crate::communities::EN,
+                _ => crate::status::EN,
+            }
+        };
+        let mut checked = 0;
+        for (file, source) in SOURCES {
+            let mut central_keys: Vec<&str> = Vec::new();
+            for opening in ["i18n::t(", "i18n::tf(", "i18n::try_t("] {
+                central_keys.extend(call_sites(source, opening));
+            }
+            // `plural` names two keys; the second literal
+            // follows the first.
+            let mut at = 0;
+            while let Some(hit) = source[at..].find("i18n::plural(") {
+                let after = at + hit + "i18n::plural(".len();
+                if let Some((one, next)) = literal_after(source, after) {
+                    central_keys.push(one);
+                    let rest = source[next..].trim_start();
+                    if let Some(rest) = rest.strip_prefix(',') {
+                        if let Some((many, _)) = literal_after(source, source.len() - rest.len()) {
+                            central_keys.push(many);
+                        }
+                    }
+                }
+                at = after;
+            }
+            // The `label(key, fallback)` helpers: a dotted
+            // literal first argument followed by a comma.
+            let mut at = 0;
+            while let Some(hit) = source[at..].find("label(") {
+                let after = at + hit + "label(".len();
+                if let Some((key, next)) = literal_after(source, after) {
+                    let dotted = key.contains('.')
+                        && key.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
+                        });
+                    if dotted && source[next..].trim_start().starts_with(',') {
+                        central_keys.push(key);
+                    }
+                }
+                at = after;
+            }
+            // Only key-shaped literals count: this test's
+            // own pattern strings stand in the scanned
+            // source and must not read as lookups.
+            let key_shaped = |key: &str| {
+                key.contains('.')
+                    && key.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
+                    })
+            };
+            for key in central_keys.into_iter().filter(|key| key_shaped(key)) {
+                checked += 1;
+                for locale in Locale::ALL {
+                    assert!(
+                        try_t(key, locale).is_some(),
+                        "{file} names {key} through a central lookup, \
+                         but the central catalog does not carry it"
+                    );
+                }
+            }
+            // Module lookups: the bare `s`/`sf` inside a
+            // module file, and `crate::<module>::s` anywhere.
+            let mut module_keys: Vec<(&str, &str)> = Vec::new();
+            if let Some(module) = file
+                .strip_suffix(".rs")
+                .filter(|name| matches!(*name, "calls" | "channels" | "communities" | "status"))
+            {
+                for opening in ["s(", "sf("] {
+                    let mut at = 0;
+                    while let Some(hit) = source[at..].find(opening) {
+                        let start = at + hit;
+                        let before = source[..start].chars().next_back();
+                        let bare = before.is_none_or(|c| {
+                            !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
+                        });
+                        if bare {
+                            if let Some((key, _)) = literal_after(source, start + opening.len()) {
+                                module_keys.push((module, key));
+                            }
+                        }
+                        at = start + opening.len();
+                    }
+                }
+            }
+            for module in ["calls", "channels", "communities", "status"] {
+                for opening in [format!("crate::{module}::s("), format!("crate::{module}::sf(")] {
+                    for key in call_sites(source, &opening) {
+                        module_keys.push((module, key));
+                    }
+                }
+            }
+            // Three deliberate fallback probes in module
+            // tests name keys no table carries, to pin that
+            // `s` returns the key itself; they are the only
+            // literal lookups allowed to miss.
+            for (module, key) in module_keys.into_iter().filter(|(_, key)| {
+                key_shaped(key)
+                    && !matches!(
+                        (*file, *key),
+                        ("calls.rs", "no.such.key")
+                            | ("communities.rs", "no.such.key")
+                            | ("status.rs", "updates.nope")
+                    )
+            }) {
+                checked += 1;
+                assert!(
+                    try_t(key, Locale::En).is_some()
+                        || module_table(module).iter().any(|(k, _)| *k == key),
+                    "{file} names {key} through {module}::s, \
+                     but neither the central catalog nor the {module} table carries it"
+                );
+            }
+        }
+        // Pinned so the scan cannot silently match nothing
+        // after a rename; update it with the lookup that
+        // changes the count.
+        assert_eq!(checked, 1151, "literal lookup sites scanned");
+    }
+
+    #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 194 GPUI-only keys have no file to lock
+        // keys; the 195 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -3571,6 +3790,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xfc2c_aad0_ed6c_54b4, "a table value changed; see the test note");
+        assert_eq!(hash, 0x5962_7155_233c_0e32, "a table value changed; see the test note");
     }
 }

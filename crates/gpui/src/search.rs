@@ -708,7 +708,7 @@ pub struct Strings {
     pub remove_from_label: &'static str,
     /// No catalog key yet: a label page with no chats.
     pub label_no_chats: &'static str,
-    /// No catalog key yet: the archived page with no chats.
+    /// `chats.archived_empty`.
     pub archived_empty: &'static str,
     /// No catalog key yet: loading rows' status line.
     pub loading: &'static str,
@@ -758,7 +758,7 @@ impl Strings {
                 "No chats with this label",
                 "Tidak ada chat dengan label ini",
             ),
-            archived_empty: pick(locale, "No archived chats", "Tidak ada chat yang diarsipkan"),
+            archived_empty: i18n::t("chats.archived_empty", locale),
             loading: pick(locale, "Loading…", "Memuat…"),
             retry: pick(locale, "Retry", "Coba lagi"),
         }
@@ -4484,8 +4484,13 @@ mod tests {
                 (strings.kind_poll, "starred.kind_poll"),
                 (strings.kind_sticker, "starred.kind_sticker"),
                 (strings.kind_event, "starred.kind_event"),
+                (strings.archived_empty, "chats.archived_empty"),
             ] {
-                assert_eq!(value, i18n::t(key, locale), "{key}");
+                assert_eq!(
+                    i18n::try_t(key, locale),
+                    Some(value),
+                    "{key} does not resolve in the central catalog"
+                );
                 assert_ne!(value, key, "{key} resolves to itself");
             }
         }

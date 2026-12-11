@@ -1387,10 +1387,20 @@ fn empty_state<T: 'static>(
             None,
         ),
         EmptyKind::Filter(filter) => {
-            let name = CHIPS
-                .iter()
-                .find(|(chip, _)| *chip == filter)
-                .map_or("this filter", |(_, key)| i18n::t(key, locale));
+            // Exhaustive over the filter enum, so the name
+            // always resolves through its catalog key and
+            // no English fallback stands behind a filter
+            // the chips do not carry (Archived).
+            let name = i18n::t(
+                match filter {
+                    ChatFilter::All => "chats.filter_all",
+                    ChatFilter::Unread => "chats.filter_unread",
+                    ChatFilter::Favorites => "chats.filter_favorites",
+                    ChatFilter::Groups => "chats.filter_groups",
+                    ChatFilter::Archived => "chats.filter_archived",
+                },
+                locale,
+            );
             (
                 Icon::Search,
                 i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]),
@@ -1401,8 +1411,9 @@ fn empty_state<T: 'static>(
                 )),
             )
         }
-        // No core i18n key for the empty archived title yet.
-        EmptyKind::Archived => (Icon::Archive, "No archived chats".to_owned(), None, None),
+        EmptyKind::Archived => {
+            (Icon::Archive, i18n::t("chats.archived_empty", locale).to_owned(), None, None)
+        }
     };
     let mut column = div()
         .flex_1()
