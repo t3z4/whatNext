@@ -4575,7 +4575,11 @@ mod tests {
         // 2808 at batch 30 (A18): the media picker
         // sheets, the shell toasts and menus and the
         // composer labels name their catalog keys.
-        assert_eq!(checked, 2808, "statically named lookup keys scanned");
+        // 2809 after the i18n30 critic round: the
+        // gallery delete-selection toast names
+        // shell.messages_deleted instead of painting
+        // a hardcoded English count.
+        assert_eq!(checked, 2809, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16805,7 +16809,7 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        assert_eq!(checked, 6792, "key-shaped literal sites scanned");
+        assert_eq!(checked, 6793, "key-shaped literal sites scanned");
     }
 
     #[test]

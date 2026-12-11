@@ -16309,7 +16309,11 @@ impl Shell {
                         if deleted == 1 {
                             i18n::t("menu.deleted_toast", self.locale).to_owned()
                         } else {
-                            format!("{deleted} messages deleted")
+                            i18n::tf(
+                                "shell.messages_deleted",
+                                self.locale,
+                                &[("deleted", &deleted.to_string())],
+                            )
                         },
                         None,
                         cx,

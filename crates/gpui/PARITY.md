@@ -9249,8 +9249,10 @@ report at `missing_tiles=0` in both. A fourth fix
   second through `chat.you_suffix`. The catalog counts 1711
   central keys, 1947 in total, 465 of them GPUI-only, key-identical
   across locales with matching placeholders; the literal guard
-  checks 2808 statically named lookup keys and the dotted
-  inventory stands at 6792 key-shaped literals. The Indonesian
+  checks 2809 statically named lookup keys and the dotted
+  inventory stands at 6793 key-shaped literals; the gallery
+  delete-selection toast resolves `shell.messages_deleted`
+  with its count in both locales. The Indonesian
   capture pass gains the composer emoji picker, attach menu,
   location picker, media gallery and media viewer, 148 shots in
   all. Gate once on the lane box (hip-drake-10799, tree
