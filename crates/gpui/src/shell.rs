@@ -645,8 +645,10 @@ fn format_bytes(bytes: u64) -> String {
 /// Convert a sticker pack file to the 512x512 WebP the
 /// wire carries, the egui sticker send's conversion:
 /// fitted inside the square, centred on transparency.
-fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
+fn sticker_webp(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| {
+        i18n::tf("shell.sticker_not_readable", locale, &[("error", &e.to_string())])
+    })?;
     let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);
     let mut canvas = image::RgbaImage::new(512, 512);
     let x = (512u32.saturating_sub(fitted.width())) / 2;
@@ -655,7 +657,7 @@ fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(canvas)
         .write_to(&mut out, image::ImageFormat::WebP)
-        .map_err(|e| format!("WebP encode failed: {e}"))?;
+        .map_err(|e| i18n::tf("shell.webp_encode_failed", locale, &[("error", &e.to_string())]))?;
     Ok(out.into_inner())
 }
 
@@ -666,8 +668,8 @@ fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// and community picture writes carry these bytes as
 /// they stand; the caller crops and sizes, the protocol
 /// does neither.
-fn prepare_picture_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let unusable = || "That image cannot be used.".to_owned();
+fn prepare_picture_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String> {
+    let unusable = || i18n::t("shell.image_unusable", locale).to_owned();
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| unusable())?;
@@ -706,8 +708,8 @@ fn prepare_picture_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// same limits as a picture pick, cap the long side at
 /// 1920 keeping the aspect (a wallpaper is not cropped
 /// square), and re-encode as JPEG.
-fn prepare_wallpaper_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let unusable = || "That image cannot be used.".to_owned();
+fn prepare_wallpaper_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String> {
+    let unusable = || i18n::t("shell.image_unusable", locale).to_owned();
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| unusable())?;
@@ -1902,6 +1904,7 @@ fn camera_capture_thread(
     frame_tx: std::sync::mpsc::SyncSender<(Vec<u8>, u32, u32)>,
     setup_tx: std::sync::mpsc::Sender<Result<(), String>>,
     stop_rx: std::sync::mpsc::Receiver<()>,
+    locale: Locale,
 ) {
     let mut camera = match camera::Camera::open_first(CAMERA_CAPTURE_W, CAMERA_CAPTURE_H) {
         Ok(camera) => camera,
@@ -1924,8 +1927,7 @@ fn camera_capture_thread(
         match camera.next_frame(Duration::from_millis(200)) {
             camera::FrameOutcome::Timeout => {}
             camera::FrameOutcome::Failed => {
-                let _ =
-                    setup_tx.send(Err("The camera stopped. Close this and try again.".to_owned()));
+                let _ = setup_tx.send(Err(i18n::t("attach.camera_failed", locale).to_owned()));
                 return;
             }
             camera::FrameOutcome::Frame(frame) => {
@@ -3160,7 +3162,7 @@ impl Shell {
             business_browse_chat: None,
             business_dock_hours_expanded: false,
             business_payments: business::PaymentsAvailability::Unavailable(
-                "Payments are not available in this build".to_owned(),
+                i18n::t("shell.payments_unavailable", locale).to_owned(),
             ),
             pending_business_save: None,
             business_delete: None,
@@ -3654,12 +3656,16 @@ impl Shell {
             } else {
                 // The draft stays whole for a retry; only
                 // the refusal is new.
-                self.profile_editor.failed =
-                    Some(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
+                self.profile_editor.failed = Some(message.unwrap_or_else(|| {
+                    i18n::t("shell.profile_save_failed", self.locale).to_owned()
+                }));
             }
         } else if !success && !was_business_name {
-            self.pending_notices
-                .push(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
+            self.pending_notices.push(
+                message.unwrap_or_else(|| {
+                    i18n::t("shell.profile_save_failed", self.locale).to_owned()
+                }),
+            );
         }
     }
 
@@ -3881,7 +3887,7 @@ impl Shell {
         self.business_browse_chat = None;
         self.business_dock_hours_expanded = false;
         self.business_payments = business::PaymentsAvailability::Unavailable(
-            "Payments are not available in this build".to_owned(),
+            i18n::t("shell.payments_unavailable", self.locale).to_owned(),
         );
         self.pending_business_save = None;
         self.business_delete = None;
@@ -4572,7 +4578,7 @@ impl Shell {
                         .chat(chat_id)
                         .map_or_else(String::new, |chat| chat.name.clone());
                     self.pending_notices
-                        .push(format!("Reported. Thanks for letting us know about {name}"));
+                        .push(format!("{} {name}", i18n::t("notice.report_sent", self.locale)));
                 }
                 BackendEvent::InvitePreviewReady(preview) => {
                     self.communities_state.note_join_preview(communities::InvitePreview {
@@ -4736,8 +4742,10 @@ impl Shell {
                         .map(|chat| chat.name.as_str())
                         .filter(|name| !name.trim().is_empty() && !name.contains('@'));
                     self.pending_notices.push(match title {
-                        Some(title) => format!("Missed call from {title}"),
-                        None => "Missed call".to_owned(),
+                        Some(title) => {
+                            i18n::tf("shell.missed_call_from", self.locale, &[("title", title)])
+                        }
+                        None => i18n::t("shell.missed_call", self.locale).to_owned(),
                     });
                 }
                 BackendEvent::CallHistoryChanged => {}
@@ -4939,7 +4947,11 @@ impl Shell {
                     self.pending_notices.push(message);
                 }
                 BackendEvent::MediaSaved { path, .. } => {
-                    self.pending_notices.push(format!("Saved to {path}"));
+                    self.pending_notices.push(i18n::tf(
+                        "shell.saved_to",
+                        self.locale,
+                        &[("path", &path)],
+                    ));
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
@@ -5165,15 +5177,15 @@ impl Shell {
                                     self.pending_notices.push(error.to_string());
                                 }
                             }
-                            None => self
-                                .pending_notices
-                                .push("The community photo could not be set.".to_owned()),
+                            None => self.pending_notices.push(
+                                i18n::t("shell.community_photo_failed", self.locale).to_owned(),
+                            ),
                         }
                     }
                 } else {
-                    self.communities_state.note_create_failed(
-                        message.unwrap_or_else(|| "Creating the community failed".to_owned()),
-                    );
+                    self.communities_state.note_create_failed(message.unwrap_or_else(|| {
+                        i18n::t("shell.community_create_failed", self.locale).to_owned()
+                    }));
                 }
             }
             CommunityActionKind::PreviewInvite => {
@@ -5182,7 +5194,7 @@ impl Shell {
                         self.communities_state.note_join_preview_failed(
                             &link,
                             message.unwrap_or_else(|| {
-                                "That invite link could not be checked".to_owned()
+                                i18n::t("shell.community_invite_unchecked", self.locale).to_owned()
                             }),
                         );
                     }
@@ -5195,9 +5207,9 @@ impl Shell {
                         self.pending_notices.push(message);
                     }
                 } else {
-                    self.communities_state.note_join_failed(
-                        message.unwrap_or_else(|| "Joining by link failed".to_owned()),
-                    );
+                    self.communities_state.note_join_failed(message.unwrap_or_else(|| {
+                        i18n::t("shell.community_join_failed", self.locale).to_owned()
+                    }));
                 }
             }
             CommunityActionKind::CreateSubgroup => {
@@ -5264,12 +5276,13 @@ impl Shell {
                         }
                         self.pending_open_chat = Some(id);
                     }
-                    self.pending_notices.push("Group created".to_owned());
+                    self.pending_notices
+                        .push(i18n::t("shell.group_created", self.locale).to_owned());
                 } else {
                     self.pending_group_create_picture = None;
-                    self.new_chat_state.settle_group_failed(
-                        message.unwrap_or_else(|| "Creating the group failed".to_owned()),
-                    );
+                    self.new_chat_state.settle_group_failed(message.unwrap_or_else(|| {
+                        i18n::t("shell.group_create_failed", self.locale).to_owned()
+                    }));
                 }
             }
             // Management writes paint from the refreshed
@@ -5322,9 +5335,9 @@ impl Shell {
                     // failure; the preview bytes stay so
                     // the retry re-stashes them.
                     self.pending_channel_create_picture = None;
-                    self.channels_state.note_create_failed(
-                        message.unwrap_or_else(|| "Creating the channel failed".to_owned()),
-                    );
+                    self.channels_state.note_create_failed(message.unwrap_or_else(|| {
+                        i18n::t("shell.channel_create_failed", self.locale).to_owned()
+                    }));
                 }
             }
             ChannelActionKind::UpdateInfo => {
@@ -5334,8 +5347,9 @@ impl Shell {
                     }
                 } else {
                     self.channels_state.edit.saving = false;
-                    self.channels_state.edit.error =
-                        Some(message.unwrap_or_else(|| "Saving channel changes failed".to_owned()));
+                    self.channels_state.edit.error = Some(message.unwrap_or_else(|| {
+                        i18n::t("shell.channel_save_failed", self.locale).to_owned()
+                    }));
                 }
             }
             ChannelActionKind::SetPicture
@@ -5518,8 +5532,10 @@ impl Shell {
         spell_names.extend(self.backend.spell_names());
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
+        let locale = self.locale;
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_locale(locale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
             composer.add_spell_names(spell_names);
@@ -6047,7 +6063,7 @@ impl Shell {
     /// a painted panel it still answers the chord.
     fn toast_select_chat_first(&mut self, cx: &mut Context<Self>) {
         if !self.opening_blocked() {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.select_chat_first", self.locale), None, cx);
         }
     }
 
@@ -7145,7 +7161,7 @@ impl Shell {
         undo: Option<Undo>,
         cx: &mut Context<Self>,
     ) {
-        let action_label = undo.map(|_| "Undo".to_owned());
+        let action_label = undo.map(|_| i18n::t("editor.undo", self.locale).to_owned());
         self.toasts.push(kind, text, action_label, self.now_ms());
         self.toast_undo = undo;
         // Wake once at the TTL so the toast dismisses itself
@@ -7264,18 +7280,24 @@ impl Shell {
                         self.label("profile.contact_info", "Contact info")
                     }),
                     MenuItem::new(self.label("profile.search", "Search")),
-                    MenuItem::new(if muted {
-                        "Unmute notifications"
-                    } else {
-                        "Mute notifications"
-                    }),
+                    MenuItem::new(i18n::t(
+                        if muted {
+                            "conversation.unmute_notifications"
+                        } else {
+                            "conversation.mute_notifications"
+                        },
+                        self.locale,
+                    )),
                 ];
                 if selectable {
                     items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
                 }
                 items.push(MenuItem::separator());
                 items.push(MenuItem::new(self.label("profile.clear_chat", "Clear chat")));
-                items.push(MenuItem::danger(if group { "Exit group" } else { "Block" }));
+                items.push(MenuItem::danger(i18n::t(
+                    if group { "profile.exit_group" } else { "conversation.safety_block" },
+                    self.locale,
+                )));
                 items
             }
             MenuKind::RowChat(id) => {
@@ -7996,7 +8018,7 @@ impl Shell {
             let label = self.label("account.log_out", "Log out");
             self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
         } else {
-            self.unavailable("Log out", cx);
+            self.unavailable("account.log_out", cx);
         }
     }
 
@@ -8316,8 +8338,17 @@ impl Shell {
         }
     }
 
-    fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
-        self.toast(ToastKind::Info, format!("{what} is not available in this build yet"), None, cx);
+    /// The honest unavailable toast: the action's own
+    /// catalog label inside the catalog template, so
+    /// neither half paints English in Indonesian.
+    fn unavailable(&mut self, what_key: &str, cx: &mut Context<Self>) {
+        let what = i18n::t(what_key, self.locale).to_owned();
+        self.toast(
+            ToastKind::Info,
+            i18n::tf("shell.unavailable_action", self.locale, &[("what", &what)]),
+            None,
+            cx,
+        );
     }
 
     fn open_dialog(&mut self, kind: DialogKind, cx: &mut Context<Self>) {
@@ -8429,14 +8460,14 @@ impl Shell {
                 i18n::t("chat.clear_confirm", self.locale),
             ),
             ConfirmAction::BlockChat(_) => (
-                format!("Block {name}?"),
-                "Blocked contacts will no longer be able to call or message you.".to_owned(),
-                "Block",
+                i18n::tf("shell.block_title", self.locale, &[("name", &name)]),
+                i18n::t("shell.block_body", self.locale).to_owned(),
+                i18n::t("conversation.safety_block", self.locale),
             ),
             ConfirmAction::ReportChat(_) => (
-                format!("Report {name}?"),
-                "The last messages from this chat will be forwarded for review.".to_owned(),
-                "Report",
+                i18n::tf("shell.report_title", self.locale, &[("name", &name)]),
+                i18n::t("shell.report_body", self.locale).to_owned(),
+                i18n::t("menu.report", self.locale),
             ),
             ConfirmAction::DeleteChat(_) => (
                 i18n::tf("chat.delete_title", self.locale, &[("name", &name)]),
@@ -8444,9 +8475,9 @@ impl Shell {
                 i18n::t("common.delete", self.locale),
             ),
             ConfirmAction::ExitGroup(_) => (
-                format!("Exit {name}?"),
-                "You will no longer receive messages from this group.".to_owned(),
-                "Exit",
+                i18n::tf("shell.exit_title", self.locale, &[("name", &name)]),
+                i18n::t("shell.exit_body", self.locale).to_owned(),
+                i18n::t("profile.exit_confirm", self.locale),
             ),
             ConfirmAction::ReportMessage(_) => {
                 unreachable!("report message confirm has its own path")
@@ -8617,7 +8648,11 @@ impl Shell {
                             self.storage_report = self.backend.storage_report();
                             self.toast(
                                 ToastKind::Info,
-                                format!("Cleared {files} media files from {name}"),
+                                i18n::tf(
+                                    "shell.cleared_media_files",
+                                    self.locale,
+                                    &[("files", &files.to_string()), ("name", &name)],
+                                ),
                                 None,
                                 cx,
                             );
@@ -8699,7 +8734,7 @@ impl Shell {
             ConfirmAction::StartFresh => {
                 let slot = self.backend.current_account_slot().unwrap_or_else(|| "gpui".to_owned());
                 if self.respawn.is_none() {
-                    self.unavailable("Start fresh", cx);
+                    self.unavailable("connect.start_fresh", cx);
                 } else {
                     self.park_current_session();
                     self.return_account = None;
@@ -8710,7 +8745,12 @@ impl Shell {
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
-                    self.toast(ToastKind::Info, "You exited the group", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.exited_group", self.locale),
+                        None,
+                        cx,
+                    );
                 }
                 Err(error) => {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -8727,34 +8767,44 @@ impl Shell {
         let count = self.all_chats_scope(kind).len();
         if count == 0 {
             let what = match kind {
-                AllChats::Archive => "No chats to archive",
-                AllChats::Clear => "No chats to clear",
-                AllChats::Delete => "No chats to delete",
+                AllChats::Archive => i18n::t("shell.no_chats_archive", self.locale),
+                AllChats::Clear => i18n::t("shell.no_chats_clear", self.locale),
+                AllChats::Delete => i18n::t("shell.no_chats_delete", self.locale),
             };
             self.toast(ToastKind::Info, what, None, cx);
             return;
         }
         let (title, body, label, danger, action) = match kind {
             AllChats::Archive => (
-                "Archive all chats?".to_owned(),
-                format!("{count} chats will move to Archived. You can unarchive them at any time."),
-                "Archive all",
+                i18n::t("shell.all_chats_archive_title", self.locale).to_owned(),
+                i18n::tf(
+                    "shell.all_chats_archive_body",
+                    self.locale,
+                    &[("count", &count.to_string())],
+                ),
+                i18n::t("shell.archive_all", self.locale),
                 false,
                 ConfirmAction::ArchiveAllChats,
             ),
             AllChats::Clear => (
-                "Clear all chats?".to_owned(),
-                format!(
-                    "All messages in {count} chats will be cleared. The chats stay in your list."
+                i18n::t("shell.all_chats_clear_title", self.locale).to_owned(),
+                i18n::tf(
+                    "shell.all_chats_clear_body",
+                    self.locale,
+                    &[("count", &count.to_string())],
                 ),
-                "Clear all",
+                i18n::t("shell.clear_all", self.locale),
                 true,
                 ConfirmAction::ClearAllChats,
             ),
             AllChats::Delete => (
-                "Delete all chats?".to_owned(),
-                format!("{count} chats will be deleted from your chat list."),
-                "Delete all",
+                i18n::t("shell.all_chats_delete_title", self.locale).to_owned(),
+                i18n::tf(
+                    "shell.all_chats_delete_body",
+                    self.locale,
+                    &[("count", &count.to_string())],
+                ),
+                i18n::t("shell.delete_all", self.locale),
                 true,
                 ConfirmAction::DeleteAllChats,
             ),
@@ -8793,17 +8843,30 @@ impl Shell {
         match self.backend.clear_storage(target) {
             Ok(outcome) => {
                 self.storage_report = self.backend.storage_report();
-                let what = match target {
-                    StorageClear::VideoCache => "cached videos",
-                    StorageClear::Downloads => "downloads",
-                };
+                let what = i18n::t(
+                    match target {
+                        StorageClear::VideoCache => "shell.storage_cached_videos",
+                        StorageClear::Downloads => "shell.storage_downloads",
+                    },
+                    self.locale,
+                );
                 let freed = settings_deep::format_bytes(outcome.bytes);
                 let text = if outcome.failed == 0 {
-                    format!("Cleared {} {what} ({freed})", outcome.files)
+                    i18n::tf(
+                        "shell.cleared_storage",
+                        self.locale,
+                        &[("count", &outcome.files.to_string()), ("what", what), ("freed", &freed)],
+                    )
                 } else {
-                    format!(
-                        "Cleared {} {what} ({freed}); {} could not be removed",
-                        outcome.files, outcome.failed
+                    i18n::tf(
+                        "shell.cleared_storage_partial",
+                        self.locale,
+                        &[
+                            ("count", &outcome.files.to_string()),
+                            ("what", what),
+                            ("freed", &freed),
+                            ("failed", &outcome.failed.to_string()),
+                        ],
                     )
                 };
                 self.toast(ToastKind::Info, text, None, cx);
@@ -8819,34 +8882,34 @@ impl Shell {
     /// a dialog that would do nothing.
     fn confirm_clear_storage(&mut self, target: StorageClear, cx: &mut Context<Self>) {
         let Some(report) = &self.storage_report else {
-            self.unavailable("Manage storage", cx);
+            self.unavailable("shell.action_manage_storage", cx);
             return;
         };
         let (bytes, title, body, label, action) = match target {
             StorageClear::VideoCache => (
                 report.video_cache_bytes,
-                "Clear cached videos?",
-                "Videos you played download again when you play them. Saved downloads and \
-                 messages stay."
-                    .to_owned(),
-                "Clear",
+                i18n::t("shell.clear_videos_title", self.locale),
+                i18n::t("shell.clear_videos_body", self.locale).to_owned(),
+                i18n::t("shell.clear_label", self.locale),
                 ConfirmAction::ClearVideoCache,
             ),
             StorageClear::Downloads => (
                 report.downloads_bytes,
-                "Clear downloads?",
-                "Media you saved from chats is deleted from this device, including media \
-                 saved from other accounts here. The messages stay in their chats."
-                    .to_owned(),
-                "Clear",
+                i18n::t("shell.clear_downloads_title", self.locale),
+                i18n::t("shell.clear_downloads_body", self.locale).to_owned(),
+                i18n::t("shell.clear_label", self.locale),
                 ConfirmAction::ClearDownloads,
             ),
         };
         if bytes == 0 {
-            self.toast(ToastKind::Info, "Nothing to clear", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.nothing_to_clear", self.locale), None, cx);
             return;
         }
-        let body = format!("{} will be freed. {body}", settings_deep::format_bytes(bytes));
+        let body = i18n::tf(
+            "shell.storage_freed",
+            self.locale,
+            &[("freed", &settings_deep::format_bytes(bytes)), ("body", &body)],
+        );
         self.open_confirm(title, &body, label, true, action, cx);
     }
 
@@ -8891,17 +8954,41 @@ impl Shell {
         }
         self.drain_backend_events();
         self.refresh_rows(RowsRefresh::Reset);
-        let verb = match kind {
-            AllChats::Archive => "Archiving",
-            AllChats::Clear => "Clearing",
-            AllChats::Delete => "Deleting",
-        };
+        let verb = i18n::t(
+            match kind {
+                AllChats::Archive => "shell.all_chats_archiving",
+                AllChats::Clear => "shell.all_chats_clearing",
+                AllChats::Delete => "shell.all_chats_deleting",
+            },
+            self.locale,
+        );
         let text = if accepted == total {
-            format!("{verb} {total} chats")
+            i18n::tf(
+                "shell.all_chats_progress",
+                self.locale,
+                &[("verb", verb), ("total", &total.to_string())],
+            )
         } else if let Some(error) = first_error {
-            format!("{verb} {accepted} of {total} chats; {error}")
+            i18n::tf(
+                "shell.all_chats_progress_error",
+                self.locale,
+                &[
+                    ("verb", verb),
+                    ("accepted", &accepted.to_string()),
+                    ("total", &total.to_string()),
+                    ("error", &error),
+                ],
+            )
         } else {
-            format!("{verb} {accepted} of {total} chats")
+            i18n::tf(
+                "shell.all_chats_progress_partial",
+                self.locale,
+                &[
+                    ("verb", verb),
+                    ("accepted", &accepted.to_string()),
+                    ("total", &total.to_string()),
+                ],
+            )
         };
         self.toast(ToastKind::Info, text, None, cx);
         cx.notify();
@@ -9547,9 +9634,9 @@ impl Shell {
             InfoAction::RemoveGroupPhoto => {
                 if let Some(id) = self.open_chat {
                     self.open_confirm(
-                        "Remove group photo?",
+                        i18n::t("shell.remove_group_photo_title", self.locale),
                         "",
-                        "Remove",
+                        i18n::t("common.remove", self.locale),
                         true,
                         ConfirmAction::RemoveGroupPhoto(id),
                         cx,
@@ -9605,12 +9692,16 @@ impl Shell {
                         .group_info(id)
                         .and_then(|info| info.members.into_iter().nth(index))
                     {
-                        let title = format!("Remove {} from {group_name}?", member.label);
+                        let title = i18n::tf(
+                            "shell.remove_member_title",
+                            self.locale,
+                            &[("name", &member.label), ("group", &group_name)],
+                        );
                         self.group_remove_member = Some((id, member.address, member.label));
                         self.open_confirm(
                             &title,
                             "",
-                            "Remove",
+                            i18n::t("common.remove", self.locale),
                             true,
                             ConfirmAction::RemoveGroupMember,
                             cx,
@@ -9631,7 +9722,12 @@ impl Shell {
                     .and_then(|info| info.invite_link)
                 {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
-                    self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.invite_link_copied", self.locale),
+                        None,
+                        cx,
+                    );
                 }
             }
             InfoAction::ToggleApproval => {
@@ -9806,10 +9902,8 @@ impl Shell {
             return;
         };
         let Some(hex) = editor.parsed() else {
-            editor.error = Some((
-                "custom_theme.hex_invalid",
-                "That is not a hex color. Use six digits, for example #7C3AED.",
-            ));
+            editor.error =
+                Some(("custom_theme.hex_invalid", i18n::t("shell.hex_color_error", self.locale)));
             cx.notify();
             return;
         };
@@ -10034,8 +10128,15 @@ impl Shell {
         let replace_emoticons = state.replace_emoticons;
         let spell_check = state.spell_check;
         let spell_personal = self.backend.settings().spell_personal;
+        let locale = self.locale;
+        if matches!(self.business_payments, business::PaymentsAvailability::Unavailable(_)) {
+            self.business_payments = business::PaymentsAvailability::Unavailable(
+                i18n::t("shell.payments_unavailable", locale).to_owned(),
+            );
+        }
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_locale(locale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
         });
@@ -10461,7 +10562,7 @@ impl Shell {
             self.about_focus_stops.clear();
             return None;
         }
-        let entries = emoji_entries();
+        let entries = emoji_entries(self.locale);
         let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.locale = self.locale;
@@ -10511,7 +10612,12 @@ impl Shell {
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
         } else {
-            self.toast(ToastKind::Info, "Turn on app lock in Settings first".to_owned(), None, cx);
+            self.toast(
+                ToastKind::Info,
+                i18n::t("shell.turn_on_app_lock", self.locale).to_owned(),
+                None,
+                cx,
+            );
         }
     }
 
@@ -11034,7 +11140,7 @@ impl Shell {
                     "whatNext".to_owned(),
                     self.label(
                         "notifications.test_body",
-                        "This is a test notification from whatNext.",
+                        i18n::t("shell.test_notification", self.locale),
                     )
                     .to_owned(),
                     self.notify_settings().sound,
@@ -11127,7 +11233,7 @@ impl Shell {
                 return;
             }
             SettingsAction::PickAboutEmoji(index) => {
-                let glyph = emoji_entries().get(index).map(|entry| entry.glyph.clone());
+                let glyph = emoji_entries(self.locale).get(index).map(|entry| entry.glyph.clone());
                 if let (Some(dialog), Some(glyph)) = (&mut self.profile_editor.about_dialog, glyph)
                 {
                     dialog.emoji = glyph;
@@ -11228,7 +11334,7 @@ impl Shell {
                 if self.profile_editor.saving {
                     self.toast(
                         ToastKind::Info,
-                        "Saving your profile is already in progress",
+                        i18n::t("shell.profile_saving_progress", self.locale),
                         None,
                         cx,
                     );
@@ -11240,7 +11346,12 @@ impl Shell {
             SettingsAction::CopyProfilePhone => {
                 if let Some((_, phone)) = self.backend.self_contact() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(phone));
-                    self.toast(ToastKind::Info, "Phone number copied", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.phone_copied", self.locale),
+                        None,
+                        cx,
+                    );
                 }
                 return;
             }
@@ -11295,23 +11406,25 @@ impl Shell {
                             .backend
                             .chat_name_for_user_part(&row.user_part)
                             .unwrap_or_else(|| row.user_part.clone());
-                        let body = format!(
-                            "{} in {} files will be removed from this device. The messages \
-                             stay in the chat.",
-                            settings_deep::format_bytes(row.bytes),
-                            row.files
+                        let body = i18n::tf(
+                            "shell.clear_media_body",
+                            self.locale,
+                            &[
+                                ("size", &settings_deep::format_bytes(row.bytes)),
+                                ("files", &row.files.to_string()),
+                            ],
                         );
                         self.storage_clear_chat = Some((row.user_part, name.clone()));
                         self.open_confirm(
-                            &format!("Clear media from {name}?"),
+                            &i18n::tf("shell.clear_media_title", self.locale, &[("name", &name)]),
                             &body,
-                            "Clear",
+                            i18n::t("shell.clear_label", self.locale),
                             true,
                             ConfirmAction::ClearChatMedia,
                             cx,
                         );
                     }
-                    None => self.unavailable("Manage storage", cx),
+                    None => self.unavailable("shell.action_manage_storage", cx),
                 }
                 return;
             }
@@ -11361,32 +11474,25 @@ impl Shell {
         // instead of promising a linked-device flow.
         let reason = match action {
             SettingsAction::ChangeNumber => {
-                "Changing your number is not available in whatNext yet. \
-                 Use WhatsApp on your phone to change your number."
+                i18n::t("shell.settings_change_number_unavailable", self.locale)
             }
             SettingsAction::TwoStepVerification => {
-                "Two-step verification cannot be managed in whatNext yet. \
-                 Use WhatsApp on your phone to turn it on or change your PIN."
+                i18n::t("shell.settings_two_step_unavailable", self.locale)
             }
             SettingsAction::RequestAccountInfo => {
-                "Requesting account info is not available in whatNext yet. \
-                 Use WhatsApp on your phone to request your account report."
+                i18n::t("shell.settings_account_info_unavailable", self.locale)
             }
             SettingsAction::DeleteAccount => {
-                "Deleting your account is not available in whatNext yet. \
-                 Use WhatsApp on your phone if you want to delete your account."
+                i18n::t("shell.settings_delete_account_unavailable", self.locale)
             }
-            SettingsAction::BackUpNow => {
-                "Chat backup is not available in whatNext yet. \
-                 Your chats stay in the encrypted archive on this device."
-            }
-            SettingsAction::ExportChat => "Exporting a chat is not available in whatNext yet.",
+            SettingsAction::BackUpNow => i18n::t("shell.settings_backup_unavailable", self.locale),
+            SettingsAction::ExportChat => i18n::t("shell.settings_export_unavailable", self.locale),
             SettingsAction::ClearVideoCache
             | SettingsAction::ClearDownloads
             | SettingsAction::ClearChatMedia(_) => {
-                "Manage storage is not available without a linked account's folders."
+                i18n::t("shell.storage_unavailable", self.locale)
             }
-            _ => "That settings action is not available in this build yet.",
+            _ => i18n::t("shell.settings_action_unavailable", self.locale),
         };
         self.toast(ToastKind::Info, reason.to_owned(), None, cx);
     }
@@ -11844,7 +11950,7 @@ impl Shell {
     ) {
         let Some(update) = update else {
             self.business_state.save_failed =
-                Some("The business profile has not loaded yet.".to_owned());
+                Some(i18n::t("business.profile_not_loaded", self.locale).to_owned());
             cx.notify();
             return;
         };
@@ -11962,12 +12068,12 @@ impl Shell {
                     Some(_) => {
                         self.toast(
                             ToastKind::Info,
-                            "This item cannot be added to the cart",
+                            i18n::t("business.cart_add_failed", self.locale),
                             None,
                             cx,
                         );
                     }
-                    None => self.unavailable("Add to cart", cx),
+                    None => self.unavailable("shell.action_add_to_cart", cx),
                 }
                 return;
             }
@@ -12172,9 +12278,14 @@ impl Shell {
                 match link {
                     Some(link) => {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
-                        self.toast(ToastKind::Info, "Link copied", None, cx);
+                        self.toast(
+                            ToastKind::Info,
+                            i18n::t("shell.link_copied", self.locale),
+                            None,
+                            cx,
+                        );
                     }
-                    None => self.unavailable("Share profile", cx),
+                    None => self.unavailable("shell.action_share_profile", cx),
                 }
             }
             BusinessAction::EditProfileField(field) => {
@@ -12272,9 +12383,9 @@ impl Shell {
                 if let Some(id) = self.business_state.quick_reply_draft.id.clone() {
                     self.business_delete = Some(BusinessDelete::QuickReply(id));
                     self.open_confirm(
-                        "Delete quick reply?",
-                        "This quick reply will be deleted.",
-                        "Delete",
+                        i18n::t("shell.delete_quick_reply_title", self.locale),
+                        i18n::t("shell.delete_quick_reply_body", self.locale),
+                        i18n::t("common.delete", self.locale),
                         true,
                         ConfirmAction::DeleteBusiness,
                         cx,
@@ -12306,9 +12417,9 @@ impl Shell {
                 if let Some(id) = self.business_state.label_draft.id.clone() {
                     self.business_delete = Some(BusinessDelete::Label(id));
                     self.open_confirm(
-                        "Delete label?",
-                        "This label will be deleted.",
-                        "Delete",
+                        i18n::t("shell.delete_label_title", self.locale),
+                        i18n::t("shell.delete_label_body", self.locale),
+                        i18n::t("common.delete", self.locale),
                         true,
                         ConfirmAction::DeleteBusiness,
                         cx,
@@ -12321,7 +12432,7 @@ impl Shell {
             BusinessAction::PlaceOrder => {
                 self.toast(
                     ToastKind::Info,
-                    "Placing an order is not available on linked devices yet",
+                    i18n::t("business.order_place_unavailable", self.locale),
                     None,
                     cx,
                 );
@@ -12329,7 +12440,7 @@ impl Shell {
             BusinessAction::SetOrderAccepted(_) => {
                 self.toast(
                     ToastKind::Info,
-                    "Updating an order is not available on linked devices yet",
+                    i18n::t("business.order_update_unavailable", self.locale),
                     None,
                     cx,
                 );
@@ -12338,16 +12449,16 @@ impl Shell {
                 // No contact-save command stands in the
                 // contract; say which wall was hit.
                 let words = if self.business_browse_chat.is_some() {
-                    "Saving a contact is not available in this build yet"
+                    i18n::t("shell.contact_save_unavailable", self.locale)
                 } else {
-                    "This is your own business profile"
+                    i18n::t("shell.own_business_profile", self.locale)
                 };
                 self.toast(ToastKind::Info, words, None, cx);
             }
             BusinessAction::SaveCatalogItem | BusinessAction::DeleteCatalogItem => {
                 self.toast(
                     ToastKind::Info,
-                    "Editing the catalog is not available on linked devices yet",
+                    i18n::t("business.catalog_edit_unavailable", self.locale),
                     None,
                     cx,
                 );
@@ -12355,7 +12466,7 @@ impl Shell {
             BusinessAction::SaveAutoMessage(_) | BusinessAction::SetRecipients { .. } => {
                 self.toast(
                     ToastKind::Info,
-                    "Automatic messages are not available on linked devices yet",
+                    i18n::t("business.automatic_messages_unavailable", self.locale),
                     None,
                     cx,
                 );
@@ -12363,9 +12474,9 @@ impl Shell {
             BusinessAction::AddPaymentMethod
             | BusinessAction::OpenPaymentMethod(_)
             | BusinessAction::OpenPaymentRecord(_) => {
-                self.unavailable("Payments", cx);
+                self.unavailable("shell.action_payments", cx);
             }
-            _ => self.unavailable("Business action", cx),
+            _ => self.unavailable("shell.action_business", cx),
         }
     }
 
@@ -12646,7 +12757,7 @@ impl Shell {
                     share_instagram: record.share_instagram,
                 }
             });
-        let emoji = emoji_entries()
+        let emoji = emoji_entries(self.locale)
             .into_iter()
             .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
             .collect();
@@ -13220,7 +13331,7 @@ impl Shell {
             StatusAction::ConfirmDelete { id } => {
                 let result = id
                     .parse::<u32>()
-                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
                     .and_then(|raw| {
                         self.backend.delete_status(StatusId(raw)).map_err(|e| e.to_string())
                     });
@@ -13251,7 +13362,7 @@ impl Shell {
             StatusAction::SendReply { id, text, .. } => {
                 let result = id
                     .parse::<u32>()
-                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
                     .and_then(|raw| {
                         self.backend
                             .reply_to_status(StatusId(raw), &text)
@@ -13284,9 +13395,10 @@ impl Shell {
                                 };
                                 self.backend.post_media_status(&media)
                             }
-                            _ => Err(crate::backend::BackendError::Invalid(
-                                "That file could not be read.",
-                            )),
+                            _ => Err(crate::backend::BackendError::Invalid(i18n::t(
+                                "shell.file_unreadable",
+                                self.locale,
+                            ))),
                         }
                     }
                 };
@@ -13345,7 +13457,7 @@ impl Shell {
                 Err(_) => {
                     self.toast(
                         ToastKind::Info,
-                        "That status is no longer available.".to_owned(),
+                        i18n::t("shell.status_unavailable", self.locale).to_owned(),
                         None,
                         cx,
                     );
@@ -13354,7 +13466,7 @@ impl Shell {
             StatusAction::Download { id } => {
                 let result = id
                     .parse::<u32>()
-                    .map_err(|_| "That status is no longer available.".to_owned())
+                    .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
                     .and_then(|raw| {
                         self.backend.download_status_media(StatusId(raw)).map_err(|e| e.to_string())
                     });
@@ -13370,7 +13482,7 @@ impl Shell {
                     Err(message) => self.toast(ToastKind::Info, message, None, cx),
                 }
             }
-            _ => self.unavailable("Status action", cx),
+            _ => self.unavailable("shell.action_status", cx),
         }
         self.sync_status_video_player();
         self.ensure_status_timer(cx);
@@ -13694,7 +13806,7 @@ impl Shell {
                     cx.notify();
                 } else {
                     self.channels_state.note_follow_failed(&id);
-                    self.unavailable("Follow channel", cx);
+                    self.unavailable("shell.action_follow_channel", cx);
                 }
             }
             ChannelsAction::SetMuted { id, muted, .. } => {
@@ -13831,7 +13943,7 @@ impl Shell {
                 // stands false; the refusal stays honest if
                 // a stray submit lands anyway.
                 self.channels_state.note_report_failed(
-                    "Reporting a channel is not available in this client yet.".to_owned(),
+                    i18n::t("shell.channel_report_unavailable", self.locale).to_owned(),
                 );
                 cx.notify();
             }
@@ -13855,7 +13967,12 @@ impl Shell {
             },
             ChannelsAction::CopyInvite(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.invite_link_copied", self.locale),
+                    None,
+                    cx,
+                );
             }
             ChannelsAction::CopyPostText(post_id) => {
                 let entries = self.channel_entries();
@@ -13868,7 +13985,12 @@ impl Shell {
                 match body {
                     Some(body) => {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(body));
-                        self.toast(ToastKind::Info, "Post copied", None, cx);
+                        self.toast(
+                            ToastKind::Info,
+                            i18n::t("shell.channel_post_copied", self.locale),
+                            None,
+                            cx,
+                        );
                     }
                     None => cx.notify(),
                 }
@@ -13915,7 +14037,9 @@ impl Shell {
             // the honest empty list and this row, which
             // only paints with a next page, cannot be
             // reached with data behind it.
-            ChannelsAction::LoadMoreDirectory => self.unavailable("Channel directory", cx),
+            ChannelsAction::LoadMoreDirectory => {
+                self.unavailable("shell.action_channel_directory", cx)
+            }
             ChannelsAction::ShareChannel(id) => {
                 // The desktop share the egui dock performs:
                 // the invite link goes to the clipboard.
@@ -13928,11 +14052,16 @@ impl Shell {
                 match url {
                     Some(url) => {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                        self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                        self.toast(
+                            ToastKind::Info,
+                            i18n::t("shell.invite_link_copied", self.locale),
+                            None,
+                            cx,
+                        );
                     }
                     None => self.toast(
                         ToastKind::Info,
-                        "Invite link is not available for this channel yet",
+                        i18n::t("shell.channel_invite_unavailable", self.locale),
                         None,
                         cx,
                     ),
@@ -13985,10 +14114,10 @@ impl Shell {
                         // on open, the conversation rule.
                         self.sync_conv_video(cx);
                     }
-                    None => self.unavailable("Open post media", cx),
+                    None => self.unavailable("shell.action_open_post_media", cx),
                 }
             }
-            _ => self.unavailable("Channel action", cx),
+            _ => self.unavailable("shell.action_channel", cx),
         }
     }
 
@@ -14206,7 +14335,7 @@ impl Shell {
                 // The seeded demo announcement row has no
                 // chat behind it; say so instead of opening
                 // a conversation that does not exist.
-                _ => self.unavailable("Announcement chat", cx),
+                _ => self.unavailable("shell.action_announcement_chat", cx),
             },
             CommunitiesAction::SubmitCreate => {
                 let Some((name, description)) = self.communities_state.create_draft() else {
@@ -14215,8 +14344,9 @@ impl Shell {
                 };
                 let result = self.backend.create_community(&name, description.as_deref());
                 if !self.dispatch_community(result, cx) {
-                    self.communities_state
-                        .note_create_failed("Creating the community failed".to_owned());
+                    self.communities_state.note_create_failed(
+                        i18n::t("shell.community_create_failed", self.locale).to_owned(),
+                    );
                     cx.notify();
                 }
             }
@@ -14227,8 +14357,9 @@ impl Shell {
                     let link = self.communities_state.join_link.trim().to_owned();
                     let result = self.backend.join_by_invite_link(&link);
                     if !self.dispatch_community(result, cx) {
-                        self.communities_state
-                            .note_join_failed("Joining by link failed".to_owned());
+                        self.communities_state.note_join_failed(
+                            i18n::t("shell.community_join_failed", self.locale).to_owned(),
+                        );
                         cx.notify();
                     }
                 } else if let Some(link) = self.communities_state.join_preview_pending.clone() {
@@ -14236,7 +14367,7 @@ impl Shell {
                     if !self.dispatch_community(result, cx) {
                         self.communities_state.note_join_preview_failed(
                             &link,
-                            "That invite link could not be checked".to_owned(),
+                            i18n::t("shell.community_invite_unchecked", self.locale).to_owned(),
                         );
                         cx.notify();
                     }
@@ -14347,7 +14478,12 @@ impl Shell {
             }
             CommunitiesAction::CopyInvite(link) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
-                self.toast(ToastKind::Info, "Invite link copied", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.invite_link_copied", self.locale),
+                    None,
+                    cx,
+                );
             }
             CommunitiesAction::RetryLoad => self.refresh_lists(cx),
             CommunitiesAction::OpenExamples => {
@@ -14358,7 +14494,7 @@ impl Shell {
             CommunitiesAction::PickCreatePhoto => {
                 self.prompt_picture(PictureTarget::CommunityCreate, cx)
             }
-            _ => self.unavailable("Community action", cx),
+            _ => self.unavailable("shell.action_community", cx),
         }
     }
 
@@ -14414,7 +14550,7 @@ impl Shell {
                 self.new_chat_state.begin_edit_label(&label);
                 self.go(Destination::NewChat, cx);
             }
-            None => self.toast(ToastKind::Info, "That label no longer exists", None, cx),
+            None => self.toast(ToastKind::Info, i18n::t("shell.label_gone", self.locale), None, cx),
         }
     }
 
@@ -14453,21 +14589,16 @@ impl Shell {
     /// in that wording instead of a build gap. The demo
     /// backend applies the same writes locally.
     fn broadcast_unavailable(&mut self, cx: &mut Context<Self>) {
-        self.toast(
-            ToastKind::Info,
-            "Broadcast lists are not available on linked devices",
-            None,
-            cx,
-        );
+        self.toast(ToastKind::Info, i18n::t("shell.broadcast_unavailable", self.locale), None, cx);
     }
 
     /// A broadcast write's refusal in user words: the
     /// linked-device gap names itself, anything else
     /// speaks its own reason.
-    fn broadcast_error(error: &BackendError) -> String {
+    fn broadcast_error(error: &BackendError, locale: Locale) -> String {
         match error {
             BackendError::Unsupported(_) => {
-                "Broadcast lists are not available on linked devices".to_owned()
+                i18n::t("shell.broadcast_unavailable", locale).to_owned()
             }
             other => other.to_string(),
         }
@@ -14603,9 +14734,12 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => {
-                            self.toast(ToastKind::Info, Self::broadcast_error(&error), None, cx)
-                        }
+                        Err(error) => self.toast(
+                            ToastKind::Info,
+                            Self::broadcast_error(&error, self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
                 _ => cx.notify(),
@@ -14613,7 +14747,7 @@ impl Shell {
             NewChatAction::SaveContact => {
                 self.new_chat_state.begin_save_contact();
                 self.new_chat_state
-                    .settle_save_failed("Saving a contact is not available in this build yet");
+                    .settle_save_failed(i18n::t("shell.contact_save_unavailable", self.locale));
                 cx.notify();
             }
             NewChatAction::CreateGroup => {
@@ -14650,7 +14784,7 @@ impl Shell {
                     }
                     None => {
                         self.new_chat_state
-                            .settle_group_failed("A picked contact has no chat to add yet");
+                            .settle_group_failed(i18n::t("shell.contact_add_no_chat", self.locale));
                     }
                 }
                 cx.notify();
@@ -14685,7 +14819,8 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     Err(error) => {
-                        self.new_chat_state.settle_broadcast_failed(Self::broadcast_error(&error));
+                        self.new_chat_state
+                            .settle_broadcast_failed(Self::broadcast_error(&error, self.locale));
                     }
                 }
                 cx.notify();
@@ -14815,7 +14950,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            _ => self.unavailable("New chat action", cx),
+            _ => self.unavailable("shell.action_new_chat", cx),
         }
     }
 
@@ -15103,7 +15238,7 @@ impl Shell {
             // this arm only keeps the match whole.
             SearchAction::OpenDateFilter => cx.notify(),
             SearchAction::Retry => self.refresh_lists(cx),
-            _ => self.unavailable("Search action", cx),
+            _ => self.unavailable("shell.action_search", cx),
         }
     }
 
@@ -15738,7 +15873,12 @@ impl Shell {
             }
             CallsAction::CopyLink(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                self.toast(ToastKind::Info, "Call link copied", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.call_link_copied", self.locale),
+                    None,
+                    cx,
+                );
             }
             CallsAction::ShareLink(url) => {
                 // Share hands the resolved link to the
@@ -15834,7 +15974,7 @@ impl Shell {
             }
             CallsAction::InviteParticipant(peer_id) => {
                 let dispatched = parse_chat_id(&peer_id)
-                    .ok_or_else(|| "That contact is no longer available.".to_owned())
+                    .ok_or_else(|| i18n::t("shell.contact_unavailable", self.locale).to_owned())
                     .and_then(|chat_id| {
                         self.backend
                             .invite_call_participant(chat_id)
@@ -15959,7 +16099,7 @@ impl Shell {
                 let mut item = media::MediaItem::photo(
                     message.id.0,
                     match &message.sender {
-                        Sender::Me => "You".to_owned(),
+                        Sender::Me => i18n::t("common.you", self.locale).to_owned(),
                         Sender::Other(name) => name.clone(),
                     },
                     crate::model::format_day_label(message.sent_at, self.model().now_minutes()),
@@ -16493,7 +16633,7 @@ impl Shell {
                 if !self.forward_state.toggle(chat_id) {
                     self.toast(
                         ToastKind::Info,
-                        "You can forward to up to 5 chats at a time.",
+                        i18n::t("forward.limit_five", self.locale),
                         None,
                         cx,
                     );
@@ -16516,7 +16656,7 @@ impl Shell {
             }
             MediaAction::SendPoll => {
                 if let Some(error) = self.poll_draft.validation_error() {
-                    self.toast(ToastKind::Info, error, None, cx);
+                    self.toast(ToastKind::Info, i18n::t(error, self.locale), None, cx);
                 } else if let Some(chat_id) = self.open_chat {
                     let question = self.poll_draft.question.clone();
                     let options = self.poll_draft.options.clone();
@@ -16579,9 +16719,10 @@ impl Shell {
                         Some((bound_chat, id)) if bound_chat == chat_id => {
                             self.backend.edit_event(id, &fields, false)
                         }
-                        Some(_) => Err(crate::backend::BackendError::Invalid(
-                            "That event is no longer available.",
-                        )),
+                        Some(_) => Err(crate::backend::BackendError::Invalid(i18n::t(
+                            "shell.event_unavailable",
+                            self.locale,
+                        ))),
                         None => self.backend.create_event(chat_id, &fields),
                     };
                     match outcome {
@@ -16662,7 +16803,12 @@ impl Shell {
                 });
                 if let Some(url) = link {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                    self.toast(ToastKind::Info, "Link copied", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.link_copied", self.locale),
+                        None,
+                        cx,
+                    );
                 }
             }
             media::ItemAction::ShowInChat => {
@@ -16814,7 +16960,7 @@ impl Shell {
                     .unwrap_or_else(|| refused.path.display().to_string());
                 self.toast(
                     ToastKind::Info,
-                    format!("Could not use {name}: that file is not an image"),
+                    i18n::tf("shell.sticker_not_image", self.locale, &[("name", &name)]),
                     None,
                     cx,
                 );
@@ -16824,12 +16970,14 @@ impl Shell {
             return;
         };
         let prepared = std::fs::read(&file.path)
-            .map_err(|error| format!("Could not read that file: {error}"))
+            .map_err(|error| {
+                i18n::tf("shell.file_read_failed", self.locale, &[("error", &error.to_string())])
+            })
             .and_then(|bytes| {
                 if target == PictureTarget::Wallpaper {
-                    prepare_wallpaper_jpeg(&bytes)
+                    prepare_wallpaper_jpeg(&bytes, self.locale)
                 } else {
-                    prepare_picture_jpeg(&bytes)
+                    prepare_picture_jpeg(&bytes, self.locale)
                 }
             });
         let jpeg = match prepared {
@@ -17762,7 +17910,7 @@ impl Shell {
                     // recents) resolves through one map.
                     let id = media::local_media_id(&path);
                     let label = path.file_stem().map_or_else(
-                        || "Sticker".to_owned(),
+                        || i18n::t("stickers.sticker", self.locale).to_owned(),
                         |stem| stem.to_string_lossy().into_owned(),
                     );
                     files.insert(id, path.clone());
@@ -17820,7 +17968,12 @@ impl Shell {
             self.refresh_sticker_packs();
         }
         let Some(path) = self.sticker_files.get(&id).cloned() else {
-            self.toast(ToastKind::Info, "That sticker is no longer on this device", None, cx);
+            self.toast(
+                ToastKind::Info,
+                i18n::t("shell.sticker_unavailable", self.locale),
+                None,
+                cx,
+            );
             return;
         };
         let bytes = match std::fs::read(&path) {
@@ -17829,17 +17982,26 @@ impl Shell {
                 self.refresh_sticker_packs();
                 self.toast(
                     ToastKind::Info,
-                    format!("Could not read the sticker file: {error}"),
+                    i18n::tf(
+                        "shell.sticker_read_failed",
+                        self.locale,
+                        &[("error", &error.to_string())],
+                    ),
                     None,
                     cx,
                 );
                 return;
             }
         };
-        let webp = match sticker_webp(&bytes) {
+        let webp = match sticker_webp(&bytes, self.locale) {
             Ok(webp) => webp,
             Err(error) => {
-                self.toast(ToastKind::Info, format!("Sticker: {error}"), None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::tf("shell.sticker_error", self.locale, &[("error", &error)]),
+                    None,
+                    cx,
+                );
                 return;
             }
         };
@@ -18307,7 +18469,7 @@ impl Shell {
         }
         let items = self.media_items();
         let Some(item) = items.iter().find(|item| item.id == id).cloned() else {
-            self.toast(ToastKind::Info, "That media is no longer available", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.media_unavailable", self.locale), None, cx);
             return;
         };
         match media::open_route(&item) {
@@ -18318,7 +18480,12 @@ impl Shell {
                     self.sync_conv_video(cx);
                     cx.notify();
                 } else {
-                    self.toast(ToastKind::Info, "That media is no longer available", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.media_unavailable", self.locale),
+                        None,
+                        cx,
+                    );
                 }
             }
             media::OpenRoute::Download => {
@@ -18328,7 +18495,12 @@ impl Shell {
             media::OpenRoute::LocateInChat => match item.chat {
                 Some(chat) => self.activate_chat(chat, cx),
                 None => {
-                    self.toast(ToastKind::Info, "View-once media opens in its chat", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.view_once_opens_chat", self.locale),
+                        None,
+                        cx,
+                    );
                 }
             },
         }
@@ -18363,26 +18535,30 @@ impl Shell {
             self.refresh_local_gifs();
         }
         let Some(path) = self.gif_files.get(&id).cloned() else {
-            self.toast(ToastKind::Info, "That GIF is no longer on this device", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.gif_unavailable", self.locale), None, cx);
             return;
         };
         let Some(mime) = media::gif_mime(&path) else {
             self.refresh_local_gifs();
-            self.toast(ToastKind::Info, "That GIF is no longer on this device", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.gif_unavailable", self.locale), None, cx);
             return;
         };
         let data = match std::fs::read(&path) {
             Ok(data) if !data.is_empty() => data,
             Ok(_) => {
                 self.refresh_local_gifs();
-                self.toast(ToastKind::Info, "That GIF file is empty", None, cx);
+                self.toast(ToastKind::Info, i18n::t("shell.gif_empty_file", self.locale), None, cx);
                 return;
             }
             Err(error) => {
                 self.refresh_local_gifs();
                 self.toast(
                     ToastKind::Info,
-                    format!("Could not read the GIF file: {error}"),
+                    i18n::tf(
+                        "shell.gif_read_failed",
+                        self.locale,
+                        &[("error", &error.to_string())],
+                    ),
                     None,
                     cx,
                 );
@@ -18438,16 +18614,18 @@ impl Shell {
         let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
         let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let locale = self.locale;
         let spawned = std::thread::Builder::new()
             .name("camera_capture".to_owned())
-            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx))
+            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx, locale))
             .is_ok();
         self.camera_capture = Some(CameraCapture {
             frame_rx,
             setup_rx,
             stop_tx,
             ready: false,
-            error: (!spawned).then(|| "Could not start the camera.".to_owned()),
+            error: (!spawned)
+                .then(|| i18n::t("attach.camera_capture_failed", self.locale).to_owned()),
             preview: None,
             last_frame: None,
         });
@@ -18513,7 +18691,7 @@ impl Shell {
                         moved = true;
                         capture.ready = false;
                         capture.error =
-                            Some("The camera stopped. Close this and try again.".to_owned());
+                            Some(i18n::t("attach.camera_failed", self.locale).to_owned());
                     }
                     break;
                 }
@@ -18557,7 +18735,7 @@ impl Shell {
             std::process::id()
         ));
         if image.save(&path).is_err() {
-            self.toast(ToastKind::Info, "Could not save the photo", None, cx);
+            self.toast(ToastKind::Info, i18n::t("shell.camera_save_failed", self.locale), None, cx);
             return;
         }
         self.camera_capture = None;
@@ -18599,7 +18777,7 @@ impl Shell {
                     Err(()) => {
                         shell.place_results.clear();
                         shell.location_state.error =
-                            Some("Place search failed. Check your connection.".to_owned());
+                            Some(i18n::t("shell.place_search_failed", shell.locale).to_owned());
                     }
                 }
                 cx.notify();
@@ -18616,7 +18794,7 @@ impl Shell {
             return;
         }
         if let Some(error) = self.location_state.validation_error() {
-            self.toast(ToastKind::Info, error, None, cx);
+            self.toast(ToastKind::Info, i18n::t(error, self.locale), None, cx);
             return;
         }
         let Some(chat_id) = self.open_chat else {
@@ -18874,7 +19052,7 @@ impl Shell {
             self.platform.connect.ceremony_running = false;
             self.platform
                 .connect
-                .passkey_failed_stage("the passkey check could not be started", false);
+                .passkey_failed_stage(i18n::t("shell.passkey_check_failed", self.locale), false);
         }
         true
     }
@@ -18947,7 +19125,7 @@ impl Shell {
                         moved = true;
                         if produced.is_none() && failure.is_none() {
                             failure = Some(passkey::PasskeyFailure::Engine(
-                                "the passkey check stopped unexpectedly".to_owned(),
+                                i18n::t("shell.passkey_check_stopped", self.locale).to_owned(),
                             ));
                         }
                         finished = true;
@@ -19029,7 +19207,7 @@ impl Shell {
             }
             SwitchDecision::Respawn => {
                 if self.respawn.is_none() {
-                    self.unavailable("Switch account", cx);
+                    self.unavailable("shell.action_switch_account", cx);
                     return;
                 }
                 let back = way_back(
@@ -19053,7 +19231,7 @@ impl Shell {
     fn add_account(&mut self, cx: &mut Context<Self>) {
         self.close_account_switcher();
         if self.respawn.is_none() {
-            self.unavailable("Add account", cx);
+            self.unavailable("shell.action_add_account", cx);
             return;
         }
         // From the demo the roster refreshes from disk
@@ -19158,7 +19336,7 @@ impl Shell {
                 self.park_current_session();
                 self.respawn_to(RespawnRequest::Slot(slot));
             }
-            _ => self.unavailable("Restart", cx),
+            _ => self.unavailable("shell.action_restart", cx),
         }
         cx.notify();
     }
@@ -19457,7 +19635,7 @@ impl Shell {
             }
             ConnectAction::RetryStart => {
                 if self.respawn.is_none() {
-                    self.unavailable("Connect retry", cx);
+                    self.unavailable("shell.action_connect_retry", cx);
                     return;
                 }
                 let request = match self.backend.current_account_slot() {
@@ -19667,11 +19845,21 @@ impl Shell {
                     })
                     .unwrap_or_else(|| self.bug_bundle());
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                self.toast(ToastKind::Info, "Error details copied", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.error_details_copied", self.locale),
+                    None,
+                    cx,
+                );
             }
             ConnectAction::CopyBugBundle => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.bug_bundle()));
-                self.toast(ToastKind::Info, "Error details copied", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.error_details_copied", self.locale),
+                    None,
+                    cx,
+                );
             }
             ConnectAction::ExportBugBundle => {
                 // The same scrubbed markdown the copy
@@ -19692,14 +19880,19 @@ impl Shell {
                             .unwrap_or_default();
                         self.toast(
                             ToastKind::Info,
-                            format!("Bug bundle exported: {file}"),
+                            i18n::tf("shell.bug_bundle_exported", self.locale, &[("file", &file)]),
                             None,
                             cx,
                         );
                     }
                     Err(error) => {
                         eprintln!("whatNext-gpui: bug bundle export failed: {error}");
-                        self.toast(ToastKind::Error, "Could not export the bug bundle.", None, cx);
+                        self.toast(
+                            ToastKind::Error,
+                            i18n::t("shell.bug_bundle_export_failed", self.locale),
+                            None,
+                            cx,
+                        );
                     }
                 }
             }
@@ -19744,7 +19937,11 @@ impl Shell {
         self.drain_backend_events();
         self.toast(
             ToastKind::Info,
-            if was_muted { "Notifications unmuted" } else { "Notifications muted" },
+            if was_muted {
+                i18n::t("shell.notifications_unmuted", self.locale)
+            } else {
+                i18n::t("shell.notifications_muted", self.locale)
+            },
             Some(Undo::Muted(id, was_muted)),
             cx,
         );
@@ -20074,12 +20271,7 @@ impl Shell {
         if self.voice_pending_seek.is_some_and(|(pending, _)| pending == id) {
             self.voice_pending_seek = None;
         }
-        self.toast(
-            ToastKind::Info,
-            "View once voice message. For your privacy, it opens only on your phone.",
-            None,
-            cx,
-        );
+        self.toast(ToastKind::Info, i18n::t("shell.view_once_voice", self.locale), None, cx);
     }
 
     /// Begins hearing one note, optionally at a sought
@@ -20390,7 +20582,12 @@ impl Shell {
                             conversation::scroll_to_bottom(&self.list_state);
                         }
                         Err(error) if broadcast => {
-                            self.toast(ToastKind::Info, Self::broadcast_error(&error), None, cx);
+                            self.toast(
+                                ToastKind::Info,
+                                Self::broadcast_error(&error, self.locale),
+                                None,
+                                cx,
+                            );
                         }
                         Err(error) => {
                             // The send refused: the reply
@@ -20528,9 +20725,10 @@ impl Shell {
                         if self.backend.set_pinned(id, !pinned).is_err() {
                             self.toast(
                                 ToastKind::Info,
-                                format!(
-                                    "You can pin up to {} chats",
-                                    crate::model::MAX_PINNED_CHATS
+                                i18n::tf(
+                                    "shell.pin_limit",
+                                    self.locale,
+                                    &[("count", &crate::model::MAX_PINNED_CHATS.to_string())],
                                 ),
                                 None,
                                 cx,
@@ -20626,7 +20824,12 @@ impl Shell {
                     // silent there; an active call
                     // above still answers beside Connect,
                     // where its stage paints.
-                    self.toast(ToastKind::Info, "No active call", None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.no_active_call", self.locale),
+                        None,
+                        cx,
+                    );
                 }
             }
         }
@@ -21082,7 +21285,11 @@ impl Shell {
         }
         self.toast(
             ToastKind::Info,
-            if was_archived { "Chat unarchived" } else { "Chat archived" },
+            if was_archived {
+                i18n::t("shell.chat_unarchived", self.locale)
+            } else {
+                i18n::t("shell.chat_archived", self.locale)
+            },
             Some(Undo::Archived(id, was_archived)),
             cx,
         );
@@ -22703,7 +22910,12 @@ impl Shell {
             }
             platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
             platform::UpdateClick::ReportBusy => {
-                self.toast(ToastKind::Info, "Update already in progress", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.update_in_progress", self.locale),
+                    None,
+                    cx,
+                );
             }
         }
     }
@@ -22740,7 +22952,12 @@ impl Shell {
     fn start_update_check_kind(&mut self, manual: bool, cx: &mut Context<Self>) {
         if !self.platform.update.start_check() {
             if manual {
-                self.toast(ToastKind::Info, "Update already in progress", None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.update_in_progress", self.locale),
+                    None,
+                    cx,
+                );
             }
             return;
         }
@@ -23379,6 +23596,7 @@ impl Shell {
                         places: &self.place_results,
                         map: None,
                         width: width.unwrap_or(440.0),
+                        locale: self.locale,
                     };
                     media::render_location(&props, cx, Self::on_media_action)
                 }
@@ -23475,29 +23693,33 @@ impl Shell {
         if state.locked {
             bar = bar
                 .child(
-                    a11y::button(if state.paused { "Resume recording" } else { "Pause recording" })
-                        .apply(
-                            div()
-                                .id("recording-pause")
-                                .size(px(36.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    if state.paused { Icon::Play } else { Icon::Pause },
-                                    icons::SIZE_MENU,
-                                    colors.text_primary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.toggle_recording_pause(cx);
-                        })),
+                    a11y::button(if state.paused {
+                        i18n::t("shell.recording_resume", self.locale)
+                    } else {
+                        i18n::t("shell.recording_pause", self.locale)
+                    })
+                    .apply(
+                        div()
+                            .id("recording-pause")
+                            .size(px(36.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .child(icons::element_resting(
+                                if state.paused { Icon::Play } else { Icon::Pause },
+                                icons::SIZE_MENU,
+                                colors.text_primary,
+                            )),
+                    )
+                    .on_click(cx.listener(|shell, _event, _window, cx| {
+                        shell.toggle_recording_pause(cx);
+                    })),
                 )
                 .child(
-                    a11y::button("Cancel recording")
+                    a11y::button(i18n::t("shell.recording_cancel", self.locale))
                         .apply(
                             div()
                                 .id("recording-cancel")
@@ -23519,7 +23741,7 @@ impl Shell {
                         })),
                 )
                 .child(
-                    a11y::button("Send voice message")
+                    a11y::button(i18n::t("shell.recording_send", self.locale))
                         .apply(
                             div()
                                 .id("recording-send")
@@ -23550,7 +23772,7 @@ impl Shell {
                         .flex_none()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child("Slide to cancel"),
+                        .child(i18n::t("shell.recording_slide_cancel", self.locale)),
                 );
         }
         Some(bar)
@@ -23752,7 +23974,7 @@ impl Shell {
                         .child(self.label("conversation.editing_message", "Editing message")),
                 )
                 .child(
-                    a11y::button("Cancel")
+                    a11y::button(i18n::t("common.cancel", self.locale))
                         .apply(
                             div()
                                 .id("edit-cancel")
@@ -24872,7 +25094,7 @@ impl Shell {
     fn reaction_picker_glyphs() -> Vec<String> {
         let mut glyphs: Vec<String> =
             QUICK_REACTIONS.iter().map(|emoji| (*emoji).to_owned()).collect();
-        for entry in emoji_entries() {
+        for entry in emoji_entries(Locale::En) {
             if !glyphs.contains(&entry.glyph) {
                 glyphs.push(entry.glyph);
             }
@@ -25002,7 +25224,7 @@ impl Shell {
                         div()
                             .text_size(px(theme.type_scale.body2))
                             .text_color(colors.text_primary.gpui())
-                            .child(shortcut_label(shortcut.action)),
+                            .child(shortcut_label(shortcut.action, self.locale)),
                     )
                     .child(
                         div()
@@ -25057,7 +25279,7 @@ impl Shell {
                                 div()
                                     .text_size(px(theme.type_scale.dialog_title))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Keyboard shortcuts"),
+                                    .child(i18n::t("shortcuts.title", self.locale)),
                             )
                             .child(
                                 div()
@@ -25095,8 +25317,9 @@ impl Shell {
         if self.channels_emoji_open {
             // The create channel name field's picker,
             // over the channels panel.
-            let emojis = emoji_entries();
-            let props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+            let emojis = emoji_entries(self.locale);
+            let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+            props.locale = self.locale;
             return Some(
                 deferred(
                     div()
@@ -25112,17 +25335,18 @@ impl Shell {
         if !self.emoji_open || self.open_chat.is_none() {
             return None;
         }
-        let emojis = emoji_entries();
+        let emojis = emoji_entries(self.locale);
         // The GIF tab lists only GIFs already on this
         // device, scanned from `plugin-state/gifs` when
         // the picker opens; no remote catalogue exists.
-        let props = media::PickerProps::new(
+        let mut props = media::PickerProps::new(
             theme,
             &self.picker_state,
             &emojis,
             &self.sticker_packs,
             &self.gif_items,
         );
+        props.locale = self.locale;
         Some(
             deferred(
                 div()
@@ -25140,7 +25364,12 @@ impl Shell {
         if !self.attach_state.open {
             return None;
         }
-        let props = media::AttachProps { theme, state: &self.attach_state, disabled: &[] };
+        let props = media::AttachProps {
+            theme,
+            state: &self.attach_state,
+            disabled: &[],
+            locale: self.locale,
+        };
         Some(
             deferred(
                 div()
@@ -25171,6 +25400,7 @@ impl Shell {
                     places: &self.place_results,
                     map: None,
                     width,
+                    locale: self.locale,
                 };
                 media::render_location(&props, cx, Self::on_media_action)
             }
@@ -25191,6 +25421,7 @@ impl Shell {
                     state: &self.contact_state,
                     contacts: &contacts,
                     width,
+                    locale: self.locale,
                 };
                 media::render_contacts(&props, cx, Self::on_media_action)
             }
@@ -25200,6 +25431,7 @@ impl Shell {
                     draft: &self.poll_draft,
                     focused: self.media_focused,
                     width,
+                    locale: self.locale,
                 };
                 media::render_poll(&props, cx, Self::on_media_action).into_any_element()
             }
@@ -25234,6 +25466,7 @@ impl Shell {
                     state: &self.forward_state,
                     targets: &targets,
                     width,
+                    locale: self.locale,
                 };
                 media::render_forward(&props, cx, Self::on_media_action)
             }
@@ -25303,6 +25536,7 @@ impl Shell {
             ready: capture.ready,
             error: capture.error.as_deref(),
             width,
+            locale: self.locale,
         };
         Some(
             deferred(
@@ -25847,6 +26081,7 @@ impl Shell {
                 settings_painted,
                 setup_active,
                 self.focus_stop.as_deref(),
+                self.locale,
             )
         };
         // The staged tray's controls tab before the
@@ -25894,7 +26129,12 @@ impl Shell {
                 self.open_chat.is_some(),
             )
         {
-            entries.push(FocusEntry::new("media-viewer", "Media viewer", FocusGroup::Dialog, -1));
+            entries.push(FocusEntry::new(
+                "media-viewer",
+                i18n::t("shell.focus_media_viewer", self.locale),
+                FocusGroup::Dialog,
+                -1,
+            ));
         }
         let mut ring_moved = resolved.is_some();
         // The Select messages bar and bubble picks tab
@@ -27650,6 +27890,7 @@ fn compose_focus_entries(
     stops: &[settings_deep::SettingsFocusStop],
     settings_painted: bool,
     setup_active: bool,
+    locale: Locale,
 ) -> Vec<FocusEntry> {
     if setup_active && settings_painted {
         let mut trapped: Vec<FocusEntry> = stops
@@ -27666,7 +27907,12 @@ fn compose_focus_entries(
             })
             .collect();
         if trapped.is_empty() {
-            trapped.push(FocusEntry::new("settings-deep-back", "Back", FocusGroup::Dialog, 0));
+            trapped.push(FocusEntry::new(
+                "settings-deep-back",
+                i18n::t("common.back", locale),
+                FocusGroup::Dialog,
+                0,
+            ));
         }
         return trapped;
     }
@@ -27738,8 +27984,10 @@ fn frame_focus_entries(
     settings_painted: bool,
     setup_active: bool,
     focus_stop: Option<&str>,
+    locale: Locale,
 ) -> (Vec<FocusEntry>, Option<String>) {
-    let mut entries = compose_focus_entries(base, settings_stops, settings_painted, setup_active);
+    let mut entries =
+        compose_focus_entries(base, settings_stops, settings_painted, setup_active, locale);
     entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
         FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
     }));
@@ -27976,21 +28224,41 @@ fn focus_entries(
     }
     let panel_id = panel_focus_stop(destination);
     let (panel_label, panel_group) = match destination {
-        Destination::Chats => ("Chats", FocusGroup::ChatList),
-        Destination::Business => ("Business tools", FocusGroup::Settings),
-        Destination::Surface(Surface::Settings) => ("Settings", FocusGroup::Settings),
-        Destination::Surface(Surface::Theme) => ("Theme", FocusGroup::Settings),
-        Destination::Surface(Surface::About) => ("About", FocusGroup::Settings),
-        Destination::Surface(Surface::Location) => ("Location", FocusGroup::ChatList),
-        Destination::Surface(Surface::Media) => ("Media", FocusGroup::ChatList),
-        Destination::Surface(Surface::Status) => ("Status", FocusGroup::ChatList),
-        Destination::Surface(Surface::Channels) => ("Channels", FocusGroup::ChatList),
-        Destination::Surface(Surface::Communities) => ("Communities", FocusGroup::ChatList),
-        Destination::Surface(Surface::Calls) => ("Calls", FocusGroup::ChatList),
-        Destination::Surface(Surface::Search) => ("Search", FocusGroup::ChatList),
-        Destination::NewChat => ("New chat", FocusGroup::ChatList),
-        Destination::Surface(_) => ("Panel", FocusGroup::ChatList),
-        Destination::Connect => ("Connect", FocusGroup::ChatList),
+        Destination::Chats => (i18n::t("nav.chats", locale), FocusGroup::ChatList),
+        Destination::Business => (i18n::t("business.tools", locale), FocusGroup::Settings),
+        Destination::Surface(Surface::Settings) => {
+            (i18n::t("nav.settings", locale), FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Theme) => {
+            (i18n::t("chats.theme", locale), FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::About) => {
+            (i18n::t("settings.about", locale), FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Location) => {
+            (i18n::t("attach.location", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Media) => {
+            (i18n::t("profile.counts_media", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Status) => {
+            (i18n::t("notifications.status_title", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Channels) => {
+            (i18n::t("nav.channels", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Communities) => {
+            (i18n::t("nav.communities", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Calls) => {
+            (i18n::t("nav.calls", locale), FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Search) => {
+            (i18n::t("profile.search", locale), FocusGroup::ChatList)
+        }
+        Destination::NewChat => (i18n::t("chats.new_chat", locale), FocusGroup::ChatList),
+        Destination::Surface(_) => (i18n::t("shell.focus_panel", locale), FocusGroup::ChatList),
+        Destination::Connect => (i18n::t("shell.focus_connect", locale), FocusGroup::ChatList),
     };
     // Single-pane pages take turns: the panel stop stands only
     // on the panel page, and a full-screen drawer replaces
@@ -28063,8 +28331,18 @@ fn focus_entries(
     let conversation_painted =
         conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
     if conversation_painted {
-        entries.push(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0));
-        entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
+        entries.push(FocusEntry::new(
+            "conversation",
+            i18n::t("shell.focus_conversation", locale),
+            FocusGroup::Conversation,
+            0,
+        ));
+        entries.push(FocusEntry::new(
+            "composer",
+            i18n::t("shell.focus_message", locale),
+            FocusGroup::Composer,
+            0,
+        ));
     }
     // The drawer paints beside the two-pane conversation
     // and as the single-pane page; behind Status in
@@ -28076,27 +28354,52 @@ fn focus_entries(
         && !whole_window
         && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
     {
-        entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
+        entries.push(FocusEntry::new(
+            "info-drawer",
+            i18n::t("shell.focus_chat_info", locale),
+            FocusGroup::Drawer,
+            0,
+        ));
     }
     if menu_open {
-        entries.push(FocusEntry::new("shell-menu", "Menu", FocusGroup::Menu, 0));
+        entries.push(FocusEntry::new(
+            "shell-menu",
+            i18n::t("shell.focus_menu", locale),
+            FocusGroup::Menu,
+            0,
+        ));
     }
     if attach_open {
-        entries.push(FocusEntry::new("media-attach", "Attach", FocusGroup::Menu, 1));
+        entries.push(FocusEntry::new(
+            "media-attach",
+            i18n::t("shell.focus_attach", locale),
+            FocusGroup::Menu,
+            1,
+        ));
     }
     if account_open {
         entries.push(FocusEntry::new(
             "account-switcher",
-            "Account",
+            i18n::t("shell.focus_account", locale),
             FocusGroup::AccountSwitcher,
             2,
         ));
     }
     if modal_overlay_open {
-        entries.push(FocusEntry::new("media-picker", "Picker", FocusGroup::Dialog, 0));
+        entries.push(FocusEntry::new(
+            "media-picker",
+            i18n::t("shell.focus_picker", locale),
+            FocusGroup::Dialog,
+            0,
+        ));
     }
     if dialog_open {
-        entries.push(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 1));
+        entries.push(FocusEntry::new(
+            "shell-dialog",
+            i18n::t("shell.focus_dialog", locale),
+            FocusGroup::Dialog,
+            1,
+        ));
     }
     entries
 }
@@ -28105,38 +28408,38 @@ fn focus_entries(
 /// filed under Smileys & People and marked recent so the
 /// picker's first category is never empty. Sticker packs
 /// and local GIFs stay empty until a device source exists.
-fn emoji_entries() -> Vec<media::EmojiEntry> {
+fn emoji_entries(locale: Locale) -> Vec<media::EmojiEntry> {
     const EMOJI: &[(&str, &str)] = &[
-        ("\u{1f600}", "grinning face"),
-        ("\u{1f602}", "face with tears of joy"),
-        ("\u{1f923}", "rolling on the floor laughing"),
-        ("\u{1f60a}", "smiling face with smiling eyes"),
-        ("\u{1f60d}", "smiling face with heart eyes"),
-        ("\u{1f618}", "face blowing a kiss"),
-        ("\u{1f60e}", "smiling face with sunglasses"),
-        ("\u{1f914}", "thinking face"),
-        ("\u{1f622}", "crying face"),
-        ("\u{1f62d}", "loudly crying face"),
-        ("\u{1f621}", "enraged face"),
-        ("\u{1f64f}", "folded hands"),
-        ("\u{1f44d}", "thumbs up"),
-        ("\u{1f44e}", "thumbs down"),
-        ("\u{1f44f}", "clapping hands"),
-        ("\u{1f525}", "fire"),
-        ("\u{2764}", "red heart"),
-        ("\u{1f389}", "party popper"),
-        ("\u{1f440}", "eyes"),
-        ("\u{1f4af}", "hundred points"),
-        ("\u{2705}", "check mark button"),
-        ("\u{274c}", "cross mark"),
-        ("\u{2b50}", "star"),
-        ("\u{1f319}", "crescent moon"),
+        ("\u{1f600}", "emoji.name_grinning_face"),
+        ("\u{1f602}", "emoji.name_face_tears_joy"),
+        ("\u{1f923}", "emoji.name_rolling_laughing"),
+        ("\u{1f60a}", "emoji.name_smiling_eyes"),
+        ("\u{1f60d}", "emoji.name_smiling_heart_eyes"),
+        ("\u{1f618}", "emoji.name_face_blowing_kiss"),
+        ("\u{1f60e}", "emoji.name_smiling_sunglasses"),
+        ("\u{1f914}", "emoji.name_thinking_face"),
+        ("\u{1f622}", "emoji.name_crying_face"),
+        ("\u{1f62d}", "emoji.name_loudly_crying_face"),
+        ("\u{1f621}", "emoji.name_enraged_face"),
+        ("\u{1f64f}", "emoji.name_folded_hands"),
+        ("\u{1f44d}", "emoji.name_thumbs_up"),
+        ("\u{1f44e}", "emoji.name_thumbs_down"),
+        ("\u{1f44f}", "emoji.name_clapping_hands"),
+        ("\u{1f525}", "emoji.name_fire"),
+        ("\u{2764}", "emoji.name_red_heart"),
+        ("\u{1f389}", "emoji.name_party_popper"),
+        ("\u{1f440}", "emoji.name_eyes"),
+        ("\u{1f4af}", "emoji.name_hundred_points"),
+        ("\u{2705}", "emoji.name_check_mark"),
+        ("\u{274c}", "emoji.name_cross_mark"),
+        ("\u{2b50}", "emoji.name_star"),
+        ("\u{1f319}", "emoji.name_crescent_moon"),
     ];
     EMOJI
         .iter()
-        .map(|(glyph, name)| media::EmojiEntry {
+        .map(|(glyph, name_key)| media::EmojiEntry {
             glyph: (*glyph).to_owned(),
-            name: (*name).to_owned(),
+            name: i18n::t(name_key, locale).to_owned(),
             category: media::EmojiCategory::SmileysPeople,
             recent: true,
         })
@@ -28237,35 +28540,38 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
 
 /// Display label for one registry shortcut, in the dialog's
 /// voice; the registry's `label_key` stays the i18n handle.
-fn shortcut_label(action: ShortcutAction) -> &'static str {
-    match action {
-        ShortcutAction::NewChat => "New chat",
-        ShortcutAction::NewGroup => "New group",
-        ShortcutAction::NextChat => "Next chat",
-        ShortcutAction::PrevChat => "Previous chat",
-        ShortcutAction::CloseChat => "Close chat",
-        ShortcutAction::ToggleArchive => "Archive chat",
-        ShortcutAction::TogglePin => "Pin chat",
-        ShortcutAction::ToggleMute => "Mute chat",
-        ShortcutAction::MarkUnread => "Mark as unread",
-        ShortcutAction::BlockChat => "Block chat",
-        ShortcutAction::FocusSearch => "Search",
-        ShortcutAction::SearchChat => "Search in chat",
-        ShortcutAction::OpenSettings => "Settings",
-        ShortcutAction::ProfileAbout => "Profile and about",
-        ShortcutAction::ChatInfo => "Chat info",
-        ShortcutAction::AttachOptions => "Attach",
-        ShortcutAction::EmojiPanel => "Emoji panel",
-        ShortcutAction::StickerPanel => "Sticker panel",
-        ShortcutAction::VoiceSpeedUp => "Voice speed up",
-        ShortcutAction::VoiceSpeedDown => "Voice speed down",
-        ShortcutAction::SendPtt => "Send voice message",
-        ShortcutAction::EditLastMessage => "Edit last message",
-        ShortcutAction::CallCamera => "Call camera",
-        ShortcutAction::CallMute => "Call mute",
-        ShortcutAction::CallHand => "Raise hand",
-        ShortcutAction::CallEnd => "End call",
-    }
+fn shortcut_label(action: ShortcutAction, locale: Locale) -> &'static str {
+    i18n::t(
+        match action {
+            ShortcutAction::NewChat => "shortcuts.new_chat",
+            ShortcutAction::NewGroup => "shortcuts.new_group",
+            ShortcutAction::NextChat => "shortcuts.next_chat",
+            ShortcutAction::PrevChat => "shortcuts.prev_chat_label",
+            ShortcutAction::CloseChat => "shortcuts.close_chat",
+            ShortcutAction::ToggleArchive => "shortcuts.archive",
+            ShortcutAction::TogglePin => "shortcuts.pin",
+            ShortcutAction::ToggleMute => "shortcuts.mute_chat",
+            ShortcutAction::MarkUnread => "shortcuts.mark_unread",
+            ShortcutAction::BlockChat => "shortcuts.block",
+            ShortcutAction::FocusSearch => "shortcuts.search",
+            ShortcutAction::SearchChat => "shortcuts.search_in_chat_label",
+            ShortcutAction::OpenSettings => "shortcuts.open_settings",
+            ShortcutAction::ProfileAbout => "shortcuts.profile_about_label",
+            ShortcutAction::ChatInfo => "shortcuts.chat_info_label",
+            ShortcutAction::AttachOptions => "shortcuts.attach",
+            ShortcutAction::EmojiPanel => "shortcuts.emoji_panel",
+            ShortcutAction::StickerPanel => "shortcuts.sticker_panel",
+            ShortcutAction::VoiceSpeedUp => "shortcuts.voice_speed_up_label",
+            ShortcutAction::VoiceSpeedDown => "shortcuts.voice_speed_down_label",
+            ShortcutAction::SendPtt => "shortcuts.send_voice",
+            ShortcutAction::EditLastMessage => "shortcuts.edit_last_label",
+            ShortcutAction::CallCamera => "shortcuts.call_camera_label",
+            ShortcutAction::CallMute => "shortcuts.call_mute_label",
+            ShortcutAction::CallHand => "shortcuts.call_hand",
+            ShortcutAction::CallEnd => "shortcuts.call_end",
+        },
+        locale,
+    )
 }
 
 #[cfg(test)]
@@ -34879,8 +35185,15 @@ mod tests {
                 None,
             )
         };
-        let (_, resolved) =
-            frame_focus_entries(base(), &root_stops, &[], true, false, landing.map(|(id, _)| id));
+        let (_, resolved) = frame_focus_entries(
+            base(),
+            &root_stops,
+            &[],
+            true,
+            false,
+            landing.map(|(id, _)| id),
+            Locale::En,
+        );
         assert_eq!(resolved, None);
         let (_, resolved) = frame_focus_entries(
             base(),
@@ -34889,6 +35202,7 @@ mod tests {
             true,
             false,
             Some("settings-profile-name-field"),
+            Locale::En,
         );
         assert_eq!(resolved.as_deref(), Some("settings-deep-search"));
     }
@@ -34952,6 +35266,7 @@ mod tests {
             true,
             false,
             ring,
+            Locale::En,
         );
         assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
         assert_eq!(resolved, None);
@@ -34990,6 +35305,7 @@ mod tests {
             true,
             true,
             ring,
+            Locale::En,
         );
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(
@@ -35043,6 +35359,7 @@ mod tests {
             true,
             true,
             Some("settings-app-lock-enable"),
+            Locale::En,
         );
         assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
         assert_eq!(
@@ -35056,6 +35373,7 @@ mod tests {
             true,
             true,
             resolved.as_deref(),
+            Locale::En,
         );
         assert_eq!(resolved, None);
     }
@@ -35118,6 +35436,7 @@ mod tests {
             true,
             false,
             Some("settings-about-dialog-field"),
+            Locale::En,
         );
         assert_eq!(resolved, None, "the dialog field keeps the ring it opened with");
         let mut registry = FocusRegistry::new();
@@ -35144,6 +35463,7 @@ mod tests {
             true,
             false,
             Some("settings-about-emoji-cell-0"),
+            Locale::En,
         );
         assert_eq!(resolved.as_deref(), Some("settings-about-dialog-close"));
         assert_eq!(
@@ -35158,6 +35478,7 @@ mod tests {
             true,
             false,
             resolved.as_deref(),
+            Locale::En,
         );
         assert_eq!(resolved, None, "the owed repaint settles in one frame");
         // The same moved-ring report covers a drill
@@ -35177,10 +35498,18 @@ mod tests {
             true,
             false,
             Some("settings-deep-search"),
+            Locale::En,
         );
         assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
-        let (_, settled) =
-            frame_focus_entries(base(), &drilled_stops, &[], true, false, resolved.as_deref());
+        let (_, settled) = frame_focus_entries(
+            base(),
+            &drilled_stops,
+            &[],
+            true,
+            false,
+            resolved.as_deref(),
+            Locale::En,
+        );
         assert_eq!(settled, None);
         let password_stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -35196,10 +35525,18 @@ mod tests {
             true,
             true,
             Some("settings-app-lock-digit-1"),
+            Locale::En,
         );
         assert_eq!(resolved.as_deref(), Some("settings-deep-back"));
-        let (_, settled) =
-            frame_focus_entries(base(), &password_stops, &[], true, true, resolved.as_deref());
+        let (_, settled) = frame_focus_entries(
+            base(),
+            &password_stops,
+            &[],
+            true,
+            true,
+            resolved.as_deref(),
+            Locale::En,
+        );
         assert_eq!(settled, None);
     }
 
@@ -35236,7 +35573,8 @@ mod tests {
             false,
             None,
         );
-        let (entries, resolved) = frame_focus_entries(base, &stops, &[], true, false, None);
+        let (entries, resolved) =
+            frame_focus_entries(base, &stops, &[], true, false, None, Locale::En);
         assert_eq!(resolved, None);
         let mut registry = FocusRegistry::new();
         for entry in &entries {
@@ -35361,7 +35699,7 @@ mod tests {
             None,
         );
         assert!(base.iter().any(|entry| entry.id == "composer"));
-        let entries = compose_focus_entries(base, &stops, true, true);
+        let entries = compose_focus_entries(base, &stops, true, true, Locale::En);
         let mut registry = FocusRegistry::new();
         for entry in &entries {
             registry.register(entry.clone()).expect("valid setup stop");
@@ -35469,7 +35807,7 @@ mod tests {
             false,
             None,
         );
-        let entries = compose_focus_entries(base, &stops, true, false);
+        let entries = compose_focus_entries(base, &stops, true, false, Locale::En);
         assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
         for stranded in ["settings-panel", "settings-chats-spell-personal"] {
             assert_eq!(
@@ -35886,7 +36224,8 @@ mod tests {
     #[test]
     fn every_shortcut_has_a_label() {
         for shortcut in platform::SHORTCUTS {
-            assert!(!shortcut_label(shortcut.action).is_empty());
+            assert!(!shortcut_label(shortcut.action, Locale::En).is_empty());
+            assert!(!shortcut_label(shortcut.action, Locale::Id).is_empty());
         }
     }
 
@@ -37188,14 +37527,14 @@ mod tests {
             .unwrap();
             out
         };
-        let jpeg = prepare_picture_jpeg(&png(900, 300)).unwrap();
+        let jpeg = prepare_picture_jpeg(&png(900, 300), Locale::En).unwrap();
         let decoded = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (300, 300), "centre square crop");
-        let jpeg = prepare_picture_jpeg(&png(900, 900)).unwrap();
+        let jpeg = prepare_picture_jpeg(&png(900, 900), Locale::En).unwrap();
         let decoded = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (640, 640), "capped at 640");
-        assert!(prepare_picture_jpeg(b"not an image").is_err());
-        assert!(prepare_picture_jpeg(&[]).is_err());
+        assert!(prepare_picture_jpeg(b"not an image", Locale::En).is_err());
+        assert!(prepare_picture_jpeg(&[], Locale::En).is_err());
     }
 
     #[test]

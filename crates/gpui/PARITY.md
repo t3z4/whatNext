@@ -6044,7 +6044,8 @@ Main and staging are never touched. PR #624 stays draft.
     English; the start-fresh confirm joins the core
     tables from the catalogs, key-identical. The
     `unavailable` toast sentence and its action names
-    stay English, the standing A18 remainder.
+    stayed English then; batch 30 (A18) localizes
+    them.
   - Shots: connect-code, connect-passkey and
     crash-dialog join in both schemes (the pairing
     code and crash summary are labelled fixtures
@@ -9232,3 +9233,35 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window, live QR pairing, and Windows and macOS stand
   unproven, and the theoretical guard forms beyond the shipped
   code stand as accepted limits rather than integration blockers.
+
+- Batch 30 i18n lane (branch `feat/gpui-i18n30` over batch 29
+  `1c86b7c`, surface A18). The media picker sheets (attach menu,
+  emoji, sticker and GIF picker, poll, event, location and camera
+  sheets, gallery and viewer), the shell toasts, menus and dialog
+  copy, the unavailable-action sentence with its action names, and
+  the composer placeholder, formatting toolbar, mention list and
+  send and record labels now resolve through the central catalog
+  in English and Indonesian; the emoji names and skin tones carry
+  catalog keys, and the composer view takes the shell locale the
+  way it takes the scheme. The four pre-batch-22 label fallbacks
+  (`business.tools`, `chat.you`, `connect.linked_devices`,
+  `conversation.editing_message`) resolve in both locales, the
+  second through `chat.you_suffix`. The catalog counts 1711
+  central keys, 1947 in total, 465 of them GPUI-only, key-identical
+  across locales with matching placeholders; the literal guard
+  checks 2808 statically named lookup keys and the dotted
+  inventory stands at 6792 key-shaped literals. The Indonesian
+  capture pass gains the composer emoji picker, attach menu,
+  location picker, media gallery and media viewer, 148 shots in
+  all. Gate once on the lane box (hip-drake-10799, tree
+  sha256-identical to the local clone before the run): fmt `--all --check` clean after a formatting-only pass,
+  clippy `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 850 gpui-app tests passed in the
+  default configuration and 882 with `headless-shots` (0 failed
+  in both, the batch 29 counts; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the capture run
+  writing 148 PNG (138 at batch 29), every report at
+  `missing_tiles=0`.
+  Still UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME, live QR pairing, and Windows
+  and macOS.

@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 138 shots, the shell in both schemes on desktop
+//! report: 148 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -65,9 +65,11 @@
 //! shell list in both schemes, 43
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen, the
-//! About dialog, the bug center, and the info drawer
-//! root, media sub-page and group root
-//! again in Indonesian in both schemes at the same
+//! About dialog, the bug center, the info drawer
+//! root, media sub-page and group root, and the composer
+//! emoji picker, attach menu, location picker, media
+//! gallery and media viewer again in Indonesian in both
+//! schemes at the same
 //! 440 pt panel framing (chat list,
 //! conversation, the rich text bubbles, settings root and
 //! the account, privacy,
@@ -1196,8 +1198,10 @@ mod driver {
         /// The surfaces the Indonesian pass repaints at
         /// the English framing: the deep settings pages
         /// (root plus every sub-page), the connect screen,
-        /// the About dialog, the bug center, and the info
-        /// drawer root, media sub-page and group root.
+        /// the About dialog, the bug center, the info
+        /// drawer root, media sub-page and group root, and
+        /// the composer emoji picker, attach menu, location
+        /// picker, media gallery and media viewer.
         const fn is_id_repaint(self) -> bool {
             matches!(
                 self,
@@ -1217,6 +1221,11 @@ mod driver {
                     | Self::InfoDock
                     | Self::InfoDockMedia
                     | Self::InfoDockGroup
+                    | Self::ComposerEmoji
+                    | Self::ComposerAttach
+                    | Self::Location
+                    | Self::MediaGallery
+                    | Self::MediaViewer
             )
         }
     }
@@ -1293,38 +1302,38 @@ mod driver {
     /// The emoji set the shell offers its picker, mirrored
     /// here because the shell keeps its table private; the
     /// picker render under test is the public media one.
-    fn emoji_entries() -> Vec<media::EmojiEntry> {
+    fn emoji_entries(locale: Locale) -> Vec<media::EmojiEntry> {
         const EMOJI: &[(&str, &str)] = &[
-            ("\u{1f600}", "grinning face"),
-            ("\u{1f602}", "face with tears of joy"),
-            ("\u{1f923}", "rolling on the floor laughing"),
-            ("\u{1f60a}", "smiling face with smiling eyes"),
-            ("\u{1f60d}", "smiling face with heart eyes"),
-            ("\u{1f618}", "face blowing a kiss"),
-            ("\u{1f60e}", "smiling face with sunglasses"),
-            ("\u{1f914}", "thinking face"),
-            ("\u{1f622}", "crying face"),
-            ("\u{1f62d}", "loudly crying face"),
-            ("\u{1f621}", "enraged face"),
-            ("\u{1f64f}", "folded hands"),
-            ("\u{1f44d}", "thumbs up"),
-            ("\u{1f44e}", "thumbs down"),
-            ("\u{1f44f}", "clapping hands"),
-            ("\u{1f525}", "fire"),
-            ("\u{2764}", "red heart"),
-            ("\u{1f389}", "party popper"),
-            ("\u{1f440}", "eyes"),
-            ("\u{1f4af}", "hundred points"),
-            ("\u{2705}", "check mark button"),
-            ("\u{274c}", "cross mark"),
-            ("\u{2b50}", "star"),
-            ("\u{1f319}", "crescent moon"),
+            ("\u{1f600}", "emoji.name_grinning_face"),
+            ("\u{1f602}", "emoji.name_face_tears_joy"),
+            ("\u{1f923}", "emoji.name_rolling_laughing"),
+            ("\u{1f60a}", "emoji.name_smiling_eyes"),
+            ("\u{1f60d}", "emoji.name_smiling_heart_eyes"),
+            ("\u{1f618}", "emoji.name_face_blowing_kiss"),
+            ("\u{1f60e}", "emoji.name_smiling_sunglasses"),
+            ("\u{1f914}", "emoji.name_thinking_face"),
+            ("\u{1f622}", "emoji.name_crying_face"),
+            ("\u{1f62d}", "emoji.name_loudly_crying_face"),
+            ("\u{1f621}", "emoji.name_enraged_face"),
+            ("\u{1f64f}", "emoji.name_folded_hands"),
+            ("\u{1f44d}", "emoji.name_thumbs_up"),
+            ("\u{1f44e}", "emoji.name_thumbs_down"),
+            ("\u{1f44f}", "emoji.name_clapping_hands"),
+            ("\u{1f525}", "emoji.name_fire"),
+            ("\u{2764}", "emoji.name_red_heart"),
+            ("\u{1f389}", "emoji.name_party_popper"),
+            ("\u{1f440}", "emoji.name_eyes"),
+            ("\u{1f4af}", "emoji.name_hundred_points"),
+            ("\u{2705}", "emoji.name_check_mark"),
+            ("\u{274c}", "emoji.name_cross_mark"),
+            ("\u{2b50}", "emoji.name_star"),
+            ("\u{1f319}", "emoji.name_crescent_moon"),
         ];
         EMOJI
             .iter()
-            .map(|(glyph, name)| media::EmojiEntry {
+            .map(|(glyph, name_key)| media::EmojiEntry {
                 glyph: (*glyph).to_owned(),
-                name: (*name).to_owned(),
+                name: crate::i18n::t(name_key, locale).to_owned(),
                 category: media::EmojiCategory::SmileysPeople,
                 recent: true,
             })
@@ -1587,7 +1596,7 @@ mod driver {
                     photo: chat_photo_source(chat),
                 })
                 .collect();
-            let status_emoji = emoji_entries()
+            let status_emoji = emoji_entries(locale)
                 .into_iter()
                 .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
                 .collect();
@@ -1928,6 +1937,7 @@ mod driver {
             let composer = cx.new(ComposerView::new);
             composer.update(cx, |composer, cx| {
                 composer.set_scheme(scheme, cx);
+                composer.set_locale(locale, cx);
                 composer.set_text("Rail 64, list 440, drawer pushes.", cx);
             });
             Self {
@@ -1958,7 +1968,7 @@ mod driver {
                 gallery_state: media::GalleryState::global(),
                 media_items,
                 picker_state: media::PickerState::default(),
-                emojis: emoji_entries(),
+                emojis: emoji_entries(locale),
                 attach_state,
                 business_state: BusinessState::default(),
                 business_catalog: business::CatalogData {
@@ -2027,8 +2037,9 @@ mod driver {
         ) -> gpui::AnyElement {
             let theme = self.theme;
             let overlay: gpui::AnyElement = if emoji {
-                let props =
+                let mut props =
                     media::PickerProps::new(theme, &self.picker_state, &self.emojis, &[], &[]);
+                props.locale = self.locale;
                 deferred(
                     div()
                         .absolute()
@@ -2039,7 +2050,12 @@ mod driver {
                 .with_priority(1)
                 .into_any_element()
             } else {
-                let props = media::AttachProps { theme, state: &self.attach_state, disabled: &[] };
+                let props = media::AttachProps {
+                    theme,
+                    state: &self.attach_state,
+                    disabled: &[],
+                    locale: self.locale,
+                };
                 deferred(
                     div()
                         .absolute()
@@ -2543,6 +2559,7 @@ mod driver {
                     let mut props =
                         media::GalleryProps::new(theme, &self.gallery_state, &self.media_items);
                     props.width = 440.0;
+                    props.locale = self.locale;
                     media::render_gallery(&props, cx, ignore_media)
                 }
                 ShotKind::MediaViewer => {
@@ -2557,7 +2574,7 @@ mod driver {
                         width: 1000.0,
                         in_channel: false,
                         playback: None,
-                        locale: Locale::default(),
+                        locale: self.locale,
                     };
                     media::render_viewer(&props, cx, ignore_media)
                 }
@@ -2675,6 +2692,7 @@ mod driver {
                         places: &[],
                         map: None,
                         width: 440.0,
+                        locale: self.locale,
                     };
                     media::render_location(&props, cx, ignore_media)
                 }
@@ -2758,8 +2776,10 @@ mod driver {
     /// (light and dark, desktop and mobile framing), each
     /// module surface in light and dark, and the ten deep
     /// settings pages plus the connect screen, the About
-    /// dialog, the bug center and the three info drawer
-    /// surfaces again in Indonesian at
+    /// dialog, the bug center, the three info drawer
+    /// surfaces and the composer emoji picker, attach
+    /// menu, location picker, media gallery and media
+    /// viewer again in Indonesian at
     /// the same framing, so the Indonesian paint stands
     /// beside its English pair instead of resting on
     /// catalog tests alone. Writes one PNG per shot into
@@ -2768,7 +2788,7 @@ mod driver {
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
     /// Select chats in both schemes, 43
-    /// surfaces times 2 schemes, and 16 Indonesian
+    /// surfaces times 2 schemes, and 21 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
@@ -3171,7 +3191,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 138);
+        assert_eq!(reports.len(), 148);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -3225,6 +3245,11 @@ mod capture_tests {
             "info-dock",
             "info-dock-media",
             "info-dock-group",
+            "composer-emoji",
+            "composer-attach",
+            "location",
+            "media-gallery",
+            "media-viewer",
         ] {
             for scheme in ["light", "dark"] {
                 let english = by_name(&format!("{slug}-{scheme}-desktop"));

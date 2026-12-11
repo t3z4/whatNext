@@ -71,6 +71,7 @@ use crate::a11y;
 use crate::composer::{
     Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome, TextDirection,
 };
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::theme::{Scheme, Theme};
 
@@ -394,6 +395,10 @@ pub struct ComposerView {
     state: ComposerState,
     focus_handle: FocusHandle,
     scheme: Scheme,
+    /// Interface locale for the placeholder and every
+    /// accessibility label; the shell feeds it with the
+    /// scheme.
+    locale: Locale,
     mentions: Vec<MentionCandidate>,
     mention_highlight: usize,
     /// Query the user dismissed with Escape; the popup stays shut
@@ -449,6 +454,7 @@ impl ComposerView {
             state,
             focus_handle: cx.focus_handle(),
             scheme: Scheme::default(),
+            locale: Locale::default(),
             mentions: Vec::new(),
             mention_highlight: 0,
             mention_dismissed: None,
@@ -560,6 +566,17 @@ impl ComposerView {
     pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
         if self.scheme != scheme {
             self.scheme = scheme;
+            cx.notify();
+        }
+    }
+
+    /// Feed the interface locale: the placeholder, the
+    /// field's accessibility words and every button
+    /// label repaint in it.
+    pub fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) {
+        if self.locale != locale {
+            self.locale = locale;
+            self.state.set_locale(locale);
             cx.notify();
         }
     }
@@ -1470,15 +1487,15 @@ impl ComposerView {
     ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let buttons = [
-            (Format::Bold, "B", "Bold"),
-            (Format::Italic, "I", "Italic"),
-            (Format::Strikethrough, "S", "Strikethrough"),
-            (Format::Monospace, "</>", "Monospace"),
+            (Format::Bold, "B", i18n::t("composer.format_bold", self.locale)),
+            (Format::Italic, "I", i18n::t("composer.format_italic", self.locale)),
+            (Format::Strikethrough, "S", i18n::t("composer.format_strikethrough", self.locale)),
+            (Format::Monospace, "</>", i18n::t("composer.format_monospace", self.locale)),
         ];
         div()
             .id("composer-formatting")
             .role(Role::Toolbar)
-            .aria_label("Formatting")
+            .aria_label(i18n::t("composer.formatting", self.locale))
             .flex()
             .items_center()
             .gap(px(theme.spacing.s1))
@@ -1586,7 +1603,7 @@ impl ComposerView {
             div()
                 .id("composer-mentions")
                 .role(Role::ListBox)
-                .aria_label("Mention suggestions")
+                .aria_label(i18n::t("composer.mention_suggestions", self.locale))
                 .absolute()
                 .left_0()
                 .bottom(px(theme.layout.composer + theme.spacing.s2))
@@ -1700,7 +1717,7 @@ impl ComposerView {
     ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let focused = window.focused(cx) == Some(self.focus_handle.clone());
-        let accessibility = self.state.accessibility();
+        let accessibility = self.state.accessibility_localized(self.locale);
         let view = cx.entity();
         let focus_handle = self.focus_handle.clone();
         let field_bounds = Rc::clone(&self.field_bounds);
@@ -1778,22 +1795,25 @@ impl ComposerView {
     fn primary_button(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let send = primary_action(&self.state) == PrimaryAction::Send;
-        let button = a11y::button(if send { "Send message" } else { "Record voice message" })
-            .apply(div().id("composer-primary"))
-            .size(px(theme.layout.composer))
-            .flex_none()
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .bg(colors.accent.gpui())
-            .child(icons::element(
-                if send { Icon::Send } else { Icon::Mic },
-                icons::SIZE_CONTROL,
-                colors.on_accent,
-                true,
-            ));
+        let button = a11y::button(i18n::t(
+            if send { "composer.send_label" } else { "composer.record_label" },
+            self.locale,
+        ))
+        .apply(div().id("composer-primary"))
+        .size(px(theme.layout.composer))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(colors.accent.gpui())
+        .child(icons::element(
+            if send { Icon::Send } else { Icon::Mic },
+            icons::SIZE_CONTROL,
+            colors.on_accent,
+            true,
+        ));
         if send {
             return button.on_click(cx.listener(move |this, _event, window, cx| {
                 this.send(window, cx);
@@ -1922,7 +1942,7 @@ impl Render for ComposerView {
                             theme,
                             "composer-emoji",
                             Icon::Smile,
-                            "Emoji",
+                            i18n::t("emoji.tab", self.locale),
                             self.emoji_open,
                             true,
                         )
@@ -1946,7 +1966,7 @@ impl Render for ComposerView {
                             theme,
                             "composer-attach",
                             Icon::Plus,
-                            "Attach",
+                            i18n::t("composer.attach_label", self.locale),
                             false,
                             false,
                         )

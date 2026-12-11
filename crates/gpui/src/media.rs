@@ -159,15 +159,18 @@ pub enum MediaKind {
 impl MediaKind {
     /// Short kind label for accessibility and tile captions.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
-        match self {
-            Self::Photo => "Photo",
-            Self::Video { .. } => "Video",
-            Self::Gif { .. } => "GIF",
-            Self::Sticker => "Sticker",
-            Self::Document { .. } => "Document",
-            Self::Link { .. } => "Link",
-        }
+    pub fn label(&self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Photo => "message.photo",
+                Self::Video { .. } => "message.video",
+                Self::Gif { .. } => "message.gif",
+                Self::Sticker => "stickers.sticker",
+                Self::Document { .. } => "message.document",
+                Self::Link { .. } => "event.link",
+            },
+            locale,
+        )
     }
 
     /// Whether the viewer overlay can open this kind. Documents
@@ -503,9 +506,9 @@ pub enum GalleryScope {
 impl GalleryScope {
     /// Header title for the scope.
     #[must_use]
-    pub fn title(&self) -> &str {
+    pub fn title(&self, locale: Locale) -> &str {
         match self {
-            Self::Global => "Media",
+            Self::Global => i18n::t("profile.counts_media", locale),
             Self::Chat { title, .. } => title,
         }
     }
@@ -553,13 +556,16 @@ impl GalleryTab {
 
     /// Tab label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Photos => "Photos",
-            Self::Videos => "Videos",
-            Self::Documents => "Documents",
-            Self::Links => "Links",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Photos => "gallery.tab_photos",
+                Self::Videos => "gallery.tab_videos",
+                Self::Documents => "gallery.tab_documents",
+                Self::Links => "gallery.tab_links",
+            },
+            locale,
+        )
     }
 
     /// Whether a kind belongs on this tab.
@@ -585,21 +591,30 @@ impl GalleryTab {
     /// items, scope-aware so the global gallery never claims
     /// "this chat".
     #[must_use]
-    pub const fn empty(self, global: bool) -> (&'static str, &'static str) {
-        match (self, global) {
-            (Self::Photos, true) => ("No photos", "Photos shared in your chats will appear here."),
-            (Self::Photos, false) => ("No photos", "Photos shared in this chat will appear here."),
-            (Self::Videos, true) => ("No videos", "Videos shared in your chats will appear here."),
-            (Self::Videos, false) => ("No videos", "Videos shared in this chat will appear here."),
+    pub fn empty(self, global: bool, locale: Locale) -> (&'static str, &'static str) {
+        let (title, body) = match (self, global) {
+            (Self::Photos, true) => {
+                ("gallery.empty_photos_title", "gallery.empty_photos_global_body")
+            }
+            (Self::Photos, false) => ("gallery.empty_photos_title", "gallery.empty_photos_body"),
+            (Self::Videos, true) => {
+                ("gallery.empty_videos_title", "gallery.empty_videos_global_body")
+            }
+            (Self::Videos, false) => ("gallery.empty_videos_title", "gallery.empty_videos_body"),
             (Self::Documents, true) => {
-                ("No documents", "Documents shared in your chats will appear here.")
+                ("profile.gallery_docs_empty", "gallery.empty_docs_global_body")
             }
             (Self::Documents, false) => {
-                ("No documents", "Documents shared in this chat will appear here.")
+                ("profile.gallery_docs_empty", "profile.gallery_docs_empty_body")
             }
-            (Self::Links, true) => ("No links", "Links shared in your chats will appear here."),
-            (Self::Links, false) => ("No links", "Links shared in this chat will appear here."),
-        }
+            (Self::Links, true) => {
+                ("profile.gallery_links_empty", "gallery.empty_links_global_body")
+            }
+            (Self::Links, false) => {
+                ("profile.gallery_links_empty", "profile.gallery_links_empty_body")
+            }
+        };
+        (i18n::t(title, locale), i18n::t(body, locale))
     }
 }
 
@@ -658,22 +673,25 @@ pub enum ItemAction {
 impl ItemAction {
     /// Row label; the star row flips with the item.
     #[must_use]
-    pub const fn label(self, starred: bool) -> &'static str {
-        match self {
-            Self::Open => "Open",
-            Self::Forward => "Forward",
-            Self::ToggleStar => {
-                if starred {
-                    "Unstar"
-                } else {
-                    "Star"
+    pub fn label(self, starred: bool, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Open => "common.open",
+                Self::Forward => "gallery.forward",
+                Self::ToggleStar => {
+                    if starred {
+                        "menu.unstar"
+                    } else {
+                        "menu.star"
+                    }
                 }
-            }
-            Self::Download => "Download",
-            Self::CopyLink => "Copy link",
-            Self::ShowInChat => "Show in chat",
-            Self::Delete => "Delete",
-        }
+                Self::Download => "menu.save_to_device",
+                Self::CopyLink => "profile.copy_link",
+                Self::ShowInChat => "profile.gallery_show_in_chat",
+                Self::Delete => "common.delete",
+            },
+            locale,
+        )
     }
 
     /// Whether the row wears the danger ink.
@@ -1058,17 +1076,20 @@ impl AttachKind {
 
     /// Row label, the egui attach strings.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::PhotoVideo => "Photo & video",
-            Self::Document => "Document",
-            Self::Camera => "Camera",
-            Self::Audio => "Audio",
-            Self::Location => "Location",
-            Self::Contact => "Contact",
-            Self::Poll => "Create poll",
-            Self::Event => "Create event",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::PhotoVideo => "attach.photo_video",
+                Self::Document => "attach.document",
+                Self::Camera => "attach.camera",
+                Self::Audio => "attach.audio",
+                Self::Location => "attach.location",
+                Self::Contact => "attach.contact",
+                Self::Poll => "attach.poll",
+                Self::Event => "attach.event",
+            },
+            locale,
+        )
     }
 
     /// The vector icon the attach row paints, the native
@@ -1176,14 +1197,17 @@ pub enum StagedKind {
 impl StagedKind {
     /// Tile label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Photo => "Photo",
-            Self::Video => "Video",
-            Self::Gif => "GIF",
-            Self::Document => "Document",
-            Self::Audio => "Audio",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Photo => "message.photo",
+                Self::Video => "message.video",
+                Self::Gif => "message.gif",
+                Self::Document => "message.document",
+                Self::Audio => "attach.audio",
+            },
+            locale,
+        )
     }
 }
 
@@ -1420,22 +1444,28 @@ impl PickerTab {
 
     /// Tab label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Emoji => "Emoji",
-            Self::Stickers => "Stickers",
-            Self::Gifs => "GIFs",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Emoji => "emoji.tab",
+                Self::Stickers => "picker.tab_stickers",
+                Self::Gifs => "picker.tab_gifs",
+            },
+            locale,
+        )
     }
 
     /// Search placeholder per tab.
     #[must_use]
-    pub const fn search_hint(self) -> &'static str {
-        match self {
-            Self::Emoji => "Search emoji",
-            Self::Stickers => "Search stickers",
-            Self::Gifs => "Search GIFs on this device",
-        }
+    pub fn search_hint(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Emoji => "emoji.search_hint",
+                Self::Stickers => "pickers.search_hint",
+                Self::Gifs => "picker.search_gifs",
+            },
+            locale,
+        )
     }
 }
 
@@ -1479,18 +1509,21 @@ impl EmojiCategory {
 
     /// Category label, the egui picker strings.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Recent => "Recent",
-            Self::SmileysPeople => "Smileys & People",
-            Self::AnimalsNature => "Animals & Nature",
-            Self::FoodDrink => "Food & Drink",
-            Self::Activity => "Activity",
-            Self::TravelPlaces => "Travel & Places",
-            Self::Objects => "Objects",
-            Self::Symbols => "Symbols",
-            Self::Flags => "Flags",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Recent => "emoji.recent",
+                Self::SmileysPeople => "emoji.smileys_people",
+                Self::AnimalsNature => "emoji.animals",
+                Self::FoodDrink => "emoji.food",
+                Self::Activity => "emoji.activity",
+                Self::TravelPlaces => "emoji.travel",
+                Self::Objects => "emoji.objects",
+                Self::Symbols => "emoji.symbols",
+                Self::Flags => "emoji.flags",
+            },
+            locale,
+        )
     }
 
     /// Category mark for the selector row, the native
@@ -1551,15 +1584,18 @@ impl SkinTone {
 
     /// Selector label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Default => "Default skin tone",
-            Self::Light => "Light skin tone",
-            Self::MediumLight => "Medium-light skin tone",
-            Self::Medium => "Medium skin tone",
-            Self::MediumDark => "Medium-dark skin tone",
-            Self::Dark => "Dark skin tone",
-        }
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::Default => "emoji.skin_tone_default",
+                Self::Light => "emoji.skin_tone_light",
+                Self::MediumLight => "emoji.skin_tone_medium_light",
+                Self::Medium => "emoji.skin_tone_medium",
+                Self::MediumDark => "emoji.skin_tone_medium_dark",
+                Self::Dark => "emoji.skin_tone_dark",
+            },
+            locale,
+        )
     }
 }
 
@@ -1868,8 +1904,9 @@ impl LocationState {
         self.zoom = zoom.clamp(i16::from(MAP_ZOOM_MIN), i16::from(MAP_ZOOM_MAX)) as u8;
     }
 
-    /// Why sending is blocked, in the egui picker's wording,
-    /// or `None` when the pin may send.
+    /// Why sending is blocked, as a catalog key in the
+    /// egui picker's wording, or `None` when the pin may
+    /// send.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         match (self.latitude, self.longitude) {
@@ -1881,7 +1918,7 @@ impl LocationState {
             {
                 None
             }
-            _ => Some("Latitude and longitude must be decimal numbers within range."),
+            _ => Some("attach.location_needs_numbers"),
         }
     }
 
@@ -2116,11 +2153,12 @@ impl PollDraft {
             .collect()
     }
 
-    /// Why sending is blocked, in the egui wording, or `None`.
+    /// Why sending is blocked, as a catalog key in the
+    /// egui wording, or `None`.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.question.trim().is_empty() || self.filled_options().len() < 2 {
-            Some("A poll needs a question and at least two options.")
+            Some("poll.error_needs_question_and_options")
         } else {
             None
         }
@@ -2547,6 +2585,8 @@ pub struct AttachProps<'a> {
     pub state: &'a AttachState,
     /// Rows visible but not pickable.
     pub disabled: &'a [AttachKind],
+    /// Interface locale for the row labels.
+    pub locale: Locale,
 }
 
 /// Staged tray frame.
@@ -2585,6 +2625,9 @@ pub struct PickerProps<'a> {
     pub gifs: &'a [GifItem],
     /// Panel width; grids size off it.
     pub width: f32,
+    /// Interface locale for the tab, search and empty
+    /// words.
+    pub locale: Locale,
 }
 
 impl<'a> PickerProps<'a> {
@@ -2597,7 +2640,7 @@ impl<'a> PickerProps<'a> {
         packs: &'a [StickerPack],
         gifs: &'a [GifItem],
     ) -> Self {
-        Self { theme, state, emojis, packs, gifs, width: PICKER_W }
+        Self { theme, state, emojis, packs, gifs, width: PICKER_W, locale: Locale::default() }
     }
 }
 
@@ -2614,6 +2657,8 @@ pub struct LocationProps<'a> {
     pub map: Option<&'a ImageSource>,
     /// Panel width the map sizes off.
     pub width: f32,
+    /// Interface locale for the sheet words.
+    pub locale: Locale,
 }
 
 impl std::fmt::Debug for LocationProps<'_> {
@@ -2639,6 +2684,8 @@ pub struct ContactProps<'a> {
     pub contacts: &'a [ContactEntry],
     /// Panel width.
     pub width: f32,
+    /// Interface locale for the sheet words.
+    pub locale: Locale,
 }
 
 /// Forward picker frame.
@@ -2652,6 +2699,8 @@ pub struct ForwardProps<'a> {
     pub targets: &'a [ForwardTarget],
     /// Panel width.
     pub width: f32,
+    /// Interface locale for the sheet words.
+    pub locale: Locale,
 }
 
 /// Poll creation frame.
@@ -2665,6 +2714,8 @@ pub struct PollProps<'a> {
     pub focused: Option<FieldId>,
     /// Panel width.
     pub width: f32,
+    /// Interface locale for the sheet words.
+    pub locale: Locale,
 }
 
 /// Event creation frame; the same form edits one of
@@ -3098,6 +3149,7 @@ fn sized_image(
 fn panel_header<T: 'static>(
     theme: Theme,
     title: &'static str,
+    locale: Locale,
     close: MediaAction,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
@@ -3114,7 +3166,7 @@ fn panel_header<T: 'static>(
             Icon::X,
             false,
             theme.colors.text_primary,
-            "Close",
+            i18n::t("common.close", locale),
             close,
             cx,
             on_action,
@@ -3170,7 +3222,7 @@ pub fn render_gallery<T: 'static>(
             theme,
             "media-gallery-search",
             &state.query,
-            "Search media",
+            i18n::t("gallery.search_hint", props.locale),
             FieldId::GallerySearch,
             SearchTarget::Gallery,
             cx,
@@ -3234,8 +3286,8 @@ fn gallery_header<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     let subtitle = match &state.scope {
-        GalleryScope::Global => "Media, documents and links from all chats".to_string(),
-        GalleryScope::Chat { .. } => "Media, links and docs".to_string(),
+        GalleryScope::Global => i18n::t("gallery.subtitle_global", props.locale).to_string(),
+        GalleryScope::Chat { .. } => i18n::t("profile.media", props.locale).to_string(),
     };
     div()
         .h(px(theme.layout.header))
@@ -3249,7 +3301,7 @@ fn gallery_header<T: 'static>(
             Icon::ArrowBack,
             false,
             theme.colors.text_primary,
-            "Back",
+            i18n::t("common.back", props.locale),
             MediaAction::CloseGallery,
             cx,
             on_action,
@@ -3264,7 +3316,7 @@ fn gallery_header<T: 'static>(
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.heading))
-                        .child(state.scope.title().to_string()),
+                        .child(state.scope.title(props.locale).to_string()),
                 )
                 .child(
                     div()
@@ -3277,7 +3329,7 @@ fn gallery_header<T: 'static>(
             header.child(text_button(
                 theme,
                 "media-gallery-select",
-                "Select",
+                i18n::t("gallery.select", props.locale),
                 MediaAction::EnterSelection,
                 cx,
                 on_action,
@@ -3317,7 +3369,7 @@ fn gallery_tabs<T: 'static>(
                         .text_color(
                             if active { colors.text_primary } else { colors.text_secondary }.gpui(),
                         )
-                        .child(format!("{} ({})", tab.label(), counts.of(tab))),
+                        .child(format!("{} ({})", tab.label(props.locale), counts.of(tab))),
                 )
                 .child(
                     div().w_full().h(px(2.0)).bg(if active {
@@ -3350,13 +3402,15 @@ fn selection_bar<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s2))
         .bg(theme.colors.chip_active.gpui())
-        .child(
-            div().flex_1().text_size(px(theme.type_scale.body2)).child(format!("{count} selected")),
-        )
+        .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(i18n::tf(
+            "conversation.selected_count",
+            props.locale,
+            &[("count", &count.to_string())],
+        )))
         .child(text_button(
             theme,
             "media-selection-all",
-            "Select all",
+            i18n::t("gallery.select_all", props.locale),
             MediaAction::SelectAllVisible,
             cx,
             on_action,
@@ -3364,7 +3418,7 @@ fn selection_bar<T: 'static>(
         .child(text_button(
             theme,
             "media-selection-forward",
-            "Forward",
+            i18n::t("gallery.forward", props.locale),
             MediaAction::ForwardSelection,
             cx,
             on_action,
@@ -3372,7 +3426,7 @@ fn selection_bar<T: 'static>(
         .child(text_button(
             theme,
             "media-selection-delete",
-            "Delete",
+            i18n::t("common.delete", props.locale),
             MediaAction::DeleteSelection,
             cx,
             on_action,
@@ -3380,7 +3434,7 @@ fn selection_bar<T: 'static>(
         .child(text_button(
             theme,
             "media-selection-clear",
-            "Cancel",
+            i18n::t("common.cancel", props.locale),
             MediaAction::ClearSelection,
             cx,
             on_action,
@@ -3394,12 +3448,12 @@ fn gallery_empty(props: &GalleryProps<'_>) -> Div {
         return empty_state(
             theme,
             Icon::Search,
-            format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
-            "Try a different search.".to_string(),
+            i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
+            i18n::t("gallery.try_different_search", props.locale).to_string(),
         );
     }
     let global = matches!(state.scope, GalleryScope::Global);
-    let (title, body) = state.tab.empty(global);
+    let (title, body) = state.tab.empty(global, props.locale);
     let icon = match state.tab {
         GalleryTab::Photos => Icon::Image,
         GalleryTab::Videos => Icon::Play,
@@ -3576,7 +3630,8 @@ fn media_cell<T: 'static>(
     let state = props.state;
     let selected = state.selection.contains(&item.id);
     let content: AnyElement = if item.view_once {
-        tile_placeholder(theme, Icon::LooksOne, "View once", cell).into_any_element()
+        tile_placeholder(theme, Icon::LooksOne, i18n::t("view_once.label", props.locale), cell)
+            .into_any_element()
     } else {
         match (item.load, item.tile_source()) {
             (LoadState::Ready, Some(source)) => sized_image(
@@ -3588,23 +3643,37 @@ fn media_cell<T: 'static>(
                 ObjectFit::Cover,
             ),
             (LoadState::Loading, _) => {
-                tile_placeholder(theme, Icon::Image, "Loading", cell).into_any_element()
+                tile_placeholder(theme, Icon::Image, i18n::t("gallery.loading", props.locale), cell)
+                    .into_any_element()
             }
-            (LoadState::Failed, _) => {
-                tile_placeholder(theme, Icon::Block, "Could not load", cell).into_any_element()
-            }
-            (LoadState::NotDownloaded, _) => {
-                tile_placeholder(theme, Icon::Download, "Download", cell).into_any_element()
-            }
+            (LoadState::Failed, _) => tile_placeholder(
+                theme,
+                Icon::Block,
+                i18n::t("gallery.could_not_load", props.locale),
+                cell,
+            )
+            .into_any_element(),
+            (LoadState::NotDownloaded, _) => tile_placeholder(
+                theme,
+                Icon::Download,
+                i18n::t("menu.save_to_device", props.locale),
+                cell,
+            )
+            .into_any_element(),
             (LoadState::Ready, None) => {
-                tile_placeholder(theme, Icon::Image, item.kind.label(), cell).into_any_element()
+                tile_placeholder(theme, Icon::Image, item.kind.label(props.locale), cell)
+                    .into_any_element()
             }
         }
     };
     let label = if item.sender.is_empty() {
-        item.kind.label().to_string()
+        item.kind.label(props.locale).to_string()
     } else {
-        format!("{} from {}", item.kind.label(), item.sender)
+        i18n::tf(
+            "gallery.kind_from",
+            props.locale,
+            &[("kind", item.kind.label(props.locale)), ("sender", &item.sender)],
+        )
     };
     let mut tile = div()
         .id(("media-cell", index))
@@ -3755,8 +3824,17 @@ fn gallery_rows<T: 'static>(
         .map(|(index, item)| {
             let (icon, title, subtitle) = match &item.kind {
                 MediaKind::Document { name, size_bytes, page_count } => {
-                    let pages =
-                        page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
+                    let pages = page_count.map_or(String::new(), |pages| {
+                        format!(
+                            " \u{b7} {}",
+                            i18n::plural(
+                                "message.page_one",
+                                "message.pages",
+                                u64::from(pages),
+                                props.locale
+                            )
+                        )
+                    });
                     (Icon::Document, name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
                 }
                 MediaKind::Link { url, title } => {
@@ -3764,7 +3842,7 @@ fn gallery_rows<T: 'static>(
                         if title.is_empty() { link_host(url).to_string() } else { title.clone() };
                     (Icon::Link, shown, url.clone())
                 }
-                kind => (Icon::Image, kind.label().to_string(), item.caption.clone()),
+                kind => (Icon::Image, kind.label(props.locale).to_string(), item.caption.clone()),
             };
             let meta = if global && !item.chat_name.is_empty() {
                 format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
@@ -3898,7 +3976,7 @@ fn item_menu<T: 'static>(
                 )
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.context_menu_hover().gpui()))
-                .child(action.label(item.starred))
+                .child(action.label(item.starred, props.locale))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::Item { id, action }, cx);
                 }))
@@ -4008,7 +4086,7 @@ fn viewer_header<T: 'static>(
             Icon::X,
             false,
             ink,
-            "Close",
+            i18n::t("common.close", props.locale),
             MediaAction::ViewerClose,
             cx,
             on_action,
@@ -4026,11 +4104,14 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(item.sender.clone()),
                 )
-                .child(div().text_size(px(theme.type_scale.caption)).child(format!(
-                    "{} \u{b7} {} of {}",
-                    item.date_label,
-                    position,
-                    props.strip.len()
+                .child(div().text_size(px(theme.type_scale.caption)).child(i18n::tf(
+                    "viewer.position",
+                    props.locale,
+                    &[
+                        ("date", &item.date_label),
+                        ("position", &position.to_string()),
+                        ("total", &props.strip.len().to_string()),
+                    ],
                 ))),
         )
         .child(icon_button(
@@ -4039,7 +4120,7 @@ fn viewer_header<T: 'static>(
             Icon::Star,
             item.starred,
             ink,
-            "Star",
+            i18n::t("menu.star", props.locale),
             MediaAction::Item { id, action: ItemAction::ToggleStar },
             cx,
             on_action,
@@ -4051,7 +4132,7 @@ fn viewer_header<T: 'static>(
                 Icon::Download,
                 false,
                 ink,
-                "Download",
+                i18n::t("menu.save_to_device", props.locale),
                 MediaAction::Item { id, action: ItemAction::Download },
                 cx,
                 on_action,
@@ -4064,7 +4145,7 @@ fn viewer_header<T: 'static>(
                 Icon::Forward,
                 false,
                 ink,
-                "Forward",
+                i18n::t("gallery.forward", props.locale),
                 MediaAction::Item { id, action: ItemAction::Forward },
                 cx,
                 on_action,
@@ -4164,7 +4245,7 @@ fn viewer_stage<T: 'static>(
         stage_placeholder(
             theme,
             Icon::LooksOne,
-            "View once media opens in the chat.",
+            i18n::t("gallery.view_once_opens", props.locale),
             stage_w,
             stage_h,
         )
@@ -4182,25 +4263,37 @@ fn viewer_stage<T: 'static>(
                     ObjectFit::Contain,
                 )
             }
-            (LoadState::Loading, _) => {
-                stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h)
-                    .into_any_element()
-            }
+            (LoadState::Loading, _) => stage_placeholder(
+                theme,
+                Icon::Image,
+                i18n::t("gallery.loading", props.locale),
+                stage_w,
+                stage_h,
+            )
+            .into_any_element(),
             (LoadState::Failed, _) => {
                 let label = match item.kind {
-                    MediaKind::Video { .. } => "This video could not be loaded.",
-                    _ => "This photo could not be loaded.",
+                    MediaKind::Video { .. } => i18n::t("viewer.video_failed", props.locale),
+                    _ => i18n::t("viewer.photo_failed", props.locale),
                 };
                 stage_placeholder(theme, Icon::Block, label, stage_w, stage_h).into_any_element()
             }
-            (LoadState::NotDownloaded, _) => {
-                stage_placeholder(theme, Icon::Download, "Download to view", stage_w, stage_h)
-                    .into_any_element()
-            }
-            (LoadState::Ready, None) => {
-                stage_placeholder(theme, Icon::Image, item.kind.label(), stage_w, stage_h)
-                    .into_any_element()
-            }
+            (LoadState::NotDownloaded, _) => stage_placeholder(
+                theme,
+                Icon::Download,
+                i18n::t("gallery.download_to_view", props.locale),
+                stage_w,
+                stage_h,
+            )
+            .into_any_element(),
+            (LoadState::Ready, None) => stage_placeholder(
+                theme,
+                Icon::Image,
+                item.kind.label(props.locale),
+                stage_w,
+                stage_h,
+            )
+            .into_any_element(),
         }
     };
     let mut stage = div()
@@ -4272,7 +4365,7 @@ fn viewer_stage<T: 'static>(
                     .bottom(px(8.0))
                     .text_size(px(theme.type_scale.caption))
                     .text_color(ON_SCRIM.gpui())
-                    .child("GIF"),
+                    .child(i18n::t("message.gif", props.locale)),
             );
         }
         ViewerVideoChrome::FailureNote => {
@@ -4329,7 +4422,7 @@ fn viewer_stage<T: 'static>(
                     Icon::Minus,
                     false,
                     ON_SCRIM,
-                    "Zoom out",
+                    i18n::t("attach.location_zoom_out", props.locale),
                     MediaAction::ViewerZoomOut,
                     cx,
                     on_action,
@@ -4340,7 +4433,7 @@ fn viewer_stage<T: 'static>(
                     Icon::FullscreenExit,
                     false,
                     ON_SCRIM,
-                    "Reset zoom",
+                    i18n::t("viewer.reset_zoom", props.locale),
                     MediaAction::ViewerZoomReset,
                     cx,
                     on_action,
@@ -4351,7 +4444,7 @@ fn viewer_stage<T: 'static>(
                     Icon::Plus,
                     false,
                     ON_SCRIM,
-                    "Zoom in",
+                    i18n::t("attach.location_zoom_in", props.locale),
                     MediaAction::ViewerZoomIn,
                     cx,
                     on_action,
@@ -4481,7 +4574,7 @@ pub fn render_attach<T: 'static>(
             let row = div()
                 .id(("media-attach-row", index))
                 .role(Role::Button)
-                .aria_label(kind.label())
+                .aria_label(kind.label(props.locale))
                 .h(px(CONTEXT_ROW_H))
                 .px(px(theme.spacing.s4))
                 .flex()
@@ -4506,7 +4599,7 @@ pub fn render_attach<T: 'static>(
                             if disabled { colors.text_faint } else { colors.accent },
                         )),
                 )
-                .child(div().flex_1().child(kind.label()));
+                .child(div().flex_1().child(kind.label(props.locale)));
             if disabled {
                 row.into_any_element()
             } else {
@@ -4551,8 +4644,10 @@ pub fn render_staged<T: 'static>(
                     tile,
                     ObjectFit::Cover,
                 ),
-                None => tile_placeholder(theme, Icon::Document, item.kind.label(), tile)
-                    .into_any_element(),
+                None => {
+                    tile_placeholder(theme, Icon::Document, item.kind.label(props.locale), tile)
+                        .into_any_element()
+                }
             };
             let id = item.id;
             let editable = staged_photo_editable(item);
@@ -4832,7 +4927,7 @@ pub fn render_picker<T: 'static>(
             div()
                 .id(("media-picker-tab", index))
                 .role(Role::Button)
-                .aria_label(tab.label())
+                .aria_label(tab.label(props.locale))
                 .aria_selected(active)
                 .flex_1()
                 .h(px(TAB_H))
@@ -4849,7 +4944,7 @@ pub fn render_picker<T: 'static>(
                         .text_color(
                             if active { colors.text_primary } else { colors.text_secondary }.gpui(),
                         )
-                        .child(tab.label()),
+                        .child(tab.label(props.locale)),
                 )
                 .child(
                     div().w_full().h(px(2.0)).bg(if active {
@@ -4879,7 +4974,7 @@ pub fn render_picker<T: 'static>(
             theme,
             "media-picker-search",
             &state.query,
-            state.tab.search_hint(),
+            state.tab.search_hint(props.locale),
             FieldId::PickerSearch,
             SearchTarget::Picker,
             cx,
@@ -4914,7 +5009,7 @@ fn emoji_body<T: 'static>(
             div()
                 .id(("media-emoji-category", index))
                 .role(Role::Button)
-                .aria_label(category.label())
+                .aria_label(category.label(props.locale))
                 .aria_selected(active)
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
@@ -4946,7 +5041,7 @@ fn emoji_body<T: 'static>(
             div()
                 .id(("media-skin-tone", index))
                 .role(Role::Button)
-                .aria_label(tone.label())
+                .aria_label(tone.label(props.locale))
                 .aria_selected(active)
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
@@ -4969,13 +5064,19 @@ fn emoji_body<T: 'static>(
     let content: AnyElement = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
-                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
-                "Try a different search.".to_string(),
+                i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
+                i18n::t("gallery.try_different_search", props.locale).to_string(),
             )
         } else if state.category == EmojiCategory::Recent {
-            ("No recent emoji".to_string(), "Emoji you use will appear here.".to_string())
+            (
+                i18n::t("picker.no_recent_emoji_title", props.locale).to_string(),
+                i18n::t("picker.no_recent_emoji_body", props.locale).to_string(),
+            )
         } else {
-            ("No emoji".to_string(), "No emoji in this category yet.".to_string())
+            (
+                i18n::t("picker.no_emoji_title", props.locale).to_string(),
+                i18n::t("picker.no_emoji_body", props.locale).to_string(),
+            )
         };
         empty_state(theme, Icon::Smile, title, body).into_any_element()
     } else {
@@ -5040,7 +5141,7 @@ fn emoji_body<T: 'static>(
                         .flex_1()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child("Skin tone"),
+                        .child(i18n::t("emoji.skin_tone", props.locale)),
                 )
                 .children(tones),
         )
@@ -5058,15 +5159,15 @@ fn sticker_body<T: 'static>(
         return empty_state(
             theme,
             Icon::Sticker,
-            "No stickers".to_string(),
-            "No sticker packs on this device.".to_string(),
+            i18n::t("picker.no_stickers_title", props.locale).to_string(),
+            i18n::t("pickers.no_packs_yet", props.locale).to_string(),
         );
     }
     let mut pack_row: Vec<AnyElement> = vec![pack_chip(
         theme,
         0,
         None,
-        "Favorites and recents".to_string(),
+        i18n::t("picker.favorites_recents", props.locale).to_string(),
         state.pack.is_none(),
         None,
         cx,
@@ -5090,16 +5191,19 @@ fn sticker_body<T: 'static>(
     let content: AnyElement = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
-                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
-                "Try a different search.".to_string(),
+                i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
+                i18n::t("gallery.try_different_search", props.locale).to_string(),
             )
         } else if state.pack.is_none() {
             (
-                "No favorite stickers".to_string(),
-                "Stickers you favorite or send will appear here.".to_string(),
+                i18n::t("picker.no_favorite_stickers_title", props.locale).to_string(),
+                i18n::t("picker.no_favorite_stickers_body", props.locale).to_string(),
             )
         } else {
-            ("No stickers".to_string(), "This pack has no stickers yet.".to_string())
+            (
+                i18n::t("picker.no_stickers_title", props.locale).to_string(),
+                i18n::t("picker.pack_empty_body", props.locale).to_string(),
+            )
         };
         empty_state(theme, Icon::Sticker, title, body).into_any_element()
     } else {
@@ -5154,11 +5258,14 @@ fn sticker_body<T: 'static>(
                                 div()
                                     .id(("media-sticker-favorite", index))
                                     .role(Role::Button)
-                                    .aria_label(if sticker.favorite {
-                                        "Remove from favorites"
-                                    } else {
-                                        "Add to favorites"
-                                    })
+                                    .aria_label(i18n::t(
+                                        if sticker.favorite {
+                                            "profile.remove_favorite"
+                                        } else {
+                                            "profile.add_favorite"
+                                        },
+                                        props.locale,
+                                    ))
                                     .absolute()
                                     .top(px(theme.spacing.s1))
                                     .right(px(theme.spacing.s1))
@@ -5196,12 +5303,20 @@ fn sticker_body<T: 'static>(
             .children(rows)
             .into_any_element()
     };
-    let pack_name = state
-        .pack
-        .and_then(|index| props.packs.get(index))
-        .map_or("Favorites and recents".to_string(), |pack| {
-            format!("{} \u{b7} {} stickers", pack.name, pack.stickers.len())
-        });
+    let pack_name = state.pack.and_then(|index| props.packs.get(index)).map_or_else(
+        || i18n::t("picker.favorites_recents", props.locale).to_string(),
+        |pack| {
+            format!(
+                "{} \u{b7} {}",
+                pack.name,
+                i18n::tf(
+                    "stickers.pack_count",
+                    props.locale,
+                    &[("count", &pack.stickers.len().to_string())],
+                )
+            )
+        },
+    );
     div()
         .flex()
         .flex_col()
@@ -5277,11 +5392,18 @@ fn gif_body<T: 'static>(
     if visible.is_empty() {
         let (title, body) = if !props.state.query.trim().is_empty() {
             (
-                format!("No results for \u{201c}{}\u{201d}", props.state.query.trim()),
-                "Search covers GIFs on this device only.".to_string(),
+                i18n::tf(
+                    "gallery.no_results_for",
+                    props.locale,
+                    &[("query", props.state.query.trim())],
+                ),
+                i18n::t("picker.gif_search_scope", props.locale).to_string(),
             )
         } else {
-            ("No GIFs yet".to_string(), "GIFs you send or save will appear here.".to_string())
+            (
+                i18n::t("picker.gif_empty_title", props.locale).to_string(),
+                i18n::t("picker.gif_empty_body", props.locale).to_string(),
+            )
         };
         return empty_state(theme, Icon::Play, title, body);
     }
@@ -5313,7 +5435,7 @@ fn gif_body<T: 'static>(
                             .items_center()
                             .justify_center()
                             .text_color(colors.text_secondary.gpui())
-                            .child("GIF")
+                            .child(i18n::t("message.gif", props.locale))
                             .into_any_element(),
                     };
                     let id = gif.id;
@@ -5342,9 +5464,13 @@ fn gif_body<T: 'static>(
                                 .text_color(ON_SCRIM.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(if gif.duration_secs == 0 {
-                                    "GIF".to_string()
+                                    i18n::t("message.gif", props.locale).to_string()
                                 } else {
-                                    format!("GIF \u{b7} {}", format_duration(gif.duration_secs))
+                                    format!(
+                                        "{} \u{b7} {}",
+                                        i18n::t("message.gif", props.locale),
+                                        format_duration(gif.duration_secs)
+                                    )
                                 }),
                         )
                         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5378,6 +5504,8 @@ pub struct CameraProps<'a> {
     pub error: Option<&'a str>,
     /// Panel width; the preview keeps the 4:3 capture shape.
     pub width: f32,
+    /// Interface locale for the dialog words.
+    pub locale: Locale,
 }
 
 impl std::fmt::Debug for CameraProps<'_> {
@@ -5443,7 +5571,11 @@ pub fn render_camera<T: 'static>(
                 icons::SIZE_LARGE,
                 colors.text_secondary,
             ))
-            .child(div().text_size(px(theme.type_scale.body2)).child("Opening the camera\u{2026}"))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .child(i18n::t("attach.camera_starting", props.locale)),
+            )
             .into_any_element()
     };
     let can_take = props.ready && props.preview.is_some() && props.error.is_none();
@@ -5451,7 +5583,14 @@ pub fn render_camera<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Camera", MediaAction::CameraCancel, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t("attach.camera_title", props.locale),
+            props.locale,
+            MediaAction::CameraCancel,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -5467,7 +5606,7 @@ pub fn render_camera<T: 'static>(
                 .child(text_button(
                     theme,
                     "media-camera-cancel",
-                    "Cancel",
+                    i18n::t("common.cancel", props.locale),
                     MediaAction::CameraCancel,
                     cx,
                     on_action,
@@ -5475,7 +5614,7 @@ pub fn render_camera<T: 'static>(
                 .child(pill_button(
                     theme,
                     "media-camera-take",
-                    "Take photo".to_string(),
+                    i18n::t("attach.camera_take_photo", props.locale).to_string(),
                     can_take,
                     MediaAction::CameraTakePhoto,
                     cx,
@@ -5521,7 +5660,7 @@ pub fn render_location<T: 'static>(
             .items_center()
             .justify_center()
             .text_color(colors.text_secondary.gpui())
-            .child("Loading map\u{2026}")
+            .child(i18n::t("attach.location_loading_map", props.locale))
             .into_any_element(),
         (TileState::Failed, _) => div()
             .w(px(map_w))
@@ -5533,7 +5672,7 @@ pub fn render_location<T: 'static>(
             .px(px(theme.spacing.s6))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
-            .child("Map tiles could not load. Check your connection; the pin still works.")
+            .child(i18n::t("attach.location_tiles_failed", props.locale))
             .into_any_element(),
         (TileState::Ready, None) => div()
             .w(px(map_w))
@@ -5543,19 +5682,19 @@ pub fn render_location<T: 'static>(
             .items_center()
             .justify_center()
             .text_color(colors.text_secondary.gpui())
-            .child("Tap the map to drop the pin, drag to move it.")
+            .child(i18n::t("attach.location_map_hint", props.locale))
             .into_any_element(),
     };
     let coordinates = match (state.latitude, state.longitude) {
         (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
-        _ => "No pin yet".to_string(),
+        _ => i18n::t("attach.location_no_pin", props.locale).to_string(),
     };
     let results: AnyElement = if state.searching {
         div()
             .py(px(theme.spacing.s4))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
-            .child("Searching\u{2026}")
+            .child(i18n::t("attach.location_searching", props.locale))
             .into_any_element()
     } else if let Some(error) = &state.error {
         div()
@@ -5572,7 +5711,7 @@ pub fn render_location<T: 'static>(
                 .py(px(theme.spacing.s4))
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_secondary.gpui())
-                .child("No places found.")
+                .child(i18n::t("attach.location_search_empty", props.locale))
                 .into_any_element()
         }
     } else {
@@ -5653,7 +5792,14 @@ pub fn render_location<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Location", MediaAction::CloseLocation, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t("attach.location", props.locale),
+            props.locale,
+            MediaAction::CloseLocation,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -5664,7 +5810,7 @@ pub fn render_location<T: 'static>(
                     theme,
                     "media-location-search",
                     &state.query,
-                    "Search places",
+                    i18n::t("attach.location_search_hint", props.locale),
                     FieldId::LocationSearch,
                     SearchTarget::Location,
                     cx,
@@ -5673,7 +5819,7 @@ pub fn render_location<T: 'static>(
                 .child(pill_button(
                     theme,
                     "media-location-search-run",
-                    "Search".to_string(),
+                    i18n::t("attach.location_search", props.locale).to_string(),
                     !state.searching,
                     MediaAction::LocationSearch,
                     cx,
@@ -5721,7 +5867,7 @@ pub fn render_location<T: 'static>(
                                 Icon::Plus,
                                 false,
                                 theme.colors.text_primary,
-                                "Zoom in",
+                                i18n::t("attach.location_zoom_in", props.locale),
                                 MediaAction::LocationZoomBy(1),
                                 cx,
                                 on_action,
@@ -5732,7 +5878,7 @@ pub fn render_location<T: 'static>(
                                 Icon::Minus,
                                 false,
                                 theme.colors.text_primary,
-                                "Zoom out",
+                                i18n::t("attach.location_zoom_out", props.locale),
                                 MediaAction::LocationZoomBy(-1),
                                 cx,
                                 on_action,
@@ -5758,15 +5904,19 @@ pub fn render_location<T: 'static>(
                     div()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_faint.gpui())
-                        .child(format!("Zoom {}", state.zoom)),
+                        .child(i18n::tf(
+                            "attach.location_zoom",
+                            props.locale,
+                            &[("zoom", &state.zoom.to_string())],
+                        )),
                 ),
         )
         .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
             theme,
             "media-location-name",
-            "Place name",
+            i18n::t("attach.location_name", props.locale),
             &state.name,
-            "Home, office, campus\u{2026}",
+            i18n::t("attach.location_name_hint", props.locale),
             FieldId::LocationName,
             None,
             cx,
@@ -5782,12 +5932,16 @@ pub fn render_location<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(error_line(
                     theme,
-                    if state.can_send() { None } else { state.validation_error() },
+                    if state.can_send() {
+                        None
+                    } else {
+                        state.validation_error().map(|key| i18n::t(key, props.locale))
+                    },
                 ))
                 .child(div().flex().justify_end().child(pill_button(
                     theme,
                     "media-location-send",
-                    "Send location".to_string(),
+                    i18n::t("attach.location_send", props.locale).to_string(),
                     state.can_send(),
                     MediaAction::SendLocation,
                     cx,
@@ -5815,16 +5969,16 @@ pub fn render_contacts<T: 'static>(
             empty_state(
                 theme,
                 Icon::Search,
-                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
-                "Try a different search.".to_string(),
+                i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
+                i18n::t("gallery.try_different_search", props.locale).to_string(),
             )
             .into_any_element()
         } else {
             empty_state(
                 theme,
                 Icon::Person,
-                "No contacts".to_string(),
-                "No contacts with a phone number yet.".to_string(),
+                i18n::t("attach.contact_empty_title", props.locale).to_string(),
+                i18n::t("attach.contact_empty", props.locale).to_string(),
             )
             .into_any_element()
         }
@@ -5940,12 +6094,19 @@ pub fn render_contacts<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Contact", MediaAction::CloseContacts, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t("attach.contact", props.locale),
+            props.locale,
+            MediaAction::CloseContacts,
+            cx,
+            on_action,
+        ))
         .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
             theme,
             "media-contact-search",
             &state.query,
-            "Search contacts",
+            i18n::t("attach.contact_search", props.locale),
             FieldId::ContactSearch,
             SearchTarget::Contact,
             cx,
@@ -5962,9 +6123,13 @@ pub fn render_contacts<T: 'static>(
         );
     if state.multi {
         let label = if state.selected.is_empty() {
-            "Send".to_string()
+            i18n::t("common.send", props.locale).to_string()
         } else {
-            format!("Send {}", state.selected.len())
+            i18n::tf(
+                "attach.contact_send_count",
+                props.locale,
+                &[("count", &state.selected.len().to_string())],
+            )
         };
         panel = panel.child(
             div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).flex().justify_end().child(
@@ -6008,7 +6173,11 @@ pub fn render_forward<T: 'static>(
             div()
                 .id(("media-forward-chip", index))
                 .role(Role::Button)
-                .aria_label(format!("Remove {}", target.name))
+                .aria_label(i18n::tf(
+                    "common.remove_named",
+                    props.locale,
+                    &[("name", &target.name)],
+                ))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1_5))
                 .rounded_full()
@@ -6036,16 +6205,16 @@ pub fn render_forward<T: 'static>(
             empty_state(
                 theme,
                 Icon::Search,
-                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
-                "Try a different search.".to_string(),
+                i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
+                i18n::t("gallery.try_different_search", props.locale).to_string(),
             )
             .into_any_element()
         } else {
             empty_state(
                 theme,
                 Icon::Person,
-                "No chats".to_string(),
-                "There is no other chat to forward to yet.".to_string(),
+                i18n::t("forward.empty_title", props.locale).to_string(),
+                i18n::t("forward.empty_body", props.locale).to_string(),
             )
             .into_any_element()
         }
@@ -6143,7 +6312,7 @@ pub fn render_forward<T: 'static>(
                     .py(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child("Recent chats"),
+                    .child(i18n::t("forward.recent_chats", props.locale)),
             );
         }
         list.children(rows).into_any_element()
@@ -6152,12 +6321,19 @@ pub fn render_forward<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Forward message to", MediaAction::CloseForward, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t("forward.title", props.locale),
+            props.locale,
+            MediaAction::CloseForward,
+            cx,
+            on_action,
+        ))
         .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
             theme,
             "media-forward-search",
             &state.query,
-            "Search",
+            i18n::t("forward.search", props.locale),
             FieldId::ForwardSearch,
             SearchTarget::Forward,
             cx,
@@ -6189,7 +6365,7 @@ pub fn render_forward<T: 'static>(
                 pill_button(
                     theme,
                     "media-forward-send",
-                    "Send".to_string(),
+                    i18n::t("common.send", props.locale).to_string(),
                     true,
                     MediaAction::SendForward,
                     cx,
@@ -6229,9 +6405,9 @@ pub fn render_poll<T: 'static>(
                 .child(div().flex_1().child(form_field(
                     theme,
                     ("media-poll-option", index),
-                    "Option",
+                    i18n::t("poll.option", props.locale),
                     option,
-                    "Option",
+                    i18n::t("poll.option", props.locale),
                     FieldId::PollOption(index),
                     props.focused,
                     cx,
@@ -6244,7 +6420,7 @@ pub fn render_poll<T: 'static>(
                         Icon::X,
                         false,
                         theme.colors.text_primary,
-                        "Remove option",
+                        i18n::t("poll.remove_option", props.locale),
                         MediaAction::PollRemoveOption(index),
                         cx,
                         on_action,
@@ -6257,7 +6433,14 @@ pub fn render_poll<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Create poll", MediaAction::ClosePoll, cx, on_action))
+        .child(panel_header(
+            theme,
+            i18n::t("poll.create_title", props.locale),
+            props.locale,
+            MediaAction::ClosePoll,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -6267,9 +6450,9 @@ pub fn render_poll<T: 'static>(
                 .child(form_field(
                     theme,
                     "media-poll-question",
-                    "Question",
+                    i18n::t("poll.question", props.locale),
                     &draft.question,
-                    "Ask a question",
+                    i18n::t("poll.ask_question", props.locale),
                     FieldId::PollQuestion,
                     props.focused,
                     cx,
@@ -6282,7 +6465,7 @@ pub fn render_poll<T: 'static>(
             text_button(
                 theme,
                 "media-poll-add-option",
-                "Add option",
+                i18n::t("poll.add_option", props.locale),
                 MediaAction::PollAddOption,
                 cx,
                 on_action,
@@ -6293,7 +6476,7 @@ pub fn render_poll<T: 'static>(
         .child(div().px(px(theme.spacing.s4)).child(toggle_row(
             theme,
             "media-poll-multiple",
-            "Allow multiple answers",
+            i18n::t("poll.allow_multiple", props.locale),
             draft.allow_multiple,
             MediaAction::PollToggleMultiple,
             cx,
@@ -6308,12 +6491,16 @@ pub fn render_poll<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(error_line(
                     theme,
-                    if draft.can_send() { None } else { draft.validation_error() },
+                    if draft.can_send() {
+                        None
+                    } else {
+                        draft.validation_error().map(|key| i18n::t(key, props.locale))
+                    },
                 ))
                 .child(div().flex().justify_end().child(pill_button(
                     theme,
                     "media-poll-send",
-                    "Send poll".to_string(),
+                    i18n::t("poll.send", props.locale).to_string(),
                     draft.can_send(),
                     MediaAction::SendPoll,
                     cx,
@@ -6343,6 +6530,7 @@ pub fn render_event<T: 'static>(
                 if props.editing { "event.edit_title" } else { "event.create_title" },
                 props.locale,
             ),
+            props.locale,
             MediaAction::CloseEvent,
             cx,
             on_action,
