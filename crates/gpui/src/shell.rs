@@ -6724,6 +6724,7 @@ impl Shell {
             active_call: self.calls_state.active.is_some(),
             status_overlay: self.status_state.overlay_open(),
             about_dialog: self.profile_editor.about_dialog.is_some(),
+            channels_sheet: self.channels_state.sheet != channels::Sheet::None,
         }
     }
 
@@ -19809,10 +19810,25 @@ fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<
 /// stands behind them. Enter and Space belong to the
 /// overlay while any of them stands, the list walk's
 /// attach and gallery rule widened to every picker,
-/// menu and dialog the Chats destination can carry;
-/// the shell dialog, choice, reaction and menu layers
-/// answer earlier in the key handler and never reach
-/// the control gate.
+/// menu and dialog the Chats destination can carry.
+/// The enumeration is the shell render's global
+/// overlay stack, one disposition each: status,
+/// channels sheet, call, emoji (both pickers),
+/// attach, account, media, camera, bug, update
+/// dialog and about stand here; the shell dialog
+/// (shortcuts included), choice, reaction and menu
+/// layers answer earlier in the key handler and
+/// never reach the control gate; the app-lock gate
+/// answers before all of them; the toast and update
+/// toast are bottom notices that cover no header or
+/// bar control and claim no Enter. Panel-internal
+/// sheets (communities, calls, search, settings,
+/// business, new chat) paint only on their own
+/// destination, and the drawer and composer popups
+/// paint beside the two-pane panel, never over it,
+/// while single-pane already answers nothing off
+/// the panel page. A new global overlay belongs in
+/// this list or in the early answers, nowhere else.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct ChatListOverlay {
     attach: bool,
@@ -19826,6 +19842,7 @@ struct ChatListOverlay {
     active_call: bool,
     status_overlay: bool,
     about_dialog: bool,
+    channels_sheet: bool,
 }
 
 impl ChatListOverlay {
@@ -19844,6 +19861,7 @@ impl ChatListOverlay {
             || self.active_call
             || self.status_overlay
             || self.about_dialog
+            || self.channels_sheet
     }
 }
 
@@ -21050,6 +21068,7 @@ mod tests {
             ChatListOverlay { active_call: true, ..Default::default() },
             ChatListOverlay { status_overlay: true, ..Default::default() },
             ChatListOverlay { about_dialog: true, ..Default::default() },
+            ChatListOverlay { channels_sheet: true, ..Default::default() },
         ] {
             assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
         }

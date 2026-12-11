@@ -5253,3 +5253,28 @@ Main and staging are never touched. PR #624 stays draft.
   feature, 2 ignored doc tests), the 106-shot
   capture green with `missing_tiles=0` on every
   shot, box paused after.
+  The exhaustive re-critic pass enumerated the
+  whole global overlay stack against the gate and
+  found one more carried overlay: the channels
+  sheet, which paints full-window over any
+  destination, is cleared only by rail navigation,
+  and rides into Chats on the shortcut, deep-link
+  and reconnect paths that set the destination
+  directly; it now blocks the kebab and selection
+  bar like every other overlay, and the gate
+  comment carries the full enumeration (early
+  answers, gated overlays, bottom notices,
+  panel-internal sheets, drawer and composer
+  popups beside the panel) so a new global
+  overlay has a named place to land. The fix
+  gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `5a2d68b0` verified identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 663 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot, box paused after.
