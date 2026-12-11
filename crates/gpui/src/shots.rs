@@ -1187,14 +1187,10 @@ mod driver {
             (Self::AccountSwitcher, "account-switcher", 440.0),
             (Self::UpdateDialog, "update-dialog", 1000.0),
             (Self::Location, "location", 440.0),
-        PhotoEditor,
-        PhotoEditorNarrow,
-        AboutDialog,
-        BugCenter,
-    }
-
-    impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 43] = [
+            (Self::PhotoEditor, "photo-editor", 1440.0),
+            (Self::PhotoEditorNarrow, "photo-editor-narrow", 320.0),
+            (Self::AboutDialog, "about-dialog", 1000.0),
+            (Self::BugCenter, "bug-center", 1000.0),
         ];
 
         /// The surfaces the Indonesian pass repaints at
@@ -2761,8 +2757,9 @@ mod driver {
     /// Capture every surface at fixed sizes: the shell
     /// (light and dark, desktop and mobile framing), each
     /// module surface in light and dark, and the ten deep
-    /// settings pages plus the connect screen and the
-    /// three info drawer surfaces again in Indonesian at
+    /// settings pages plus the connect screen, the About
+    /// dialog, the bug center and the three info drawer
+    /// surfaces again in Indonesian at
     /// the same framing, so the Indonesian paint stands
     /// beside its English pair instead of resting on
     /// catalog tests alone. Writes one PNG per shot into
@@ -2770,8 +2767,8 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 41
-    /// surfaces times 2 schemes, and 14 Indonesian
+    /// Select chats in both schemes, 43
+    /// surfaces times 2 schemes, and 16 Indonesian
     /// repaints times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;

@@ -334,6 +334,9 @@ mod tests {
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
             event: None,
+            display_body: None,
+            mention_spans: Vec::new(),
+            document_name: None,
         }
     }
 

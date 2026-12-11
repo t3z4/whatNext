@@ -20943,7 +20943,6 @@ impl Shell {
                 self.focus_stop = Some("conversation".to_owned());
             }
             self.refresh_rows(RowsRefresh::Remeasure);
-        } else if selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
         } else if self.panel_is(Destination::Chats)
             && selection_escape_answers(self.chat_selection.is_some(), self.chat_list_overlay())
         {
@@ -25994,6 +25993,7 @@ impl Shell {
             SelectionFocus::Clear => {
                 self.focus_stop = None;
                 ring_moved = true;
+            }
         }
         // The dead-ring invariant, against the whole
         // registry this frame built (tray, connect,

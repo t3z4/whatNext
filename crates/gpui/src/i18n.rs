@@ -7,12 +7,12 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1441 keys) and the module tables in
+//! this central catalog (1443 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, including keys for
 //! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 195 keys only GPUI carries. Extend this table
+//! one), plus 197 keys only GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -3137,7 +3137,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1441, "central catalog key count");
+            assert_eq!(table.len(), 1443, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3171,7 +3171,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1677, "1482 egui keys plus 195 GPUI-only");
+        assert_eq!(seen.len(), 1679, "1482 egui keys plus 197 GPUI-only");
     }
 
     #[test]
@@ -4026,7 +4026,10 @@ mod tests {
         // disjointness probes among them, stand
         // outside it, measured with no shipped key
         // failing its table.
-        assert_eq!(checked, 2189, "statically named lookup keys scanned");
+        // 2322 at the batch 29 integration: the message
+        // info, photo editor and rich text modules join
+        // SOURCES with their shipped lookups.
+        assert_eq!(checked, 2322, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16087,10 +16090,13 @@ mod tests {
         ("main.rs", include_str!("main.rs")),
         ("media.rs", include_str!("media.rs")),
         ("model.rs", include_str!("model.rs")),
+        ("msginfo.rs", include_str!("msginfo.rs")),
         ("msgmenu.rs", include_str!("msgmenu.rs")),
         ("new_chat.rs", include_str!("new_chat.rs")),
+        ("photo_editor.rs", include_str!("photo_editor.rs")),
         ("platform.rs", include_str!("platform.rs")),
         ("primitives.rs", include_str!("primitives.rs")),
+        ("rich_text.rs", include_str!("rich_text.rs")),
         ("rowmenu.rs", include_str!("rowmenu.rs")),
         ("search.rs", include_str!("search.rs")),
         ("settings_deep.rs", include_str!("settings_deep.rs")),
@@ -16142,6 +16148,7 @@ mod tests {
             ("calls.rs", "wa.me", 1),
             ("channels.rs", "s.whatsapp.net", 1),
             ("communities.rs", "no.such.key", 2),
+            ("conversation.rs", "report.pdf", 4),
             ("desktop.rs", "instance.lock", 2),
             ("i18n.rs", "no.such.key", 5),
             ("live.rs", "archive.db", 1),
@@ -16161,6 +16168,7 @@ mod tests {
             ("media.rs", "loop.webm", 1),
             ("media.rs", "report.pdf", 2),
             ("media.rs", "still.png", 1),
+            ("model.rs", "report.pdf", 1),
             ("new_chat.rs", "rifan.dev", 2),
             ("platform.rs", "a.gif", 1),
             ("platform.rs", "a.opus", 1),
@@ -16170,6 +16178,7 @@ mod tests {
             ("platform.rs", "gone.jpg", 1),
             ("platform.rs", "notes.pdf", 1),
             ("platform.rs", "photo.png", 1),
+            ("rich_text.rs", "report.pdf", 2),
             ("shell.rs", "clip.mp4", 1),
             ("shell.rs", "deep.webm", 1),
             ("shell.rs", "loop.gif", 2),
@@ -16837,7 +16846,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 195 GPUI-only keys have no file to lock
+        // keys; the 197 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -16861,6 +16870,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x5962_7155_233c_0e32, "a table value changed; see the test note");
+        assert_eq!(hash, 0x5b21_ff9f_8c4e_a5a5, "a table value changed; see the test note");
     }
 }
