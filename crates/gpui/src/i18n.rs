@@ -3558,7 +3558,10 @@ mod tests {
     /// dot-separated segments, each starting with a
     /// lowercase letter. Every catalog key has this shape;
     /// filenames and domains share it, which the dynamic
-    /// inventory below allowlists by exact count.
+    /// inventory below allowlists by exact count per file.
+    /// Direct lookup arguments are not filtered by this:
+    /// a dotless or escaped key named at a lookup is
+    /// asserted against the table like any other.
     fn key_shaped(key: &str) -> bool {
         key.contains('.')
             && key.split('.').all(|segment| {
@@ -3569,11 +3572,130 @@ mod tests {
             })
     }
 
+    /// The width of the char literal opening at `at`
+    /// (a quote byte), when one stands there; lifetimes
+    /// never match the shape.
+    fn char_width(source: &str, at: usize) -> Option<usize> {
+        let rest = &source[at + 1..];
+        let width = if let Some(escape) = rest.strip_prefix('\\') {
+            if let Some(hex) = escape.strip_prefix("u{") {
+                hex.find('}').map(|end| end + 4)
+            } else if escape.starts_with('x') {
+                Some(4)
+            } else {
+                escape.chars().next().map(|c| c.len_utf8() + 1)
+            }
+        } else {
+            rest.chars().next().map(char::len_utf8)
+        };
+        match width {
+            Some(width) if rest[width..].starts_with('\'') => Some(width + 2),
+            _ => None,
+        }
+    }
+
+    /// The source with every comment blanked to spaces
+    /// (newlines kept), so a lookup shape inside a comment
+    /// neither counts nor truncates an argument list.
+    /// String and raw-string contents stand.
+    fn blank_comments(source: &str) -> String {
+        let bytes = source.as_bytes();
+        let mut out = source.as_bytes().to_vec();
+        let mut at = 0;
+        while at < bytes.len() {
+            if source[at..].starts_with("//") {
+                let end = source[at..].find('\n').map_or(bytes.len(), |end| at + end);
+                out[at..end].fill(b' ');
+                at = end;
+            } else if source[at..].starts_with("/*") {
+                let mut depth = 1;
+                let mut end = at + 2;
+                while end < bytes.len() && depth > 0 {
+                    if source[end..].starts_with("/*") {
+                        depth += 1;
+                        end += 2;
+                    } else if source[end..].starts_with("*/") {
+                        depth -= 1;
+                        end += 2;
+                    } else {
+                        end += 1;
+                    }
+                }
+                for byte in &mut out[at..end] {
+                    if *byte != b'\n' {
+                        *byte = b' ';
+                    }
+                }
+                at = end;
+            } else if bytes[at] == b'\'' && char_width(source, at).is_some() {
+                at += char_width(source, at).expect("checked above");
+            } else if bytes[at] == b'"' {
+                at = literal_value_at(source, at).map_or(bytes.len(), |(_, next)| next);
+            } else if bytes[at] == b'r'
+                && (at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_'))
+                && literal_value_at(source, at).is_some_and(|(_, next)| {
+                    source[at..next].starts_with("r#") || source[at..].starts_with("r\"")
+                })
+            {
+                at = literal_value_at(source, at).expect("checked above").1;
+            } else {
+                at += source[at..].chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        String::from_utf8(out).expect("blanking keeps utf8")
+    }
+
+    /// The value of a normal string literal body, escapes
+    /// resolved, so a key spelled with an escape for its
+    /// dot reads as the key it names.
+    fn unescape(body: &str) -> String {
+        let mut out = String::with_capacity(body.len());
+        let mut chars = body.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('0') => out.push('\0'),
+                Some('x') => {
+                    let hex: String = chars.by_ref().take(2).collect();
+                    if let Ok(value) = u8::from_str_radix(&hex, 16) {
+                        out.push(char::from(value));
+                    }
+                }
+                Some('u') => {
+                    let hex: String = chars
+                        .by_ref()
+                        .skip_while(|c| *c == '{')
+                        .take_while(|c| *c != '}')
+                        .filter(|c| *c != '_')
+                        .collect();
+                    if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                        out.push(c);
+                    }
+                }
+                Some('\n') => {
+                    // A line continuation eats the indent.
+                    while chars.clone().next().is_some_and(|c| c.is_whitespace()) {
+                        chars.next();
+                    }
+                }
+                Some(other) => out.push(other),
+                None => {}
+            }
+        }
+        out
+    }
+
     /// The string literal at `at` (after skipping
-    /// whitespace), normal or raw, with the index just
-    /// past it. `None` when the next token is not a
-    /// literal, as with a variable key.
-    fn literal_at(source: &str, at: usize) -> Option<(&str, usize)> {
+    /// whitespace), normal or raw, unescaped, with the
+    /// index just past it. `None` when the next token is
+    /// not a literal, as with a variable key.
+    fn literal_value_at(source: &str, at: usize) -> Option<(String, usize)> {
         let rest = source[at..].trim_start();
         let base = source.len() - rest.len();
         if let Some(raw) = rest.strip_prefix('r') {
@@ -3581,7 +3703,7 @@ mod tests {
             if let Some(body) = raw[hashes..].strip_prefix('"') {
                 let close = format!("\"{}", "#".repeat(hashes));
                 let end = body.find(&close)?;
-                return Some((&body[..end], base + 1 + hashes + 1 + end + close.len()));
+                return Some((body[..end].to_owned(), base + 1 + hashes + 1 + end + close.len()));
             }
         }
         let body = rest.strip_prefix('"')?;
@@ -3590,57 +3712,35 @@ mod tests {
             match byte {
                 _ if escaped => escaped = false,
                 b'\\' => escaped = true,
-                b'"' => return Some((&body[..index], base + 1 + index + 1)),
+                b'"' => return Some((unescape(&body[..index]), base + 1 + index + 1)),
                 _ => {}
             }
         }
         None
     }
 
-    /// Every string literal in a source file, comments
-    /// skipped: the inventory the dynamic-key guard reads.
-    /// Char literals are skipped so a quote char cannot
-    /// open a phantom string; lifetimes never match the
-    /// char-literal shape.
-    fn string_literals(source: &str) -> Vec<&str> {
+    /// Every string literal in a comment-blanked source,
+    /// unescaped: the inventory the dynamic-key guard
+    /// reads. Char literals are skipped so a quote char
+    /// cannot open a phantom string.
+    fn string_literals(source: &str) -> Vec<String> {
         let bytes = source.as_bytes();
         let mut found = Vec::new();
         let mut at = 0;
         while at < bytes.len() {
-            if source[at..].starts_with("//") {
-                at = source[at..].find('\n').map_or(bytes.len(), |end| at + end);
-            } else if source[at..].starts_with("/*") {
-                let mut depth = 1;
-                at += 2;
-                while at < bytes.len() && depth > 0 {
-                    if source[at..].starts_with("/*") {
-                        depth += 1;
-                        at += 2;
-                    } else if source[at..].starts_with("*/") {
-                        depth -= 1;
-                        at += 2;
-                    } else {
-                        at += 1;
-                    }
-                }
-            } else if bytes[at] == b'r'
-                && (at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_'))
-                && literal_at(source, at).is_some_and(|(_, next)| {
-                    // A raw literal, not an identifier that
-                    // merely starts with the letter.
-                    source[at..next].starts_with("r#") || source[at..].starts_with("r\"")
-                })
+            if bytes[at] == b'"'
+                || (bytes[at] == b'r'
+                    && (at == 0
+                        || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_'))
+                    && literal_value_at(source, at).is_some_and(|(_, next)| {
+                        source[at..next].starts_with("r#") || source[at..].starts_with("r\"")
+                    }))
             {
-                let (literal, next) = literal_at(source, at).expect("checked above");
-                found.push(literal);
-                at = next;
-            } else if bytes[at] == b'"' {
-                let (literal, next) = literal_at(source, at).expect("a quote opens a literal");
+                let (literal, next) =
+                    literal_value_at(source, at).expect("a quote opens a literal");
                 found.push(literal);
                 at = next;
             } else if bytes[at] == b'\'' {
-                // A char literal: one char or one escape,
-                // then the closing quote.
                 let rest = &source[at + 1..];
                 let width = if let Some(escape) = rest.strip_prefix('\\') {
                     if let Some(hex) = escape.strip_prefix("u{") {
@@ -3664,154 +3764,705 @@ mod tests {
         found
     }
 
-    #[test]
-    fn literal_lookups_resolve_in_the_table_they_name() {
-        // The raw-key class, closed by enumeration: every
-        // literal key a lookup names in this crate resolves
-        // in the table that lookup searches. A central
-        // lookup naming a key that lives only in a module
-        // table paints the raw key, because the central
-        // fallback is the key itself; that is how the
-        // connect Starting line shipped its key while the
-        // key sat in the calls table. The central forms are
-        // the qualified and bare `t` / `tf` / `try_t` /
-        // `plural`, the `label(key, fallback)` helpers, and
-        // the `tr` wrappers (the generic surfaces helper
-        // takes the key first, the info-dock helper takes
-        // props first and may name the key in a branch, so
-        // every key-shaped literal inside its argument list
-        // counts). A module `s` / `sf` lookup may name its
-        // own table or the central one, since `s` falls
-        // back to central first. Whitespace before the
-        // parenthesis and raw-string keys scan the same as
-        // the plain form. Keys named away from a lookup (a
-        // const, a match arm, a table row feeding a dynamic
-        // lookup) are the next test's inventory.
-        // The source list is pinned against the module
-        // declarations in `lib.rs` below, so a new module
-        // file fails here until it joins the list.
-        let mut expected: Vec<String> = vec!["lib.rs".into(), "main.rs".into()];
-        let lib = SOURCES
-            .iter()
-            .find(|(file, _)| *file == "lib.rs")
-            .map(|(_, source)| *source)
-            .expect("lib.rs is scanned");
-        for line in lib.lines() {
-            let line = line.trim();
-            let line = line.strip_prefix("pub ").unwrap_or(line);
-            if let Some(name) = line.strip_prefix("mod ").and_then(|name| name.strip_suffix(';')) {
-                let name = name.strip_prefix("r#").unwrap_or(name);
-                if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    /// The inside of the parenthesised list opening at
+    /// `open`, and the index just past its close.
+    /// Comments are already blanked by the caller, so a
+    /// parenthesis inside one cannot truncate the list;
+    /// literals and char literals are skipped whole.
+    fn arg_list(source: &str, open: usize) -> (&str, usize) {
+        let bytes = source.as_bytes();
+        let mut depth = 0;
+        let mut at = open;
+        while at < bytes.len() {
+            match bytes[at] {
+                b'"' => {
+                    at = literal_value_at(source, at).map_or(bytes.len(), |(_, next)| next);
+                }
+                b'r' if at > 0
+                    && !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_')
+                    && literal_value_at(source, at).is_some_and(|(_, next)| {
+                        source[at..next].starts_with("r#") || source[at..].starts_with("r\"")
+                    }) =>
                 {
-                    expected.push(format!("{name}.rs"));
+                    at = literal_value_at(source, at).expect("checked above").1;
+                }
+                b'\'' => {
+                    let rest = &source[at + 1..];
+                    let width = if let Some(escape) = rest.strip_prefix('\\') {
+                        if let Some(hex) = escape.strip_prefix("u{") {
+                            hex.find('}').map(|end| end + 4)
+                        } else if escape.starts_with('x') {
+                            Some(4)
+                        } else {
+                            escape.chars().next().map(|c| c.len_utf8() + 1)
+                        }
+                    } else {
+                        rest.chars().next().map(char::len_utf8)
+                    };
+                    match width {
+                        Some(width) if rest[width..].starts_with('\'') => at += width + 2,
+                        _ => at += 1,
+                    }
+                }
+                b'(' | b'[' | b'{' => {
+                    depth += 1;
+                    at += 1;
+                }
+                b')' | b']' | b'}' => {
+                    depth -= 1;
+                    at += 1;
+                    if depth == 0 {
+                        return (&source[open + 1..at - 1], at);
+                    }
+                }
+                _ => at += 1,
+            }
+        }
+        (&source[open + 1..], bytes.len())
+    }
+
+    /// The top-level comma-separated arguments of a list
+    /// inside, as `arg_list` returns it.
+    fn split_args(inner: &str) -> Vec<&str> {
+        let bytes = inner.as_bytes();
+        let mut args = Vec::new();
+        let mut depth = 0;
+        let mut start = 0;
+        let mut at = 0;
+        while at < bytes.len() {
+            match bytes[at] {
+                b'"' => {
+                    at = literal_value_at(inner, at).map_or(bytes.len(), |(_, next)| next);
+                }
+                b'(' | b'[' | b'{' => {
+                    depth += 1;
+                    at += 1;
+                }
+                b')' | b']' | b'}' => {
+                    depth -= 1;
+                    at += 1;
+                }
+                b',' if depth == 0 => {
+                    args.push(inner[start..at].trim());
+                    start = at + 1;
+                    at += 1;
+                }
+                _ => at += 1,
+            }
+        }
+        let tail = inner[start..].trim();
+        if !tail.is_empty() {
+            args.push(tail);
+        }
+        args
+    }
+
+    /// What a lookup argument statically names: a folded
+    /// key, or a `format!` template whose runtime value
+    /// no static scan can verify against a table.
+    enum KeyExpr {
+        Key(String),
+        Format(String),
+    }
+
+    /// Folds a lookup argument that is statically a key:
+    /// a literal (unescaped), a same-file `const` or
+    /// `static` string named by its last path segment, a
+    /// `concat!` of folded parts, or a `format!` whose
+    /// holes are all filled by folded parts. A `format!`
+    /// with a runtime hole yields its template for the
+    /// pinned inventory. Anything else is a runtime key
+    /// and yields `None`.
+    fn eval_key(expr: &str, consts: &[(String, String)]) -> Option<KeyExpr> {
+        let mut expr = expr.trim();
+        while let Some(rest) = expr.strip_prefix('&') {
+            expr = rest.trim_start();
+        }
+        if let Some((value, next)) = literal_value_at(expr, 0) {
+            if expr[next..].trim().is_empty() {
+                return Some(KeyExpr::Key(value));
+            }
+        }
+        for macro_name in ["concat!", "format!"] {
+            if let Some(rest) = expr.strip_prefix(macro_name) {
+                let rest = rest.trim_start();
+                if !rest.starts_with('(') {
+                    return None;
+                }
+                let (inner, next) = arg_list(rest, 0);
+                if !rest[next..].trim().is_empty() {
+                    return None;
+                }
+                let parts = split_args(inner);
+                if macro_name == "concat!" {
+                    let mut folded = String::new();
+                    for part in parts {
+                        match eval_key(part, consts) {
+                            Some(KeyExpr::Key(value)) => folded.push_str(&value),
+                            _ => return None,
+                        }
+                    }
+                    return Some(KeyExpr::Key(folded));
+                }
+                let template = match parts.first().and_then(|part| eval_key(part, consts)) {
+                    Some(KeyExpr::Key(value)) => value,
+                    _ => return None,
+                };
+                let values: Vec<Option<String>> = parts[1..]
+                    .iter()
+                    .map(|part| match eval_key(part, consts) {
+                        Some(KeyExpr::Key(value)) => Some(value),
+                        _ => None,
+                    })
+                    .collect();
+                // Fold `{}` and `{n}` holes filled by
+                // folded parts; a named or runtime hole
+                // leaves the template standing.
+                let mut folded = String::new();
+                let mut rest = template.as_str();
+                let mut sequential = 0;
+                loop {
+                    let Some(open) = rest.find('{') else {
+                        folded.push_str(rest);
+                        return Some(KeyExpr::Key(folded));
+                    };
+                    folded.push_str(&rest[..open]);
+                    let after = &rest[open + 1..];
+                    if let Some(after) = after.strip_prefix('{') {
+                        folded.push('{');
+                        rest = after;
+                        continue;
+                    }
+                    let Some(close) = after.find('}') else {
+                        return Some(KeyExpr::Format(template));
+                    };
+                    let hole = &after[..close];
+                    let index = if hole.is_empty() {
+                        let index = sequential;
+                        sequential += 1;
+                        Some(index)
+                    } else {
+                        hole.parse::<usize>().ok()
+                    };
+                    match index.and_then(|index| values.get(index)).and_then(Option::as_ref) {
+                        Some(value) => folded.push_str(value),
+                        None => return Some(KeyExpr::Format(template)),
+                    }
+                    rest = &after[close + 1..];
                 }
             }
         }
+        let segments: Vec<&str> = expr.split("::").collect();
+        if segments.iter().all(|segment| {
+            !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        }) {
+            let name = segments[segments.len() - 1];
+            let mut values = consts.iter().filter(|(const_name, _)| const_name == name);
+            if let Some((_, value)) = values.next() {
+                // A name bound to two values in one file
+                // folds to neither.
+                if values.all(|(_, other)| other == value) {
+                    return Some(KeyExpr::Key(value.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    /// The same-file `const` and `static` string bindings
+    /// with screaming names, values folded. A key named
+    /// through one of these reaches its lookup statically,
+    /// so the literal guard checks it against the table
+    /// that lookup searches, not merely some table.
+    fn const_strs(source: &str) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for keyword in ["const", "static"] {
+            for hit in word_hits(source, keyword) {
+                let rest = source[hit + keyword.len()..].trim_start();
+                let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim_start();
+                let name_len =
+                    rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+                let name = &rest[..name_len];
+                if name.is_empty()
+                    || !name.starts_with(|c: char| c.is_ascii_uppercase())
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    continue;
+                }
+                let rest = rest[name_len..].trim_start();
+                let Some(rest) = rest.strip_prefix(':') else {
+                    continue;
+                };
+                let Some(eq) = rest.find('=') else {
+                    continue;
+                };
+                if !matches!(rest[..eq].trim(), "&str" | "&'static str") {
+                    continue;
+                }
+                let value_expr = &rest[eq + 1..];
+                let end = value_expr.find(';').unwrap_or(value_expr.len());
+                if let Some(KeyExpr::Key(value)) = eval_key(&value_expr[..end], &[]) {
+                    found.push((name.to_owned(), value));
+                }
+            }
+        }
+        found
+    }
+
+    /// Start offsets of `word` standing alone: neither
+    /// neighbour is an identifier byte.
+    fn word_hits(source: &str, word: &str) -> Vec<usize> {
+        let bytes = source.as_bytes();
+        let mut found = Vec::new();
+        let mut at = 0;
+        while let Some(hit) = source[at..].find(word) {
+            let start = at + hit;
+            let end = start + word.len();
+            let before_ok = start == 0
+                || !(bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_');
+            let after_ok =
+                end >= bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_');
+            if before_ok && after_ok {
+                found.push(start);
+            }
+            at = start + word.len();
+        }
+        found
+    }
+
+    /// The identifier at the start of `rest`, and what
+    /// follows it.
+    fn ident_at(rest: &str) -> Option<(&str, &str)> {
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix("r#").unwrap_or(rest);
+        let len = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+        if len == 0 || rest.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        Some((&rest[..len], &rest[len..]))
+    }
+
+    /// Import aliases and function-pointer bindings that
+    /// name a lookup: module aliases (`use crate::i18n as
+    /// i`, `use crate::calls::{self as c}`) and function
+    /// aliases (`use crate::i18n::t as translate`,
+    /// `let f = crate::i18n::t`), each with the owner
+    /// whose table it searches (`central` or a module
+    /// table) and, for functions, the lookup kind. Only
+    /// `use` statements alias a module or function here,
+    /// so a cast (`channels as f32`) never registers.
+    type ModuleAliases = Vec<(String, &'static str)>;
+    type FnAliases = Vec<(String, &'static str, &'static str)>;
+
+    fn lookup_aliases(source: &str) -> (ModuleAliases, FnAliases) {
+        let mut module_aliases: ModuleAliases = Vec::new();
+        let mut fn_aliases: FnAliases = Vec::new();
+        let owners: [(&str, &'static str, &[&'static str]); 5] = [
+            ("i18n", "central", &["t", "tf", "try_t", "plural"]),
+            ("calls", "calls", &["s", "sf"]),
+            ("channels", "channels", &["s", "sf"]),
+            ("communities", "communities", &["s", "sf"]),
+            ("status", "status", &["s", "sf"]),
+        ];
+        for hit in word_hits(source, "use") {
+            let stmt = &source[hit..];
+            let stmt = &stmt[..stmt.find(';').unwrap_or(stmt.len())];
+            for (module, owner, kinds) in owners {
+                for at in word_hits(stmt, module) {
+                    let rest = stmt[at + module.len()..].trim_start();
+                    if let Some(rest) = rest.strip_prefix("as") {
+                        if let Some((alias, _)) = ident_at(rest) {
+                            module_aliases.push((alias.to_owned(), owner));
+                        }
+                    } else if let Some(rest) = rest.strip_prefix("::{") {
+                        let brace = &rest[..rest.find('}').unwrap_or(rest.len())];
+                        for item in brace.split(',') {
+                            let item = item.trim();
+                            if let Some(alias) = item.strip_prefix("self as") {
+                                if let Some((alias, _)) = ident_at(alias) {
+                                    module_aliases.push((alias.to_owned(), owner));
+                                }
+                            }
+                            for kind in kinds {
+                                if let Some(alias) = item
+                                    .strip_prefix(kind)
+                                    .and_then(|rest| rest.trim_start().strip_prefix("as"))
+                                {
+                                    if let Some((alias, _)) = ident_at(alias) {
+                                        fn_aliases.push((alias.to_owned(), owner, kind));
+                                    }
+                                }
+                            }
+                        }
+                    } else if let Some(rest) = rest.strip_prefix("::") {
+                        for kind in kinds {
+                            if let Some(alias) = rest
+                                .strip_prefix(kind)
+                                .and_then(|rest| rest.trim_start().strip_prefix("as"))
+                            {
+                                if let Some((alias, _)) = ident_at(alias) {
+                                    fn_aliases.push((alias.to_owned(), owner, kind));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Function-pointer bindings, iterated so a binding
+        // of an alias resolves too.
+        for _ in 0..4 {
+            let mut changed = false;
+            for keyword in ["let", "const", "static"] {
+                for hit in word_hits(source, keyword) {
+                    let rest = source[hit + keyword.len()..].trim_start();
+                    let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim_start();
+                    let Some((name, rest)) = ident_at(rest) else {
+                        continue;
+                    };
+                    let rest = rest.trim_start();
+                    let rest = if let Some(typed) = rest.strip_prefix(':') {
+                        let Some(eq) = typed.find('=') else {
+                            continue;
+                        };
+                        &typed[eq..]
+                    } else {
+                        rest
+                    };
+                    let Some(rhs) = rest.strip_prefix('=') else {
+                        continue;
+                    };
+                    if rhs.starts_with('=') {
+                        continue;
+                    }
+                    let rhs = rhs.trim_start();
+                    let path_len = rhs
+                        .bytes()
+                        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b':')
+                        .count();
+                    let path = &rhs[..path_len];
+                    if !rhs[path_len..].trim_start().starts_with(';') {
+                        continue;
+                    }
+                    let segments: Vec<&str> = path.split("::").collect();
+                    let target = if segments.len() >= 2 {
+                        let (parent, kind) =
+                            (segments[segments.len() - 2], segments[segments.len() - 1]);
+                        owners.iter().find_map(|(module, owner, kinds)| {
+                            let parent_matches = parent == *module
+                                || module_aliases.iter().any(|(alias, alias_owner)| {
+                                    alias == parent && alias_owner == owner
+                                });
+                            if parent_matches {
+                                kinds
+                                    .iter()
+                                    .find(|candidate| **candidate == kind)
+                                    .map(|kind| (*owner, *kind))
+                            } else {
+                                None
+                            }
+                        })
+                    } else {
+                        fn_aliases
+                            .iter()
+                            .find(|(alias, _, _)| alias == path)
+                            .map(|(_, owner, kind)| (*owner, *kind))
+                            .or_else(|| {
+                                ["t", "tf", "try_t", "plural"]
+                                    .iter()
+                                    .find(|kind| **kind == path)
+                                    .map(|kind| ("central", *kind))
+                            })
+                    };
+                    if let Some((owner, kind)) = target {
+                        if !fn_aliases
+                            .iter()
+                            .any(|(alias, o, k)| alias == name && *o == owner && *k == kind)
+                        {
+                            fn_aliases.push((name.to_owned(), owner, kind));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        (module_aliases, fn_aliases)
+    }
+
+    /// Every statically named key a lookup in `source`
+    /// names, with the owner whose table that lookup
+    /// searches, plus the `format!` templates whose
+    /// runtime keys stand outside static verification.
+    /// The forms: qualified, bare, import-aliased and
+    /// function-pointer-bound `t` / `tf` / `try_t` /
+    /// `plural` (both plural keys, each folded on its
+    /// own), the `label(key, fallback)` helpers, the
+    /// `tr` wrappers (key first, or props first with the
+    /// key or a branch of keys second), and module `s` /
+    /// `sf` bare in their file, qualified, aliased or
+    /// bound. Arguments fold through literals (unescaped,
+    /// dotless included), same-file consts, `concat!` and
+    /// fully literal `format!`. Comments are blanked
+    /// first, so a comment parenthesis cannot truncate a
+    /// `tr` list. A runtime key (a variable, a field, a
+    /// match result) names nothing here; the dotted
+    /// inventory below is its guard.
+    fn lookup_keys(file: &str, source: &str) -> (Vec<(&'static str, String)>, Vec<String>) {
+        let source = blank_comments(source);
+        let consts = const_strs(&source);
+        let (module_aliases, fn_aliases) = lookup_aliases(&source);
+        // Call sites as (open paren, owner, kind).
+        let mut sites: Vec<(usize, &'static str, &'static str)> = Vec::new();
+        let mut add_qualified = |name: &str, owner: &'static str, kind: &'static str| {
+            let mut at = 0;
+            while let Some(hit) = source[at..].find(name) {
+                let start = at + hit;
+                let end = start + name.len();
+                let before_ok = start == 0
+                    || !(source.as_bytes()[start - 1].is_ascii_alphanumeric()
+                        || source.as_bytes()[start - 1] == b'_');
+                let after = &source[end..];
+                let after_ok = !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+                if before_ok && after_ok {
+                    let after = after.trim_start();
+                    if after.starts_with('(') {
+                        sites.push((source.len() - after.len(), owner, kind));
+                    }
+                }
+                at = end;
+            }
+        };
+        for kind in ["t", "tf", "try_t", "plural"] {
+            add_qualified(&format!("i18n::{kind}"), "central", kind);
+        }
+        for module in ["calls", "channels", "communities", "status"] {
+            for kind in ["s", "sf"] {
+                add_qualified(&format!("crate::{module}::{kind}"), module, kind);
+            }
+        }
+        for (alias, owner) in &module_aliases {
+            let kinds: &[&'static str] =
+                if *owner == "central" { &["t", "tf", "try_t", "plural"] } else { &["s", "sf"] };
+            for kind in kinds {
+                add_qualified(&format!("{alias}::{kind}"), owner, kind);
+            }
+        }
+        let mut add_bare = |name: &str, owner: &'static str, kind: &'static str| {
+            for hit in word_hits(&source, name) {
+                let before = source[..hit].chars().next_back();
+                if matches!(before, Some(':' | '.')) {
+                    continue;
+                }
+                let after = source[hit + name.len()..].trim_start();
+                if after.starts_with('(') {
+                    sites.push((source.len() - after.len(), owner, kind));
+                }
+            }
+        };
+        for kind in ["t", "tf", "try_t", "plural"] {
+            add_bare(kind, "central", kind);
+        }
+        for (alias, owner, kind) in &fn_aliases {
+            add_bare(alias, owner, kind);
+        }
+        if let Some(module) = file
+            .strip_suffix(".rs")
+            .filter(|name| matches!(*name, "calls" | "channels" | "communities" | "status"))
+        {
+            let module: &'static str = match module {
+                "calls" => "calls",
+                "channels" => "channels",
+                "communities" => "communities",
+                _ => "status",
+            };
+            for kind in ["s", "sf"] {
+                add_bare(kind, module, kind);
+            }
+        }
+        sites.sort();
+        sites.dedup();
+        let mut keys = Vec::new();
+        let mut templates = Vec::new();
+        fn record(
+            keys: &mut Vec<(&'static str, String)>,
+            templates: &mut Vec<String>,
+            consts: &[(String, String)],
+            owner: &'static str,
+            expr: &str,
+        ) {
+            match eval_key(expr, consts) {
+                Some(KeyExpr::Key(key)) => keys.push((owner, key)),
+                Some(KeyExpr::Format(template)) => templates.push(template),
+                None => {}
+            }
+        }
+        for (open, owner, kind) in sites {
+            let (inner, _) = arg_list(&source, open);
+            let args = split_args(inner);
+            let key_args = if kind == "plural" { 2 } else { 1 };
+            for arg in args.iter().take(key_args) {
+                record(&mut keys, &mut templates, &consts, owner, arg);
+            }
+        }
+        // The `label(key, fallback)` helpers.
+        for hit in word_hits(&source, "label") {
+            let after = source[hit + "label".len()..].trim_start();
+            if !after.starts_with('(') {
+                continue;
+            }
+            let (inner, _) = arg_list(&source, source.len() - after.len());
+            let args = split_args(inner);
+            if args.len() >= 2 {
+                record(&mut keys, &mut templates, &consts, "central", args[0]);
+            }
+        }
+        // The `tr` wrappers.
+        for hit in word_hits(&source, "tr") {
+            if matches!(source[..hit].chars().next_back(), Some(':' | '.')) {
+                continue;
+            }
+            let after = source[hit + 2..].trim_start();
+            if !after.starts_with('(') {
+                continue;
+            }
+            let (inner, _) = arg_list(&source, source.len() - after.len());
+            let args = split_args(inner);
+            if args.is_empty() {
+                continue;
+            }
+            let key_expr = if eval_key(args[0], &consts).is_some() || args.len() == 1 {
+                args[0]
+            } else {
+                args[1]
+            };
+            if eval_key(key_expr, &consts).is_some() {
+                record(&mut keys, &mut templates, &consts, "central", key_expr);
+            } else {
+                // A branch naming its keys: every literal
+                // in it is a key the wrapper may name.
+                for literal in string_literals(key_expr) {
+                    keys.push(("central", literal));
+                }
+            }
+        }
+        (keys, templates)
+    }
+
+    /// The files `file` declares into the crate: every
+    /// `mod name;` whatever its visibility (`pub`,
+    /// `pub(crate)`, `pub(super)`, `pub(in ..)` or
+    /// private), a `#[path]` override, and every
+    /// `include!` target, resolved the way the compiler
+    /// resolves them from `file`'s place in `src`.
+    fn declared_files(file: &str, source: &str) -> Vec<String> {
+        let source = blank_comments(source);
+        let parent = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let stem = file.rsplit('/').next().unwrap_or(file).strip_suffix(".rs").unwrap_or(file);
+        let module_dir = if matches!(stem, "lib" | "main" | "mod") {
+            parent.to_owned()
+        } else if parent.is_empty() {
+            stem.to_owned()
+        } else {
+            format!("{parent}/{stem}")
+        };
+        let join = |dir: &str, path: &str| -> String {
+            let mut parts: Vec<&str> = Vec::new();
+            for part in dir.split('/').chain(path.split('/')) {
+                match part {
+                    "" | "." => {}
+                    ".." => {
+                        parts.pop();
+                    }
+                    part => parts.push(part),
+                }
+            }
+            parts.join("/")
+        };
+        let mut found = Vec::new();
+        for hit in word_hits(&source, "mod") {
+            let Some((name, rest)) = ident_at(&source[hit + 3..]) else {
+                continue;
+            };
+            if !rest.trim_start().starts_with(';') {
+                continue;
+            }
+            // A `#[path = ".."]` since the last statement
+            // boundary overrides the module file.
+            let before = &source[..hit];
+            let boundary = before.rfind([';', '}']).map_or(0, |at| at + 1);
+            let path_attr = before[boundary..].rfind("#[path").and_then(|at| {
+                let attr = &before[boundary + at..];
+                let eq = attr.find('=')?;
+                literal_value_at(attr, eq + 1).map(|(value, _)| value)
+            });
+            match path_attr {
+                Some(path) => found.push(join(&module_dir, &path)),
+                None => found.push(join(&module_dir, &format!("{name}.rs"))),
+            }
+        }
+        for hit in word_hits(&source, "include") {
+            let rest = source[hit + "include".len()..].trim_start();
+            let Some(rest) = rest.strip_prefix('!') else {
+                continue;
+            };
+            let rest = rest.trim_start();
+            if !rest.starts_with('(') {
+                continue;
+            }
+            if let Some((path, _)) = literal_value_at(rest, 1) {
+                found.push(join(parent, &path));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn literal_lookups_resolve_in_the_table_they_name() {
+        // The raw-key class, closed by enumeration over
+        // the forms `lookup_keys` scans: every statically
+        // named key a lookup names in this crate resolves
+        // in the table that lookup searches, not merely
+        // some table. A central lookup naming a key that
+        // lives only in a module table paints the raw key,
+        // because the central fallback is the key itself;
+        // that is how the connect Starting line shipped
+        // its key while the key sat in the calls table.
+        // Aliased imports, function-pointer bindings,
+        // escaped and dotless literals, same-file consts,
+        // `concat!`, fully literal `format!` and each
+        // plural key fold into the same check. A `format!`
+        // key with a runtime hole cannot fold; its
+        // template stands in the pinned inventory below,
+        // and its runtime value is not verified against
+        // any table. A key reaching a lookup through a
+        // runtime variable likewise stands outside this
+        // scan; the dotted inventory below asserts it
+        // resolves in some table where it is named.
+        // The source list is pinned against the files the
+        // scanned sources declare, whatever visibility
+        // the declaration carries, plus `include!`
+        // targets, so a new module file fails here until
+        // it joins the list. Extra binary, example, test
+        // and bench targets are off in the crate manifest
+        // (`autobins` and kin), so no unscanned file
+        // compiles through target discovery either.
+        let mut expected: Vec<String> = vec!["lib.rs".into(), "main.rs".into()];
+        for (file, source) in SOURCES {
+            expected.extend(declared_files(file, source));
+        }
         expected.sort();
+        expected.dedup();
         let mut scanned: Vec<String> = SOURCES.iter().map(|(file, _)| (*file).into()).collect();
         scanned.sort();
         assert_eq!(
             scanned, expected,
-            "the scanned sources drifted from the lib.rs modules; add the new file to SOURCES"
+            "the scanned sources drifted from the declared modules; add the new file to SOURCES"
         );
-        // The first-argument literal of every call to
-        // `name`. With `bare_only`, a qualified or method
-        // call of the same name does not count, so the
-        // qualified forms are scanned under their own
-        // names and never double-counted.
-        fn first_literals<'a>(source: &'a str, name: &str, bare_only: bool) -> Vec<&'a str> {
-            let mut found = Vec::new();
-            let mut at = 0;
-            while let Some(hit) = source[at..].find(name) {
-                let start = at + hit;
-                let bare = source[..start].chars().next_back().is_none_or(|c| {
-                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
-                });
-                if !bare_only || bare {
-                    let after = source[start + name.len()..].trim_start();
-                    if let Some(args) = after.strip_prefix('(') {
-                        if let Some((key, _)) = literal_at(source, source.len() - args.len()) {
-                            found.push(key);
-                        }
-                    }
-                }
-                at = start + name.len();
-            }
-            found
-        }
-        // `plural` names two keys; both literals count.
-        fn plural_literals<'a>(source: &'a str, name: &str, bare_only: bool) -> Vec<&'a str> {
-            let mut found = Vec::new();
-            let mut at = 0;
-            while let Some(hit) = source[at..].find(name) {
-                let start = at + hit;
-                let bare = source[..start].chars().next_back().is_none_or(|c| {
-                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
-                });
-                if !bare_only || bare {
-                    let after = source[start + name.len()..].trim_start();
-                    if let Some(args) = after.strip_prefix('(') {
-                        if let Some((one, next)) = literal_at(source, source.len() - args.len()) {
-                            found.push(one);
-                            let rest = source[next..].trim_start();
-                            if let Some(rest) = rest.strip_prefix(',') {
-                                if let Some((many, _)) =
-                                    literal_at(source, source.len() - rest.len())
-                                {
-                                    found.push(many);
-                                }
-                            }
-                        }
-                    }
-                }
-                at = start + name.len();
-            }
-            found
-        }
-        // Every key-shaped literal inside a `tr` argument
-        // list, whichever position the wrapper takes it in.
-        fn tr_literals(source: &str) -> Vec<&str> {
-            let mut found = Vec::new();
-            let mut at = 0;
-            while let Some(hit) = source[at..].find("tr") {
-                let start = at + hit;
-                let bare = source[..start].chars().next_back().is_none_or(|c| {
-                    !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')
-                });
-                if bare {
-                    let after = source[start + 2..].trim_start();
-                    if let Some(args) = after.strip_prefix('(') {
-                        let args_at = source.len() - args.len();
-                        let mut depth = 1;
-                        let mut end = args_at;
-                        while end < source.len() && depth > 0 {
-                            match source.as_bytes()[end] {
-                                b'"' => {
-                                    end = literal_at(source, end)
-                                        .map_or(source.len(), |(_, next)| next);
-                                }
-                                b'(' => {
-                                    depth += 1;
-                                    end += 1;
-                                }
-                                b')' => {
-                                    depth -= 1;
-                                    end += 1;
-                                }
-                                _ => end += 1,
-                            }
-                        }
-                        found.extend(
-                            string_literals(&source[args_at..end.saturating_sub(1)])
-                                .into_iter()
-                                .filter(|key| key_shaped(key)),
-                        );
-                    }
-                }
-                at = start + 2;
-            }
-            found
-        }
         let module_table = |name: &str| -> Table {
             match name {
                 "calls" => crate::calls::EN,
@@ -3825,98 +4476,65 @@ mod tests {
         // itself. Each allowance is an exact count: one
         // more site naming the probe key, anywhere, is
         // asserted like any other lookup and fails.
-        let mut central_allowance = [("i18n.rs", "no.such.key", 3usize)];
-        let mut module_allowance = [
-            ("calls.rs", "no.such.key", 1usize),
-            ("communities.rs", "no.such.key", 1),
-            ("status.rs", "updates.nope", 1),
+        let mut allowance = [
+            ("i18n.rs", "central", "no.such.key", 3usize),
+            ("calls.rs", "calls", "no.such.key", 1),
+            ("communities.rs", "communities", "no.such.key", 1),
+            ("status.rs", "status", "updates.nope", 1),
         ];
         let mut checked = 0;
+        let mut templates: Vec<(String, String)> = Vec::new();
         for (file, source) in SOURCES {
-            let mut central_keys: Vec<&str> = Vec::new();
-            for name in ["i18n::t", "i18n::tf", "i18n::try_t"] {
-                central_keys.extend(first_literals(source, name, false));
-            }
-            for name in ["t", "tf", "try_t"] {
-                central_keys.extend(first_literals(source, name, true));
-            }
-            central_keys.extend(plural_literals(source, "i18n::plural", false));
-            central_keys.extend(plural_literals(source, "plural", true));
-            central_keys.extend(tr_literals(source));
-            // The `label(key, fallback)` helpers: a dotted
-            // literal first argument followed by a comma.
-            let mut at = 0;
-            while let Some(hit) = source[at..].find("label") {
-                let after = source[at + hit + "label".len()..].trim_start();
-                if let Some(args) = after.strip_prefix('(') {
-                    if let Some((key, next)) = literal_at(source, source.len() - args.len()) {
-                        if key_shaped(key) && source[next..].trim_start().starts_with(',') {
-                            central_keys.push(key);
-                        }
-                    }
-                }
-                at += hit + "label".len();
-            }
-            for key in central_keys.into_iter().filter(|key| key_shaped(key)) {
-                if let Some((_, _, left)) =
-                    central_allowance.iter_mut().find(|(probe_file, probe_key, left)| {
-                        probe_file == file && *probe_key == key && *left > 0
+            let (keys, file_templates) = lookup_keys(file, source);
+            templates
+                .extend(file_templates.into_iter().map(|template| ((*file).to_owned(), template)));
+            for (owner, key) in keys {
+                if let Some((_, _, _, left)) =
+                    allowance.iter_mut().find(|(probe_file, probe_owner, probe_key, left)| {
+                        probe_file == file
+                            && *probe_owner == owner
+                            && probe_key == &key
+                            && *left > 0
                     })
                 {
                     *left -= 1;
                     continue;
                 }
                 checked += 1;
-                for locale in Locale::ALL {
+                if owner == "central" {
+                    for locale in Locale::ALL {
+                        assert!(
+                            try_t(&key, locale).is_some(),
+                            "{file} names {key} through a central lookup, \
+                             but the central catalog does not carry it"
+                        );
+                    }
+                } else {
                     assert!(
-                        try_t(key, locale).is_some(),
-                        "{file} names {key} through a central lookup, \
-                         but the central catalog does not carry it"
+                        try_t(&key, Locale::En).is_some()
+                            || module_table(owner).iter().any(|(k, _)| *k == key),
+                        "{file} names {key} through {owner}::s, \
+                         but neither the central catalog nor the {owner} table carries it"
                     );
                 }
             }
-            // Module lookups: the bare `s`/`sf` inside a
-            // module file, and `crate::<module>::s` anywhere.
-            let mut module_keys: Vec<(&str, &str)> = Vec::new();
-            if let Some(module) = file
-                .strip_suffix(".rs")
-                .filter(|name| matches!(*name, "calls" | "channels" | "communities" | "status"))
-            {
-                for name in ["s", "sf"] {
-                    for key in first_literals(source, name, true) {
-                        module_keys.push((module, key));
-                    }
-                }
-            }
-            for module in ["calls", "channels", "communities", "status"] {
-                for name in [format!("crate::{module}::s"), format!("crate::{module}::sf")] {
-                    for key in first_literals(source, &name, false) {
-                        module_keys.push((module, key));
-                    }
-                }
-            }
-            for (module, key) in module_keys.into_iter().filter(|(_, key)| key_shaped(key)) {
-                if let Some((_, _, left)) =
-                    module_allowance.iter_mut().find(|(probe_file, probe_key, left)| {
-                        probe_file == file && *probe_key == key && *left > 0
-                    })
-                {
-                    *left -= 1;
-                    continue;
-                }
-                checked += 1;
-                assert!(
-                    try_t(key, Locale::En).is_some()
-                        || module_table(module).iter().any(|(k, _)| *k == key),
-                    "{file} names {key} through {module}::s, \
-                     but neither the central catalog nor the {module} table carries it"
-                );
-            }
         }
         assert!(
-            central_allowance.iter().all(|(_, _, left)| *left == 0)
-                && module_allowance.iter().all(|(_, _, left)| *left == 0),
+            allowance.iter().all(|(_, _, _, left)| *left == 0),
             "a fallback probe allowance went unused; update the exact counts"
+        );
+        // The runtime `format!` key templates, pinned
+        // exact: a new one fails here until it joins the
+        // inventory on purpose. Their runtime values are
+        // not verified against any table; the two standing
+        // templates name month and weekday keys by number.
+        assert_eq!(
+            templates,
+            vec![
+                ("i18n.rs".to_owned(), "time.month_{month}".to_owned()),
+                ("i18n.rs".to_owned(), "time.weekday_{weekday}".to_owned()),
+            ],
+            "runtime format key templates drifted from the pinned inventory"
         );
         // Pinned so the scan cannot silently match nothing
         // after a rename; update it with the lookup that
@@ -3924,9 +4542,88 @@ mod tests {
         assert_eq!(checked, 1299, "literal lookup sites scanned");
     }
 
+    #[test]
+    fn guard_scan_captures_the_bypass_forms() {
+        // Regression probes for the forms that once
+        // passed both guards naming a calls-only key
+        // through a central lookup. The synthetic source
+        // is assembled from fragments so its shapes do not
+        // register as lookups in this file itself.
+        let source = concat!(
+            "use crate::i18n",
+            " as i;\n",
+            "use crate::i18n::t",
+            " as translate;\n",
+            "const K: &str = \"call",
+            ".admit\";\n",
+            "fn probe(one: &str, l: Locale) {\n",
+            "i::t(\"call",
+            ".admit\", l);\n",
+            "translate(\"call",
+            ".admit\", l);\n",
+            "let f = crate::i18n",
+            "::t; f(\"call",
+            ".admit\", l);\n",
+            "i18n::t(\"call\\u{2e}admit\", l);\n",
+            "i18n::t(\"admit\", l);\n",
+            "i18n::t(K, l);\n",
+            "i18n::t(concat!(\"call.\", \"admit\"), l);\n",
+            "i18n::t(&format!(\"call.{}\", \"admit\"), l);\n",
+            "plural(one, \"call",
+            ".admit\", 2, l);\n",
+            "t",
+            "r(props, /* ) */ \"call",
+            ".admit\");\n",
+            "}\n",
+        );
+        let (keys, templates) = lookup_keys("probe.rs", source);
+        assert!(templates.is_empty(), "no runtime template: {templates:?}");
+        assert_eq!(keys.len(), 10, "every bypass form captured: {keys:?}");
+        assert!(
+            keys.iter()
+                .all(|(owner, key)| *owner == "central" && (key == "call.admit" || key == "admit")),
+            "captured against the central table: {keys:?}"
+        );
+        assert_eq!(
+            keys.iter().filter(|(_, key)| key == "admit").count(),
+            1,
+            "the dotless key stands as named"
+        );
+        // A runtime format hole yields its template for
+        // the pinned inventory, never a folded key.
+        let runtime = concat!("i18n::t(&format!(\"call.{}\", x)", ", l);");
+        let (keys, templates) = lookup_keys("probe.rs", runtime);
+        assert!(keys.is_empty(), "runtime key names nothing: {keys:?}");
+        assert_eq!(templates, vec!["call.{}".to_owned()]);
+        // Every visibility of module declaration, and an
+        // include target, declare their files.
+        let declared = declared_files(
+            "lib.rs",
+            concat!(
+                "pub(crate) mo",
+                "d probe_mod;\n",
+                "pub(super) mo",
+                "d a;\n",
+                "pub(in crate::x) mo",
+                "d b;\n",
+                "mo",
+                "d c;\n",
+                "incl",
+                "ude!(\"inc.rs\");\n",
+            ),
+        );
+        assert_eq!(declared, vec!["probe_mod.rs", "a.rs", "b.rs", "c.rs", "inc.rs"]);
+        // A submodule declared from a module file
+        // resolves under that module's directory.
+        assert_eq!(
+            declared_files("shell.rs", concat!("pub(crate) mo", "d inner;")),
+            vec!["shell/inner.rs"]
+        );
+    }
+
     /// Every GPUI source file, for the two lookup guards.
-    /// The literal guard pins this list against the
-    /// `lib.rs` module declarations.
+    /// The literal guard pins this list against the files
+    /// the scanned sources declare.
     const SOURCES: &[(&str, &str)] = &[
         ("a11y.rs", include_str!("a11y.rs")),
         ("app_lock.rs", include_str!("app_lock.rs")),
@@ -3977,83 +4674,106 @@ mod tests {
     #[test]
     fn dotted_key_literals_resolve_in_some_table() {
         // The dynamic half of the raw-key class: a key
-        // named away from its lookup (a const, a match arm,
-        // a chip table, a struct field) reaches the lookup
+        // named away from its lookup (a match arm, a chip
+        // table, a struct field) reaches the lookup
         // through a variable, so the literal guard above
         // cannot see which table it must resolve in. What
         // it must never do is name a key no table carries,
         // or moving a key between tables repaints the raw
         // key with every test green. So every key-shaped
-        // string literal in the crate resolves in some
-        // table. The exceptions are filenames, domains and
-        // the deliberate fallback probes, allowlisted by
-        // exact count: one more site naming one of them,
-        // anywhere, fails here until the count is updated
-        // on purpose. This file is scanned only up to the
-        // literal guard, whose own pattern and allowance
-        // literals would otherwise inventory themselves.
-        const NON_CATALOG: &[(&str, usize)] = &[
-            ("a.gif", 1),
-            ("a.jpg", 2),
-            ("a.opus", 1),
-            ("a.pdf", 2),
-            ("a.webp", 1),
-            ("archive.db", 14),
-            ("call.whatsapp.com", 1),
-            ("clip.mp4", 1),
-            ("db.key", 8),
-            ("deep.webm", 1),
-            ("emma.wilson", 2),
-            ("empty.png", 1),
-            ("example.com", 3),
-            ("gone.jpg", 1),
-            ("icon.svg", 1),
-            ("instance.lock", 2),
-            ("jpg.tmp", 1),
-            ("json.tmp", 4),
-            ("look.png", 1),
-            ("loop.gif", 3),
-            ("loop.mp4", 1),
-            ("loop.webm", 1),
-            ("loose.bin", 1),
-            ("missing.gif", 1),
-            ("missing.json", 1),
-            ("name.txt", 1),
-            ("no.such.key", 9),
-            ("notes.pdf", 1),
-            ("photo.png", 1),
-            ("report.pdf", 2),
-            ("rifan.dev", 2),
-            ("s.whatsapp.net", 3),
-            ("session.db", 15),
-            ("settings.json", 11),
-            ("still.png", 2),
-            ("two.gif", 1),
-            ("updates.nope", 2),
-            ("wa.me", 1),
-            ("wallpaper.jpg", 2),
+        // string literal in the crate, unescaped, resolves
+        // in some table. The exceptions are filenames,
+        // domains and the deliberate fallback probes,
+        // allowlisted by exact count per file: one more
+        // site naming one of them in that file, or the
+        // same literal in another file, fails here until
+        // the count is updated on purpose, so a removed
+        // filename site cannot offset a new one elsewhere.
+        // A non-catalog literal feeding a lookup through a
+        // same-file const fails the literal guard against
+        // that lookup's table regardless of this allowance.
+        // This file is scanned only up to the literal
+        // guard, whose own pattern and allowance literals
+        // would otherwise inventory themselves.
+        const NON_CATALOG: &[(&str, &str, usize)] = &[
+            ("backend.rs", "archive.db", 7),
+            ("backend.rs", "db.key", 8),
+            ("backend.rs", "look.png", 1),
+            ("backend.rs", "s.whatsapp.net", 1),
+            ("backend.rs", "session.db", 12),
+            ("business.rs", "example.com", 2),
+            ("calls.rs", "call.whatsapp.com", 1),
+            ("calls.rs", "no.such.key", 2),
+            ("calls.rs", "wa.me", 1),
+            ("channels.rs", "s.whatsapp.net", 1),
+            ("communities.rs", "no.such.key", 2),
+            ("desktop.rs", "instance.lock", 2),
+            ("i18n.rs", "no.such.key", 5),
+            ("live.rs", "archive.db", 1),
+            ("live.rs", "emma.wilson", 2),
+            ("live.rs", "jpg.tmp", 1),
+            ("live.rs", "json.tmp", 4),
+            ("live.rs", "loop.gif", 1),
+            ("live.rs", "missing.json", 1),
+            ("live.rs", "s.whatsapp.net", 1),
+            ("live.rs", "settings.json", 6),
+            ("live.rs", "wallpaper.jpg", 2),
+            ("main.rs", "archive.db", 1),
+            ("main.rs", "settings.json", 2),
+            ("media.rs", "a.pdf", 1),
+            ("media.rs", "example.com", 1),
+            ("media.rs", "loop.mp4", 1),
+            ("media.rs", "loop.webm", 1),
+            ("media.rs", "report.pdf", 2),
+            ("media.rs", "still.png", 1),
+            ("new_chat.rs", "rifan.dev", 2),
+            ("platform.rs", "a.gif", 1),
+            ("platform.rs", "a.opus", 1),
+            ("platform.rs", "a.pdf", 1),
+            ("platform.rs", "a.webp", 1),
+            ("platform.rs", "empty.png", 1),
+            ("platform.rs", "gone.jpg", 1),
+            ("platform.rs", "notes.pdf", 1),
+            ("platform.rs", "photo.png", 1),
+            ("shell.rs", "clip.mp4", 1),
+            ("shell.rs", "deep.webm", 1),
+            ("shell.rs", "loop.gif", 2),
+            ("shell.rs", "missing.gif", 1),
+            ("shell.rs", "name.txt", 1),
+            ("shell.rs", "still.png", 1),
+            ("shell.rs", "two.gif", 1),
+            ("shots.rs", "icon.svg", 1),
+            ("status.rs", "a.jpg", 2),
+            ("status.rs", "updates.nope", 2),
+            ("storage.rs", "archive.db", 5),
+            ("storage.rs", "loose.bin", 1),
+            ("storage.rs", "session.db", 3),
+            ("storage.rs", "settings.json", 3),
         ];
         let catalog: Vec<&str> =
             all_tables().iter().flat_map(|(_, en, _)| en.iter().map(|(key, _)| *key)).collect();
-        let mut allowance: Vec<(&str, usize)> = NON_CATALOG.to_vec();
+        let mut allowance: Vec<(&str, &str, usize)> = NON_CATALOG.to_vec();
         let mut checked = 0;
         for (file, source) in SOURCES {
+            let source = blank_comments(source);
             let source = if *file == "i18n.rs" {
                 let end = source
                     .find("fn literal_lookups_resolve_in_the_table_they_name")
                     .expect("the literal guard stands in this file");
                 &source[..end]
             } else {
-                source
+                &source
             };
             for literal in string_literals(source).into_iter().filter(|literal| key_shaped(literal))
             {
                 checked += 1;
-                if catalog.contains(&literal) {
+                if catalog.contains(&literal.as_str()) {
                     continue;
                 }
-                match allowance.iter_mut().find(|(name, left)| *name == literal && *left > 0) {
-                    Some((_, left)) => *left -= 1,
+                match allowance.iter_mut().find(|(name_file, name, left)| {
+                    name_file == file && *name == literal && *left > 0
+                }) {
+                    Some((_, _, left)) => *left -= 1,
                     None => panic!(
                         "{file} names {literal}, which no GPUI table carries; \
                          a dynamic lookup through it would paint the raw key"
@@ -4062,7 +4782,7 @@ mod tests {
             }
         }
         assert!(
-            allowance.iter().all(|(_, left)| *left == 0),
+            allowance.iter().all(|(_, _, left)| *left == 0),
             "a non-catalog allowance went unused; update the exact counts"
         );
         // Pinned so the inventory cannot silently match

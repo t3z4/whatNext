@@ -6852,3 +6852,56 @@ Main and staging are never touched. PR #624 stays draft.
   in both). No capture run: no paint changed. Still
   UNVERIFIED: the Indonesian paint in a real GPU window
   with a screen reader and IME.
+  A fourth critic round then returned BELUM on the
+  guard's enumeration again, proven by execution on its
+  own box: import aliases, a function-pointer binding,
+  escaped and dotless literal keys, a `pub(crate) mod`
+  file, dynamic central keys and a comment parenthesis
+  in a `tr` list all named a calls-only key through a
+  central lookup and passed both guards, while no paint
+  was wrong. Closed here with no paint change. The
+  literal guard now scans the aliased and bound forms
+  beside the qualified and bare ones, unescapes literal
+  keys and asserts dotless ones, folds same-file consts,
+  `concat!` and fully literal `format!` arguments
+  against the table their lookup searches (both plural
+  keys, each on its own), and blanks comments before
+  scanning: still 1299 statically named lookup sites.
+  Its source list is pinned against every module
+  declaration whatever its visibility, submodule paths
+  and `include!` targets, and target discovery is off
+  in the crate manifest, so a new module file fails the
+  guard until it joins the list and no stray target file
+  compiles unscanned. The dotted inventory unescapes
+  before checking and allowlists filenames, domains and
+  fallback probes by exact count per file (5504 sites),
+  so a removed filename site cannot offset a new one in
+  another file, and a non-catalog const feeding a lookup
+  fails the literal guard whatever the allowance says.
+  Two scopes stand explicit. A `format!` key with a
+  runtime hole cannot fold: its template joins a pinned
+  inventory (the month and weekday templates in
+  `i18n.rs` today) and its runtime value is not
+  verified against any table. A key reaching a lookup
+  through a runtime variable is asserted only where it
+  is named, in some table, by the dotted inventory, not
+  against the table its lookup searches. Regression
+  probes in the guard tests pin each bypass form the
+  critic executed.
+  Gate once on the lane box (classic-seagull-36892,
+  resumed, patch gzip sha256 verified identical local
+  and box before applying, formatted file
+  sha256-identical back, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  766 gpui-app tests passed in both configurations (765
+  before, 1 new bypass-forms probe; 1 ignored capture
+  with the feature, 2 ignored doc tests in both; one
+  default-configuration run in the gate sequence failed
+  a single test whose name the log filter dropped, and
+  three reruns passed 766). The bypass probes were also
+  executed against the pre-fix guards on the box, where
+  they passed, and against the fixed guards, where they
+  fail. No capture run: no paint changed. Still
+  UNVERIFIED: the Indonesian paint in a real GPU window
+  with a screen reader and IME.

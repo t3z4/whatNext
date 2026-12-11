@@ -14,6 +14,15 @@ repository.workspace = true
 
 # The GPUI binary keeps its own name until parity is proven and it
 # takes over the product binary name from the egui app crate.
+# Target discovery stays off: the one binary below is the
+# whole target set, so a stray file under src/bin, examples,
+# tests or benches never compiles unscanned by the i18n
+# lookup guards, which enumerate the declared modules.
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
 [[bin]]
 name = "whatNext-gpui"
 path = "src/main.rs"
