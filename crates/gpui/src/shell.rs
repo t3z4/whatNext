@@ -6112,18 +6112,22 @@ impl Shell {
             // The bar lives in the conversation
             // column: it opens only where the column
             // paints once the door lands on its page,
-            // never behind the Status placeholder,
-            // the connect screen or a full-screen
-            // drawer, where typing would edit a query
-            // no frame shows.
+            // never behind the app gate, the Status
+            // placeholder, the connect screen or a
+            // full-screen drawer, where typing would
+            // edit a query no frame shows. The gate
+            // is the half `conversation_painted`
+            // adds to the column rule the landing
+            // page needs.
             Some(id)
-                if conversation_column_painted(
-                    self.destination,
-                    self.platform.mode,
-                    MobilePage::Conversation,
-                    true,
-                    self.platform.drawer_open,
-                ) =>
+                if self.gate.is_none()
+                    && conversation_column_painted(
+                        self.destination,
+                        self.platform.mode,
+                        MobilePage::Conversation,
+                        true,
+                        self.platform.drawer_open,
+                    ) =>
             {
                 self.leave_caption_edit("conversation");
                 self.search_state.in_chat.open(id);
@@ -14496,12 +14500,19 @@ impl Shell {
         // Clicking back into a search field (chat list,
         // search page or in-chat) or answering its bar
         // ends the caption edit and paint; only opening
-        // in-chat search did before.
-        self.leave_caption_edit(if self.destination == Destination::Surface(Surface::Search) {
-            "search-panel"
-        } else {
-            "conversation"
-        });
+        // in-chat search did before. A closing arm
+        // dismisses standing state anywhere, but it
+        // blurs the painted caption only while the
+        // search panel or the in-chat bar paints, so
+        // an arm fired beside Chats or over a bar for
+        // another chat leaves the caption standing.
+        if self.panel_is(Destination::Surface(Surface::Search)) || self.in_chat_search_painted() {
+            self.leave_caption_edit(if self.destination == Destination::Surface(Surface::Search) {
+                "search-panel"
+            } else {
+                "conversation"
+            });
+        }
         match action {
             SearchAction::FocusSearch => {
                 // The search page field paints only as
@@ -14535,7 +14546,12 @@ impl Shell {
             if action == SearchAction::Confirm { self.search_state.confirm.clone() } else { None };
         let settled = self.search_state.apply(&action);
         if settled {
-            if matches!(action, SearchAction::ClearInChatSearch | SearchAction::CloseInChatSearch) {
+            // Closing or clearing releases only the
+            // bar's own typing target, never an
+            // unrelated field standing beside it.
+            if matches!(action, SearchAction::ClearInChatSearch | SearchAction::CloseInChatSearch)
+                && self.text_target == TextTarget::InChatSearch
+            {
                 self.text_target = TextTarget::None;
             }
             cx.notify();
@@ -20257,6 +20273,20 @@ impl Shell {
             if self.focus_stop.as_deref() == Some("connect-country-search") {
                 self.focus_stop = Some("connect-phone".to_owned());
             }
+        } else if matches!(
+            self.destination,
+            Destination::Connect | Destination::Surface(Surface::Lock)
+        ) && self.open_chat.is_some()
+        {
+            // The connect and lock screens paint the
+            // whole window: the press holds here
+            // instead of peeling the bar, backing to
+            // the panel or closing the conversation
+            // behind the screen, which does not move.
+            // With no chat open the press answers as
+            // before below, and the country picker
+            // above still closes first.
+            return;
         } else if self.escape_deep(cx) {
             // One deep layer peeled; see `escape_deep`.
             return;
@@ -31402,6 +31432,290 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "unpainted in-chat search answers nothing: {faces:?}"
+            );
+        });
+    }
+
+    /// The search closing arms dismiss standing
+    /// state anywhere, but they blur the painted
+    /// caption only while the search panel or the
+    /// in-chat bar paints, and closing or clearing
+    /// releases only the in-chat typing target. The
+    /// opening door names the app gate beside the
+    /// column, and Escape on the connect or lock
+    /// screen holds instead of closing the
+    /// conversation behind it, while the same press
+    /// with no chat open and the peel after the
+    /// gate releases answer as before.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn unpainted_search_closing_arms_keep_the_caption() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.chat_selection = None;
+                shell.recording = None;
+                shell.editing = None;
+                shell.reply_targets.clear();
+                shell.phone_form.picker_open = false;
+                shell.status_state.viewer = None;
+                shell.status_state.composer = None;
+                shell.status_state.picker = None;
+                shell.search_state.page = search::SearchPage::Global;
+                shell.search_state.confirm = None;
+                shell.search_state.date_picker_open = false;
+                shell.search_state.archived_selecting = false;
+                shell.search_state.archived_selected.clear();
+                shell.search_state.in_chat.close();
+                shell.staged = vec![staged_entry(
+                    3,
+                    "a.png",
+                    media::StagedKind::Photo,
+                    PathBuf::from("a.png"),
+                )];
+                shell.staged_chat = Some(chat);
+                shell.staged_caption = "album".to_owned();
+                shell.staged_parked.clear();
+                shell.close_menu();
+                arm_caption_edit(shell);
+            };
+            let caption_stands = |shell: &Shell| {
+                shell.text_target == TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused == Some(media::FieldId::Caption)
+                    && shell.focus_stop.as_deref() == Some("media-staged-caption")
+            };
+            let caption_ended = |shell: &Shell| {
+                shell.text_target != TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused.is_none()
+                    && shell.focus_stop.as_deref() != Some("media-staged-caption")
+            };
+            let chats = Destination::Chats;
+            let search_panel = Destination::Surface(Surface::Search);
+            // Beside Chats no search surface paints:
+            // each closing arm still dismisses its
+            // standing state and leaves the painted
+            // caption edit, paint and ring standing.
+            reset(shell, chats);
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push((
+                "back beside chats keeps the caption",
+                caption_stands(shell) && shell.destination == chats,
+            ));
+            reset(shell, chats);
+            shell.search_state.confirm = Some(search::Confirm::ClearRecent);
+            shell.on_search_action(SearchAction::CancelConfirm, cx);
+            faces.push((
+                "cancel confirm beside chats keeps the caption",
+                caption_stands(shell) && shell.search_state.confirm.is_none(),
+            ));
+            reset(shell, Destination::Surface(Surface::Channels));
+            shell.search_state.confirm = Some(search::Confirm::ClearRecent);
+            shell.on_search_action(SearchAction::CancelConfirm, cx);
+            faces.push((
+                "cancel confirm beside channels keeps the caption",
+                caption_stands(shell) && shell.search_state.confirm.is_none(),
+            ));
+            reset(shell, chats);
+            shell.search_state.date_picker_open = true;
+            shell.on_search_action(SearchAction::CloseDateFilter, cx);
+            faces.push((
+                "close date filter beside chats keeps the caption",
+                caption_stands(shell) && !shell.search_state.date_picker_open,
+            ));
+            reset(shell, chats);
+            shell.search_state.archived_selecting = true;
+            shell.search_state.archived_selected = vec![other];
+            shell.on_search_action(SearchAction::EndArchivedSelection, cx);
+            faces.push((
+                "end archived selection beside chats keeps the caption",
+                caption_stands(shell)
+                    && !shell.search_state.archived_selecting
+                    && shell.search_state.archived_selected.is_empty(),
+            ));
+            reset(shell, search_panel);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push((
+                "back over the unpainted panel keeps the caption",
+                caption_stands(shell) && shell.destination == search_panel,
+            ));
+            // A mismatched bar closes and clears
+            // anywhere without touching the caption
+            // or an unrelated typing target.
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.on_search_action(SearchAction::CloseInChatSearch, cx);
+            faces.push((
+                "close mismatched search keeps the caption",
+                caption_stands(shell) && !shell.search_state.in_chat.open,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.search_state.in_chat.query = "slice".to_owned();
+            shell.text_target = TextTarget::ChatSearch;
+            shell.on_search_action(SearchAction::ClearInChatSearch, cx);
+            faces.push((
+                "clear mismatched search keeps caption and chat search typing",
+                shell.text_target == TextTarget::ChatSearch
+                    && shell.media_focused == Some(media::FieldId::Caption)
+                    && shell.focus_stop.as_deref() == Some("media-staged-caption")
+                    && shell.search_state.in_chat.open
+                    && shell.search_state.in_chat.query.is_empty(),
+            ));
+            // The opening door stands down behind
+            // the app gate, caption included.
+            reset(shell, chats);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.open_in_chat_search(cx);
+            faces.push((
+                "open in-chat search behind the gate opens nothing",
+                caption_stands(shell)
+                    && !shell.search_state.in_chat.open
+                    && shell.text_target != TextTarget::InChatSearch,
+            ));
+            // Escape on the connect and lock screens
+            // holds: the conversation, its album and
+            // its bar stand behind the screen.
+            for (name, destination) in [
+                ("escape connect holds the conversation", Destination::Connect),
+                ("escape lock holds the conversation", Destination::Surface(Surface::Lock)),
+            ] {
+                reset(shell, destination);
+                shell.search_state.in_chat.open(chat);
+                shell.escape(cx);
+                faces.push((
+                    name,
+                    shell.destination == destination
+                        && shell.open_chat == Some(chat)
+                        && shell.staged.len() == 1
+                        && shell.search_state.in_chat.open
+                        && caption_stands(shell),
+                ));
+            }
+            reset(shell, Destination::Connect);
+            shell.platform.mode = LayoutMode::SinglePane;
+            shell.mobile_page = MobilePage::Conversation;
+            shell.escape(cx);
+            faces.push((
+                "escape connect holds the conversation page",
+                shell.mobile_page == MobilePage::Conversation && shell.open_chat == Some(chat),
+            ));
+            // Guards: a painted bar or panel still
+            // blurs the caption on close, clear and
+            // the closing arms, and the door still
+            // opens with no gate standing.
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.on_search_action(SearchAction::CloseInChatSearch, cx);
+            faces.push((
+                "close painted search blurs the caption",
+                caption_ended(shell)
+                    && shell.focus_stop.as_deref() == Some("conversation")
+                    && !shell.search_state.in_chat.open,
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.search_state.in_chat.query = "slice".to_owned();
+            shell.text_target = TextTarget::InChatSearch;
+            shell.on_search_action(SearchAction::ClearInChatSearch, cx);
+            faces.push((
+                "clear painted search blurs and releases its typing",
+                shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+                    && shell.focus_stop.as_deref() == Some("conversation")
+                    && shell.search_state.in_chat.query.is_empty(),
+            ));
+            reset(shell, chats);
+            shell.search_state.in_chat.open(other);
+            shell.text_target = TextTarget::InChatSearch;
+            shell.media_focused = None;
+            shell.focus_stop = Some("conversation".to_owned());
+            shell.on_search_action(SearchAction::CloseInChatSearch, cx);
+            faces.push((
+                "close mismatched search releases its own typing",
+                shell.text_target == TextTarget::None && !shell.search_state.in_chat.open,
+            ));
+            reset(shell, search_panel);
+            shell.search_state.confirm = Some(search::Confirm::ClearRecent);
+            shell.on_search_action(SearchAction::CancelConfirm, cx);
+            faces.push((
+                "cancel confirm beside the painted panel blurs the caption",
+                caption_ended(shell) && shell.search_state.confirm.is_none(),
+            ));
+            reset(shell, search_panel);
+            shell.on_search_action(SearchAction::Back, cx);
+            faces.push((
+                "back beside the painted panel leaves the caption",
+                caption_ended(shell) && shell.destination == chats,
+            ));
+            reset(shell, chats);
+            shell.open_in_chat_search(cx);
+            faces.push((
+                "open in-chat search with no gate opens the bar",
+                shell.search_state.in_chat.open
+                    && shell.search_state.in_chat.chat_id == Some(chat)
+                    && shell.text_target == TextTarget::InChatSearch
+                    && shell.media_focused.is_none(),
+            ));
+            // Guards: with no chat open the connect
+            // and lock screens answer Escape as
+            // before, and the gate holds the press
+            // until it releases, then the peel
+            // answers.
+            for (name, destination) in [
+                ("escape connect with no chat stands", Destination::Connect),
+                ("escape lock with no chat stands", Destination::Surface(Surface::Lock)),
+            ] {
+                reset(shell, destination);
+                shell.open_chat = None;
+                shell.escape(cx);
+                faces.push((name, shell.destination == destination && shell.open_chat.is_none()));
+            }
+            for (name, destination) in [
+                ("escape connect page with no chat backs to the panel", Destination::Connect),
+                (
+                    "escape lock page with no chat backs to the panel",
+                    Destination::Surface(Surface::Lock),
+                ),
+            ] {
+                reset(shell, destination);
+                shell.open_chat = None;
+                shell.platform.mode = LayoutMode::SinglePane;
+                shell.mobile_page = MobilePage::Conversation;
+                shell.escape(cx);
+                faces.push((
+                    name,
+                    shell.destination == destination && shell.mobile_page == MobilePage::Panel,
+                ));
+            }
+            reset(shell, chats);
+            shell.search_state.in_chat.open(chat);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.escape(cx);
+            let held = shell.open_chat == Some(chat) && shell.search_state.in_chat.open;
+            shell.gate = None;
+            shell.escape(cx);
+            faces.push((
+                "escape holds behind the gate and peels after it releases",
+                held && shell.open_chat == Some(chat)
+                    && shell.destination == chats
+                    && !shell.search_state.in_chat.open,
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "unpainted search closing arms keep the caption: {faces:?}"
             );
         });
     }

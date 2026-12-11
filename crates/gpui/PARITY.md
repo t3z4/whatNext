@@ -7620,8 +7620,14 @@ report at `missing_tiles=0` in both. A fourth fix
   the drawer and answers its arms, a drilled
   panel still steps ahead of the mismatched bar,
   and closing or clearing that bar still answers
-  anywhere, so nothing is over-released or
-  over-guarded. One existing mouse-exit face now
+  anywhere; the closing arms still blurred the
+  painted caption where no search surface
+  painted, clearing still released an unrelated
+  typing target, the opening door still ignored
+  the app gate, and Escape on the connect screen
+  still closed the conversation behind it, as
+  the twentieth round below records and closes.
+  One existing mouse-exit face now
   opens the bar before clicking its field, the
   state the click exists in. The seam is locked
   by one headless shell test collecting 21 faces
@@ -7655,3 +7661,69 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic on
   re-review.
+
+  A twentieth fix round closed the round
+  eighteen critic's last gap, the search closing
+  arms, the in-chat opening door and the connect
+  Escape answering where their surface does not
+  paint. The closing arms dismissed standing
+  state anywhere, which stands, but each also
+  ended the painted caption edit and re-parked
+  its ring beside Chats, where no search panel
+  or bar paints and some arms dismissed
+  nothing at all, and clearing a bar for
+  another chat released an unrelated chat
+  search typing target. The caption now leaves
+  only while the search panel or the in-chat
+  bar paints, closing and clearing release
+  only the in-chat typing target, and the
+  opening door names the app gate beside the
+  conversation column, so it stands no bar or
+  typing target behind the gate. Escape with
+  the connect or lock screen standing and a
+  chat open holds instead of peeling the bar,
+  backing to the panel or closing the
+  conversation, its album parking included,
+  behind a screen that does not move; the
+  country picker still closes first, the same
+  press with no chat open answers as before,
+  the app gate still holds the press until it
+  releases and the peel answers after, and a
+  painted bar or panel still blurs the caption
+  on close, clear and the closing arms. No
+  door found today fires the closing arms off
+  their surface or opens the bar behind the
+  gate, so those faces close a standing-state
+  predicate defect; the connect Escape is
+  door-reachable through Linked devices. The
+  seam is locked by one headless shell test
+  collecting 23 faces across the six closing
+  arms beside Chats, Channels and the unpainted
+  panel, the mismatched close and clear, the
+  gated opening door, the connect and lock
+  Escape with a chat open on both pages, and
+  the painted close, clear, closing-arm and
+  opening guards, the no-chat connect and lock
+  presses, and the gate hold and release,
+  failing at `1ecb70d` with the 12 defect faces
+  false and the 11 guards true, passing with
+  the fix. Gate once on the lane box: fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  822 with `headless-shots` (821 before
+  this round, 1 net new; 1 ignored capture);
+  no paint code changed, so no capture run
+  this round. Still UNVERIFIED: the stage in a
+  real GPU window (pointer drags, the painted
+  cursor per zone, Tab order, click ring and
+  focus return with a screen reader and IME),
+  a live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and the
+  native screenshot pair; the stage-before-send
+  preview screen itself (doc_preview) remains
+  unported, so the tray entry is still interim
+  anatomy; the 1:1 verdict belongs to the
+  independent critic on re-review.
