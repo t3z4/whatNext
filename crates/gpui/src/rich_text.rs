@@ -1800,6 +1800,32 @@ fn highlight(theme: Theme, style: Style, selected: bool) -> HighlightStyle {
     highlight
 }
 
+/// One styled run as its own element, at a caller's size
+/// and leading: the word grain the Meta AI math flow
+/// (`crate::latex`) lays out beside formula images, so a
+/// word there paints with the same highlights and mono
+/// family a block run paints with here. Links in such a
+/// run paint their ink but carry no action, the egui math
+/// path's own rule.
+pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f32) -> Div {
+    let range = 0..segment.text.len();
+    let highlights = if segment.style != Style::default() && !range.is_empty() {
+        vec![(range.clone(), highlight(theme, segment.style, false))]
+    } else {
+        Vec::new()
+    };
+    let mono = if segment.style.has(Style::MONO) || segment.style.has(Style::CODE) {
+        vec![(range, SharedString::from(MONO_FAMILY))]
+    } else {
+        Vec::new()
+    };
+    div().flex_none().max_w_full().text_size(px(size)).line_height(px(leading)).child(
+        StyledText::new(segment.text.clone())
+            .with_highlights(highlights)
+            .with_font_family_overrides(mono),
+    )
+}
+
 /// How a rich text surface paints its links: a bubble's
 /// links open, a quote card's links are plain text in a
 /// single truncated line, because the card itself is the

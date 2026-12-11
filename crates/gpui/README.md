@@ -7,7 +7,8 @@ plain `cargo build` still builds the shipping egui app, and the
 GPUI app builds explicitly with `-p gpui-app`. Not shipped yet.
 PR #624 stays draft until parity is proven.
 
-Modules: shell entity, chat list, conversation, composer with IME
+Modules: shell entity, chat list, conversation with Meta AI
+typeset math, composer with IME
 emoji mentions formatting and bidi, virtual lists, primitives
 (menu, dialog, combobox, slider, toast, tooltip, popover), status,
 channels, communities, calls, deep settings, custom theme, app
@@ -94,8 +95,9 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 68 PNGs: shell (light and dark, desktop and mobile) plus 32
+That writes 140 PNGs: shell (light and dark, desktop and mobile) plus 44
 module surfaces in light and dark (chat list, conversation,
+rich text, Meta AI math,
 settings root and the account, privacy, chats, notifications,
 storage, shortcuts, help, theme and app-lock sub-pages, status,
 channels, communities, calls, new chat, search, media gallery

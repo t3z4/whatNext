@@ -16085,6 +16085,7 @@ mod tests {
         ("icons.rs", include_str!("icons.rs")),
         ("icons_data.rs", include_str!("icons_data.rs")),
         ("info_dock.rs", include_str!("info_dock.rs")),
+        ("latex.rs", include_str!("latex.rs")),
         ("lib.rs", include_str!("lib.rs")),
         ("live.rs", include_str!("live.rs")),
         ("main.rs", include_str!("main.rs")),
