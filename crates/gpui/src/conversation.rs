@@ -603,7 +603,7 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             preview: message
                 .quoted_body
                 .clone()
-                .unwrap_or_else(|| "Original message unavailable".to_owned()),
+                .unwrap_or_else(|| i18n::t("message.original_unavailable", locale).to_owned()),
             // The wire excerpt carries no mention metadata
             // for the quoted message, so its @ text is plain.
             mention_spans: Vec::new(),

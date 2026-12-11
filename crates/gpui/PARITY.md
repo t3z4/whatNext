@@ -6626,9 +6626,15 @@ Main and staging are never touched. PR #624 stays draft.
   run and no opener pairs with a distant marker; formats
   nest and combine (`*_text_*` is bold and italic at
   once, a link or mention inside a bold run keeps the
-  bold, code content never nests). The parse is linear
+  bold, code content never nests, and format content
+  never holds its own marker, so `*hello *world*
+  again*` bolds only `world`). The parse is linear
   in the sender-controlled body: a link attempt
-  validates its authority before scanning any path and
+  validates its authority before scanning any path,
+  the authority scan is capped at 512 characters (a
+  boundary-script letter is itself an authority
+  character, so an uncapped failed scan repeated at
+  every internal start of a crafted token), and a link
   only starts after whitespace, an opening bracket or
   quote, a format marker, or a non-ASCII boundary, a
   marker whose closer search reaches the line end is
@@ -6678,10 +6684,12 @@ Main and staging are never touched. PR #624 stays draft.
   and mentions the same ink at body weight with no
   action. Every block carrying links is a keyboard
   stop with the link role: Tab, Shift+Tab and the
-  arrow keys move between its links and Enter opens
-  the selected one. A quote card paints one truncated
-  line with an ellipsis and its links as plain text,
-  because the card itself is the tap target; a quoted
+  arrow keys move between its links, Enter opens
+  the selected one, and the selection stands across
+  repaints as the stop's label. A quote card paints
+  one truncated line from its first block with
+  content, with an ellipsis, and its links as plain
+  text, because the card itself is the tap target; a quoted
   photo, video, voice note or location keeps its kind
   label and a quoted document its file name ahead of
   the rich caption, in the reader's locale. Document
@@ -6690,9 +6698,10 @@ Main and staging are never touched. PR #624 stays draft.
   plain text with kind labels in the reader's locale:
   markers dropped, mention display names in place of
   wire numbers. Copy and search keep reading the raw
-  body. Sixteen parser tests pin the grammar and the
-  adversarial shapes (the critic's three quadratic
-  bodies at full size and their siblings), plus
+  body. Twenty parser tests pin the grammar and the
+  adversarial shapes (the critics' quadratic
+  bodies at full size, boundary-script link starts
+  included, and their siblings), plus
   mention substitution, quote media label, localized
   preview and mailto allowlist tests, and the rich
   text fixture (five bubbles: nested runs, bare
@@ -6705,14 +6714,16 @@ Main and staging are never touched. PR #624 stays draft.
   `rustc -O` on the box: the dotted token `"a."*16000`
   parses in 0.38 ms against the critic's 2.22 s, the
   unclosed-marker line in 1.6 ms against 231 ms, and
-  the bracket-dot tail in 0.16 ms against 58 ms, with
-  ordinary formatted text unchanged): fmt clean,
+  the bracket-dot tail in 0.16 ms against 58 ms; the
+  round 2 critic's boundary-script token, a CJK letter
+  plus `a@b.` repeated 16000 times, fell from 2.48 s
+  to 25 ms once the authority scan was capped, scaling
+  linearly): fmt clean,
   clippy `-p gpui-app --all-targets -D warnings` clean
-  with and without `headless-shots`, 774 gpui-app
+  with and without `headless-shots`, 778 gpui-app
   tests passed in both configurations (1 ignored
   capture with the feature, 2 ignored doc tests in
-  both; one unrelated live settings test flaked under
-  parallel load and passed on rerun), and the capture
+  both), and the capture
   run writing 122 PNG, every report at
   `missing_tiles=0`, the rich text pair included.
   Still UNVERIFIED: bold and italic paint

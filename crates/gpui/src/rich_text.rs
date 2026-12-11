@@ -46,8 +46,10 @@
 //! The parse is linear in the body length, because the body
 //! is sender-controlled and previews parse on the chat-list
 //! path: a link attempt validates its authority before it
-//! scans any path and only starts after whitespace, an
-//! opening bracket or quote, a format marker, or a
+//! scans any path, the authority scan itself is capped
+//! (a host or address fits in 512 characters with room
+//! for userinfo), and a link only starts after whitespace,
+//! an opening bracket or quote, a format marker, or a
 //! non-ASCII boundary, a marker whose closer search reaches
 //! the line end is not searched again in that run, and the
 //! bracket trim is one backward pass. Parses are cached per
@@ -75,16 +77,19 @@
 //! take the same ink at the body weight and carry no action.
 //! Every block carrying links is a keyboard stop: Tab and
 //! the arrow keys move between its links, Enter opens the
-//! selected one. A quote card paints its links as plain
-//! text, because the card itself is the tap target and a
-//! dead link stop would trap keyboard and assistive users.
+//! selected one, and the selection stands across repaints
+//! with the selected link as the stop's label. A quote
+//! card paints its links as plain text in one truncated
+//! line from its first block with content, because the
+//! card itself is the tap target and a dead link stop
+//! would trap keyboard and assistive users.
 //! A link click hit-tests the laid-out block text and
 //! reports the link's index in body order; the shell
 //! resolves the href from the raw body through
 //! [`link_href`], so painted text never reaches the system
 //! opener.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -534,29 +539,58 @@ fn is_marker(c: char) -> bool {
     matches!(c, '*' | '_' | '~' | '`')
 }
 
-/// Whether an opener at `index` stands on a boundary: the
-/// line edge, a monospace run, or a neighbour that is not
-/// alphanumeric. That is the WA Web format regex class
-/// (whitespace, punctuation and symbols, `_` included)
-/// approximated with the categories std carries: letters
-/// and digits in any script bind the marker, so a marker
-/// glued to CJK or Arabic text stays literal exactly as
-/// WA Web paints it, and `*bold*_italic_` stands adjacent
-/// because `_` bounds the bold closer.
+/// Whether a neighbour character bounds a marker: the WA
+/// Web format regex class (whitespace, punctuation and
+/// symbols, `_` included) approximated with the
+/// categories std carries. Letters and digits in any
+/// script bind the marker, so a marker glued to CJK or
+/// Arabic text stays literal exactly as WA Web paints
+/// it, and `*bold*_italic_` stands adjacent because `_`
+/// bounds the bold closer. Combining marks and format
+/// characters bind too (a ZWJ or a combining accent is
+/// part of the grapheme it stands in, not punctuation),
+/// which std's alphanumeric test alone would let through.
+fn boundary_neighbour(c: char) -> bool {
+    !c.is_alphanumeric()
+        && !c.is_control()
+        && !matches!(
+            c,
+            '\u{0300}'..='\u{036f}'
+                | '\u{0483}'..='\u{0489}'
+                | '\u{0591}'..='\u{05bd}'
+                | '\u{0610}'..='\u{061a}'
+                | '\u{064b}'..='\u{065f}'
+                | '\u{0670}'
+                | '\u{06d6}'..='\u{06dc}'
+                | '\u{0e31}'
+                | '\u{0e34}'..='\u{0e3a}'
+                | '\u{0e47}'..='\u{0e4e}'
+                | '\u{1ab0}'..='\u{1aff}'
+                | '\u{1dc0}'..='\u{1dff}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{20d0}'..='\u{20ff}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{fe20}'..='\u{fe2f}'
+                | '\u{feff}'
+        )
+}
+
 fn boundary_before_marker(atoms: &[Atom], index: usize) -> bool {
     if index == 0 {
         return true;
     }
     match atoms[index - 1].ch() {
         None => true,
-        Some(prev) => !prev.is_alphanumeric(),
+        Some(prev) => boundary_neighbour(prev),
     }
 }
 
 fn boundary_after_marker(atoms: &[Atom], index: usize) -> bool {
     match atom_char(atoms, index) {
         None => true,
-        Some(next) => !next.is_alphanumeric(),
+        Some(next) => boundary_neighbour(next),
     }
 }
 
@@ -653,9 +687,13 @@ enum Closing {
 }
 
 /// The closing marker for an opener at `open`: the first
-/// later marker whose content is non-empty and hugs no
-/// space at either end decides. The opener's own next atom
-/// may not be a space or the same marker, so `**` and
+/// later marker decides, because WA format content never
+/// holds the marker itself, so `*hello *world* again*`
+/// bolds only `world` and the first opener stands
+/// literal. That candidate closes only when its content
+/// is non-empty, hugs no space at either end, and stands
+/// on a boundary after it. The opener's own next atom may
+/// not be a space or the same marker, so `**` and
 /// `* spaced *` stay literal.
 fn closing_marker(atoms: &[Atom], open: usize, marker: char) -> Closing {
     match atoms.get(open + 1) {
@@ -669,13 +707,11 @@ fn closing_marker(atoms: &[Atom], open: usize, marker: char) -> Closing {
     while end < atoms.len() {
         if atom_char(atoms, end) == Some(marker) {
             let prev_hugs_space = matches!(atoms[end - 1].ch(), Some(prev) if prev.is_whitespace());
-            if !prev_hugs_space {
-                return if boundary_after_marker(atoms, end + 1) {
-                    Closing::Found(end)
-                } else {
-                    Closing::Rejected
-                };
-            }
+            return if !prev_hugs_space && boundary_after_marker(atoms, end + 1) {
+                Closing::Found(end)
+            } else {
+                Closing::Rejected
+            };
         }
         end += 1;
     }
@@ -807,22 +843,45 @@ fn link_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
     } else {
         (LinkKind::Bare, start)
     };
-    let mut authority_end = authority_start;
-    while let Some(c) = atom_char(atoms, authority_end) {
-        if c.is_alphanumeric()
+    // The authority scan is capped: a host is at most 253
+    // characters and an address 254, so 512 leaves room
+    // for userinfo and a port while keeping a failed
+    // attempt bounded. Without the cap, a link attempt
+    // starting after a CJK or Arabic letter (itself an
+    // authority character) rescans the whole token at
+    // every internal start, which is quadratic on a
+    // crafted body like `"漢a@b."` repeated.
+    const MAX_AUTHORITY_CHARS: usize = 512;
+    let is_authority_char = |c: char| {
+        c.is_alphanumeric()
             || matches!(c, '-' | '.' | '_' | '~' | '%' | '+' | ':' | '@' | '[' | ']')
-        {
-            authority_end += 1;
-        } else {
-            break;
+    };
+    let mut authority_end = authority_start;
+    while authority_end - authority_start < MAX_AUTHORITY_CHARS {
+        match atom_char(atoms, authority_end) {
+            Some(c) if is_authority_char(c) => authority_end += 1,
+            _ => break,
         }
+    }
+    if authority_end - authority_start >= MAX_AUTHORITY_CHARS
+        && atom_char(atoms, authority_end).is_some_and(is_authority_char)
+    {
+        return None;
     }
     // Sentence punctuation glued to the authority is not
     // part of it: `example.com.` and `example.com:` link
-    // the domain and leave the punctuation standing.
+    // the domain and leave the punctuation standing. A
+    // dot before a path is the fully qualified host's
+    // root dot and stays, so `example.com./path` links
+    // whole.
     while authority_end > authority_start
         && matches!(atom_char(atoms, authority_end - 1), Some('.' | '-' | ':' | '~' | '_'))
     {
+        if atom_char(atoms, authority_end - 1) == Some('.')
+            && matches!(atom_char(atoms, authority_end), Some('/' | '?' | '#'))
+        {
+            break;
+        }
         authority_end -= 1;
     }
     if authority_end == authority_start {
@@ -1047,6 +1106,9 @@ fn valid_authority(authority: &[char], allow_userinfo: bool, allow_single_label:
     if name.contains(&':') || name.contains(&'@') {
         return false;
     }
+    // One trailing root dot stands (`example.com.` before
+    // a path); the labels are what follows without it.
+    let name = if name.last() == Some(&'.') { &name[..name.len() - 1] } else { name };
     let labels: Vec<&[char]> = name.split(|&c| c == '.').collect();
     if labels.len() == 4
         && labels.iter().all(|label| !label.is_empty() && label.iter().all(char::is_ascii_digit))
@@ -1527,6 +1589,13 @@ fn is_tld(tld: &str) -> bool {
             | "inc"
             | "law"
             | "llp"
+            | "aero"
+            | "asia"
+            | "cat"
+            | "coop"
+            | "link"
+            | "museum"
+            | "xxx"
     )
 }
 
@@ -1555,9 +1624,18 @@ fn highlight(theme: Theme, style: Style) -> HighlightStyle {
         highlight.font_style = Some(FontStyle::Italic);
     }
     if style.has(Style::STRIKE) {
+        // The strike wears the run's own ink: link and
+        // mention ink, code ink, else the body ink.
+        let ink = if style.has(Style::MENTION) || style.has(Style::LINK) {
+            colors.tick_read
+        } else if style.has(Style::CODE) {
+            colors.text_secondary
+        } else {
+            colors.text_primary
+        };
         highlight.strikethrough = Some(StrikethroughStyle {
             thickness: px(1.0),
-            color: Some(gpui::rgb_to_hsla(colors.text_primary.gpui())),
+            color: Some(gpui::rgb_to_hsla(ink.gpui())),
         });
     }
     if style.has(Style::CODE) {
@@ -1632,6 +1710,33 @@ pub(crate) fn element(
     )
 }
 
+/// Whether a block paints anything: a list item always
+/// carries its marker, a text or quote block needs a
+/// non-empty run.
+fn block_has_content(block: &Block) -> bool {
+    matches!(block, Block::Item { .. })
+        || block.segments().iter().any(|segment| !segment.text.is_empty())
+}
+
+/// The first block a single-line surface paints: the
+/// first with content, or the first block when none has.
+fn first_painted_block(blocks: &[Block]) -> usize {
+    blocks.iter().position(block_has_content).unwrap_or(0)
+}
+
+/// The byte range one line of `text` paints: leading
+/// blank lines stand aside (a text block joins its lines,
+/// so a body opening on a newline holds it inside the
+/// first block), and the line ends at the next newline.
+/// The flag says whether content stands below the line.
+fn single_line_range(text: &str) -> (usize, usize, bool) {
+    let start = text.len() - text.trim_start_matches('\n').len();
+    match text[start..].find('\n') {
+        Some(newline) => (start, start + newline, true),
+        None => (start, text.len(), false),
+    }
+}
+
 /// [`element`] at a caller's size, leading and link
 /// behaviour, for the quote card's caption-sized preview.
 #[allow(clippy::too_many_arguments)]
@@ -1649,10 +1754,24 @@ pub(crate) fn element_sized(
     let on_link: LinkHandler = Rc::new(on_link);
     let mut link_index = 0usize;
     let mut root = div().id(id).flex().flex_col();
-    let block_count =
-        if options.single_line { parsed.blocks.len().min(1) } else { parsed.blocks.len() };
-    for (block_index, block) in parsed.blocks.iter().take(block_count).enumerate() {
-        let clipped = options.single_line && parsed.blocks.len() > 1;
+    // A single-line surface paints the first block that
+    // carries anything, so a body opening on a blank line
+    // previews its text instead of a lone ellipsis, and
+    // the ellipsis stands only when content follows it.
+    let (first_block, block_count) = if options.single_line {
+        (first_painted_block(&parsed.blocks), 1)
+    } else {
+        (0, parsed.blocks.len())
+    };
+    for (block_index, block) in parsed.blocks.iter().enumerate() {
+        let links_in_block =
+            block.segments().iter().filter(|segment| segment.href.is_some()).count();
+        if block_index < first_block || block_index >= first_block + block_count {
+            link_index += links_in_block;
+            continue;
+        }
+        let clipped =
+            options.single_line && parsed.blocks[first_block + 1..].iter().any(block_has_content);
         let paint = BlockPaint { theme, size, leading, first_link: link_index, options, clipped };
         let (child, links_here) = block_element(paint, block_index, block, Rc::clone(&on_link));
         link_index += links_here;
@@ -1664,6 +1783,48 @@ pub(crate) fn element_sized(
         );
     }
     root
+}
+
+thread_local! {
+    /// Keyboard link selection per painted block, keyed by
+    /// a hash of the block text and its first link index
+    /// and verified against the text. The element tree is
+    /// rebuilt every render, so selection held in a render
+    /// closure would reset to the first link whenever the
+    /// app repainted between Tab and Enter. Bounded: the
+    /// oldest entries fall out past the cap.
+    static LINK_SELECTION: RefCell<Vec<(u64, String, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn link_selection_key(text: &str, first_link: usize) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    first_link.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn link_selection(text: &str, first_link: usize) -> usize {
+    let key = link_selection_key(text, first_link);
+    LINK_SELECTION.with(|store| {
+        store
+            .borrow()
+            .iter()
+            .find(|(stored_key, stored_text, _)| *stored_key == key && stored_text == text)
+            .map_or(0, |(_, _, selected)| *selected)
+    })
+}
+
+fn set_link_selection(text: &str, first_link: usize, selected: usize) {
+    let key = link_selection_key(text, first_link);
+    LINK_SELECTION.with(|store| {
+        let mut store = store.borrow_mut();
+        store.retain(|(stored_key, stored_text, _)| !(*stored_key == key && stored_text == text));
+        store.push((key, text.to_owned(), selected));
+        if store.len() > 32 {
+            let excess = store.len() - 32;
+            store.drain(..excess);
+        }
+    });
 }
 
 /// How one block paints: the theme and type size it
@@ -1713,8 +1874,36 @@ fn block_element(
             link_labels.push(&segment.text);
         }
     }
-    if clipped || (options.single_line && text.contains('\n')) {
-        text.push('\u{2026}');
+    if options.single_line {
+        // One line means one line: leading blank lines
+        // stand aside, the line cuts at the next newline
+        // (a joined text block or a multiline monospace
+        // run), and a single ellipsis carries whatever
+        // stood below instead of appending past it.
+        let (start, end, cut) = single_line_range(&text);
+        if start > 0 || cut {
+            text = text[start..end].to_owned();
+            let shift = |range: &mut Range<usize>| {
+                range.start = range.start.saturating_sub(start).min(end - start);
+                range.end = range.end.saturating_sub(start).min(end - start);
+                range.start < range.end
+            };
+            highlights.retain_mut(|(range, _)| shift(range));
+            mono_ranges.retain_mut(|(range, _)| shift(range));
+            let mut kept_ranges = Vec::new();
+            let mut kept_labels = Vec::new();
+            for (mut range, label) in link_ranges.into_iter().zip(link_labels) {
+                if shift(&mut range) {
+                    kept_ranges.push(range);
+                    kept_labels.push(label);
+                }
+            }
+            link_ranges = kept_ranges;
+            link_labels = kept_labels;
+        }
+        if clipped || cut {
+            text.push('\u{2026}');
+        }
     }
     let links_here = if options.interactive_links { link_ranges.len() } else { 0 };
     let rtl = crate::composer::first_strong_direction(&text) == TextDirection::Rtl;
@@ -1747,43 +1936,47 @@ fn block_element(
             }
         });
         let key_link = Rc::clone(&on_link);
-        let selected = Rc::new(Cell::new(0usize));
-        body_div =
-            body_div.role(Role::Link).aria_label(link_labels.join(", ")).tab_index(0).on_key_down(
-                move |event: &KeyDownEvent, _window, app| {
-                    let key = event.keystroke.key.as_str();
-                    let shift = event.keystroke.modifiers.shift;
-                    match key {
-                        "enter" => {
-                            app.stop_propagation();
-                            key_link(first_link + selected.get().min(links_here - 1), app);
-                        }
-                        "tab" if !shift => {
-                            if selected.get() + 1 < links_here {
-                                selected.set(selected.get() + 1);
-                                app.stop_propagation();
-                            } else {
-                                // Tab past the last link leaves
-                                // the block for the next stop.
-                                selected.set(0);
-                            }
-                        }
-                        "tab" | "left" => {
-                            if selected.get() > 0 {
-                                selected.set(selected.get() - 1);
-                                app.stop_propagation();
-                            }
-                        }
-                        "right" => {
-                            if selected.get() + 1 < links_here {
-                                selected.set(selected.get() + 1);
-                            }
-                            app.stop_propagation();
-                        }
-                        _ => {}
+        let selected = link_selection(&text, first_link).min(links_here - 1);
+        let aria_label = link_labels.get(selected).copied().unwrap_or_default().to_owned();
+        body_div = body_div.role(Role::Link).aria_label(aria_label).tab_index(0).on_key_down(
+            move |event: &KeyDownEvent, window, app| {
+                let key = event.keystroke.key.as_str();
+                let shift = event.keystroke.modifiers.shift;
+                let current = link_selection(&text, first_link).min(links_here - 1);
+                match key {
+                    "enter" => {
+                        app.stop_propagation();
+                        key_link(first_link + current, app);
                     }
-                },
-            );
+                    "tab" if !shift => {
+                        if current + 1 < links_here {
+                            set_link_selection(&text, first_link, current + 1);
+                            app.stop_propagation();
+                            window.refresh();
+                        } else {
+                            // Tab past the last link leaves
+                            // the block for the next stop.
+                            set_link_selection(&text, first_link, 0);
+                        }
+                    }
+                    "tab" | "left" => {
+                        if current > 0 {
+                            set_link_selection(&text, first_link, current - 1);
+                            app.stop_propagation();
+                            window.refresh();
+                        }
+                    }
+                    "right" => {
+                        if current + 1 < links_here {
+                            set_link_selection(&text, first_link, current + 1);
+                            window.refresh();
+                        }
+                        app.stop_propagation();
+                    }
+                    _ => {}
+                }
+            },
+        );
     }
     let element = match block {
         Block::Text(_) => body_div,
@@ -2197,6 +2390,19 @@ mod tests {
             assert_eq!(plain_text(&body, &[]).len(), body.len());
             let _ = parsed;
         }
+        // Boundary-script link starts: a failed authority
+        // scan must stay bounded instead of rescanning the
+        // token at every internal start (the round 2
+        // critic measured 2.48 s on the first shape).
+        for body in [
+            "\u{6f22}a@b.".repeat(16_000),
+            "\u{627}a@b.".repeat(16_000),
+            "\u{d55c}a@b.".repeat(16_000),
+            "\u{6f22}a_b.".repeat(16_000),
+        ] {
+            assert!(links(&body).is_empty());
+            assert_eq!(plain_text(&body, &[]), body);
+        }
         // A fence flood still completes: monospace runs
         // form across the spaces and the text shrinks.
         let fences = "``` ".repeat(8_000);
@@ -2205,6 +2411,65 @@ mod tests {
         // parses whole.
         let normal = "hello *world* see example.com and _friend_ ".repeat(4_000);
         assert_eq!(links(&normal).len(), 4_000);
+    }
+
+    #[test]
+    fn marker_inside_content_leaves_the_outer_opener_literal() {
+        // WA format content never holds the marker, so
+        // only the inner run formats.
+        assert_eq!(styled("*hello *world* again*"), vec![("world".to_owned(), Style::BOLD)]);
+        assert_eq!(styled("_hello _world_ again_"), vec![("world".to_owned(), Style::ITALIC)]);
+        assert_eq!(plain_text("*hello *world* again*", &[]), "*hello world again*");
+        // Combining marks and format characters bind a
+        // marker like a letter does; an emoji bounds it.
+        assert!(styled("e\u{301}*bold* end").is_empty());
+        assert!(styled("a\u{200d}*bold*").is_empty());
+        assert_eq!(styled("\u{1f600}*bold*\u{1f600}"), vec![("bold".to_owned(), Style::BOLD)]);
+    }
+
+    #[test]
+    fn linkify_covers_long_generic_tlds_and_root_dot_hosts() {
+        for body in [
+            "example.museum",
+            "example.aero",
+            "example.asia",
+            "example.cat",
+            "example.coop",
+            "example.link",
+            "example.xxx",
+            "alex@example.museum",
+        ] {
+            assert_eq!(links(body).len(), 1, "{body}");
+        }
+        assert_eq!(links("https://example.com./path"), vec!["https://example.com./path"]);
+        assert_eq!(links("example.com./path"), vec!["https://example.com./path"]);
+        // A sentence dot still stands outside the link.
+        assert_eq!(links("see example.com. Next"), vec!["https://example.com"]);
+    }
+
+    #[test]
+    fn single_line_preview_skips_leading_blank_blocks() {
+        // A blank line before a list item is its own
+        // empty block and stands aside.
+        let parsed = parse_body("\n- item", &[]);
+        assert_eq!(first_painted_block(&parsed.blocks), 1);
+        let parsed = parse_body("- item\nsecond", &[]);
+        assert_eq!(first_painted_block(&parsed.blocks), 0);
+        // A blank line before text joins the text block,
+        // so the line range skips it instead.
+        assert_eq!(single_line_range("\nhello world"), (1, 12, false));
+        assert_eq!(single_line_range("\n\nhello\nworld"), (2, 7, true));
+        assert_eq!(single_line_range("hello\nworld"), (0, 5, true));
+        assert_eq!(single_line_range("hello"), (0, 5, false));
+    }
+
+    #[test]
+    fn keyboard_link_selection_survives_a_repaint() {
+        set_link_selection("a example.com b example.org", 0, 1);
+        assert_eq!(link_selection("a example.com b example.org", 0), 1);
+        assert_eq!(link_selection("a example.com b example.org", 2), 0);
+        set_link_selection("a example.com b example.org", 0, 0);
+        assert_eq!(link_selection("a example.com b example.org", 0), 0);
     }
 
     #[test]
