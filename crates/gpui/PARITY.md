@@ -7821,9 +7821,13 @@ report at `missing_tiles=0` in both. A fourth fix
   spawns for an unpainted dialog) as column
   and panel doors; the about dialog, bug
   center, account switcher, dialog and menu
-  as overlay doors that still paint and
-  answer beside Connect but stand down
-  behind a gate or beside the lock screen;
+  as overlay doors that paint over Connect
+  and answer beside the linked screen but
+  stand down behind a gate or beside the
+  lock screen (the unlinked half of that
+  sentence was overbroad as shipped here and
+  is corrected by the twenty-third round
+  below);
   a deep link parking whole in the held-link
   slot behind a gate or screen for the drain
   to retry, and a pending open or dial
@@ -7875,3 +7879,77 @@ report at `missing_tiles=0` in both. A fourth fix
   entry is still interim anatomy; the 1:1
   verdict belongs to the independent critic
   on re-review.
+
+  A twenty-third fix round closed the round
+  twenty-one critic's last gap, the overlay
+  guard over-guarding the live unlinked
+  connect screen. The overlay rule also named
+  the pairing gate, so while pairing held the
+  painted connect doors died: ManageProfiles
+  no longer opened the account switcher,
+  StartFresh no longer opened its confirm,
+  and the bug center, about dialog, dialog,
+  account switcher and menu doors refused
+  beside Connect, a door-reachable regression
+  the linked-only Connect guards never
+  probed. The overlay rule now names only a
+  standing gate and the lock screen, the
+  screens no overlay paints beside, while
+  the profile and settings landings out of
+  those overlays keep standing down before
+  linking at their own doors and in the
+  landing itself. The same sweep closed the
+  mutation-before-guard tail: the attach door
+  ends the caption edit only once its column
+  paints, so behind a gate, beside Lock or
+  beside Connect the edit stands whole and no
+  refusal toasts over the screen, its closing
+  arm and painted opening still answering;
+  the two shot doors insert no poll expansion
+  and stand no selection behind a gate or
+  beside a whole-window screen; the
+  toast-only shortcut arms (call end,
+  archive, block, mute, chat info and attach
+  with no chat open) stay silent beside the
+  linked connect screen and behind a gate
+  and still answer beside the painted panel,
+  an active call still answering beside
+  Connect where its stage paints; the voice
+  speed chord steps only where its note row
+  paints; and the communities typing arm
+  names its panel, whose sheet renders
+  inside it, while the channels sheet
+  overlay keeps counting as painted beside
+  Connect. The seam is locked by one
+  headless shell test collecting 45 faces
+  across the unlinked overlay doors and
+  landings, the attach, shot, toast and
+  voice doors and the typing arms, with the
+  linked, closing and beside-Chats guards,
+  failing at `d35c587` with the 25 defect
+  faces false and the 20 guards true (the
+  seven unlinked overlay faces true at
+  `bec2c8f`, the regression),
+  passing with the fix. Gate once on the
+  lane box: fmt clean after the one rustfmt
+  hunk was applied, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 795 gpui-app
+  tests passed (2 ignored doc tests), 825
+  with `headless-shots` (824 before this
+  round, 1 net new; 1 ignored capture). No paint code
+  changed, so no capture run this round.
+  Still UNVERIFIED: the stage in a real GPU
+  window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a
+  live send of an edited or pasted photo
+  through the worker against a real linked
+  account (no QR scan), sticker packs beyond
+  the empty state, Windows and macOS, and
+  the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the
+  tray entry is still interim anatomy; the
+  1:1 verdict belongs to the independent
+  critic on re-review.

@@ -3436,6 +3436,13 @@ impl Shell {
         expand_poll: Option<MessageId>,
         cx: &mut Context<Self>,
     ) {
+        // The expansion stands in the conversation the
+        // activation opens, so a blocked activation
+        // inserts nothing behind the screen.
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         if let Some(id) = expand_poll {
             self.poll_votes_open.insert(id);
         }
@@ -3453,6 +3460,13 @@ impl Shell {
     /// outside the shell: the parity shot of the
     /// selection bar and check discs.
     pub fn start_selection_for_shot(&mut self, ids: &[ChatId], cx: &mut Context<Self>) {
+        // The selection bar stands over the chat list,
+        // so it never arms behind a gate or beside a
+        // whole-window screen.
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
         let mut selection = ChatSelection::new();
         for id in ids {
             selection.toggle(*id);
@@ -5735,11 +5749,12 @@ impl Shell {
                     && self.channels_state.sheet != channels::Sheet::None)
                     || (panel && self.destination == Destination::Surface(Surface::Channels))
             }
+            // The communities sheet renders inside its
+            // panel, unlike the channels sheet overlay,
+            // so a whole-window screen replacing the
+            // panel unpaints the field with it.
             TextTarget::Communities(_) => {
-                (self.gate.is_none()
-                    && self.destination != Destination::Surface(Surface::Lock)
-                    && self.communities_state.sheet != communities::Sheet::None)
-                    || (panel && self.destination == Destination::Surface(Surface::Communities))
+                panel && self.destination == Destination::Surface(Surface::Communities)
             }
             TextTarget::Calls(_) => {
                 (self.gate.is_none()
@@ -5924,13 +5939,27 @@ impl Shell {
     /// The same rule for the overlays that paint over
     /// the connect screen (the about dialog, the bug
     /// center, the account switcher, a confirm or menu
-    /// over them): beside Connect they answer, behind
-    /// a standing gate or beside the lock screen no
+    /// over them): beside Connect they answer linked
+    /// or not, because the overlays paint over that
+    /// screen while the pairing gate holds, so the
+    /// pairing half is not named here; behind a
+    /// standing gate or beside the lock screen no
     /// frame paints them, so their doors stand down.
+    /// A landing out of the overlay (the profile
+    /// editor into settings) keeps its own pairing
+    /// check at its door and in `land`.
     fn overlay_opening_blocked(&self) -> bool {
-        self.gate.is_some()
-            || self.destination == Destination::Surface(Surface::Lock)
-            || self.navigation_blocked()
+        self.gate.is_some() || self.destination == Destination::Surface(Surface::Lock)
+    }
+
+    /// The no-chat refusal toast, silent behind a
+    /// standing gate or beside a whole-window screen
+    /// where the chat it names paints nowhere; beside
+    /// a painted panel it still answers the chord.
+    fn toast_select_chat_first(&mut self, cx: &mut Context<Self>) {
+        if !self.opening_blocked() {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+        }
     }
 
     /// Navigate through the opening guard: no door
@@ -6355,7 +6384,7 @@ impl Shell {
 
     fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         if self.open_chat.is_none() {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         }
         // Opening stands only where the drawer
@@ -8096,7 +8125,7 @@ impl Shell {
     /// with the chat's real name.
     fn confirm_open_chat(&mut self, make: fn(ChatId) -> ConfirmAction, cx: &mut Context<Self>) {
         let Some(id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         // The confirm names the open chat, so it
@@ -9886,10 +9915,13 @@ impl Shell {
         // Behind a standing gate or beside the lock
         // screen the settings landing never paints, so
         // the editor state must not move either; beside
-        // Connect the account switcher's profile door
-        // paints and lands. The door answers again
+        // the linked connect screen the account
+        // switcher's profile door paints and lands,
+        // while a live pairing gate holds the landing
+        // until linking, the overlay doors beside it
+        // answering either way. The door answers again
         // once the gate lifts.
-        if self.overlay_opening_blocked() {
+        if self.overlay_opening_blocked() || self.navigation_blocked() {
             cx.notify();
             return;
         }
@@ -19358,7 +19390,7 @@ impl Shell {
 
     fn toggle_mute_open(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         if !self.chat_context_painted() {
@@ -19376,23 +19408,25 @@ impl Shell {
     }
 
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
-        self.end_caption_edit();
-        if self.open_chat.is_none() {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
-            return;
-        }
         // The menu hangs off the composer and its
         // picks stage into the tray beside it, so
         // it opens only while the column paints;
         // a menu standing where the column stopped
-        // painting dismisses instead.
+        // painting dismisses instead, and nothing
+        // else moves first: behind a gate or beside
+        // a whole-window screen the caption edit
+        // stands whole and no refusal toasts over
+        // the screen.
         if !self.conversation_painted() {
             if self.attach_state.open {
                 self.attach_state.close();
                 cx.notify();
+            } else if self.open_chat.is_none() {
+                self.toast_select_chat_first(cx);
             }
             return;
         }
+        self.end_caption_edit();
         self.attach_state.open_first(&[]);
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("media-attach".to_owned());
@@ -19773,6 +19807,12 @@ impl Shell {
     /// Speed shortcuts step the wanted note's rate,
     /// clamped at both ends, the egui step.
     fn step_voice_speed(&mut self, up: bool, cx: &mut Context<Self>) {
+        // The note row the chord steps paints in the
+        // conversation, so behind a gate or beside a
+        // whole-window screen nothing steps invisibly.
+        if self.opening_blocked() {
+            return;
+        }
         let Some(id) = self.voice_wanted else { return };
         let current = self.voice_speeds.get(&id).copied().unwrap_or_default();
         let next = if up { current.stepped_up() } else { current.stepped_down() };
@@ -20174,7 +20214,13 @@ impl Shell {
                         _ => CallsAction::EndCall,
                     };
                     self.on_calls_action(call_action, cx);
-                } else {
+                } else if !self.opening_blocked() {
+                    // No call stage paints to refuse
+                    // beside a whole-window screen or
+                    // behind a gate, so the chord is
+                    // silent there; an active call
+                    // above still answers beside Connect,
+                    // where its stage paints.
                     self.toast(ToastKind::Info, "No active call", None, cx);
                 }
             }
@@ -20588,7 +20634,7 @@ impl Shell {
 
     fn toggle_archive_open(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.open_chat else {
-            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            self.toast_select_chat_first(cx);
             return;
         };
         if !self.chat_context_painted() {
@@ -32555,6 +32601,269 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "opening doors stand down behind gates and whole-window screens: {faces:?}"
+            );
+        });
+    }
+
+    #[test]
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn overlay_doors_answer_on_the_unlinked_connect_screen() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell, destination: Destination| {
+                shell.mode = ShellMode::Live;
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.mobile_page = MobilePage::Panel;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.dialog = None;
+                shell.bug_open = false;
+                shell.account_open = false;
+                shell.attach_state.close();
+                shell.chat_selection = None;
+                shell.poll_votes_open.clear();
+                shell.profile_editor = settings_deep::ProfileEditorState::default();
+                shell.communities_state.sheet = communities::Sheet::None;
+                shell.channels_state.sheet = channels::Sheet::None;
+                shell.calls_state.active = None;
+                shell.voice_wanted = None;
+                shell.voice_speeds.clear();
+                shell.platform.connect.linked();
+                shell.toasts.dismiss();
+                shell.close_menu();
+                arm_caption_edit(shell);
+            };
+            let unlinked = |shell: &mut Shell| {
+                shell.platform.connect = platform::ConnectState::default();
+            };
+            let caption_stands = |shell: &Shell| {
+                shell.text_target == TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused == Some(media::FieldId::Caption)
+            };
+            let chats = Destination::Chats;
+            let connect = Destination::Connect;
+            let lock = Destination::Surface(Surface::Lock);
+            let settings = Destination::Surface(Surface::Settings);
+
+            // The painted doors of the live unlinked
+            // connect screen answer: the overlays paint
+            // over that screen while pairing holds.
+            reset(shell, connect);
+            unlinked(shell);
+            shell.on_connect_action(ConnectAction::ManageProfiles, cx);
+            faces.push(("manage profiles unlinked opens switcher", shell.account_open));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.on_connect_action(ConnectAction::StartFresh, cx);
+            faces.push(("start fresh unlinked opens confirm", shell.dialog.is_some()));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_bug_center(cx);
+            faces.push(("bug center unlinked paints", shell.bug_open));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_about_dialog(cx);
+            faces.push((
+                "about dialog unlinked paints",
+                shell.profile_editor.about_dialog.is_some(),
+            ));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_dialog(DialogKind::Shortcuts, cx);
+            faces.push(("dialog unlinked paints", shell.dialog.is_some()));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_account_switcher();
+            faces.push(("account switcher unlinked paints", shell.account_open));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_menu(MenuKind::ListKebab, cx);
+            faces.push(("menu unlinked paints", shell.menu.is_some()));
+
+            // The landings out of those overlays keep
+            // standing down before linking.
+            reset(shell, connect);
+            unlinked(shell);
+            shell.open_profile_editor(None, cx);
+            faces.push((
+                "profile landing unlinked stands",
+                shell.destination == connect && shell.profile_editor.editing.is_none(),
+            ));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.shortcut(ShortcutAction::ProfileAbout, cx);
+            faces.push((
+                "profile about shortcut unlinked stands",
+                shell.destination == connect && shell.profile_editor.about_dialog.is_none(),
+            ));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.account_open = true;
+            shell.on_connect_action(ConnectAction::MyProfile, cx);
+            faces.push(("my profile unlinked stands", shell.destination == connect));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.account_open = true;
+            shell.on_connect_action(ConnectAction::ManageProfiles, cx);
+            faces.push((
+                "manage profiles settings home unlinked stands",
+                shell.destination == connect,
+            ));
+            reset(shell, connect);
+            shell.open_profile_editor(None, cx);
+            faces.push(("profile beside linked connect lands", shell.destination == settings));
+            reset(shell, connect);
+            unlinked(shell);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.open_bug_center(cx);
+            faces.push(("bug center unlinked behind gate stands", !shell.bug_open));
+
+            // The attach door mutates nothing before its
+            // painted check, and its closing arm and
+            // painted opening keep answering.
+            for (name, destination, gate) in [
+                ("attach behind gate keeps caption", chats, true),
+                ("attach beside lock keeps caption", lock, false),
+                ("attach beside connect keeps caption", connect, false),
+            ] {
+                reset(shell, destination);
+                if gate {
+                    shell.gate = Some(GateState::new(GatePurpose::App));
+                }
+                shell.attach_requested(cx);
+                faces.push((name, caption_stands(shell) && !shell.attach_state.open));
+            }
+            reset(shell, connect);
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push((
+                "attach shortcut beside connect keeps caption",
+                caption_stands(shell) && !shell.attach_state.open,
+            ));
+            reset(shell, connect);
+            shell.attach_state.open_first(&[]);
+            shell.attach_requested(cx);
+            faces.push(("attach close beside connect answers", !shell.attach_state.open));
+            reset(shell, chats);
+            shell.attach_requested(cx);
+            faces.push((
+                "attach beside chats opens and ends caption",
+                shell.attach_state.open && !caption_stands(shell),
+            ));
+
+            // The shot doors mutate nothing behind a
+            // gate or beside a whole-window screen.
+            for (name, destination, gate) in [
+                ("show conversation behind gate stands", chats, true),
+                ("show conversation beside lock stands", lock, false),
+                ("show conversation beside connect stands", connect, false),
+            ] {
+                reset(shell, destination);
+                if gate {
+                    shell.gate = Some(GateState::new(GatePurpose::App));
+                }
+                shell.show_conversation(other, Some(MessageId(9)), cx);
+                faces.push((
+                    name,
+                    shell.open_chat == Some(chat) && shell.poll_votes_open.is_empty(),
+                ));
+            }
+            reset(shell, chats);
+            shell.show_conversation(other, Some(MessageId(9)), cx);
+            faces.push((
+                "show conversation beside chats lands",
+                shell.open_chat == Some(other) && shell.poll_votes_open.contains(&MessageId(9)),
+            ));
+            for (name, destination, gate) in [
+                ("selection shot behind gate stands", chats, true),
+                ("selection shot beside lock stands", lock, false),
+                ("selection shot beside connect stands", connect, false),
+            ] {
+                reset(shell, destination);
+                if gate {
+                    shell.gate = Some(GateState::new(GatePurpose::App));
+                }
+                shell.start_selection_for_shot(&[chat, other], cx);
+                faces.push((name, shell.chat_selection.is_none()));
+            }
+            reset(shell, chats);
+            shell.start_selection_for_shot(&[chat, other], cx);
+            faces.push(("selection shot beside chats stands", shell.chat_selection.is_some()));
+
+            // Toast-only shortcut arms stay silent
+            // beside the linked connect screen and
+            // behind the gate, and still answer beside
+            // the painted panel.
+            for (name, action) in [
+                ("call end beside connect silent", ShortcutAction::CallEnd),
+                ("archive beside connect silent", ShortcutAction::ToggleArchive),
+                ("block beside connect silent", ShortcutAction::BlockChat),
+                ("mute beside connect silent", ShortcutAction::ToggleMute),
+                ("chat info beside connect silent", ShortcutAction::ChatInfo),
+                ("attach beside connect silent", ShortcutAction::AttachOptions),
+            ] {
+                reset(shell, connect);
+                shell.open_chat = None;
+                shell.shortcut(action, cx);
+                faces.push((name, shell.toasts.current().is_none()));
+            }
+            for (name, action) in [
+                ("call end beside chats toasts", ShortcutAction::CallEnd),
+                ("archive beside chats toasts", ShortcutAction::ToggleArchive),
+                ("block beside chats toasts", ShortcutAction::BlockChat),
+                ("mute beside chats toasts", ShortcutAction::ToggleMute),
+                ("chat info beside chats toasts", ShortcutAction::ChatInfo),
+                ("attach beside chats toasts", ShortcutAction::AttachOptions),
+            ] {
+                reset(shell, chats);
+                shell.open_chat = None;
+                shell.shortcut(action, cx);
+                faces.push((name, shell.toasts.current().is_some()));
+            }
+            reset(shell, chats);
+            shell.open_chat = None;
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.shortcut(ShortcutAction::ToggleArchive, cx);
+            faces.push(("archive behind gate silent", shell.toasts.current().is_none()));
+
+            // The voice chord steps only where its note
+            // row paints.
+            reset(shell, connect);
+            shell.voice_wanted = Some(MessageId(9));
+            shell.shortcut(ShortcutAction::VoiceSpeedUp, cx);
+            faces.push(("voice speed beside connect stands", shell.voice_speeds.is_empty()));
+            reset(shell, chats);
+            shell.voice_wanted = Some(MessageId(9));
+            shell.shortcut(ShortcutAction::VoiceSpeedUp, cx);
+            faces.push((
+                "voice speed beside chats steps",
+                shell.voice_speeds.get(&MessageId(9)) == Some(&VoiceSpeed::OneHalf),
+            ));
+
+            // Typing arms name the surface that paints:
+            // the communities sheet lives in its panel,
+            // the channels sheet overlays Connect.
+            reset(shell, connect);
+            shell.communities_state.sheet = communities::Sheet::JoinLink;
+            shell.text_target = TextTarget::Communities(communities::Field::JoinLink);
+            faces.push((
+                "communities typing beside connect unpainted",
+                !shell.text_target_painted(),
+            ));
+            reset(shell, Destination::Surface(Surface::Communities));
+            shell.communities_state.sheet = communities::Sheet::JoinLink;
+            shell.text_target = TextTarget::Communities(communities::Field::JoinLink);
+            faces.push(("communities typing beside panel paints", shell.text_target_painted()));
+            reset(shell, connect);
+            shell.channels_state.sheet = channels::Sheet::RowMenu("1".to_owned());
+            shell.text_target = TextTarget::Channels(channels::Field::FollowedSearch);
+            faces.push(("channels typing beside connect paints", shell.text_target_painted()));
+
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "overlay doors answer on the unlinked connect screen: {faces:?}"
             );
         });
     }
