@@ -54,10 +54,11 @@
 //! its four phone tabs from the same stop list in phone
 //! order, so the two cannot drift.
 //! Navigation labels resolve through `i18n` in the shell's
-//! [`Locale`]; the deep modules keep their own source-locale
-//! wording until their string tables land, except `connect`,
-//! whose [`ConnectStrings`] fields the shell overrides from
-//! the catalog where a key exists. Icon controls stamp their
+//! [`Locale`], and the deep modules resolve their strings
+//! through the same locale (their own tables where a key is
+//! module-local, the central catalog otherwise); `connect`
+//! takes its [`ConnectStrings`] fields from the catalog where
+//! a key exists. Icon controls stamp their
 //! accessibility node through `a11y` constructors, and Tab
 //! walks the `a11y` focus registry the shell rebuilds each
 //! frame from the destinations and overlays standing open.
@@ -83,8 +84,8 @@
 //! context (and `Call` while the calls surface stands), and
 //! answers every action through the `ShortcutGate` rule.
 //!
-//! Wiring the caller still owes: declare `mod shell;`, call
-//! [`register`] once at startup, and open the window with
+//! Wiring: `lib.rs` declares the module and `main.rs` calls
+//! [`register`] once at startup, then opens the window with
 //! [`window_options`] and `cx.new(|cx| Shell::new(window, cx))`.
 //!
 //! Honesty notes: the rail and bottom bar paint the `icons`
@@ -94,12 +95,14 @@
 //! (440 / 408 pt), so in a narrower single-pane window or a
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
-//! actions with no backing transition yet (camera
-//! capture on Windows, group creation, a status
-//! reply's quoted send) say so in a toast, or settle
-//! through the owning
-//! module's failure note where it has one, instead of
-//! pretending to work. Clear, delete and leave a chat,
+//! actions with no backing transition yet say so in a
+//! toast, or settle through the owning module's failure
+//! note where it has one, instead of pretending to work.
+//! Group creation and the status reply's quoted send run
+//! through the port, and camera capture opens the shared
+//! camera crate (its Windows and macOS paths stay
+//! UNVERIFIED until a device proves them). Clear, delete
+//! and leave a chat,
 //! the status heart, post, privacy, mute, delete and
 //! media retry, channel follow and unfollow, list
 //! retries, the self chat, poll and event sends, media
@@ -114,11 +117,13 @@
 //! messages) mapped into each module's props; what the
 //! backend does not carry (a channel directory, community
 //! groups and members, broadcast lists, countries) stays
-//! an honest empty list, never invented rows. Snapshot minutes map onto unix seconds
-//! one-to-one (`minutes * 60`, zone offset zero) so the
-//! status and calls modules age their rows on the snapshot
-//! clock; the port carries no timezone offset yet, so live
-//! clock labels read UTC until that vocabulary lands. Channel
+//! an honest empty list, never invented rows. The live
+//! adapter stamps clock labels in the device zone (the
+//! compiled-in IANA database resolves the local offset,
+//! UTC only when no zone resolves); the demo snapshot's
+//! minutes still map onto unix seconds one-to-one
+//! (`minutes * 60`) so the status and calls modules age
+//! their rows on the snapshot clock. Channel
 //! favorites, follower mutes, blocks and post reactions
 //! settle on the wire through the port; the one
 //! shell-local override left is cleared call peers,
@@ -129,21 +134,15 @@
 //! backend's labelled fixtures in demo, the wire answers
 //! live) and payments paint their unavailable notice,
 //! never an invented balance; the connect
-//! screen carries no QR payload in demo mode, and none in
-//! live mode until the pairing surface owns
-//! the QR and passkey events the port does not carry yet;
-//! a live shell therefore starts on the connect screen and
-//! leaves it when the backend reports linked. UNVERIFIED
-//! against gpui-ce 0.2 specifically (read in the latest
-//! docs.rs/gpui-ce and in the sibling modules, not compiled;
-//! no build runs on this VM, the Upstash gate decides):
-//! `observe_window_bounds`, `Context::subscribe` delivery
-//! timing (the composer `Changed` handler reads the composer
-//! entity), `Entity` as a child element, `deferred` priority,
-//! `anchored` position/snap builders, `on_mouse_up_out`,
-//! `KeyDownEvent` keystroke fields, the background executor
-//! timer with `Context::spawn`, `f32::from(Pixels)`, and focus applied
-//! from the render pass for the pending-focus flag.
+//! screen carries the pairing QR and passkey ceremony the
+//! port feeds it in live mode and no payload in demo mode,
+//! and a live shell starts on the connect screen and
+//! leaves it when the backend reports linked. The module
+//! compiles and tests against the pinned gpui-ce 0.2 on
+//! the worker-box gate; what stays UNVERIFIED is the real
+//! GPU window (compositing, frame time, focus and IME
+//! behaviour on a device), live QR pairing against a real
+//! account, and the Windows and macOS paths.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -2274,7 +2273,6 @@ enum AllChats {
 enum BusinessSaveKind {
     Profile,
     Hours,
-    QuickReply,
     DeleteQuickReply,
     Label,
     DeleteLabel,
@@ -2326,7 +2324,6 @@ enum RowsRefresh {
     Reset,
     Append,
     Remeasure,
-    Remove(usize),
 }
 
 /// Which backend stands behind the shell. The distinction is
@@ -5518,9 +5515,6 @@ impl Shell {
             RowsRefresh::Remeasure if new_len == old_len => {
                 self.list_state.remeasure_items(0..new_len);
             }
-            RowsRefresh::Remove(index) if new_len + 1 == old_len && index < old_len => {
-                self.list_state.splice(index..index + 1, 0);
-            }
             _ => self.list_state.reset(new_len),
         }
     }
@@ -7373,22 +7367,6 @@ impl Shell {
                 .iter()
                 .any(|message| message.id == id && voice::can_edit(message, now))
         })
-    }
-
-    fn message_reportable_to_admins(&self, id: MessageId) -> bool {
-        let Some(chat_id) = self.open_chat else {
-            return false;
-        };
-        let allowed = self
-            .backend
-            .group_info(chat_id)
-            .is_some_and(|info| info.permissions.allow_admin_reports == Some(true));
-        allowed
-            && self
-                .model()
-                .messages_for(chat_id)
-                .iter()
-                .any(|message| message.id == id && message.sender != Sender::Me)
     }
 
     /// The open chat's message by id, cloned for menu
@@ -11859,7 +11837,7 @@ impl Shell {
                     self.seed_business_drafts();
                 }
                 BusinessSaveKind::Profile => self.seed_business_drafts(),
-                BusinessSaveKind::QuickReply | BusinessSaveKind::DeleteQuickReply => {
+                BusinessSaveKind::DeleteQuickReply => {
                     self.business_state.page = business::BusinessPage::QuickReplies;
                 }
                 BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel => {
@@ -23654,10 +23632,10 @@ impl Shell {
             // The remaining surfaces paint where their deep
             // route stands: theme and about are deep
             // settings pages, location is the media picker
-            // over the shell's location state, and lock
-            // alone stays the generic unlock slicing (the
-            // app lock setup page is a different page and
-            // never stands in for it).
+            // over the shell's location state, and lock is
+            // the whole-window gate (the app lock setup
+            // page is a different page and never stands in
+            // for it).
             Destination::Surface(surface) => match surface.deep_route() {
                 DeepRoute::Settings(page) => self.settings_element(theme, Some(page), cx),
                 DeepRoute::LocationPicker => {
@@ -23673,9 +23651,6 @@ impl Shell {
                 }
                 DeepRoute::AppLock => {
                     unreachable!("the lock gate takes the whole window in render")
-                }
-                DeepRoute::GenericOnly => {
-                    crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
                 }
                 DeepRoute::ShellDeep => {
                     unreachable!("shell-deep surfaces route through their own panel arms")

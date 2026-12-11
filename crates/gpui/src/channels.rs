@@ -96,21 +96,15 @@
 //! state). Hit targets keep the 40pt floor even where the
 //! painted disc is smaller.
 //!
-//! Wiring the shell still owes (not done here, this file
-//! is one module): declare `mod channels;`, hold a
-//! [`ChannelsState`] beside the model, feed it backend
-//! channel events through the `note_*` methods and
-//! [`ChannelsState::seed_edit`], render [`render`] in
-//! place of the surfaces Channels panel, render
-//! [`render_sheet`] above the shell while a sheet stands,
-//! and run the `false` actions against the backend.
+//! Wiring: `lib.rs` declares the module and the shell
+//! holds the state beside the model, feeds it backend
+//! events, renders it in place of the old generic Channels
+//! panel, and runs its actions against the backend.
 //!
-//! UNVERIFIED, stated plainly (no build runs on this VM,
-//! the Upstash gate decides): the whole module against
-//! gpui-ce 0.2, the Material glyph family resolution the
-//! icons module already flags, pixel parity against
-//! native, and the directory and report pages against a
-//! native frame.
+//! UNVERIFIED, stated plainly: pixel parity on a real
+//! GPU window and the Material glyph family resolution the
+//! icons module already flags, and the directory and
+//! report pages against a native frame.
 
 use std::rc::Rc;
 

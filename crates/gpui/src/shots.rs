@@ -4019,11 +4019,13 @@ mod driver {
     /// records the focus stops that paint registered,
     /// so a test can lock the painted Tab order itself
     /// instead of a hand-built stop list.
+    #[cfg(test)]
     struct EditorProbe {
         editor: photo_editor::PhotoEditor,
         stops: Arc<Mutex<Vec<(String, String)>>>,
     }
 
+    #[cfg(test)]
     impl Render for EditorProbe {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let sticker_scroll = gpui::ScrollHandle::new();
@@ -4049,6 +4051,7 @@ mod driver {
 
     /// Paint `editor` in a headless window and answer
     /// the focus stops the paint registered, in order.
+    #[cfg(test)]
     pub(crate) fn editor_painted_focus_stops(
         editor: photo_editor::PhotoEditor,
     ) -> Vec<(String, String)> {
@@ -4078,12 +4081,14 @@ mod driver {
     /// and records the focus stops that paint
     /// registered, so a test can lock the painted Tab
     /// order itself instead of a hand-built stop list.
+    #[cfg(test)]
     struct TrayProbe {
         items: Vec<media::StagedItem>,
         sending: bool,
         stops: Arc<Mutex<Vec<media::StagedFocusStop>>>,
     }
 
+    #[cfg(test)]
     impl Render for TrayProbe {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let props = media::StagedProps {
@@ -4106,6 +4111,7 @@ mod driver {
     /// Paint the staged tray in a headless window and
     /// answer the focus stops the paint registered, in
     /// order.
+    #[cfg(test)]
     pub(crate) fn tray_painted_focus_stops(
         items: Vec<media::StagedItem>,
         sending: bool,

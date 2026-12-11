@@ -5,33 +5,38 @@ merge the batch into `gpui`, then continue. No stop until every
 surface below is rewritten, verified, and screenshot matched.
 Main and staging are never touched. PR #624 stays draft.
 
-## Surfaces
+## Verdict table
 
-- [ ] Shell rail 64, chat list 440, drawer push, mobile 9:16
-- [ ] Chat list search, filters, archive, row menu, kebab, new chat
-- [ ] Conversation bubbles text media album voice poll event system
-- [ ] Composer multiline IME emoji mentions formatting recording
-- [ ] Attach menu, emoji sticker gif picker, doc preview, location
-- [ ] Contact group channel community info dock and subpages
-- [ ] Status list, viewer, text status, status composer sheets
-- [ ] Channels followed owned, directory, channel admin
-- [ ] Communities list, create, join, community view
-- [ ] Calls list, dialpad, favorites, link join send, call overlay
-- [ ] Settings profile privacy chats notifications appearance help
-- [ ] Custom theme, app lock rotary PIN, advanced, shortcuts, about
-- [ ] Search in chat, global search, starred, labels, blocked
-- [ ] Media gallery viewer, profile gallery, business catalog hours
-- [ ] Connect QR passkey account menu, crash, bug center, update
-  (batch 28 wired end to end and the critic gaps settled after it;
-  the box stays open until live pairing and the native screenshot
-  pair prove it, see the batch 28 entry)
-- [ ] Tray, notifications, deep link, autostart, desktop install
+Verdicts at batch 29, refreshed by the batch 30 ratchet lane.
+"Coded" means the deep module paints the surface and the
+worker-box gate (fmt, clippy, unit tests, headless capture)
+covers it; it is not a 1:1 verdict. No surface below stands
+1:1 proven: that still needs the native screenshot pair at
+the same framing and a real GPU window, and every live wire
+path still needs a linked account. The batch log below is
+the evidence; this table only summarises it honestly.
 
-## Primitives
-
-- [ ] Menu, context menu, popover, dialog, combobox, slider
-- [ ] Toast, tooltip, switch, checkbox, radio, text field
-- [ ] Virtual list variable height, scroll anchor, overscan
+| Surface | Verdict |
+| --- | --- |
+| Shell rail 64, chat list 440, drawer push, mobile 9:16 | Coded, headless-proven; GPU paint UNVERIFIED |
+| Chat list search, filters, archive, row menu, kebab, new chat | Coded, headless-proven; live rows UNVERIFIED |
+| Conversation bubbles text media voice poll event system | Coded; album grouping and link preview cards still open |
+| Composer multiline IME emoji mentions formatting recording | Coded; device IME and microphone UNVERIFIED |
+| Attach menu, emoji sticker gif picker, doc preview, location | Coded; some picker sheets still source-locale |
+| Contact group channel community info dock and subpages | Coded, headless-proven; live data UNVERIFIED |
+| Status list, viewer, text status, status composer sheets | Coded; live status wire UNVERIFIED |
+| Channels followed owned, directory, channel admin | Coded; directory fetch and report flow have no backend call yet |
+| Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
+| Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
+| Settings profile privacy chats notifications appearance help | Coded; some advanced rows persist without a GPUI lever yet |
+| Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
+| Search in chat, global search, starred, labels, blocked | Coded; archive-backed search needs the archive feature |
+| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
+| Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
+| Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
+| Menu, context menu, popover, dialog, combobox, slider | Coded; menu container role and slider drag still open |
+| Toast, tooltip, switch, checkbox, radio, text field | Coded, headless-proven |
+| Virtual list variable height, scroll anchor, overscan | Conversation and chat list only; secondary lists paint every row, 10k fixture still owed |
 
 ## Proof per surface
 
@@ -9513,3 +9518,46 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and frame
   time, the mixed chrome lists at live scale on a real
   account, live QR pairing, Windows and macOS.
+- Batch 30 ratchet lane (branch `chore/gpui-ratchet30` over
+  batch 29 `1c86b7c`, surface-map item A22). The dead generic
+  surfaces slicing is deleted: `surfaces::render` and
+  `surfaces::navigation` had no caller and no surface routed
+  `DeepRoute::GenericOnly`, so the module stands as the
+  routing table only (1125 to 184 lines) and the shell's
+  generic arm is gone; every surface still names its deep
+  home in the pinned routing test, so no live door breaks.
+  Module headers that claimed closed gaps are refreshed
+  against the code: shell group creation, the status reply
+  quoted send, the connect QR and passkey payload and the
+  local-zone clock all stand wired, the a11y constructors and
+  focus registry are shell-wired (reading `A11yPrefs` from
+  settings is the part still owed), and the composer, calls,
+  channels, communities and status wiring notes now say the
+  shell holds and feeds their state. The verdict table at the
+  top replaces the stale unchecked boxes with the batch 29
+  state per surface, none of it claimed 1:1. The crate-wide
+  `allow(dead_code)` is retired: the 22 warnings it hid are
+  deleted, cfg-gated to their platform or test, or narrowed
+  to the one module that needs it (`shots` while
+  `headless-shots` is off) and the two guard record fields in
+  `i18n`. The giant-function lints deny at the workspace
+  thresholds (1596 lines, cognitive complexity 278); measured
+  on the lane box, every function stands under them except
+  `live::apply_wire_event` at 2650 lines and cognitive
+  complexity 307, which carries the one named allowance until
+  it splits by event family. The i18n pins move with the
+  deleted lookups: 2283 statically named lookup keys checked
+  (2322 at batch 29) and the dotted inventory at 5729 (5768),
+  the 39 deleted generic-surfaces lookups in both. Gate once on the lane box (closing-sponge-53472, patch
+  applied to a fresh clone at the base, tree identical to
+  the local clone): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 850 gpui-app tests passed in
+  the default configuration and 882 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both), the same counts as batch
+  29. The first gate pass caught the two shot probes as
+  dead outside tests; they stand `cfg(test)` now.
+  No capture run: no paint changed, the deleted slicing
+  painted nothing a door could reach. Still UNVERIFIED: GPU
+  window paint, live QR pairing, Windows and macOS.

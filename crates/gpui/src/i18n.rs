@@ -10,9 +10,8 @@
 //! this central catalog (1712 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, including keys for
-//! surfaces GPUI has not painted yet (the photo editor, for
-//! one), plus 466 keys only GPUI carries. Extend this table
+//! keys resolves in both locales, plus 466 keys only
+//! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
 //! keep the two tables key-identical and pin the counts, and
@@ -4625,14 +4624,14 @@ mod tests {
         // 2322 at the batch 29 integration: the message
         // info, photo editor and rich text modules join
         // SOURCES with their shipped lookups.
-        // 2824 at the batch 30 integration of the
-        // albumlink, advanced and i18n lanes; 2350 on
-        // the proof lane alone, whose virtualized
-        // channels panel and flattened drawer root name
-        // their rows through the catalog. 2852 with
-        // proof integrated over the batch 29 count of
-        // 2322.
-        assert_eq!(checked, 2852, "statically named lookup keys scanned");
+        // 2852 at the batch 30 integration of the
+        // albumlink, advanced, i18n and proof lanes;
+        // the ratchet lane deletes the dead generic
+        // surfaces slicing and its 39 lookups, the
+        // surfaces module staying in SOURCES as the
+        // routing table. 2813 with all six lanes over
+        // the batch 29 count of 2322.
+        assert_eq!(checked, 2813, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -6053,7 +6052,11 @@ mod tests {
 
     #[derive(Clone)]
     struct MacroDef {
+        // Named for the parse record; the expansion reads
+        // the rules and patterns below, not these two.
+        #[allow(dead_code)]
         file: String,
+        #[allow(dead_code)]
         metavars: Vec<String>,
         // (metavars, body tokens) per rule, so an
         // invocation that expands to a key or a callee
@@ -16867,10 +16870,11 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        // 6844 at the batch 30 integration: the batch
+        // 6805 at the batch 30 integration: the batch
         // 29 count of 5768 plus the albumlink,
-        // advanced, i18n and proof lane sites.
-        assert_eq!(checked, 6844, "key-shaped literal sites scanned");
+        // advanced, i18n and proof lane sites, minus
+        // the 39 deleted generic surfaces lookups.
+        assert_eq!(checked, 6805, "key-shaped literal sites scanned");
     }
 
     #[test]

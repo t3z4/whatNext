@@ -56,8 +56,12 @@ feature, the real session spawns on a separate `gpui`
 account slot with its encrypted archive attached for
 search, and `whatsapp` turns the `archive` feature on with
 it. The shell starts on the connect screen and moves to
-the chat list once linked; pairing QR is not painted in
-the shell yet, so only a stored session can link.
+the chat list once linked. The connect screen paints the
+pairing QR matrix from the live payload the shell syncs
+through the backend port, next to the phone pairing code
+and passkey paths; a live QR scan against a real account
+is still UNVERIFIED, so no pairing is proven yet (see
+PARITY.md).
 
 The demo shell is opt-in, for shots and surface work:
 
@@ -154,6 +158,9 @@ Open proof items live in PARITY.md: screenshot pairs per surface
 and frame time on a real GPU window. The shell renders from a
 boxed backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
-batch 11 surface map judges 0 of 25 surfaces at 1:1 parity
-with native WhatsApp; every surface still stands BELUM, and
-PARITY.md records why.
+PARITY.md verdict table (batch 29, refreshed by the batch 30
+ratchet lane) records the deep surfaces as coded and covered
+by the worker-box gate, with no surface yet proven 1:1
+against native WhatsApp: that still needs the native
+screenshot pair at the same framing, a real GPU window, and
+a linked account for every live wire path.

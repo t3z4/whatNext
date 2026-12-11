@@ -107,6 +107,7 @@ pub enum EmojiFontStatus {
 /// in the order they should be tried. Packaging varies the
 /// most on Linux, so this covers the distro layouts plus
 /// the per-user font dir under `home` when one is known.
+#[cfg(any(target_os = "linux", test))]
 fn linux_candidate_paths(home: Option<&Path>) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = [
         "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
@@ -127,12 +128,14 @@ fn linux_candidate_paths(home: Option<&Path>) -> Vec<PathBuf> {
 
 /// The Windows color emoji font: Segoe UI Emoji, shipped
 /// with the OS in the system fonts directory.
+#[cfg(any(target_os = "windows", test))]
 fn windows_candidate_paths() -> Vec<PathBuf> {
     vec![PathBuf::from(r"C:\Windows\Fonts\seguiemj.ttf")]
 }
 
 /// The macOS color emoji font: Apple Color Emoji, shipped
 /// with the OS as a TrueType collection.
+#[cfg(any(target_os = "macos", test))]
 fn macos_candidate_paths() -> Vec<PathBuf> {
     vec![PathBuf::from("/System/Library/Fonts/Apple Color Emoji.ttc")]
 }

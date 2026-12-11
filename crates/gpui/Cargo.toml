@@ -28,10 +28,12 @@ name = "whatNext-gpui"
 path = "src/main.rs"
 
 # The workspace lint table denies oversize functions at the ratchet
-# thresholds in clippy.toml. Several GPUI surface modules still carry
-# batch-era giant render functions, so this crate opts out of the
-# workspace table and restates the safety lints it can already meet.
-# The ratchet back to the workspace table is tracked in PARITY.md.
+# thresholds in clippy.toml (1596 lines, cognitive complexity 278).
+# This crate restates that table instead of inheriting it, and the
+# giant-function lints now deny at the same thresholds: every
+# function stands under them except `live::apply_wire_event`,
+# which carries the one measured allowance (2650 lines, cognitive
+# complexity 307 at the batch 30 ratchet) until it splits.
 [lints.rust]
 unsafe_code = "forbid"
 
@@ -39,6 +41,8 @@ unsafe_code = "forbid"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
 
 [features]
 default = []

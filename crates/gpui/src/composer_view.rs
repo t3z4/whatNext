@@ -1,13 +1,16 @@
 //! GPUI entity adapter for [`ComposerState`]: the platform glue the
 //! pure state module deliberately does not own.
 //!
-//! Wiring the shell still owes (not done here, this file is one
-//! module): declare `mod composer_view;`, call
-//! [`register_key_bindings`] once at startup, create the entity with
-//! `cx.new(ComposerView::new)`, subscribe to [`ComposerEvent`], feed
-//! mention candidates with [`ComposerView::set_mentions`], and keep
-//! the scheme current with [`ComposerView::set_scheme`] and the
-//! Advanced render scale with [`ComposerView::set_render_scale`].
+//! Wiring: `lib.rs` declares the module, the shell calls
+//! [`register_key_bindings`] at startup through its own
+//! register entry, creates the entity with
+//! `cx.new(ComposerView::new)`, subscribes to
+//! [`ComposerEvent`], feeds mention candidates with
+//! [`ComposerView::set_mentions`], and keeps the scheme,
+//! the Advanced render scale and the locale current with
+//! [`ComposerView::set_scheme`],
+//! [`ComposerView::set_render_scale`] and
+//! [`ComposerView::set_locale`].
 //!
 //! API basis, read before writing: docs.rs/gpui-ce (the crate
 //! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
@@ -29,23 +32,11 @@
 //! `Role::{MultilineTextInput, Button, ListBox, ListBoxOption,
 //! Toolbar}`, and `Focusable::focus_handle`.
 //!
-//! UNVERIFIED against gpui-ce 0.2 specifically (checked in the
-//! latest docs and upstream-shaped examples, not compiled; no
-//! build runs on this VM, the Upstash gate decides):
-//! - `Context` dereferencing to `App` for `cx.focus_handle()`,
-//!   `cx.read_from_clipboard()`, `cx.write_to_clipboard(..)` and
-//!   `cx.propagate()` inside action handlers.
-//! - `Window::notify_text_input_changed(&FocusHandle)` and
-//!   `Window::notify_text_selection_changed(&FocusHandle)`
-//!   signatures (the docs name the methods; the argument shape
-//!   comes from an upstream example).
-//! - `cx.emit(..)` for `EventEmitter` entities.
-//! - Style builders beyond the ones `main.rs`/`primitives.rs`
-//!   already use: `bottom`, `left_0`, `top_0`, `border_b_1`,
-//!   `cursor_text`, `overflow_y_scroll`, `max_h`, `min_h`,
-//!   `min_w`, `flex_none`, `items_end`; plus `Pixels::as_f32`,
-//!   `Pixels` addition/subtraction, and the public
-//!   `Bounds { origin, size }` / `Point { x, y }` fields.
+//! The module compiles and tests against the pinned
+//! gpui-ce 0.2 on the worker-box gate. What stays
+//! UNVERIFIED is device behaviour: IME composition and
+//! candidate placement, clipboard round trips, and focus
+//! on a real GPU window.
 //! - `bounds_for_range` / `character_index_for_point` geometry:
 //!   approximated from the last painted field bounds and the type
 //!   ladder, not shaped text. Candidate-window placement is rough
