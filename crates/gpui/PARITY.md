@@ -7071,3 +7071,81 @@ report at `missing_tiles=0` in both. A fourth fix
   (doc_preview) remains unported, so the tray entry
   is still interim anatomy; the 1:1 verdict belongs
   to the independent critic on re-review.
+
+  A twelfth fix round closed the round ten
+  critic's last gap, the doors behind the
+  registry: the registry named exactly what
+  paints, but the shortcut doors still opened
+  invisible state behind the three guards it
+  honours. SearchChat set the in-chat query and
+  its typing target behind the two-pane Status
+  share placeholder, the connect screen and the
+  full-screen drawer; ChatInfo toggled the
+  drawer invisibly behind the placeholder and
+  the connect screen, to paint unasked on the
+  next destination; Attach, Emoji and Sticker
+  opened the composer popovers with no composer
+  painted, so a file staged into an invisible
+  tray and an emoji wrote an invisible composer,
+  behind the pairing screen included; and
+  FocusSearch, OpenSettings and every `go`
+  landing behind the full-screen drawer stood
+  their typing target in a panel field the
+  drawer page does not paint. The doors now
+  answer the same shared column-painted rule
+  the registry reads: conversation doors open
+  only while the column paints, the search and
+  info doors only where the page they land on
+  paints, and closing a standing drawer, attach
+  menu or picker stays allowed everywhere, so
+  an invisible state can always be dismissed.
+  Panel navigation and chat activation close a
+  full-screen drawer as they land, the settings
+  search landing included, and the picker closes
+  wherever navigation or the drawer page stops
+  its composer painting. The rest of the
+  shortcut table was audited against the same
+  guard in the same round: EditLastMessage arms
+  only beside a painted composer, and
+  ToggleArchive, TogglePin, ToggleMute,
+  MarkUnread and BlockChat act only while the
+  chat context paints, as the column or as the
+  drawer, whose own controls they then answer;
+  ProfileAbout, NewChat and NewGroup land
+  painted through the drawer-closing navigation
+  and mutate nothing behind a pairing gate;
+  NextChat and PrevChat remain the honest
+  exception, navigating into the painted
+  conversation with the drawer closed; voice
+  speed, push-to-talk finish and the call chords
+  act on audible or overlay state, not on an
+  unpainted surface. The same-class non-shortcut
+  doors ride the shared funnels: conversation
+  menu picks, the composer emoji event, attach
+  kind picks and their picker sends, reply and
+  edit arms, and the in-chat search field focus
+  all answer the same rule. The seam is locked
+  by one headless shell test collecting 52 faces
+  across the placeholder, connect, drawer and
+  panel-page guards, the painted landings, the
+  closing doors and the menu and composer doors,
+  failing on the pre-fix code and passing
+  after. Gate once on the lane box: fmt clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  814 with `headless-shots` (813 before this
+  round, 1 net new; 1 ignored capture); no paint
+  code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live
+  send on a real account (no QR scan), sticker
+  packs beyond the empty state, Windows and
+  macOS, and the native screenshot pair; the
+  stage-before-send preview screen itself
+  (doc_preview) remains unported, so the tray
+  entry is still interim anatomy; the 1:1
+  verdict belongs to the independent critic on
+  re-review.

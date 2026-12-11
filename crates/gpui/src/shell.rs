@@ -5503,6 +5503,57 @@ impl Shell {
 
     // -- navigation -------------------------------------------------------
 
+    /// Whether the conversation column paints as the
+    /// shell stands, the shared rule the registry
+    /// names its stops by. The conversation doors
+    /// open only while this holds (or, for the
+    /// search and info doors, while the page they
+    /// land on paints), so no shortcut, menu pick or
+    /// composer event opens state behind the Status
+    /// placeholder, the connect screen or a
+    /// full-screen drawer. Closing a standing
+    /// surface stays allowed everywhere.
+    fn conversation_painted(&self) -> bool {
+        conversation_column_painted(
+            self.destination,
+            self.platform.mode,
+            self.mobile_page,
+            self.open_chat.is_some(),
+            self.platform.drawer_open,
+        )
+    }
+
+    /// Whether the info drawer paints as it stands:
+    /// beside the two-pane column or as the
+    /// single-pane page, never behind the Status
+    /// placeholder or the connect screen.
+    fn drawer_painted(&self) -> bool {
+        self.platform.drawer_open
+            && self.open_chat.is_some()
+            && self.destination != Destination::Connect
+            && !(self.platform.mode == LayoutMode::TwoPane
+                && self.destination == Destination::Surface(Surface::Status))
+    }
+
+    /// Whether the open chat's context paints, as
+    /// the column or as the drawer: the chat-scoped
+    /// toggles answer only then, so they never act
+    /// on a chat the frame does not show. Behind
+    /// the painted drawer they answer its own
+    /// controls.
+    fn chat_context_painted(&self) -> bool {
+        self.conversation_painted() || self.drawer_painted()
+    }
+
+    /// Whether a live pairing gate blocks leaving
+    /// the connect screen for any other destination,
+    /// checked before a door mutates the state it
+    /// would land on, so a blocked door leaves
+    /// nothing standing invisible behind the gate.
+    fn navigation_blocked(&self) -> bool {
+        gate_blocks(self.mode == ShellMode::Live, self.platform.connect.gate_holds(), false)
+    }
+
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         // A live pairing gate holds against every door:
         // no navigation leaves it for the chats, settings
@@ -5597,6 +5648,21 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
+        // Navigation lands on the panel page, so a
+        // full-screen drawer closes instead of
+        // painting over the landing and stranding
+        // its typing target in a field the drawer
+        // page does not show. The two-pane drawer
+        // paints beside the panel and stands. The
+        // emoji picker belongs to the composer: it
+        // closes wherever the column stops painting
+        // and stands beside a painted conversation.
+        if self.platform.mode.is_single_pane() {
+            self.platform.drawer_open = false;
+        }
+        if !self.conversation_painted() {
+            self.emoji_open = false;
+        }
         // Navigation moves the ring to the destination:
         // the caption edit ends with the exit instead of
         // painting focused beside the panel the tray
@@ -5686,6 +5752,10 @@ impl Shell {
     /// flow page through the module's own transition starts
     /// its draft fresh, the native entry rule.
     fn open_new_chat(&mut self, page: new_chat::NewChatPage, cx: &mut Context<Self>) {
+        if self.navigation_blocked() {
+            cx.notify();
+            return;
+        }
         let strings = new_chat::Strings::for_locale(self.locale);
         self.new_chat_state.apply(&NewChatAction::OpenPage(page), &strings);
         self.go(Destination::NewChat, cx);
@@ -5694,6 +5764,10 @@ impl Shell {
     /// Open the search family on one page (global, starred,
     /// labels, blocked, archived).
     fn open_search_page(&mut self, page: search::SearchPage, cx: &mut Context<Self>) {
+        if self.navigation_blocked() {
+            cx.notify();
+            return;
+        }
         self.search_state.apply(&SearchAction::OpenPage(page));
         self.go(Destination::Surface(Surface::Search), cx);
     }
@@ -5703,7 +5777,22 @@ impl Shell {
     /// panel is the honest landing.
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
         match self.open_chat {
-            Some(id) => {
+            // The bar lives in the conversation
+            // column: it opens only where the column
+            // paints once the door lands on its page,
+            // never behind the Status placeholder,
+            // the connect screen or a full-screen
+            // drawer, where typing would edit a query
+            // no frame shows.
+            Some(id)
+                if conversation_column_painted(
+                    self.destination,
+                    self.platform.mode,
+                    MobilePage::Conversation,
+                    true,
+                    self.platform.drawer_open,
+                ) =>
+            {
                 self.leave_caption_edit("conversation");
                 self.search_state.in_chat.open(id);
                 self.mobile_page = MobilePage::Conversation;
@@ -5711,6 +5800,7 @@ impl Shell {
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
+            Some(_) => {}
             None => self.open_search_page(search::SearchPage::Global, cx),
         }
     }
@@ -5766,6 +5856,15 @@ impl Shell {
         self.refresh_view();
         self.destination = Destination::Chats;
         self.mobile_page = MobilePage::Conversation;
+        // Activating lands on the conversation page:
+        // a full-screen drawer closes instead of
+        // painting over the chat just opened, the
+        // NextChat door behind the drawer included.
+        // The two-pane drawer paints beside the new
+        // conversation and stands.
+        if self.platform.mode.is_single_pane() {
+            self.platform.drawer_open = false;
+        }
         self.drawer_subpage = InfoSubpage::Root;
         self.text_target = TextTarget::None;
         if self.search_state.in_chat.chat_id != Some(id) {
@@ -5844,7 +5943,28 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         }
+        // Opening stands only where the drawer
+        // paints, beside the two-pane column or as
+        // the single-pane page; behind the Status
+        // placeholder or the connect screen it would
+        // toggle invisibly and paint unasked on the
+        // next destination. Closing always answers.
+        if !self.platform.drawer_open
+            && (self.destination == Destination::Connect
+                || (self.platform.mode == LayoutMode::TwoPane
+                    && self.destination == Destination::Surface(Surface::Status)))
+        {
+            return;
+        }
         self.platform.drawer_open = !self.platform.drawer_open;
+        // The drawer page replaces the conversation:
+        // the composer popovers close with its
+        // composer instead of standing over the
+        // drawer writing into a field it hides.
+        if self.platform.drawer_open && self.platform.mode.is_single_pane() {
+            self.emoji_open = false;
+            self.attach_state.close();
+        }
         // The header click blurs the caption like any
         // click away from it, opening or closing: typing
         // and Enter never answer the caption beside the
@@ -6699,6 +6819,11 @@ impl Shell {
     /// clears (one composer target at a time), and the
     /// composer takes focus for the answer.
     fn start_reply(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        // The reply bar stands in the composer, so
+        // it arms only while the column paints.
+        if !self.conversation_painted() {
+            return;
+        }
         let Some(chat_id) = self.open_chat else { return };
         if self.open_message(id).is_none() {
             return;
@@ -7499,6 +7624,13 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
+        // The confirm names the open chat, so it
+        // stands only while that chat's context
+        // paints, never over the placeholder or
+        // the pairing screen.
+        if !self.chat_context_painted() {
+            return;
+        }
         self.confirm_chat(id, make, cx);
     }
 
@@ -9207,6 +9339,14 @@ impl Shell {
         field: Option<settings_deep::ProfileField>,
         cx: &mut Context<Self>,
     ) {
+        // Behind a pairing gate the settings landing
+        // never paints, so the editor state must not
+        // move either; the door answers again once
+        // the gate lifts.
+        if self.navigation_blocked() {
+            cx.notify();
+            return;
+        }
         if !self.profile_editor.saving && self.profile_editor.failed.is_none() {
             let settings = self.backend.settings();
             self.profile_editor.seed(&settings.profile_name, &settings.about);
@@ -13774,7 +13914,12 @@ impl Shell {
                 return;
             }
             SearchAction::FocusInChatSearch => {
-                self.text_target = TextTarget::InChatSearch;
+                // The bar paints in the conversation
+                // column; its typing target stands
+                // only while the column does.
+                if self.conversation_painted() {
+                    self.text_target = TextTarget::InChatSearch;
+                }
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
@@ -15006,12 +15151,24 @@ impl Shell {
                     // appends to the channel name.
                     self.channels_state.create.name.push_str(&glyph);
                     self.channels_emoji_open = false;
-                } else {
+                } else if self.conversation_painted() {
                     self.pending_emoji = Some(glyph);
+                } else {
+                    // A picker standing where its
+                    // composer stopped painting closes
+                    // instead of writing into it.
+                    self.emoji_open = false;
                 }
                 cx.notify();
             }
-            MediaAction::PickSticker(id) => self.send_sticker(id, cx),
+            MediaAction::PickSticker(id) => {
+                if self.conversation_painted() {
+                    self.send_sticker(id, cx);
+                } else {
+                    self.emoji_open = false;
+                    cx.notify();
+                }
+            }
             MediaAction::ToggleStickerFavorite(id) => {
                 let favorite = self.backend.local_sticker_favorites().contains(&id);
                 match self.backend.set_local_sticker_favorite(id, !favorite) {
@@ -15025,7 +15182,14 @@ impl Shell {
                 }
                 cx.notify();
             }
-            MediaAction::PickGif(id) => self.send_local_gif(id, cx),
+            MediaAction::PickGif(id) => {
+                if self.conversation_painted() {
+                    self.send_local_gif(id, cx);
+                } else {
+                    self.emoji_open = false;
+                    cx.notify();
+                }
+            }
             MediaAction::CameraTakePhoto => self.take_camera_photo(cx),
             MediaAction::CameraCancel => self.close_camera(cx),
             MediaAction::LocationSearch => self.search_places(cx),
@@ -15274,6 +15438,14 @@ impl Shell {
     fn on_attach_kind(&mut self, kind: AttachKind, cx: &mut Context<Self>) {
         self.end_caption_edit();
         self.attach_state.close();
+        // Every attach kind lands in the composer
+        // column, as a picker or a staged tray: with
+        // the column unpainted the pick dismisses
+        // the menu and opens nothing behind it.
+        if !self.conversation_painted() {
+            cx.notify();
+            return;
+        }
         match kind {
             AttachKind::Location => self.media_overlay = Some(MediaOverlay::Location),
             AttachKind::Contact => {
@@ -18186,6 +18358,9 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
+        if !self.chat_context_painted() {
+            return;
+        }
         let was_muted = self.model().chat(id).is_some_and(|chat| chat.muted);
         let _ = self.backend.set_muted(id, !was_muted);
         self.drain_backend_events();
@@ -18199,15 +18374,51 @@ impl Shell {
 
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
         self.end_caption_edit();
-        if self.open_chat.is_some() {
-            self.attach_state.open_first(&[]);
-            self.focus_return = self.focus_stop.clone();
-            self.focus_stop = Some("media-attach".to_owned());
-            self.pending_focus = PendingFocus::Shell;
-            cx.notify();
-        } else {
+        if self.open_chat.is_none() {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
         }
+        // The menu hangs off the composer and its
+        // picks stage into the tray beside it, so
+        // it opens only while the column paints;
+        // a menu standing where the column stopped
+        // painting dismisses instead.
+        if !self.conversation_painted() {
+            if self.attach_state.open {
+                self.attach_state.close();
+                cx.notify();
+            }
+            return;
+        }
+        self.attach_state.open_first(&[]);
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("media-attach".to_owned());
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    /// Open the composer picker on one tab, the
+    /// EmojiPanel and StickerPanel doors and the
+    /// composer emoji button alike. The picker
+    /// writes into the composer, so it opens only
+    /// while the column paints; a picker standing
+    /// where the column stopped painting closes.
+    fn open_emoji_panel(&mut self, tab: PickerTab, cx: &mut Context<Self>) {
+        if !self.conversation_painted() {
+            if self.emoji_open {
+                self.emoji_open = false;
+                cx.notify();
+            }
+            return;
+        }
+        self.leave_caption_edit("composer");
+        if !self.emoji_open || tab == PickerTab::Stickers {
+            self.refresh_sticker_packs();
+            self.refresh_local_gifs();
+        }
+        self.picker_state.tab = tab;
+        self.emoji_open = true;
+        cx.notify();
     }
 
     // -- voice messages and message editing ---------------------------
@@ -18578,6 +18789,12 @@ impl Shell {
     /// egui `start_edit`. Outside the native window
     /// or unsettled, nothing arms.
     fn start_edit(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        // The edit bar stands in the composer, so
+        // it arms only while the column paints,
+        // the EditLastMessage door included.
+        if !self.conversation_painted() {
+            return;
+        }
         let Some(chat_id) = self.open_chat else { return };
         let now = self.model().now_minutes();
         let body = self
@@ -18745,13 +18962,13 @@ impl Shell {
                 self.cancel_recording(cx);
             }
             ComposerEvent::EmojiToggled(open) => {
-                self.leave_caption_edit("composer");
-                if open && !self.emoji_open {
-                    self.refresh_sticker_packs();
-                    self.refresh_local_gifs();
+                if open {
+                    self.open_emoji_panel(PickerTab::Emoji, cx);
+                } else {
+                    self.leave_caption_edit("composer");
+                    self.emoji_open = false;
+                    cx.notify();
                 }
-                self.emoji_open = open;
-                cx.notify();
             }
             ComposerEvent::PasteAttachments(paths) => {
                 let selection = platform::classify_attach_paths(platform::AttachPick::Drop, &paths);
@@ -18827,33 +19044,53 @@ impl Shell {
             ShortcutAction::CloseChat => self.escape(cx),
             ShortcutAction::ToggleArchive => self.toggle_archive_open(cx),
             ShortcutAction::TogglePin => {
-                if let Some(id) = self.open_chat {
-                    let pinned = self.model().chat(id).is_some_and(|chat| chat.pinned);
-                    if self.backend.set_pinned(id, !pinned).is_err() {
-                        self.toast(
-                            ToastKind::Info,
-                            format!("You can pin up to {} chats", crate::model::MAX_PINNED_CHATS),
-                            None,
-                            cx,
-                        );
-                    } else {
-                        self.drain_backend_events();
-                        cx.notify();
+                if self.chat_context_painted() {
+                    if let Some(id) = self.open_chat {
+                        let pinned = self.model().chat(id).is_some_and(|chat| chat.pinned);
+                        if self.backend.set_pinned(id, !pinned).is_err() {
+                            self.toast(
+                                ToastKind::Info,
+                                format!(
+                                    "You can pin up to {} chats",
+                                    crate::model::MAX_PINNED_CHATS
+                                ),
+                                None,
+                                cx,
+                            );
+                        } else {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
                     }
                 }
             }
             ShortcutAction::ToggleMute => self.toggle_mute_open(cx),
             ShortcutAction::MarkUnread => {
-                if let Some(id) = self.open_chat {
-                    let _ = self.backend.mark_unread(id);
-                    self.drain_backend_events();
-                    cx.notify();
+                if self.chat_context_painted() {
+                    if let Some(id) = self.open_chat {
+                        let _ = self.backend.mark_unread(id);
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
                 }
             }
             ShortcutAction::BlockChat => self.confirm_open_chat(ConfirmAction::BlockChat, cx),
             ShortcutAction::FocusSearch => {
                 self.destination = Destination::Chats;
                 self.mobile_page = MobilePage::Panel;
+                // The landing is the panel page: a
+                // full-screen drawer closes instead of
+                // painting over the search field the
+                // typing target stands in, and the
+                // composer popovers close wherever
+                // their column stops painting.
+                if self.platform.mode.is_single_pane() {
+                    self.platform.drawer_open = false;
+                }
+                if !self.conversation_painted() {
+                    self.emoji_open = false;
+                    self.attach_state.close();
+                }
                 self.on_chat_list_action(ChatListAction::FocusSearch, cx);
             }
             ShortcutAction::SearchChat => self.open_in_chat_search(cx),
@@ -18864,24 +19101,14 @@ impl Shell {
             ShortcutAction::ChatInfo => self.toggle_drawer(cx),
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
-                if !self.emoji_open {
-                    self.leave_caption_edit("composer");
+                if self.emoji_open {
+                    self.emoji_open = false;
+                    cx.notify();
+                } else {
+                    self.open_emoji_panel(PickerTab::Emoji, cx);
                 }
-                self.picker_state.tab = PickerTab::Emoji;
-                if !self.emoji_open {
-                    self.refresh_sticker_packs();
-                    self.refresh_local_gifs();
-                }
-                self.emoji_open = !self.emoji_open;
-                cx.notify();
             }
-            ShortcutAction::StickerPanel => {
-                self.leave_caption_edit("composer");
-                self.refresh_sticker_packs();
-                self.picker_state.tab = PickerTab::Stickers;
-                self.emoji_open = true;
-                cx.notify();
-            }
+            ShortcutAction::StickerPanel => self.open_emoji_panel(PickerTab::Stickers, cx),
             ShortcutAction::VoiceSpeedUp => self.step_voice_speed(true, cx),
             ShortcutAction::VoiceSpeedDown => self.step_voice_speed(false, cx),
             ShortcutAction::SendPtt => {
@@ -19268,6 +19495,9 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
+        if !self.chat_context_painted() {
+            return;
+        }
         let was_archived = self.model().chat(id).is_some_and(|chat| chat.archived);
         let _ = self.backend.set_archived(id, !was_archived);
         if !was_archived {
@@ -27520,6 +27750,413 @@ mod tests {
             faces.iter().all(|(_, passed)| *passed),
             "the registry names the painted tray and status conversation: {faces:?}"
         );
+    }
+
+    /// The doors honour the same paint rule the
+    /// registry does: conversation doors open only
+    /// where their surface paints (or lands painted,
+    /// for the search and info navigation doors),
+    /// closing a standing surface stays allowed, and
+    /// panel navigation closes a full-screen drawer
+    /// instead of landing its typing target behind
+    /// the drawer page. The chat-scoped toggles act
+    /// only while the chat context paints, as the
+    /// column or as the drawer.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn doors_open_only_where_their_surface_paints() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let _ = shell.backend.send_message(chat, "edit me", None);
+            shell.drain_backend_events();
+            shell.refresh_view();
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell,
+                         destination: Destination,
+                         mode: LayoutMode,
+                         page: MobilePage,
+                         drawer: bool| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = mode;
+                shell.mobile_page = page;
+                shell.platform.drawer_open = drawer;
+                shell.emoji_open = false;
+                shell.attach_state.close();
+                shell.search_state.in_chat.close();
+                shell.text_target = TextTarget::None;
+                shell.dialog = None;
+                shell.editing = None;
+                shell.media_overlay = None;
+                shell.reply_targets.clear();
+                shell.close_menu();
+            };
+            let status = Destination::Surface(Surface::Status);
+            // SearchChat opens no invisible bar behind
+            // the placeholder, the connect screen or
+            // the full-screen drawer; where the column
+            // paints, or the door lands on its page,
+            // it opens.
+            for (name, destination, mode, page, drawer) in [
+                (
+                    "search behind placeholder",
+                    status,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "search behind connect",
+                    Destination::Connect,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "search behind drawer",
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Conversation,
+                    true,
+                ),
+            ] {
+                reset(shell, destination, mode, page, drawer);
+                shell.shortcut(ShortcutAction::SearchChat, cx);
+                faces.push((
+                    name,
+                    !shell.search_state.in_chat.open
+                        && shell.text_target != TextTarget::InChatSearch,
+                ));
+            }
+            reset(
+                shell,
+                Destination::Surface(Surface::Media),
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+            );
+            shell.shortcut(ShortcutAction::SearchChat, cx);
+            faces.push((
+                "search beside media panel",
+                shell.search_state.in_chat.open && shell.text_target == TextTarget::InChatSearch,
+            ));
+            reset(shell, status, LayoutMode::Portrait, MobilePage::Panel, false);
+            shell.shortcut(ShortcutAction::SearchChat, cx);
+            faces.push((
+                "search lands on status conversation page",
+                shell.search_state.in_chat.open
+                    && shell.mobile_page == MobilePage::Conversation
+                    && shell.text_target == TextTarget::InChatSearch,
+            ));
+            // ChatInfo opens no invisible drawer; a
+            // standing drawer still closes anywhere.
+            for (name, destination) in
+                [("info behind placeholder", status), ("info behind connect", Destination::Connect)]
+            {
+                reset(shell, destination, LayoutMode::TwoPane, MobilePage::Panel, false);
+                shell.shortcut(ShortcutAction::ChatInfo, cx);
+                faces.push((name, !shell.platform.drawer_open));
+            }
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, true);
+            shell.shortcut(ShortcutAction::ChatInfo, cx);
+            faces.push(("info closes behind placeholder", !shell.platform.drawer_open));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Panel, false);
+            shell.shortcut(ShortcutAction::ChatInfo, cx);
+            faces.push(("info lands on drawer page", shell.platform.drawer_open));
+            // Attach, emoji and sticker open no popover
+            // without its composer; closing stands.
+            for (name, destination, mode, page, drawer) in [
+                (
+                    "attach behind placeholder",
+                    status,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "attach behind connect",
+                    Destination::Connect,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "attach behind drawer",
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Conversation,
+                    true,
+                ),
+                (
+                    "attach behind panel page",
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Panel,
+                    false,
+                ),
+            ] {
+                reset(shell, destination, mode, page, drawer);
+                shell.shortcut(ShortcutAction::AttachOptions, cx);
+                faces.push((name, !shell.attach_state.open));
+            }
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.attach_state.open_first(&[]);
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach closes behind placeholder", !shell.attach_state.open));
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach beside conversation", shell.attach_state.open));
+            for (name, action, destination, mode, page, drawer) in [
+                (
+                    "emoji behind placeholder",
+                    ShortcutAction::EmojiPanel,
+                    status,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "emoji behind connect",
+                    ShortcutAction::EmojiPanel,
+                    Destination::Connect,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "emoji behind drawer",
+                    ShortcutAction::EmojiPanel,
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Conversation,
+                    true,
+                ),
+                (
+                    "emoji behind panel page",
+                    ShortcutAction::EmojiPanel,
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "sticker behind placeholder",
+                    ShortcutAction::StickerPanel,
+                    status,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "sticker behind drawer",
+                    ShortcutAction::StickerPanel,
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Conversation,
+                    true,
+                ),
+            ] {
+                reset(shell, destination, mode, page, drawer);
+                shell.shortcut(action, cx);
+                faces.push((name, !shell.emoji_open));
+            }
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.emoji_open = true;
+            shell.shortcut(ShortcutAction::EmojiPanel, cx);
+            faces.push(("emoji closes behind placeholder", !shell.emoji_open));
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.shortcut(ShortcutAction::StickerPanel, cx);
+            faces.push((
+                "sticker beside conversation",
+                shell.emoji_open && shell.picker_state.tab == PickerTab::Stickers,
+            ));
+            // Panel navigation lands painted: the
+            // full-screen drawer closes and the typing
+            // target stands in the field that paints.
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::FocusSearch, cx);
+            faces.push((
+                "focus search behind drawer",
+                !shell.platform.drawer_open
+                    && shell.destination == Destination::Chats
+                    && shell.mobile_page == MobilePage::Panel
+                    && shell.text_target == TextTarget::ChatSearch,
+            ));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::OpenSettings, cx);
+            faces.push((
+                "open settings behind drawer",
+                !shell.platform.drawer_open
+                    && shell.destination == Destination::Surface(Surface::Settings)
+                    && shell.text_target == TextTarget::SettingsSearch,
+            ));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            faces.push((
+                "go settings behind drawer",
+                !shell.platform.drawer_open && shell.text_target == TextTarget::SettingsSearch,
+            ));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::ProfileAbout, cx);
+            faces.push((
+                "profile behind drawer",
+                !shell.platform.drawer_open
+                    && shell.destination == Destination::Surface(Surface::Settings)
+                    && shell.settings_state.page == SettingsPage::Profile,
+            ));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::NewChat, cx);
+            faces.push((
+                "new chat behind drawer",
+                !shell.platform.drawer_open && shell.destination == Destination::NewChat,
+            ));
+            // NextChat is the honest navigation
+            // exception: it lands on the painted
+            // conversation, drawer closed.
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::NextChat, cx);
+            faces.push((
+                "next chat behind drawer",
+                shell.open_chat == Some(other)
+                    && !shell.platform.drawer_open
+                    && shell.mobile_page == MobilePage::Conversation,
+            ));
+            // EditLast arms no invisible composer.
+            for (name, destination, mode, page, drawer) in [
+                ("edit behind placeholder", status, LayoutMode::TwoPane, MobilePage::Panel, false),
+                (
+                    "edit behind connect",
+                    Destination::Connect,
+                    LayoutMode::TwoPane,
+                    MobilePage::Panel,
+                    false,
+                ),
+                (
+                    "edit behind drawer",
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Conversation,
+                    true,
+                ),
+                (
+                    "edit behind panel page",
+                    Destination::Chats,
+                    LayoutMode::Portrait,
+                    MobilePage::Panel,
+                    false,
+                ),
+            ] {
+                reset(shell, destination, mode, page, drawer);
+                shell.shortcut(ShortcutAction::EditLastMessage, cx);
+                faces.push((name, shell.editing.is_none()));
+            }
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.shortcut(ShortcutAction::EditLastMessage, cx);
+            faces.push(("edit beside conversation", shell.editing.is_some()));
+            shell.cancel_edit(cx);
+            // The chat-scoped toggles act only while
+            // the chat context paints.
+            let standing = |shell: &Shell| {
+                shell
+                    .model()
+                    .chat(chat)
+                    .map(|row| (row.archived, row.pinned, row.muted, row.unread_count))
+            };
+            for (name, action, destination) in [
+                ("archive behind placeholder", ShortcutAction::ToggleArchive, status),
+                ("archive behind connect", ShortcutAction::ToggleArchive, Destination::Connect),
+                ("pin behind placeholder", ShortcutAction::TogglePin, status),
+                ("mute behind placeholder", ShortcutAction::ToggleMute, status),
+                ("mute behind connect", ShortcutAction::ToggleMute, Destination::Connect),
+                ("mark unread behind placeholder", ShortcutAction::MarkUnread, status),
+                ("block behind placeholder", ShortcutAction::BlockChat, status),
+                ("block behind connect", ShortcutAction::BlockChat, Destination::Connect),
+            ] {
+                reset(shell, destination, LayoutMode::TwoPane, MobilePage::Panel, false);
+                let before = standing(shell);
+                shell.shortcut(action, cx);
+                faces.push((
+                    name,
+                    standing(shell) == before
+                        && shell.open_chat == Some(chat)
+                        && shell.dialog.is_none(),
+                ));
+                // Restore whatever a pre-fix run moved.
+                let _ = shell.backend.set_archived(chat, false);
+                let _ = shell.backend.set_pinned(chat, before.is_some_and(|row| row.1));
+                let _ = shell.backend.set_muted(chat, before.is_some_and(|row| row.2));
+                let _ = shell.backend.mark_read(chat);
+                shell.drain_backend_events();
+                shell.refresh_view();
+            }
+            // Behind the painted drawer the same
+            // toggles answer its own controls.
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            let before = standing(shell).is_some_and(|row| row.2);
+            shell.shortcut(ShortcutAction::ToggleMute, cx);
+            faces.push((
+                "mute behind painted drawer",
+                standing(shell).map_or(before, |row| row.2) == !before,
+            ));
+            let _ = shell.backend.set_muted(chat, before);
+            shell.drain_backend_events();
+            shell.refresh_view();
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, true);
+            shell.shortcut(ShortcutAction::BlockChat, cx);
+            faces.push(("block behind painted drawer", shell.dialog.is_some()));
+            // Non-shortcut doors through the same
+            // funnels: menu picks, the composer emoji
+            // event, an attach kind, a reply arm, and
+            // navigation stranding a standing picker.
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.destination = status;
+            shell.on_menu_pick(1, cx);
+            faces.push((
+                "menu search behind placeholder",
+                !shell.search_state.in_chat.open && shell.text_target != TextTarget::InChatSearch,
+            ));
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.destination = status;
+            shell.on_menu_pick(0, cx);
+            faces.push(("menu info behind placeholder", !shell.platform.drawer_open));
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
+            let composer = shell.composer.clone();
+            shell.on_composer_event(&composer, ComposerEvent::EmojiToggled(true), cx);
+            faces.push(("composer emoji behind placeholder", !shell.emoji_open));
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.on_attach_kind(AttachKind::Location, cx);
+            faces.push(("attach kind behind placeholder", shell.media_overlay.is_none()));
+            reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
+            let message = shell
+                .model()
+                .messages_for(chat)
+                .first()
+                .map(|row| row.id)
+                .expect("the demo chat has a message");
+            shell.start_reply(message, cx);
+            faces.push(("reply behind placeholder", shell.reply_targets.is_empty()));
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.emoji_open = true;
+            shell.go(status, cx);
+            faces.push(("navigation to placeholder closes picker", !shell.emoji_open));
+            reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
+            shell.emoji_open = true;
+            shell.go(Destination::Surface(Surface::Media), cx);
+            faces.push(("navigation beside conversation keeps picker", shell.emoji_open));
+            reset(shell, Destination::Chats, LayoutMode::Portrait, MobilePage::Conversation, false);
+            shell.emoji_open = true;
+            shell.toggle_drawer(cx);
+            faces.push((
+                "drawer page closes picker",
+                shell.platform.drawer_open && !shell.emoji_open,
+            ));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "doors open only where their surface paints: {faces:?}"
+            );
+        });
     }
 
     #[test]
