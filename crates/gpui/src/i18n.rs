@@ -3915,16 +3915,22 @@ mod tests {
         // Pinned so the enumeration cannot silently
         // match nothing after a rename; update it with
         // the lookup that changes the count.
-        // 2312 at the fifth round, 2755 now: the taint
-        // enumeration also folds the mapping-table
-        // loops in connect/search/new_chat, the entry
-        // tables in settings_deep, the completed-group
-        // pins in this file and the search_pill key
-        // parameter its handler flow used to shadow,
-        // less duplicate match arms and dead
-        // precisely-typed label_key arms the old
-        // widening counted more than once.
-        assert_eq!(checked, 2755, "statically named lookup keys scanned");
+        // 2312 at the fifth round, 2755 at the sixth:
+        // the taint enumeration also folds the
+        // mapping-table loops in connect/search/
+        // new_chat, the entry tables in settings_deep,
+        // the completed-group pins in this file and
+        // the search_pill key parameter its handler
+        // flow used to shadow, less duplicate match
+        // arms and dead precisely-typed label_key arms
+        // the old widening counted more than once.
+        // 2762 at the seventh: the element-wise
+        // iterator flow also enumerates the seven
+        // ROOT_WHATSAPP subtitle keys in settings_deep
+        // through the filter and collect into the root
+        // rows, measured as the only change in the
+        // enumerated key list against the sixth round.
+        assert_eq!(checked, 2762, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -4144,6 +4150,44 @@ mod tests {
                 "{name} captured exactly once"
             );
         }
+        // Round seven: numeric byte and char forms
+        // naming no dotted literal, split_once and
+        // rsplit_once on a literal that is not
+        // key-shaped, iterator accumulators and a
+        // chars collect, a macro_rules repetition
+        // wrapping the lookup, and mem::replace and
+        // mem::swap moving the new key into the
+        // binding that paints. Each names the
+        // calls-table key through the central lookup.
+        let bytes = "99, 97, 108, 108, 46, 97, 100, 109, 105, 116";
+        let round_seven: Vec<(&str, String)> = vec![
+            ("byte_str", format!("use crate::i18n::{{self, Locale}};\nfn probe7(l: Locale) {{ i18n::t(std::str::from_utf8(&[{bytes}]).unwrap(), l); }}\n")),
+            ("byte_string", format!("use crate::i18n::{{self, Locale}};\nfn probe7(l: Locale) {{ let k = String::from_utf8(vec![{bytes}]).unwrap(); i18n::t(&k, l); }}\n")),
+            ("char_collect", format!("use crate::i18n::{{self, Locale}};\nfn probe7(l: Locale) {{ let k: String = [{bytes}].into_iter().filter_map(char::from_u32).collect(); i18n::t(&k, l); }}\n")),
+            ("char_map_collect", format!("use crate::i18n::{{self, Locale}};\nfn probe7(l: Locale) {{ let k: String = [{bytes}].iter().map(|c| char::from_u32(*c).unwrap()).collect(); i18n::t(&k, l); }}\n")),
+            ("split_once", concat!("use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { i18n::t(\"x=call", ".admit\".split_once('=').unwrap().1, l); }\n").to_owned()),
+            ("rsplit_once", concat!("use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let (_, k) = \"x=call", ".admit\".rsplit_once('=').unwrap(); i18n::t(k, l); }\n").to_owned()),
+            ("fold_acc", "use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let k = [\"call.\", \"admit\"].iter().fold(String::new(), |acc, part| acc + part); i18n::t(&k, l); }\n".to_owned()),
+            ("reduce_acc", "use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let k = [String::from(\"call\"), String::from(\".admit\")].into_iter().reduce(|acc, part| acc + &part).unwrap(); i18n::t(&k, l); }\n".to_owned()),
+            ("scan_acc", "use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let k = [\"call.\", \"admit\"].iter().scan(String::new(), |acc, part| { acc.push_str(part); Some(acc.clone()) }).last().unwrap(); i18n::t(&k, l); }\n".to_owned()),
+            ("chars_collect", concat!("use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let k: String = \"call", ".admit\".chars().collect(); i18n::t(&k, l); }\n").to_owned()),
+            ("macro_repeat", concat!("use crate::i18n::{self, Locale};\nmacro_rules! probe7_m { ($l:expr, $($k:expr),*) => { [$(i18n::t($k, $l)),*] } }\nfn probe7(l: Locale) { probe7_m!(l, \"common.close\", \"call", ".admit\"); }\n").to_owned()),
+            ("mem_replace", concat!("use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let mut k = \"common.close\"; std::mem::replace(&mut k, \"call", ".admit\"); i18n::t(k, l); }\n").to_owned()),
+            ("mem_swap", concat!("use crate::i18n::{self, Locale};\nfn probe7(l: Locale) { let mut k = \"common.close\"; let mut other = \"call", ".admit\"; std::mem::swap(&mut k, &mut other); i18n::t(k, l); }\n").to_owned()),
+        ];
+        let mut missed = Vec::new();
+        for (name, source) in &round_seven {
+            let (keys, _, _) = ast_lookup_keys(&[("info_dock.rs", source)])
+                .unwrap_or_else(|error| panic!("{name} enumerates: {error}"));
+            if !keys
+                .iter()
+                .any(|(_, owner, key)| owner == "central" && key == concat!("call", ".admit"))
+                || keys.iter().any(|(_, _, key)| key == "common.close" && *name != "macro_repeat")
+            {
+                missed.push(format!("{name}: {keys:?}"));
+            }
+        }
+        assert!(missed.is_empty(), "round seven forms captured: {missed:?}");
         // A genuinely runtime key names nothing, and a
         // runtime format hole yields its template.
         let runtime: &[(&str, &str)] = &[(
@@ -4588,6 +4632,14 @@ mod tests {
     }
 
     #[derive(Clone)]
+    enum PatternSlot {
+        Fixed(String),
+        // Metavars bound once per repetition, with the
+        // separator the repetition carries, if any.
+        Repeat(Vec<String>, Option<char>),
+    }
+
+    #[derive(Clone)]
     struct MacroDef {
         file: String,
         metavars: Vec<String>,
@@ -4596,11 +4648,16 @@ mod tests {
         // folds by substitution instead of passing as an
         // unknown macro.
         rules: Vec<(Vec<String>, std::sync::Arc<str>)>,
+        // The pattern shape per rule, parallel to
+        // `rules`: which metavars are fixed arguments
+        // and which repeat, so a repetition wrapping a
+        // lookup binds every invocation argument it
+        // expands over, not only the first.
+        patterns: Vec<Vec<PatternSlot>>,
         // (owner, metavar feeding the key) per lookup in
         // the body, plus literal keys named in the body.
         wrappers: Vec<(Owner, String)>,
         literal_keys: Vec<(Owner, String)>,
-        comma_separated: bool,
         declares_module: bool,
     }
 
@@ -5328,6 +5385,128 @@ mod tests {
         parts
     }
 
+    fn split_token_separator(
+        tokens: &proc_macro2::TokenStream,
+        separator: char,
+    ) -> Vec<proc_macro2::TokenStream> {
+        if separator == ',' {
+            return split_token_commas(tokens);
+        }
+        let mut parts = Vec::new();
+        let mut current = proc_macro2::TokenStream::new();
+        for tree in tokens.clone() {
+            match &tree {
+                proc_macro2::TokenTree::Punct(punct) if punct.as_char() == separator => {
+                    parts.push(current);
+                    current = proc_macro2::TokenStream::new();
+                }
+                _ => current.extend([tree]),
+            }
+        }
+        if !current.is_empty() {
+            parts.push(current);
+        }
+        parts
+    }
+
+    /// The arguments one macro invocation binds to each
+    /// metavar of the first rule whose pattern shape
+    /// fits: fixed slots take one argument each from
+    /// the ends, a repetition slot takes every
+    /// argument between them, once per repetition.
+    /// `None` when no rule shape fits, which the
+    /// caller fails closed on for a lookup macro.
+    fn macro_arg_bindings(
+        definition: &MacroDef,
+        tokens: &proc_macro2::TokenStream,
+    ) -> Option<(usize, HashMap<String, Vec<proc_macro2::TokenStream>>)> {
+        for (rule, slots) in definition.patterns.iter().enumerate() {
+            let fixed = slots.iter().filter(|slot| matches!(slot, PatternSlot::Fixed(_))).count();
+            let repeats: Vec<&PatternSlot> =
+                slots.iter().filter(|slot| matches!(slot, PatternSlot::Repeat(..))).collect();
+            let separator = repeats
+                .first()
+                .and_then(|slot| match slot {
+                    PatternSlot::Repeat(_, separator) => *separator,
+                    PatternSlot::Fixed(_) => None,
+                })
+                .unwrap_or(',');
+            // A repetition separated by something other
+            // than a comma separates the whole
+            // invocation that way in the forms this
+            // guard maps; a mixed shape widens below.
+            let args = if tokens.is_empty() {
+                Vec::new()
+            } else {
+                split_token_separator(tokens, separator)
+            };
+            if repeats.is_empty() {
+                if args.len() != fixed {
+                    continue;
+                }
+            } else if args.len() < fixed {
+                continue;
+            }
+            let mut bindings: HashMap<String, Vec<proc_macro2::TokenStream>> = HashMap::new();
+            if repeats.len() > 1 {
+                // Two repetitions share the middle
+                // arguments ambiguously; bind every
+                // argument to every repeated metavar,
+                // widening rather than guessing.
+                for slot in slots {
+                    match slot {
+                        PatternSlot::Fixed(name) => {
+                            bindings.insert(name.clone(), args.clone());
+                        }
+                        PatternSlot::Repeat(names, _) => {
+                            for name in names {
+                                bindings.insert(name.clone(), args.clone());
+                            }
+                        }
+                    }
+                }
+                return Some((rule, bindings));
+            }
+            let mut front = 0;
+            let mut back = args.len();
+            let mut middle: Vec<proc_macro2::TokenStream> = Vec::new();
+            let mut seen_repeat = false;
+            for slot in slots {
+                match slot {
+                    PatternSlot::Fixed(name) => {
+                        if seen_repeat {
+                            back -= 1;
+                            bindings.insert(name.clone(), vec![args[back].clone()]);
+                        } else {
+                            bindings.insert(name.clone(), vec![args[front].clone()]);
+                            front += 1;
+                        }
+                    }
+                    PatternSlot::Repeat(names, _) => {
+                        seen_repeat = true;
+                        // The trailing fixed slots claim
+                        // their arguments from the back
+                        // first, so the repetition takes
+                        // exactly what stands between.
+                        let trailing = slots
+                            .iter()
+                            .skip_while(|slot| !matches!(slot, PatternSlot::Repeat(..)))
+                            .filter(|slot| matches!(slot, PatternSlot::Fixed(_)))
+                            .count();
+                        let end = args.len() - trailing;
+                        middle = args[front..end].to_vec();
+                        for name in names {
+                            bindings.insert(name.clone(), middle.clone());
+                        }
+                    }
+                }
+            }
+            let _ = middle;
+            return Some((rule, bindings));
+        }
+        None
+    }
+
     fn token_string_literal(tree: &proc_macro2::TokenTree) -> Option<String> {
         match tree {
             proc_macro2::TokenTree::Literal(literal) => {
@@ -5409,7 +5588,7 @@ mod tests {
         let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
         let mut metavars: Vec<String> = Vec::new();
         let mut rules: Vec<(Vec<String>, std::sync::Arc<str>)> = Vec::new();
-        let mut comma_separated = true;
+        let mut patterns: Vec<Vec<PatternSlot>> = Vec::new();
         let mut wrappers = Vec::new();
         let mut literal_keys = Vec::new();
         let mut at = 0;
@@ -5438,6 +5617,95 @@ mod tests {
                     cursor += 1;
                 }
             }
+            // The pattern shape: a bare $name:fragment
+            // is one fixed argument; a $( ... ) group
+            // followed by * or + repeats over as many
+            // invocation arguments as it is given.
+            {
+                fn metavars_in(trees: &[proc_macro2::TokenTree], out: &mut Vec<String>) {
+                    let mut at = 0;
+                    while at < trees.len() {
+                        if let proc_macro2::TokenTree::Punct(punct) = &trees[at] {
+                            if punct.as_char() == '$' {
+                                match trees.get(at + 1) {
+                                    Some(proc_macro2::TokenTree::Ident(name)) => {
+                                        out.push(ident_name(name));
+                                        at += 2;
+                                        continue;
+                                    }
+                                    Some(proc_macro2::TokenTree::Group(group)) => {
+                                        let inner: Vec<proc_macro2::TokenTree> =
+                                            group.stream().into_iter().collect();
+                                        metavars_in(&inner, out);
+                                        at += 2;
+                                        continue;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if let proc_macro2::TokenTree::Group(group) = &trees[at] {
+                            let inner: Vec<proc_macro2::TokenTree> =
+                                group.stream().into_iter().collect();
+                            metavars_in(&inner, out);
+                        }
+                        at += 1;
+                    }
+                }
+                let pattern_trees: Vec<proc_macro2::TokenTree> =
+                    pattern.stream().into_iter().collect();
+                let mut slots: Vec<PatternSlot> = Vec::new();
+                let mut cursor = 0;
+                while cursor < pattern_trees.len() {
+                    let is_dollar = matches!(
+                        &pattern_trees[cursor],
+                        proc_macro2::TokenTree::Punct(p) if p.as_char() == '$'
+                    );
+                    if is_dollar {
+                        match pattern_trees.get(cursor + 1) {
+                            Some(proc_macro2::TokenTree::Group(group)) => {
+                                let inner: Vec<proc_macro2::TokenTree> =
+                                    group.stream().into_iter().collect();
+                                let mut names = Vec::new();
+                                metavars_in(&inner, &mut names);
+                                // $( ... ) sep * : the
+                                // separator, when present,
+                                // stands before the
+                                // repetition operator.
+                                let mut separator = None;
+                                let mut step = 2;
+                                if let Some(proc_macro2::TokenTree::Punct(punct)) =
+                                    pattern_trees.get(cursor + 2)
+                                {
+                                    if matches!(punct.as_char(), '*' | '+' | '?') {
+                                        step = 3;
+                                    } else if matches!(
+                                        pattern_trees.get(cursor + 3),
+                                        Some(proc_macro2::TokenTree::Punct(op))
+                                            if matches!(op.as_char(), '*' | '+' | '?')
+                                    ) {
+                                        separator = Some(punct.as_char());
+                                        step = 4;
+                                    }
+                                }
+                                if !names.is_empty() {
+                                    slots.push(PatternSlot::Repeat(names, separator));
+                                }
+                                cursor += step;
+                                continue;
+                            }
+                            Some(proc_macro2::TokenTree::Ident(name)) => {
+                                slots.push(PatternSlot::Fixed(ident_name(name)));
+                                cursor += 2;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
+                    cursor += 1;
+                }
+                patterns.push(slots);
+            }
             if metavars.is_empty() {
                 let pattern_trees: Vec<proc_macro2::TokenTree> =
                     pattern.stream().into_iter().collect();
@@ -5452,9 +5720,6 @@ mod tests {
                                 cursor += 2;
                                 continue;
                             }
-                        }
-                        proc_macro2::TokenTree::Punct(p) if p.as_char() == ';' => {
-                            comma_separated = false;
                         }
                         _ => {}
                     }
@@ -5528,9 +5793,9 @@ mod tests {
             file: file.to_owned(),
             metavars,
             rules,
+            patterns,
             wrappers,
             literal_keys,
-            comma_separated,
             declares_module: tokens_declare_module(tokens),
         }
     }
@@ -6418,8 +6683,20 @@ mod tests {
         /// through the unrecognised-form error.
         fn may_carry_taint(&self, expr: &syn::Expr) -> bool {
             match expr {
-                syn::Expr::Lit(_)
-                | syn::Expr::Path(_)
+                // A numeric literal's character taints
+                // only the sequence that collects it,
+                // not every unknown call it is passed
+                // to as a count or an index.
+                syn::Expr::Lit(lit)
+                    if matches!(
+                        lit.lit,
+                        syn::Lit::Str(_) | syn::Lit::Char(_) | syn::Lit::ByteStr(_)
+                    ) =>
+                {
+                    true
+                }
+                syn::Expr::Lit(_) => false,
+                syn::Expr::Path(_)
                 | syn::Expr::Index(_)
                 | syn::Expr::Field(_)
                 | syn::Expr::Macro(_)
@@ -7253,29 +7530,30 @@ mod tests {
             }
             if let Some(definition) = self.guard.macros.get(&name).cloned() {
                 if !definition.wrappers.is_empty() {
-                    if !definition.comma_separated && definition.metavars.len() > 1 {
-                        self.errors.push(format!(
-                            "{}: lookup macro {name}! has a pattern the guard cannot map",
-                            self.file
-                        ));
-                        return;
-                    }
-                    let args = split_token_commas(&mac.tokens);
-                    for (owner, metavar) in &definition.wrappers {
-                        let Some(position) =
-                            definition.metavars.iter().position(|name| name == metavar)
-                        else {
-                            continue;
-                        };
-                        if let Some(arg) = args.get(position) {
-                            match syn::parse2::<syn::Expr>(arg.clone()) {
-                                Ok(expr) => self.record_key_arg(owner, &expr),
-                                Err(_) => self.errors.push(format!(
-                                    "{}: lookup macro {name}! argument does not parse",
-                                    self.file
-                                )),
+                    // Every argument the wrapper metavar
+                    // binds, once per repetition: a
+                    // repetition wrapping the lookup
+                    // paints each key it is given.
+                    match macro_arg_bindings(&definition, &mac.tokens) {
+                        Some((_, bindings)) => {
+                            for (owner, metavar) in &definition.wrappers {
+                                if let Some(args) = bindings.get(metavar) {
+                                    for arg in args {
+                                        match syn::parse2::<syn::Expr>(arg.clone()) {
+                                            Ok(expr) => self.record_key_arg(owner, &expr),
+                                            Err(_) => self.errors.push(format!(
+                                                "{}: lookup macro {name}! argument does not parse",
+                                                self.file
+                                            )),
+                                        }
+                                    }
+                                }
                             }
                         }
+                        None => self.errors.push(format!(
+                            "{}: lookup macro {name}! has a pattern the guard cannot map",
+                            self.file
+                        )),
                     }
                     return;
                 }
@@ -7341,14 +7619,13 @@ mod tests {
                     if definition.wrappers.is_empty() {
                         continue;
                     }
-                    let args = split_token_commas(&inner);
-                    for (owner, metavar) in &definition.wrappers {
-                        if let Some(position) =
-                            definition.metavars.iter().position(|name| name == metavar)
-                        {
-                            if let Some(arg) = args.get(position) {
-                                if let Ok(expr) = syn::parse2::<syn::Expr>(arg.clone()) {
-                                    self.record_key_arg(owner, &expr);
+                    if let Some((_, bindings)) = macro_arg_bindings(&definition, &inner) {
+                        for (owner, metavar) in &definition.wrappers {
+                            if let Some(args) = bindings.get(metavar) {
+                                for arg in args {
+                                    if let Ok(expr) = syn::parse2::<syn::Expr>(arg.clone()) {
+                                        self.record_key_arg(owner, &expr);
+                                    }
                                 }
                             }
                         }
@@ -7366,6 +7643,60 @@ mod tests {
             syn::Expr::Paren(inner) => callee_name(&inner.expr),
             syn::Expr::Group(inner) => callee_name(&inner.expr),
             syn::Expr::Cast(inner) => callee_name(&inner.expr),
+            _ => None,
+        }
+    }
+
+    /// A numeric literal's value, whatever radix or
+    /// suffix it carries, through casts and parens:
+    /// the byte and code point a numeric key form
+    /// names. `None` for anything not a literal.
+    fn literal_int_value(expr: &syn::Expr) -> Option<u64> {
+        match expr {
+            syn::Expr::Lit(lit) => match &lit.lit {
+                syn::Lit::Int(int) => {
+                    let repr = int.to_string();
+                    let (radix, digits) = if let Some(rest) =
+                        repr.strip_prefix("0x").or_else(|| repr.strip_prefix("0X"))
+                    {
+                        (16, rest)
+                    } else if let Some(rest) =
+                        repr.strip_prefix("0o").or_else(|| repr.strip_prefix("0O"))
+                    {
+                        (8, rest)
+                    } else if let Some(rest) =
+                        repr.strip_prefix("0b").or_else(|| repr.strip_prefix("0B"))
+                    {
+                        (2, rest)
+                    } else {
+                        (10, repr.as_str())
+                    };
+                    let digits: String = digits
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                        .filter(|ch| *ch != '_')
+                        .collect();
+                    // The suffix (u8, u32, usize and kin)
+                    // trails the digits; in hex it can
+                    // only start where a digit cannot, so
+                    // trim a known suffix spelling.
+                    let digits = [
+                        "usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16",
+                        "u8", "i8",
+                    ]
+                    .iter()
+                    .find_map(|suffix| digits.strip_suffix(suffix))
+                    .unwrap_or(&digits);
+                    u64::from_str_radix(digits, radix).ok()
+                }
+                syn::Lit::Byte(byte) => Some(u64::from(byte.value())),
+                syn::Lit::Char(value) => Some(u64::from(value.value())),
+                _ => None,
+            },
+            syn::Expr::Paren(inner) => literal_int_value(&inner.expr),
+            syn::Expr::Group(inner) => literal_int_value(&inner.expr),
+            syn::Expr::Cast(inner) => literal_int_value(&inner.expr),
+            syn::Expr::Reference(inner) => literal_int_value(&inner.expr),
             _ => None,
         }
     }
@@ -7465,8 +7796,75 @@ mod tests {
                     return Some(value.value().to_string());
                 }
             }
+            if let Some(value) = literal_int_value(expr) {
+                if let Ok(value) = u32::try_from(value) {
+                    if let Some(value) = char::from_u32(value) {
+                        return Some(value.to_string());
+                    }
+                }
+            }
             match self.eval_key(expr) {
                 Ok(KeyEval::Keys(keys)) if keys.len() == 1 => Some(keys[0].clone()),
+                _ => None,
+            }
+        }
+
+        /// Whether a call path names a `core::mem`
+        /// function, however it is spelled or imported.
+        fn is_mem_fn(&self, segments: &[String], name: &str) -> bool {
+            let resolved = self.resolve_segments(segments);
+            let ends_mem = |path: &[String]| {
+                path.len() >= 2 && path[path.len() - 2] == "mem" && path[path.len() - 1] == name
+            };
+            (ends_mem(segments) || ends_mem(&resolved))
+                && self.fn_definitions(segments, 2).is_none()
+                && self.assoc_fn_definitions(segments, 2).is_none()
+        }
+
+        /// The string a static byte or code point
+        /// sequence names: an array, vec or binding
+        /// whose every element folds to one character.
+        /// `Some(Err)` is a static sequence this guard
+        /// cannot fold, which fails closed; `None` is
+        /// a genuinely runtime sequence.
+        fn static_sequence_string(&mut self, expr: &syn::Expr) -> Option<Result<String, String>> {
+            let bound = self.classify(expr);
+            let elems = bound
+                .elems
+                .clone()
+                .or_else(|| bound.inner.as_ref().and_then(|inner| inner.elems.clone()));
+            if let Some(elems) = elems {
+                if elems.is_empty() {
+                    return Some(Ok(String::new()));
+                }
+                let mut folded = String::new();
+                let mut any_static = false;
+                for elem in elems.iter() {
+                    match &elem.keys {
+                        Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                            any_static = true;
+                            folded.push_str(&keys[0]);
+                        }
+                        Some(KeyEval::Keys(_)) => {
+                            return Some(
+                                Err("a static byte sequence element does not fold".into()),
+                            );
+                        }
+                        _ => {
+                            if any_static {
+                                return Some(Err(
+                                    "a static byte sequence mixes a runtime element".into()
+                                ));
+                            }
+                            return None;
+                        }
+                    }
+                }
+                return Some(Ok(folded));
+            }
+            match &bound.keys {
+                Some(KeyEval::Keys(keys)) if keys.len() == 1 => Some(Ok(keys[0].clone())),
+                Some(KeyEval::Keys(_)) => Some(Err("a static byte sequence does not fold".into())),
                 _ => None,
             }
         }
@@ -7659,6 +8057,80 @@ mod tests {
                 }
                 syn::Expr::MethodCall(call) => self.eval_method_key(call, expr),
                 syn::Expr::Call(call) => {
+                    // A key built from numeric bytes or
+                    // code points names no dotted
+                    // literal at all; fold the sequence
+                    // it is built from, and fail closed
+                    // on a static sequence that does not
+                    // fold. mem::replace and mem::take
+                    // return the value they displace.
+                    if let syn::Expr::Path(path) = &*call.func {
+                        let segments = path_segments_expr(path);
+                        let last = segments.last().map(String::as_str);
+                        if call.args.len() == 1
+                            && matches!(
+                                last,
+                                Some(
+                                    "from_utf8"
+                                        | "from_utf8_unchecked"
+                                        | "from_utf8_lossy"
+                                        | "from_utf16"
+                                        | "from_utf16_lossy"
+                                )
+                            )
+                            && self.fn_definitions(&segments, 1).is_none()
+                            && self.assoc_fn_definitions(&segments, 1).is_none()
+                        {
+                            return match self.static_sequence_string(&call.args[0]) {
+                                Some(Ok(folded)) => Ok(KeyEval::Keys(vec![folded])),
+                                Some(Err(error)) => Err(error),
+                                None => self.runtime_or_error(expr),
+                            };
+                        }
+                        if call.args.len() == 1 && last == Some("from_u32") {
+                            if let Some(value) = literal_int_value(&call.args[0]) {
+                                return match u32::try_from(value).ok().and_then(char::from_u32) {
+                                    Some(value) => Ok(KeyEval::Keys(vec![value.to_string()])),
+                                    None => Err("a static code point does not fold".into()),
+                                };
+                            }
+                            let bound = self.classify(&call.args[0]);
+                            if let Some(keys @ KeyEval::Keys(_)) = bound.keys {
+                                return Ok(keys);
+                            }
+                            return self.runtime_or_error(expr);
+                        }
+                        if matches!(last, Some("replace" | "take"))
+                            && self.is_mem_fn(&segments, last.unwrap_or_default())
+                        {
+                            if let Some(dest) = call.args.first() {
+                                let bound = self.classify(dest);
+                                return Ok(bound.keys.unwrap_or(KeyEval::Runtime));
+                            }
+                        }
+                        if last == Some("swap") && self.is_mem_fn(&segments, "swap") {
+                            return Ok(KeyEval::Runtime);
+                        }
+                    }
+                    // An empty string constructor names
+                    // the empty key, so an accumulator
+                    // seeded with it folds the fragments
+                    // it gathers instead of widening to
+                    // runtime at the first addition.
+                    if let syn::Expr::Path(path) = &*call.func {
+                        let segments = path_segments_expr(path);
+                        let last = segments.last().map(String::as_str);
+                        let owner =
+                            segments.get(segments.len().saturating_sub(2)).map(String::as_str);
+                        if owner == Some("String")
+                            && ((matches!(last, Some("new" | "default")) && call.args.is_empty())
+                                || (last == Some("with_capacity") && call.args.len() == 1))
+                            && self.fn_definitions(&segments, call.args.len()).is_none()
+                            && self.assoc_fn_definitions(&segments, call.args.len()).is_none()
+                        {
+                            return Ok(KeyEval::Keys(vec![String::new()]));
+                        }
+                    }
                     // Some/Ok and the container
                     // constructors wrap the key; the inner
                     // value folds through them.
@@ -7797,6 +8269,16 @@ mod tests {
         ) -> Result<KeyEval, String> {
             let method = ident_name(&call.method);
             let receiver_bound = self.classify(&call.receiver);
+            // Accumulators fold through classify, where
+            // the element taint reaches the accumulator
+            // in order; a split names its parts there.
+            if matches!(method.as_str(), "fold" | "reduce" | "scan") {
+                let bound = self.classify(expr);
+                if let Some(keys) = bound.keys {
+                    return Ok(keys);
+                }
+                return self.runtime_or_error(expr);
+            }
             // thread_local and container closures:
             // K.with(|k| k.get()), K.with_borrow(|k| *k).
             if matches!(method.as_str(), "with" | "with_borrow" | "try_with")
@@ -7888,7 +8370,15 @@ mod tests {
                     let mut folded = String::new();
                     let mut all_static = true;
                     for elem in elems.iter() {
-                        match &elem.keys {
+                        // An element wrapped in Option
+                        // or a container names its inner
+                        // character, as a bare element
+                        // names itself.
+                        let elem_keys = elem
+                            .keys
+                            .clone()
+                            .or_else(|| elem.inner.as_ref().and_then(|inner| inner.keys.clone()));
+                        match &elem_keys {
                             Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
                                 folded.push_str(&keys[0]);
                             }
@@ -7897,6 +8387,19 @@ mod tests {
                     }
                     if all_static && !folded.is_empty() {
                         return Ok(KeyEval::Keys(vec![folded]));
+                    }
+                }
+                // chars and bytes over a static string
+                // collect back to that string, however
+                // many alternatives it carries.
+                if let syn::Expr::MethodCall(inner) = &*call.receiver {
+                    if matches!(
+                        ident_name(&inner.method).as_str(),
+                        "chars" | "bytes" | "char_indices"
+                    ) {
+                        if let Some(keys) = receiver_bound.keys.clone() {
+                            return Ok(keys);
+                        }
                     }
                 }
             }
@@ -8195,6 +8698,7 @@ mod tests {
                     syn::Stmt::Local(local) => {
                         if let Some(init) = &local.init {
                             let bound = self.classify_binding(&init.expr);
+                            self.apply_mutation(&init.expr);
                             self.bind_pattern(&local.pat, bound);
                         }
                     }
@@ -8608,65 +9112,163 @@ mod tests {
                 .map(|segment| ident_name(&segment.ident))
                 .unwrap_or_default();
             let definition = self.guard.macros.get(&name).cloned()?;
-            let args = split_token_commas(&mac.tokens);
-            let arg_count = if mac.tokens.is_empty() { 0 } else { args.len() };
-            for (metavars, body) in &definition.rules {
-                if metavars.len() != arg_count {
-                    continue;
-                }
-                fn substitute(
-                    tokens: &proc_macro2::TokenStream,
-                    metavars: &[String],
-                    args: &[proc_macro2::TokenStream],
-                ) -> proc_macro2::TokenStream {
-                    let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
-                    let mut out = proc_macro2::TokenStream::new();
-                    let mut at = 0;
-                    while at < trees.len() {
-                        if let proc_macro2::TokenTree::Punct(punct) = &trees[at] {
-                            if punct.as_char() == '$' {
-                                if let Some(proc_macro2::TokenTree::Ident(name)) = trees.get(at + 1)
-                                {
-                                    if let Some(position) =
-                                        metavars.iter().position(|seen| seen == &ident_name(name))
-                                    {
-                                        if let Some(arg) = args.get(position) {
-                                            out.extend(arg.clone());
+            let (rule, bindings) = macro_arg_bindings(&definition, &mac.tokens)?;
+            let (_, body) = definition.rules.get(rule)?;
+            // Substitute fixed metavars once and a
+            // repetition group once per argument the
+            // repetition binds, joined by its separator,
+            // as macro_rules expands it.
+            fn substitute(
+                tokens: &proc_macro2::TokenStream,
+                bindings: &HashMap<String, Vec<proc_macro2::TokenStream>>,
+                at_repeat: Option<usize>,
+            ) -> proc_macro2::TokenStream {
+                let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
+                let mut out = proc_macro2::TokenStream::new();
+                let mut at = 0;
+                while at < trees.len() {
+                    let is_dollar = matches!(
+                        &trees[at],
+                        proc_macro2::TokenTree::Punct(punct) if punct.as_char() == '$'
+                    );
+                    if is_dollar {
+                        match trees.get(at + 1) {
+                            Some(proc_macro2::TokenTree::Ident(name)) => {
+                                if let Some(args) = bindings.get(&ident_name(name)) {
+                                    match at_repeat {
+                                        Some(index) => {
+                                            if let Some(arg) = args.get(index) {
+                                                out.extend(arg.clone());
+                                            }
                                         }
-                                        at += 2;
-                                        continue;
+                                        None => {
+                                            // A repeated metavar
+                                            // outside its group
+                                            // joins every bound
+                                            // argument, widening.
+                                            for (index, arg) in args.iter().enumerate() {
+                                                if index > 0 {
+                                                    out.extend([proc_macro2::TokenTree::Punct(
+                                                        proc_macro2::Punct::new(
+                                                            ',',
+                                                            proc_macro2::Spacing::Alone,
+                                                        ),
+                                                    )]);
+                                                }
+                                                out.extend(arg.clone());
+                                            }
+                                        }
                                     }
                                 }
+                                at += 2;
+                                continue;
                             }
-                        }
-                        match &trees[at] {
-                            proc_macro2::TokenTree::Group(group) => {
-                                let inner = substitute(&group.stream(), metavars, args);
-                                out.extend([proc_macro2::TokenTree::Group(
-                                    proc_macro2::Group::new(group.delimiter(), inner),
-                                )]);
+                            Some(proc_macro2::TokenTree::Group(group)) => {
+                                // $( body ) sep * expands
+                                // the body per repetition.
+                                let mut separator = None;
+                                let mut step = 2;
+                                if let Some(proc_macro2::TokenTree::Punct(punct)) =
+                                    trees.get(at + 2)
+                                {
+                                    if matches!(punct.as_char(), '*' | '+' | '?') {
+                                        step = 3;
+                                    } else if matches!(
+                                        trees.get(at + 3),
+                                        Some(proc_macro2::TokenTree::Punct(op))
+                                            if matches!(op.as_char(), '*' | '+' | '?')
+                                    ) {
+                                        separator = Some(punct.as_char());
+                                        step = 4;
+                                    }
+                                }
+                                if step > 2 {
+                                    let inner = group.stream();
+                                    // The repetition count
+                                    // is the longest binding
+                                    // a metavar in the body
+                                    // carries.
+                                    fn metavars_in(
+                                        trees: &[proc_macro2::TokenTree],
+                                        out: &mut Vec<String>,
+                                    ) {
+                                        for pair in trees.windows(2) {
+                                            if let (
+                                                proc_macro2::TokenTree::Punct(punct),
+                                                proc_macro2::TokenTree::Ident(name),
+                                            ) = (&pair[0], &pair[1])
+                                            {
+                                                if punct.as_char() == '$' {
+                                                    out.push(ident_name(name));
+                                                }
+                                            }
+                                        }
+                                        for tree in trees {
+                                            if let proc_macro2::TokenTree::Group(group) = tree {
+                                                let inner: Vec<proc_macro2::TokenTree> =
+                                                    group.stream().into_iter().collect();
+                                                metavars_in(&inner, out);
+                                            }
+                                        }
+                                    }
+                                    let inner_trees: Vec<proc_macro2::TokenTree> =
+                                        inner.clone().into_iter().collect();
+                                    let mut names = Vec::new();
+                                    metavars_in(&inner_trees, &mut names);
+                                    let count = names
+                                        .iter()
+                                        .filter_map(|name| bindings.get(name))
+                                        .map(Vec::len)
+                                        .max()
+                                        .unwrap_or(0);
+                                    for index in 0..count {
+                                        if index > 0 {
+                                            if let Some(separator) = separator {
+                                                out.extend([proc_macro2::TokenTree::Punct(
+                                                    proc_macro2::Punct::new(
+                                                        separator,
+                                                        proc_macro2::Spacing::Alone,
+                                                    ),
+                                                )]);
+                                            }
+                                        }
+                                        out.extend(substitute(&inner, bindings, Some(index)));
+                                    }
+                                    at += step;
+                                    continue;
+                                }
                             }
-                            tree => out.extend([tree.clone()]),
+                            _ => {}
                         }
-                        at += 1;
                     }
-                    out
+                    match &trees[at] {
+                        proc_macro2::TokenTree::Group(group) => {
+                            let inner = substitute(&group.stream(), bindings, at_repeat);
+                            out.extend([proc_macro2::TokenTree::Group(proc_macro2::Group::new(
+                                group.delimiter(),
+                                inner,
+                            ))]);
+                        }
+                        tree => out.extend([tree.clone()]),
+                    }
+                    at += 1;
                 }
-                let body_tokens: proc_macro2::TokenStream =
-                    body.parse().expect("stored token text parses back");
-                let expanded = substitute(&body_tokens, metavars, &args);
-                // A block body folds as a block; a bare
-                // expression as itself.
-                if let Ok(expr) = syn::parse2::<syn::Expr>(expanded.clone()) {
-                    return Some(expr);
-                }
-                if let Ok(block) = syn::parse2::<syn::Block>(expanded) {
-                    return Some(syn::Expr::Block(syn::ExprBlock {
-                        attrs: Vec::new(),
-                        label: None,
-                        block,
-                    }));
-                }
+                out
+            }
+            let body_tokens: proc_macro2::TokenStream =
+                body.parse().expect("stored token text parses back");
+            let expanded = substitute(&body_tokens, &bindings, None);
+            // A block body folds as a block; a bare
+            // expression as itself.
+            if let Ok(expr) = syn::parse2::<syn::Expr>(expanded.clone()) {
+                return Some(expr);
+            }
+            if let Ok(block) = syn::parse2::<syn::Block>(expanded) {
+                return Some(syn::Expr::Block(syn::ExprBlock {
+                    attrs: Vec::new(),
+                    label: None,
+                    block,
+                }));
             }
             None
         }
@@ -8814,6 +9416,125 @@ mod tests {
             self.bind(name.to_owned(), bound);
         }
 
+        /// Store `value` into the place `left` names:
+        /// a binding, a dereferenced container, a
+        /// struct field or an element. Assignment and
+        /// mem::replace/swap/take share the store, so
+        /// the new value taints the binding that
+        /// paints it whichever form moved it there.
+        fn assign_bound(&mut self, left: &syn::Expr, value: Bound) {
+            match left {
+                syn::Expr::Paren(inner) => self.assign_bound(&inner.expr, value),
+                syn::Expr::Group(inner) => self.assign_bound(&inner.expr, value),
+                syn::Expr::Reference(inner) => self.assign_bound(&inner.expr, value),
+                syn::Expr::Path(path) => {
+                    let segments = path_segments_expr(path);
+                    if segments.len() == 1 {
+                        let name = segments[0].clone();
+                        self.update_bound(&name, |bound| *bound = value);
+                    }
+                }
+                syn::Expr::Unary(unary) => {
+                    // *cell.lock().unwrap() = "call.admit"
+                    // and *guard = ..: the base name
+                    // takes the wrapped value.
+                    fn base_name(expr: &syn::Expr) -> Option<String> {
+                        match expr {
+                            syn::Expr::Path(path) => {
+                                let segments = path_segments_expr(path);
+                                if segments.len() == 1 {
+                                    Some(segments[0].clone())
+                                } else {
+                                    None
+                                }
+                            }
+                            syn::Expr::MethodCall(call) => base_name(&call.receiver),
+                            syn::Expr::Paren(inner) => base_name(&inner.expr),
+                            syn::Expr::Reference(inner) => base_name(&inner.expr),
+                            syn::Expr::Unary(inner) => base_name(&inner.expr),
+                            _ => None,
+                        }
+                    }
+                    if let Some(name) = base_name(&unary.expr) {
+                        if self.lookup_env(&name).is_some() {
+                            self.update_bound(&name, |bound| {
+                                *bound = wrapped_bound(value, bound.type_name.clone());
+                            });
+                        }
+                    }
+                }
+                syn::Expr::Field(field) => {
+                    // The base place's field slot: a
+                    // binding, or self through a deref.
+                    fn base_path(expr: &syn::Expr) -> Option<Vec<String>> {
+                        match expr {
+                            syn::Expr::Path(path) => Some(path_segments_expr(path)),
+                            syn::Expr::Paren(inner) => base_path(&inner.expr),
+                            syn::Expr::Group(inner) => base_path(&inner.expr),
+                            syn::Expr::Reference(inner) => base_path(&inner.expr),
+                            syn::Expr::Unary(inner) => base_path(&inner.expr),
+                            _ => None,
+                        }
+                    }
+                    if let Some(segments) = base_path(&field.base) {
+                        if segments.len() == 1 {
+                            if let syn::Member::Named(member) = &field.member {
+                                let name = segments[0].clone();
+                                let member = ident_name(member);
+                                self.update_bound(&name, |bound| {
+                                    let fields =
+                                        std::sync::Arc::make_mut(bound.fields.get_or_insert_with(
+                                            || std::sync::Arc::new(Vec::new()),
+                                        ));
+                                    match fields.iter_mut().find(|(seen, _)| *seen == member) {
+                                        Some((_, slot)) => *slot = value,
+                                        None => fields.push((member, value)),
+                                    }
+                                });
+                            } else if let syn::Member::Unnamed(index) = &field.member {
+                                let name = segments[0].clone();
+                                let at = index.index as usize;
+                                self.update_bound(&name, |bound| {
+                                    if let Some(elems) = &mut bound.elems {
+                                        let elems = std::sync::Arc::make_mut(elems);
+                                        if at < elems.len() {
+                                            elems[at] = value;
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+                syn::Expr::Index(index) => {
+                    if let syn::Expr::Path(path) = &*index.expr {
+                        let segments = path_segments_expr(path);
+                        if segments.len() == 1 {
+                            let name = segments[0].clone();
+                            let at = literal_index(&index.index);
+                            self.update_bound(&name, |bound| {
+                                if let Some(elems) = &mut bound.elems {
+                                    let elems = std::sync::Arc::make_mut(elems);
+                                    match at {
+                                        Some(at) if at < elems.len() => {
+                                            elems[at] = value;
+                                        }
+                                        _ => {
+                                            for elem in elems.iter_mut() {
+                                                *elem =
+                                                    merge_bounds(vec![elem.clone(), value.clone()]);
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
         /// A mutation statement's effect on the static
         /// value it mutates: string building
         /// (push_str, insert, replace_range, +=, write!),
@@ -8824,17 +9545,27 @@ mod tests {
             match expr {
                 syn::Expr::MethodCall(call) => {
                     let method = ident_name(&call.method);
-                    let receiver_name = match &*call.receiver {
-                        syn::Expr::Path(path) => {
-                            let segments = path_segments_expr(path);
-                            if segments.len() == 1 {
-                                Some(segments[0].clone())
-                            } else {
-                                None
+                    fn receiver_name(expr: &syn::Expr) -> Option<String> {
+                        match expr {
+                            syn::Expr::Path(path) => {
+                                let segments = path_segments_expr(path);
+                                if segments.len() == 1 {
+                                    Some(segments[0].clone())
+                                } else {
+                                    None
+                                }
                             }
+                            // *state in a scan closure, and
+                            // (&mut s) spellings, mutate the
+                            // binding they dereference.
+                            syn::Expr::Unary(inner) => receiver_name(&inner.expr),
+                            syn::Expr::Reference(inner) => receiver_name(&inner.expr),
+                            syn::Expr::Paren(inner) => receiver_name(&inner.expr),
+                            syn::Expr::Group(inner) => receiver_name(&inner.expr),
+                            _ => None,
                         }
-                        _ => None,
-                    };
+                    }
+                    let receiver_name = receiver_name(&call.receiver);
                     let Some(name) = receiver_name else {
                         return;
                     };
@@ -8941,6 +9672,16 @@ mod tests {
                         "set" | "replace" | "swap" => {
                             if let Some(arg) = call.args.first() {
                                 let value = self.classify(arg);
+                                if method == "swap" {
+                                    // The other container
+                                    // takes this one's old
+                                    // value, as this one
+                                    // takes its.
+                                    if let Some(old) = self.lookup_env(&name).cloned() {
+                                        let other = arg.clone();
+                                        self.assign_bound(&other, old);
+                                    }
+                                }
                                 self.update_bound(&name, |bound| {
                                     *bound = wrapped_bound(value, bound.type_name.clone());
                                 });
@@ -8987,95 +9728,50 @@ mod tests {
                 }
                 syn::Expr::Assign(assign) => {
                     let value = self.classify(&assign.right);
-                    match &*assign.left {
-                        syn::Expr::Path(path) => {
-                            let segments = path_segments_expr(path);
-                            if segments.len() == 1 {
-                                let name = segments[0].clone();
-                                self.update_bound(&name, |bound| *bound = value);
+                    let left = (*assign.left).clone();
+                    self.assign_bound(&left, value);
+                }
+                syn::Expr::Call(call) => {
+                    // mem::replace moves the new value
+                    // into the destination binding,
+                    // mem::swap exchanges two bindings,
+                    // and mem::take leaves the default
+                    // behind; the displaced value is
+                    // the call's own bound, classified
+                    // where it is bound. Only the new
+                    // value painted through the
+                    // destination was escaping.
+                    if let syn::Expr::Path(path) = &*call.func {
+                        let segments = path_segments_expr(path);
+                        let last = segments.last().cloned().unwrap_or_default();
+                        if self.is_mem_fn(&segments, &last) {
+                            match last.as_str() {
+                                "replace" if call.args.len() == 2 => {
+                                    let value = self.classify_binding(&call.args[1]);
+                                    let dest = call.args[0].clone();
+                                    self.assign_bound(&dest, value);
+                                }
+                                "swap" if call.args.len() == 2 => {
+                                    let first = self.classify(&call.args[0]);
+                                    let second = self.classify(&call.args[1]);
+                                    let (left, right) =
+                                        (call.args[0].clone(), call.args[1].clone());
+                                    self.assign_bound(&left, second);
+                                    self.assign_bound(&right, first);
+                                }
+                                "take" if call.args.len() == 1 => {
+                                    let dest = call.args[0].clone();
+                                    self.assign_bound(
+                                        &dest,
+                                        Bound {
+                                            keys: Some(KeyEval::Keys(vec![String::new()])),
+                                            ..Bound::default()
+                                        },
+                                    );
+                                }
+                                _ => {}
                             }
                         }
-                        syn::Expr::Unary(unary) => {
-                            // *cell.lock().unwrap() = "call.admit"
-                            // and *guard = ..: the base name
-                            // takes the wrapped value.
-                            fn base_name(expr: &syn::Expr) -> Option<String> {
-                                match expr {
-                                    syn::Expr::Path(path) => {
-                                        let segments = path_segments_expr(path);
-                                        if segments.len() == 1 {
-                                            Some(segments[0].clone())
-                                        } else {
-                                            None
-                                        }
-                                    }
-                                    syn::Expr::MethodCall(call) => base_name(&call.receiver),
-                                    syn::Expr::Paren(inner) => base_name(&inner.expr),
-                                    syn::Expr::Reference(inner) => base_name(&inner.expr),
-                                    _ => None,
-                                }
-                            }
-                            if let Some(name) = base_name(&unary.expr) {
-                                if self.lookup_env(&name).is_some() {
-                                    self.update_bound(&name, |bound| {
-                                        *bound = wrapped_bound(value, bound.type_name.clone());
-                                    });
-                                }
-                            }
-                        }
-                        syn::Expr::Field(field) => {
-                            if let syn::Expr::Path(path) = &*field.base {
-                                let segments = path_segments_expr(path);
-                                if segments.len() == 1 {
-                                    if let syn::Member::Named(member) = &field.member {
-                                        let name = segments[0].clone();
-                                        let member = ident_name(member);
-                                        self.update_bound(&name, |bound| {
-                                            let fields = std::sync::Arc::make_mut(
-                                                bound.fields.get_or_insert_with(|| {
-                                                    std::sync::Arc::new(Vec::new())
-                                                }),
-                                            );
-                                            match fields
-                                                .iter_mut()
-                                                .find(|(seen, _)| *seen == member)
-                                            {
-                                                Some((_, slot)) => *slot = value,
-                                                None => fields.push((member, value)),
-                                            }
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                        syn::Expr::Index(index) => {
-                            if let syn::Expr::Path(path) = &*index.expr {
-                                let segments = path_segments_expr(path);
-                                if segments.len() == 1 {
-                                    let name = segments[0].clone();
-                                    let at = literal_index(&index.index);
-                                    self.update_bound(&name, |bound| {
-                                        if let Some(elems) = &mut bound.elems {
-                                            let elems = std::sync::Arc::make_mut(elems);
-                                            match at {
-                                                Some(at) if at < elems.len() => {
-                                                    elems[at] = value;
-                                                }
-                                                _ => {
-                                                    for elem in elems.iter_mut() {
-                                                        *elem = merge_bounds(vec![
-                                                            elem.clone(),
-                                                            value.clone(),
-                                                        ]);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    });
-                                }
-                            }
-                        }
-                        _ => {}
                     }
                 }
                 syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::AddAssign(_)) => {
@@ -9233,6 +9929,19 @@ mod tests {
                             | "and_then"
                             | "map_or"
                             | "map_or_else"
+                            | "split_once"
+                            | "rsplit_once"
+                            | "chars"
+                            | "bytes"
+                            | "char_indices"
+                            | "fold"
+                            | "reduce"
+                            | "scan"
+                            | "rev"
+                            | "enumerate"
+                            | "chain"
+                            | "zip"
+                            | "skip"
                     ) || self.guard.methods.contains_key(&method)
                         && self.may_carry_static(&call.receiver)
                 }
@@ -9658,6 +10367,67 @@ mod tests {
                         let last = segments.last().map(String::as_str);
                         let owner =
                             segments.get(segments.len().saturating_sub(2)).map(String::as_str);
+                        // A numeric byte or code point
+                        // sequence, and the value
+                        // mem::replace or mem::take
+                        // displaces, classify by the key
+                        // they name; a static sequence
+                        // that does not fold carries the
+                        // fail-closed sentinel.
+                        if call.args.len() == 1
+                            && matches!(
+                                last,
+                                Some(
+                                    "from_utf8"
+                                        | "from_utf8_unchecked"
+                                        | "from_utf8_lossy"
+                                        | "from_utf16"
+                                        | "from_utf16_lossy"
+                                        | "from_u32"
+                                )
+                            )
+                            && self.fn_definitions(&segments, 1).is_none()
+                            && self.assoc_fn_definitions(&segments, 1).is_none()
+                        {
+                            let keys = match self.eval_key(expr) {
+                                Ok(keys) => Some(keys),
+                                Err(_) => Some(KeyEval::Keys(vec!["\u{0}tainted".to_owned()])),
+                            };
+                            let inner = Bound { keys: keys.clone(), ..Bound::default() };
+                            return Bound {
+                                keys,
+                                type_name: Some("String".into()),
+                                inner: Some(std::sync::Arc::new(inner)),
+                                ..Bound::default()
+                            };
+                        }
+                        if matches!(last, Some("replace" | "take"))
+                            && self.is_mem_fn(&segments, last.unwrap_or_default())
+                        {
+                            if let Some(dest) = call.args.first() {
+                                return self.classify(dest);
+                            }
+                        }
+                        if last == Some("swap") && self.is_mem_fn(&segments, "swap") {
+                            return Bound::default();
+                        }
+                        // An empty string constructor
+                        // carries the empty key, matching
+                        // the eval side, so a fold or scan
+                        // accumulator seeded with it keeps
+                        // the fragments it gathers.
+                        if owner == Some("String")
+                            && ((matches!(last, Some("new" | "default")) && call.args.is_empty())
+                                || (last == Some("with_capacity") && call.args.len() == 1))
+                            && self.fn_definitions(&segments, call.args.len()).is_none()
+                            && self.assoc_fn_definitions(&segments, call.args.len()).is_none()
+                        {
+                            return Bound {
+                                keys: Some(KeyEval::Keys(vec![String::new()])),
+                                type_name: Some("String".into()),
+                                ..Bound::default()
+                            };
+                        }
                         // Container constructors wrap the
                         // value; its taint stays reachable.
                         if call.args.len() == 1
@@ -9862,6 +10632,17 @@ mod tests {
                         type_name: Some("str".into()),
                         ..Bound::default()
                     },
+                    // A numeric literal carries the
+                    // character it names, so a byte or
+                    // code point sequence folds element
+                    // by element into the key it builds.
+                    syn::Lit::Int(_) | syn::Lit::Byte(_) => Bound {
+                        keys: literal_int_value(expr)
+                            .and_then(|value| u32::try_from(value).ok())
+                            .and_then(char::from_u32)
+                            .map(|value| KeyEval::Keys(vec![value.to_string()])),
+                        ..Bound::default()
+                    },
                     _ => Bound { keys: self.eval_key(expr).ok(), ..Bound::default() },
                 },
                 syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Add(_)) => {
@@ -9881,6 +10662,7 @@ mod tests {
                     syn::Stmt::Local(local) => {
                         if let Some(init) = &local.init {
                             let bound = self.classify_binding(&init.expr);
+                            self.apply_mutation(&init.expr);
                             self.bind_pattern(&local.pat, bound);
                         }
                     }
@@ -9957,8 +10739,8 @@ mod tests {
                     }
                 }
                 "iter" | "iter_mut" | "into_iter" | "keys" | "values" | "cloned" | "copied"
-                | "filter" | "filter_map" | "rev" | "enumerate" | "chain" | "zip" | "skip"
-                | "take_while" | "skip_while" | "inspect" => {
+                | "filter" | "rev" | "enumerate" | "chain" | "zip" | "skip" | "take_while"
+                | "skip_while" | "inspect" => {
                     let mut bound = receiver;
                     if method == "keys" {
                         if let Some(elems) = &bound.elems {
@@ -9992,8 +10774,78 @@ mod tests {
                     }
                     bound
                 }
-                "map" | "flat_map" | "and_then" => {
+                "map" | "filter_map" | "flat_map" | "and_then" => {
                     if let Some(syn::Expr::Closure(closure)) = call.args.first() {
+                        // A known element list maps in
+                        // order, element by element, so
+                        // a collect over the mapped
+                        // characters or fragments folds
+                        // the string they build; a list
+                        // too long to be a key, or no
+                        // list at all, widens through
+                        // the merged element as before.
+                        // A wrapper (Option from find,
+                        // Result, Cell and kin) carries
+                        // its inner value's elements, not
+                        // a sequence: mapping those
+                        // field by field lost the tuple
+                        // key, so wrappers widen through
+                        // the element bound below.
+                        let wrapped = receiver.inner.is_some()
+                            && matches!(
+                                receiver.type_name.as_deref(),
+                                Some(
+                                    "Option"
+                                        | "Some"
+                                        | "Ok"
+                                        | "Err"
+                                        | "Result"
+                                        | "Cell"
+                                        | "RefCell"
+                                        | "Rc"
+                                        | "Arc"
+                                        | "Mutex"
+                                        | "RwLock"
+                                        | "Cow"
+                                        | "Borrowed"
+                                        | "Owned"
+                                )
+                            );
+                        if method != "and_then" && !wrapped {
+                            if let Some(elems) = &receiver.elems {
+                                if elems.len() <= 128 {
+                                    let mut mapped_elems = Vec::new();
+                                    for elem in elems.iter() {
+                                        self.env.push(HashMap::new());
+                                        for pat in &closure.inputs {
+                                            self.bind_pattern(pat, elem.clone());
+                                        }
+                                        let mapped = self.classify(&closure.body);
+                                        self.env.pop();
+                                        if method == "flat_map" {
+                                            match &mapped.elems {
+                                                Some(inner) => {
+                                                    mapped_elems.extend(inner.iter().cloned())
+                                                }
+                                                None => mapped_elems.push(mapped),
+                                            }
+                                        } else {
+                                            mapped_elems.push(mapped);
+                                        }
+                                    }
+                                    let merged = merge_bounds(mapped_elems.clone());
+                                    return Bound {
+                                        elems: Some(std::sync::Arc::new(mapped_elems)),
+                                        keys: merged.keys.clone(),
+                                        callee: merged.callee.clone(),
+                                        type_name: receiver.type_name,
+                                        elem_type: merged.type_name.clone(),
+                                        inner: Some(std::sync::Arc::new(merged)),
+                                        ..Bound::default()
+                                    };
+                                }
+                            }
+                        }
                         let element = Self::element_bound(&receiver);
                         self.env.push(HashMap::new());
                         for pat in &closure.inputs {
@@ -10012,6 +10864,217 @@ mod tests {
                         };
                     }
                     receiver
+                }
+                "split_once" | "rsplit_once" => {
+                    // The parts of a static literal,
+                    // cut at a static separator; the
+                    // literal itself need not be
+                    // key-shaped for a part to name a
+                    // key. A runtime separator widens
+                    // both parts to the whole.
+                    let separator = call.args.first().and_then(|arg| self.static_string_arg(arg));
+                    let parts = match &receiver.keys {
+                        Some(KeyEval::Keys(keys)) => {
+                            let mut lefts = Vec::new();
+                            let mut rights = Vec::new();
+                            for key in keys {
+                                let cut = separator.as_ref().and_then(|separator| {
+                                    if method == "split_once" {
+                                        key.split_once(separator.as_str())
+                                    } else {
+                                        key.rsplit_once(separator.as_str())
+                                    }
+                                });
+                                match cut {
+                                    Some((left, right)) => {
+                                        lefts.push(left.to_owned());
+                                        rights.push(right.to_owned());
+                                    }
+                                    None => {
+                                        lefts.push(key.clone());
+                                        rights.push(key.clone());
+                                    }
+                                }
+                            }
+                            Some((lefts, rights))
+                        }
+                        _ => None,
+                    };
+                    match parts {
+                        Some((lefts, rights)) => {
+                            let tuple = Bound {
+                                elems: Some(std::sync::Arc::new(vec![
+                                    Bound { keys: Some(KeyEval::Keys(lefts)), ..Bound::default() },
+                                    Bound { keys: Some(KeyEval::Keys(rights)), ..Bound::default() },
+                                ])),
+                                ..Bound::default()
+                            };
+                            wrapped_bound(tuple, Some("Option".into()))
+                        }
+                        None => Bound {
+                            keys: Some(KeyEval::Runtime),
+                            type_name: Some("Option".into()),
+                            ..Bound::default()
+                        },
+                    }
+                }
+                "chars" | "bytes" | "char_indices" => {
+                    // The characters of a static string
+                    // are its elements, so a collect
+                    // folds them back and an accumulator
+                    // over them builds the same key.
+                    match &receiver.keys {
+                        Some(KeyEval::Keys(keys)) if keys.len() == 1 => {
+                            let elems: Vec<Bound> = keys[0]
+                                .char_indices()
+                                .map(|(at, value)| {
+                                    let ch = Bound {
+                                        keys: Some(KeyEval::Keys(vec![value.to_string()])),
+                                        ..Bound::default()
+                                    };
+                                    if method == "char_indices" {
+                                        Bound {
+                                            elems: Some(std::sync::Arc::new(vec![
+                                                Bound {
+                                                    keys: Some(KeyEval::Keys(vec![
+                                                        char::from_u32(at as u32)
+                                                            .unwrap_or('\0')
+                                                            .to_string(),
+                                                    ])),
+                                                    ..Bound::default()
+                                                },
+                                                ch,
+                                            ])),
+                                            ..Bound::default()
+                                        }
+                                    } else {
+                                        ch
+                                    }
+                                })
+                                .collect();
+                            Bound {
+                                keys: receiver.keys.clone(),
+                                elems: Some(std::sync::Arc::new(elems)),
+                                ..Bound::default()
+                            }
+                        }
+                        _ => Bound { keys: receiver.keys.clone(), ..Bound::default() },
+                    }
+                }
+                "fold" | "reduce" | "scan" => {
+                    // The accumulator takes each element
+                    // in order when the element list is
+                    // known, so the string it builds
+                    // folds exactly; otherwise the
+                    // merged element widens it once.
+                    // scan yields each step's output as
+                    // its elements and carries its state
+                    // binding through the closure.
+                    let closure = call.args.iter().find_map(|arg| match arg {
+                        syn::Expr::Closure(closure) => Some(closure),
+                        _ => None,
+                    });
+                    let Some(closure) = closure else {
+                        return receiver;
+                    };
+                    let init = if method == "reduce" {
+                        None
+                    } else {
+                        call.args.first().map(|arg| self.classify_binding(arg))
+                    };
+                    // A wrapper's elements are its inner
+                    // value's fields, not a sequence to
+                    // accumulate over; widen instead.
+                    let wrapped = receiver.inner.is_some()
+                        && matches!(
+                            receiver.type_name.as_deref(),
+                            Some(
+                                "Option"
+                                    | "Some"
+                                    | "Ok"
+                                    | "Err"
+                                    | "Result"
+                                    | "Cell"
+                                    | "RefCell"
+                                    | "Rc"
+                                    | "Arc"
+                                    | "Mutex"
+                                    | "RwLock"
+                                    | "Cow"
+                                    | "Borrowed"
+                                    | "Owned"
+                            )
+                        );
+                    let known: Option<Vec<Bound>> = match &receiver.elems {
+                        Some(elems) if elems.len() <= 128 && !wrapped => Some((**elems).clone()),
+                        _ => None,
+                    };
+                    let steps: Vec<Bound> = match &known {
+                        Some(elems) => elems.clone(),
+                        None => vec![Self::element_bound(&receiver)],
+                    };
+                    let mut acc = match (&init, steps.first()) {
+                        (Some(init), _) => init.clone(),
+                        (None, Some(first)) => first.clone(),
+                        (None, None) => Bound::default(),
+                    };
+                    let mut outputs: Vec<Bound> = Vec::new();
+                    let skip_first = method == "reduce" && known.is_some();
+                    for (index, elem) in steps.iter().enumerate() {
+                        if skip_first && index == 0 {
+                            continue;
+                        }
+                        self.env.push(HashMap::new());
+                        for (param, pat) in closure.inputs.iter().enumerate() {
+                            let bound = if param == 0 { acc.clone() } else { elem.clone() };
+                            self.bind_pattern(pat, bound);
+                        }
+                        let result = self.classify(&closure.body);
+                        if method == "scan" {
+                            // The state binding after the
+                            // closure ran is the next
+                            // step's accumulator.
+                            if let Some(syn::Pat::Ident(pat)) = closure.inputs.first() {
+                                if let Some(state) =
+                                    self.lookup_env(&ident_name(&pat.ident)).cloned()
+                                {
+                                    acc = state;
+                                }
+                            }
+                            let output = match &result.inner {
+                                Some(inner) => (**inner).clone(),
+                                None => result,
+                            };
+                            outputs.push(output);
+                        } else {
+                            acc = result;
+                        }
+                        self.env.pop();
+                    }
+                    if method == "scan" {
+                        let merged = merge_bounds(outputs.clone());
+                        return Bound {
+                            keys: merged.keys.clone(),
+                            elems: Some(std::sync::Arc::new(outputs)),
+                            inner: Some(std::sync::Arc::new(merged)),
+                            ..Bound::default()
+                        };
+                    }
+                    if known.is_none() {
+                        // Widen with the initial value
+                        // and the element, never narrow.
+                        let mut widened = vec![acc];
+                        if let Some(init) = init {
+                            widened.push(init);
+                        }
+                        widened.push(Self::element_bound(&receiver));
+                        acc = merge_bounds(widened);
+                    }
+                    if method == "reduce" {
+                        wrapped_bound(acc, Some("Option".into()))
+                    } else {
+                        acc
+                    }
                 }
                 "next" | "first" | "last" | "pop" | "find" | "remove" | "swap_remove" | "min"
                 | "max" => {
@@ -10072,7 +11135,7 @@ mod tests {
                 }
                 "collect" | "join" | "replace" | "replacen" | "strip_prefix" | "strip_suffix"
                 | "trim" | "trim_start" | "trim_end" | "to_lowercase" | "to_uppercase"
-                | "repeat" | "split" | "split_whitespace" | "chars" => {
+                | "repeat" | "split" | "split_whitespace" => {
                     let keys = self.eval_key(expr).ok();
                     let elems = if matches!(method.as_str(), "split" | "split_whitespace") {
                         match &receiver.keys {
@@ -10452,6 +11515,29 @@ mod tests {
 
         fn visit_local(&mut self, local: &'ast syn::Local) {
             if let Some(init) = &local.init {
+                // A mem::replace or mem::take bound
+                // here carries the displaced value,
+                // which the visit itself moves out of
+                // the destination; classify it first.
+                let displaced = match &*init.expr {
+                    syn::Expr::Call(call) => match &*call.func {
+                        syn::Expr::Path(path) => {
+                            let segments = path_segments_expr(path);
+                            matches!(segments.last().map(String::as_str), Some("replace" | "take"))
+                                && self.is_mem_fn(
+                                    &segments,
+                                    segments.last().map(String::as_str).unwrap_or_default(),
+                                )
+                        }
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                let pre_bound = if displaced && !self.flow_mode {
+                    Some(self.classify_binding(&init.expr))
+                } else {
+                    None
+                };
                 syn::visit::visit_expr(self, &init.expr);
                 if let Some((_, diverge)) = &init.diverge {
                     syn::visit::visit_expr(self, diverge);
@@ -10484,7 +11570,7 @@ mod tests {
                     }
                 }
                 if !self.flow_mode {
-                    let bound = self.classify_binding(&init.expr);
+                    let bound = pre_bound.unwrap_or_else(|| self.classify_binding(&init.expr));
                     self.bind_pattern(&local.pat, bound);
                 }
             }
@@ -10508,6 +11594,41 @@ mod tests {
             syn::visit::visit_expr(self, &call.func);
             for arg in &call.args {
                 syn::visit::visit_expr(self, arg);
+            }
+            if self.flow_mode {
+                // mem::replace(&mut k, param) aliases k
+                // to the parameter for wrapper flow.
+                if let syn::Expr::Path(path) = &*call.func {
+                    let segments = path_segments_expr(path);
+                    if segments.last().map(String::as_str) == Some("replace")
+                        && self.is_mem_fn(&segments, "replace")
+                        && call.args.len() == 2
+                    {
+                        fn dest_name(expr: &syn::Expr) -> Option<String> {
+                            match expr {
+                                syn::Expr::Path(path) => {
+                                    let segments = path_segments_expr(path);
+                                    if segments.len() == 1 {
+                                        Some(segments[0].clone())
+                                    } else {
+                                        None
+                                    }
+                                }
+                                syn::Expr::Reference(inner) => dest_name(&inner.expr),
+                                syn::Expr::Paren(inner) => dest_name(&inner.expr),
+                                _ => None,
+                            }
+                        }
+                        if let (Some(name), Some(param)) = (
+                            dest_name(&call.args[0]),
+                            self.param_references(&call.args[1]).first().copied(),
+                        ) {
+                            self.alias_params.insert(name, param);
+                        }
+                    }
+                }
+            } else {
+                self.apply_mutation(&syn::Expr::Call(call.clone()));
             }
         }
 
@@ -10542,6 +11663,9 @@ mod tests {
                     | "with"
                     | "with_borrow"
                     | "try_with"
+                    | "fold"
+                    | "reduce"
+                    | "scan"
             );
             for arg in &call.args {
                 if closure_bound {
@@ -10562,7 +11686,23 @@ mod tests {
                         };
                         self.env.push(HashMap::new());
                         for (index, pat) in closure.inputs.iter().enumerate() {
-                            let bound = if index == 0 {
+                            // An accumulator closure
+                            // takes the initial value or
+                            // state first and the element
+                            // second; both carry taint.
+                            let bound = if matches!(method.as_str(), "fold" | "scan") && index == 0
+                            {
+                                match call.args.first() {
+                                    Some(init) => {
+                                        let init = self.classify_binding(init);
+                                        merge_bounds(vec![init, bound.clone()])
+                                    }
+                                    None => bound.clone(),
+                                }
+                            } else if index == 0
+                                || (matches!(method.as_str(), "fold" | "reduce" | "scan")
+                                    && index == 1)
+                            {
                                 bound.clone()
                             } else {
                                 Bound { keys: Some(KeyEval::Runtime), ..Bound::default() }

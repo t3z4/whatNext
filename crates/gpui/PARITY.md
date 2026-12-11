@@ -7042,3 +7042,62 @@ Main and staging are never touched. PR #624 stays draft.
   with a screen reader and IME, live QR pairing,
   Windows and macOS, and the runtime values of the two
   pinned format templates.
+  A seventh critic round then returned BELUM on the
+  guard's enumeration again, executed on its own box:
+  a key built from numeric bytes or code points
+  (`str::from_utf8` and `String::from_utf8` over a byte
+  array, `char::from_u32` collected), the parts of
+  `split_once` and `rsplit_once` on a literal that is
+  not key-shaped, an iterator accumulator (`fold`,
+  `reduce` and `scan`, and a `chars` collect), a
+  `macro_rules` repetition wrapping the lookup, and
+  `mem::replace` and `mem::swap` moving the new key
+  into the binding that paints all named a calls-only
+  key through a central lookup and passed both guards,
+  eleven planted forms in a real file included, while
+  no paint was wrong. Closed here with no paint
+  change. The guard now folds a static byte or code
+  point sequence into the string it names and fails
+  closed on a static sequence it cannot fold, cuts a
+  static literal at a static split separator, runs an
+  accumulator over the known element list in order
+  (an empty `String` seed folds as the empty key, and
+  `scan` carries its state binding through each step),
+  expands a macro repetition once per argument it
+  binds, and stores the new value of a
+  `mem::replace`, `mem::swap` or `mem::take` into the
+  destination binding it paints through. The
+  enumeration now counts 2762 statically named lookup
+  keys (2755 at the sixth round: the element-wise
+  iterator flow also enumerates the seven
+  `ROOT_WHATSAPP` subtitle keys in settings_deep
+  through the filter and collect into the root rows,
+  measured as the only change in the enumerated key
+  list against the sixth round), each resolving in
+  the table its lookup searches, beside the dotted
+  inventory's 5504 key-shaped literals. The two
+  explicit scopes stand: a `format!` key with a
+  runtime hole joins the pinned template inventory
+  with its runtime value unverified, and a genuinely
+  runtime key is asserted only where its literal is
+  named, in some table, by the dotted inventory, not
+  against the table its lookup searches. Gate once on
+  the lane box (delicate-goat-60139, file sha256
+  verified identical local and box before the gate,
+  formatted file sha256-identical back, paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 766 gpui-app tests
+  passed in both configurations (1 ignored capture
+  with the feature, 2 ignored doc tests in both). The
+  thirteen round seven forms in the guard
+  regression probes name the calls-only key through
+  the central lookup and are captured by the new
+  guard on the box where the same forms passed the
+  old guard in the critic's and the fixer's execution,
+  and the combined real-file probe fails the new
+  literal guard naming that key. No capture run: no
+  paint changed. Still UNVERIFIED: the Indonesian
+  paint in a real GPU window with a screen reader and
+  IME, live QR pairing, Windows and macOS, and the
+  runtime values of the two pinned format templates.
