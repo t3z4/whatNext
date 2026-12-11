@@ -7810,15 +7810,19 @@ impl Shell {
                 }
             }
             ConversationAction::OpenLink(id, index) => {
-                // The URL resolves from the raw body, never
-                // from painted text, and only the external
-                // allowlist decides whether it may open:
-                // http and https links from the rich text
-                // grammar pass, anything else stands.
-                if let Some(link) = self
-                    .open_message(id)
-                    .and_then(|message| crate::rich_text::link_url(&message.body, index))
-                {
+                // The href resolves from the display body,
+                // never from painted text, and only the
+                // external allowlist decides whether it may
+                // open: http, https, mailto and tel links
+                // from the rich text grammar pass, anything
+                // else stands.
+                if let Some(link) = self.open_message(id).and_then(|message| {
+                    crate::rich_text::link_href(
+                        message.display_text(),
+                        &message.mention_spans,
+                        index,
+                    )
+                }) {
                     platform::open_external_target(&link);
                 }
             }

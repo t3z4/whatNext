@@ -673,6 +673,30 @@ fn is_phone_label(label: &str) -> bool {
         && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'))
 }
 
+/// Substitutes one whole `@<user>` mention token with its
+/// display text, reporting whether any landed. A token
+/// running into another digit is a longer number the wire
+/// did not tag and stands as typed.
+fn substitute_mention(body: &str, user: &str, text: &str) -> (String, bool) {
+    let needle = format!("@{user}");
+    let mut next = String::with_capacity(body.len());
+    let mut rest = body;
+    let mut landed = false;
+    while let Some(at) = rest.find(&needle) {
+        let after = &rest[at + needle.len()..];
+        next.push_str(&rest[..at]);
+        if after.starts_with(|c: char| c.is_ascii_digit()) {
+            next.push_str(&needle);
+        } else {
+            next.push_str(text);
+            landed = true;
+        }
+        rest = after;
+    }
+    next.push_str(rest);
+    (next, landed)
+}
+
 /// The label for one person the wire named by address:
 /// a roster name or a backend-carried name wins, else
 /// the formatted number for a phone address (the
@@ -6257,12 +6281,16 @@ impl LiveBackend {
         // the message, so a loaded mark stands as the
         // fetch-once record; only view-once resets it.
         let voice_fetch = if live.view_once { PhotoFetch::Idle } else { previous_voice_fetch };
+        let (display_body, mention_spans) = self.mention_display(&body, &live.mentions);
         let message = Message {
             id,
             chat_id,
             sender,
             kind,
             body,
+            display_body,
+            mention_spans,
+            document_name: live.document_name.clone(),
             sent_at: minutes(live.timestamp),
             status: delivery_status(live.delivery, live.from_me),
             starred: live.starred,
@@ -6394,6 +6422,59 @@ impl LiveBackend {
                 entry.chat.last_activity = activity;
             }
         }
+    }
+
+    /// The mention display body and spans for one upsert:
+    /// each mentioned JID's `@<user>` in the raw body reads
+    /// as `@<display name>` from the identity book, the
+    /// formatted number when the book cannot name a phone
+    /// JID, and a masked span for a LID, the egui
+    /// substitution rule. No mentions, no display body, and
+    /// no span ever stands for text the wire did not tag.
+    fn mention_display(&self, body: &str, mentions: &[String]) -> (Option<String>, Vec<String>) {
+        if mentions.is_empty() {
+            return (None, Vec::new());
+        }
+        let replacement = |jid: &str| -> Option<String> {
+            let user = jid.split('@').next().unwrap_or(jid);
+            if user.is_empty() {
+                return None;
+            }
+            let name = self
+                .saved_contacts
+                .get(jid)
+                .or_else(|| self.names.get(jid))
+                .filter(|name| !name.is_empty());
+            match name {
+                Some(name) => Some(format!("@{name}")),
+                None if jid.ends_with("@s.whatsapp.net") => Some(format!("@+{user}")),
+                None if jid.ends_with("@lid") => {
+                    Some("@\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}".to_owned())
+                }
+                None => None,
+            }
+        };
+        let mut order: Vec<&String> = mentions.iter().collect();
+        order.sort_by_key(|jid| std::cmp::Reverse(jid.len()));
+        let mut display = body.to_owned();
+        let mut spans: Vec<String> = Vec::new();
+        for jid in order {
+            let user = jid.split('@').next().unwrap_or(jid);
+            let Some(text) = replacement(jid) else { continue };
+            // A span stands only where a substitution
+            // really landed.
+            let (next, landed) = substitute_mention(&display, user, &text);
+            display = next;
+            if landed {
+                spans.push(text);
+            }
+        }
+        if spans.is_empty() {
+            return (None, Vec::new());
+        }
+        spans.sort_by_key(|span| std::cmp::Reverse(span.chars().count()));
+        spans.dedup();
+        (Some(display), spans)
     }
 
     /// The display label for one voter or responder
@@ -7869,8 +7950,14 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
                 MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
                 MediaKind::Document => MessageKind::Document,
             };
-            let body = if caption.is_empty() {
-                live.document_name.clone().unwrap_or_else(|| live.body.clone())
+            // A document's caption is its body and its file
+            // name rides `document_name`, so the caption
+            // paints rich under the tile; other media keep
+            // the caption-or-body rule.
+            let body = if *media == MediaKind::Document {
+                caption.clone()
+            } else if caption.is_empty() {
+                live.body.clone()
             } else {
                 caption.clone()
             };
@@ -8228,6 +8315,9 @@ impl LiveBackend {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            display_body: None,
+            mention_spans: Vec::new(),
+            document_name: None,
             event: None,
         };
         let key = (jid.to_owned(), wire_id);
@@ -8896,6 +8986,9 @@ impl BackendPort for LiveBackend {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            display_body: None,
+            mention_spans: Vec::new(),
+            document_name: None,
             event: None,
         };
         let key = (jid.clone(), wire_id);
@@ -10018,6 +10111,9 @@ impl BackendPort for LiveBackend {
                             video_source: None,
                             video_fetch: crate::model::StatusMediaFetch::Ready,
                             poll: None,
+                            display_body: None,
+                            mention_spans: Vec::new(),
+                            document_name: None,
                             event: None,
                         },
                     }
@@ -19898,5 +19994,16 @@ mod tests {
         assert_eq!(event.going, 1);
         assert_eq!(event.my_rsvp, None, "retracted answer does not revive");
         live.drain_events();
+    }
+
+    #[test]
+    fn mention_substitution_takes_whole_tokens_only() {
+        let (display, landed) =
+            substitute_mention("hi @628111 and @6281112", "628111", "@Alex Example");
+        assert_eq!(display, "hi @Alex Example and @6281112");
+        assert!(landed);
+        let (display, landed) = substitute_mention("no tag here", "628111", "@Alex Example");
+        assert_eq!(display, "no tag here");
+        assert!(!landed);
     }
 }

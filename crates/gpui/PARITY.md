@@ -6604,75 +6604,77 @@ Main and staging are never touched. PR #624 stays draft.
   and the paint layout only.
 
 - Batch 29 rich text lane (branch `feat/gpui-richtext29`
-  over batch 28 `b4c069a`): bubble bodies and media
-  captions paint WhatsApp rich text instead of the raw
-  markers. The new `rich_text` module ports the egui
-  `markdown.rs` grammar rule for rule: `*bold*`,
-  `_italic_`, `~strikethrough~`, `` `mono` `` and
-  triple-backtick blocks (a shorter fence stays code
-  inside a longer block, a 260-backtick opener keeps its
-  whole length), `- `/bullet/`1. ` list items with inline
-  formatting inside, `@mention` tokens (resolved
-  multi-word spans by longest match when supplied, the
-  `@+<digits>` number form, else one token with sentence
-  punctuation left plain), and http(s) URLs at a word
-  boundary as links (trailing punctuation and unmatched
-  closing brackets stay outside, matched brackets stay
-  in). No nesting beyond one level, exactly as WhatsApp
-  and egui: a marker inside a run stays literal, and a
-  link inside a bold run is bold text. Rendering is one
-  GPUI `StyledText` over the rendered text with a
-  highlight per styled run and a font-family override
-  per mono run, on the egui tokens (mention and link ink
-  `tick_read`, link underlined, mono ground
-  `bg_panel_alt`). Text messages, photo and video
-  captions, and the poll and event fallbacks share the
-  one `text_body` path. A link tap hit-tests the laid
-  out text and reports the link index; the shell
-  resolves the URL from the raw body and hands it to
-  the standing external allowlist, so painted text
-  never reaches the opener and a stale index opens
-  nothing. Rendered offsets are exact by construction,
-  so links inside list items open too, where the egui
-  offset mapping had to refuse block bodies. Copy still
-  reads the raw body, markers and all. Eighteen parser
-  tests mirror the egui `markdown_tests` cases (markers,
-  unclosed markers, no nesting, link boundary and
-  bracket rules, mention spans longest and whole,
-  number form, list and fence classification, rendered
-  link ranges) and a rich text fixture joins the shot
-  surfaces in both schemes. Gate on the worker box
-  (keen-catfish-56109, resumed warm, patch gzip sha256
-  verified identical local and box before applying; the
-  first run caught the `rgb_to_hsla` conversion boundary
-  and the click position method, fixed and rerun):
-  fmt clean, clippy `-p gpui-app --all-targets
-  -D warnings` clean with and without `headless-shots`,
-  773 gpui-app tests passed in both configurations (755
-  at batch 28, 18 new; 1 ignored capture with the
-  feature, 2 ignored doc tests in both), and the
-  capture run writing 122 PNG (120 at batch 28, the
-  rich text pair), every report at `missing_tiles=0`.
-  The rich text shots were read back and inspected:
-  mention and link ink with the link underline, the
-  strike, list bullets and number, the mono code line
-  with its markers literal, and the caption runs all
-  paint in light and dark. Still UNVERIFIED: bold and
-  italic paint in the headless capture, where the
-  inherited family resolves to a single face and the
-  box carries no italic sans face at all (ink density
-  of the bold run equals the plain runs in the PNG;
-  the same single-face limit already flattens every
-  semibold surface in these shots, so this needs a
-  real GPU window with system fonts, not more headless
-  evidence); multi-word mention highlighting end to
-  end, because no resolved mention spans stand in the
-  GPUI model or backend contract yet, so mentions paint
-  by the token and number-form rules until that plumbing
-  lands; the mono run at body size where egui paints
-  one point smaller, and the mono ground invisible on
-  an incoming bubble because `bg_panel_alt` equals
-  `bubble_in` in both schemes, the egui token as-is,
-  against the native code ground; link tap hit testing
-  and the allowlist open in a real window; and
-  everything the earlier entries name.
+  over batch 28 `b4c069a`): bubble bodies, media and
+  document captions, and reply quote previews paint
+  WhatsApp rich text instead of the raw markers. The
+  `rich_text` module follows WA Web's eight formats:
+  `*bold*`, `_italic_`, `~strikethrough~`, single-backtick
+  inline code, inline triple-backtick monospace (content
+  may span lines and stays literal, a language word is
+  content), `* `/`- ` bulleted items, `1. ` numbered items
+  (one or two digits, the author's own number paints),
+  and `> ` block quotes with the 3 px deemphasized bar.
+  Markers count only at a word boundary, so `a_b_c`,
+  `snake_case` and `2*3*4` stay literal, and formats nest
+  and combine: `*_text_*` is bold and italic at once, a
+  link or mention inside a bold run keeps the bold, code
+  content never nests. Mentions paint only from metadata:
+  the live backend substitutes each mentioned JID's
+  `@<user>` with `@<display name>` (saved contact, roster
+  name, `@+number` for an unnamed phone JID, a masked
+  span for a LID, whole tokens only) into the message
+  `display_body`, and only the resolved `mention_spans`
+  paint as mentions; a bare `@word` is plain ink. Links
+  follow WA Web linkify: http(s) and mailto schemes,
+  `www.` and bare domains on a real TLD, email addresses,
+  and `+` international numbers as `tel:`, with trailing
+  sentence punctuation, quotes and unmatched closing
+  brackets outside; the href resolves at parse time and
+  the shell's external allowlist (http, https, tel,
+  mailto) still decides what may open, resolved from the
+  display body with the same mention spans the paint
+  used, so painted text never reaches the opener and a
+  stale index opens nothing. Rendering is one GPUI
+  `StyledText` per block (text run, quote, list item) so
+  quotes paint their bar and items wrap under their own
+  text, with a parse cache per body and spans; inline
+  code wears the WA Web pill ground (GPUI highlights
+  carry no radius or padding, so the ground hugs the
+  glyphs), monospace takes the platform mono family with
+  no ground, links are the external-link ink underlined,
+  mentions the same ink at body weight, and the first
+  link block carries the link role, label, tab stop and
+  Enter. Document tiles paint the file name from
+  `document_name` with the rich caption under it.
+  Previews read the painted plain text: markers dropped,
+  mention display names in place of wire numbers. Copy
+  and search keep reading the raw body. Twelve parser
+  tests pin the grammar (markers, inline monospace,
+  quotes, nesting, intra-word literal, lists, metadata
+  mentions, linkify forms, preview plain text, bracket
+  linearity, parse cache), plus mention substitution,
+  preview and mailto allowlist tests, and the rich text
+  fixture (five bubbles: nested runs, bare mention plain,
+  www link, wrapping bullet, quote, inline mono, caption
+  mention, snake_case literal, email) joins the shot
+  surfaces in both schemes. Gate on the lane box
+  folk-upstash-richtext29 (`nearby-mosquito-16729`,
+  created fresh, patch gzip sha256 verified identical
+  local and box before applying; dev packages installed
+  on the fresh box): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 769 gpui-app tests passed in both
+  configurations (1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 122 PNG, every report at `missing_tiles=0`,
+  the rich text pair included. Still UNVERIFIED: bold
+  and italic paint in the headless capture, where the
+  inherited family resolves to a single face (the same
+  single-face limit already flattens every semibold
+  surface in these shots, so this needs a real GPU
+  window with system fonts); mention substitution and
+  document captions against a real linked account (no
+  QR scan); link tap hit testing, the allowlist open,
+  and the inline-code pill radius and padding in a real
+  window; exotic TLDs outside the vendored common set do
+  not linkify; and everything the earlier entries name.

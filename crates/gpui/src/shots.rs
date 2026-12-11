@@ -1428,32 +1428,38 @@ mod driver {
             let rows = match model.visible_chats().first() {
                 Some(chat) if kind == ShotKind::RichText => {
                     // The rich text fixture: every WhatsApp
-                    // run in standing bubbles, a link and a
-                    // mention beside the markers, a list, a
-                    // fenced block, and a media caption on
-                    // the same path. Shot evidence only; the
-                    // bodies never paint as real messages.
+                    // run in standing bubbles, links and
+                    // metadata mentions beside the markers, a
+                    // list, a block quote, inline monospace,
+                    // and a media caption on the same path.
+                    // Shot evidence only; the bodies never
+                    // paint as real messages.
                     let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
-                    let fixtures: [(Sender, MessageKind, &str); 4] = [
+                    let fixtures: [(Sender, MessageKind, &str); 5] = [
                         (
                             Sender::Other("Alex".to_owned()),
                             MessageKind::Text,
-                            "Hi @alex, the *gift exchange* is _Friday_: keep it under `300k`, ~probably~ handmade counts double.",
+                            "Hi @Alex Example, the *_gift exchange_* is _Friday_: keep it under `300k`, ~probably~ handmade counts double. A bare @alex stays plain.",
                         ),
                         (
                             Sender::Me,
                             MessageKind::Text,
-                            "Guide: https://example.com/city-guide, and the list:\n- *fresh* bread\n- `300k` budget\n1. first step",
+                            "Guide: www.example.com/city-guide, and the list:\n* *fresh* bread that wraps under its own text when the line runs long\n- `300k` budget\n1. first step\n2. second step",
                         ),
                         (
                             Sender::Other("Alex".to_owned()),
                             MessageKind::Text,
-                            "```\nlet total = -1; // *not bold*\n```\nDone @+6283333333333",
+                            "> quoted *words* from earlier\nMono ```let total = -1;``` inline, done @+6283333333333",
                         ),
                         (
                             Sender::Me,
                             MessageKind::Image,
-                            "Caption with *bold*, @alex and https://example.com/photo",
+                            "Caption with *bold*, @Alex Example and https://example.com/photo",
+                        ),
+                        (
+                            Sender::Other("Alex".to_owned()),
+                            MessageKind::Text,
+                            "snake_case and 2*3*4 stay literal, mail alex@example.com",
                         ),
                     ];
                     let messages: Vec<crate::model::Message> = match template {
@@ -1471,6 +1477,9 @@ mod driver {
                                 message.reply_to = None;
                                 message.quoted_sender = None;
                                 message.quoted_body = None;
+                                message.display_body = Some(body.to_owned());
+                                message.mention_spans =
+                                    vec!["@Alex Example".to_owned(), "@+6283333333333".to_owned()];
                                 message.reactions = Vec::new();
                                 message.my_reaction = None;
                                 message.media_bytes = None;

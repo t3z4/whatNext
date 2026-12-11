@@ -221,8 +221,13 @@ pub struct Quote {
     pub id: MessageId,
     /// Quoted sender display name ("You" for outgoing).
     pub sender: String,
-    /// One-line preview of the quoted body.
+    /// The quoted text as it paints, rich markers and
+    /// mention display names included; a sealed or deleted
+    /// original states its placeholder here instead.
     pub preview: String,
+    /// The quoted message's resolved mention spans, so
+    /// only tagged mentions paint in the card.
+    pub mention_spans: Vec<String>,
 }
 
 /// One message bubble's snapshot: the message plus the stream
@@ -548,7 +553,12 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                 Sender::Me => i18n::t("profile.you", locale).to_owned(),
                 Sender::Other(name) => name.clone(),
             },
-            preview: quoted.preview(),
+            preview: if quoted.deleted || quoted.view_once || quoted.display_text().is_empty() {
+                quoted.preview()
+            } else {
+                quoted.display_text().to_owned()
+            },
+            mention_spans: quoted.mention_spans.clone(),
         },
         // The original is outside the loaded window: the
         // excerpt the wire itself carried paints, and
@@ -561,6 +571,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                 .quoted_body
                 .clone()
                 .unwrap_or_else(|| "Original message unavailable".to_owned()),
+            // The wire excerpt carries no mention metadata
+            // for the quoted message, so its @ text is plain.
+            mention_spans: Vec::new(),
         },
     }
 }
@@ -1269,7 +1282,7 @@ fn bubble<T: 'static>(
         );
     }
     if let Some(quote) = &row.quote {
-        bubble = bubble.child(quote_card(theme, quote, fill));
+        bubble = bubble.child(quote_card(theme, id, quote, fill));
     }
     if message.deleted {
         // The tombstone: the native deleted sentence in
@@ -1312,7 +1325,7 @@ fn tail_notch(outgoing: bool, fill: crate::theme::Color) -> Div {
 
 /// Reply quote: inner card at the bubble radius, accent bar,
 /// sender line over a one-line preview.
-fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
+fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Color) -> Div {
     let colors = theme.colors;
     div()
         .mb(px(theme.spacing.s1))
@@ -1339,11 +1352,17 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
                 .child(
                     div()
                         .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .line_height(px(theme.type_scale.leading_caption))
                         .h(px(theme.type_scale.leading_caption))
                         .overflow_hidden()
-                        .child(quote.preview.clone()),
+                        .child(rich_text::element_sized(
+                            theme,
+                            ("conversation-quote-rich-text", id.0 as usize),
+                            &quote.preview,
+                            &quote.mention_spans,
+                            theme.type_scale.caption,
+                            theme.type_scale.leading_caption,
+                            |_index, _app| {},
+                        )),
                 ),
         )
 }
@@ -1365,7 +1384,7 @@ fn message_body<T: 'static>(
         MessageKind::Image => media_body(theme, row, locale, weak, on_action),
         MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
-        MessageKind::Document => document_body(theme, message, locale),
+        MessageKind::Document => document_body(theme, row, locale, weak, on_action),
         MessageKind::Location => location_body(theme, row, locale),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
@@ -1390,7 +1409,8 @@ fn text_body<T: 'static>(
     div().child(rich_text::element(
         theme,
         ("conversation-rich-text", id.0 as usize),
-        &message.body,
+        message.display_text(),
+        &message.mention_spans,
         move |index, app| {
             let _ = weak_link.update(app, |this, cx| {
                 on_action(this, ConversationAction::OpenLink(id, index), cx);
@@ -2031,13 +2051,30 @@ fn voice_body<T: 'static>(
         )
 }
 
-fn document_body(theme: Theme, message: &Message, locale: Locale) -> Div {
+fn document_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let name = message
+        .document_name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| i18n::t("message.document", locale).to_owned());
+    div()
+        .flex()
+        .flex_col()
+        .child(document_tile(theme, name, locale))
+        .when(!message.body.is_empty(), |body| body.child(text_body(theme, row, weak, on_action)))
+}
+
+/// The document tile row: icon disc, file name, kind label.
+/// The caption paints rich below it in `document_body`.
+fn document_tile(theme: Theme, name: String, locale: Locale) -> Div {
     let colors = theme.colors;
-    let name = if message.body.is_empty() {
-        i18n::t("message.document", locale).to_owned()
-    } else {
-        message.body.clone()
-    };
     div()
         .flex()
         .items_center()

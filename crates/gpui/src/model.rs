@@ -343,6 +343,23 @@ pub struct Message {
     pub sender: Sender,
     pub kind: MessageKind,
     pub body: String,
+    /// The body as WhatsApp paints it when the wire's
+    /// mentioned JIDs resolve to display names: `@628...`
+    /// in `body` reads `@Alex Example` here, and
+    /// `mention_spans` carries the exact substituted texts.
+    /// `None` when the message mentions nobody, so surfaces
+    /// paint `body` itself. Copy and search keep reading
+    /// the raw `body`.
+    pub display_body: Option<String>,
+    /// The resolved mention display texts standing in
+    /// `display_body`, longest first. Only these paint as
+    /// mentions; a bare `@word` is plain ink.
+    pub mention_spans: Vec<String>,
+    /// A document message's file name, apart from its
+    /// caption in `body`, so the tile paints the name and
+    /// the caption paints rich under it. `None` for every
+    /// other kind and for a document the wire did not name.
+    pub document_name: Option<String>,
     pub sent_at: i64,
     /// Only meaningful for outgoing messages; incoming ones stay `Read`
     /// once seen and `Delivered` before that.
@@ -451,6 +468,9 @@ impl Message {
             sender: Sender::Me,
             kind: MessageKind::Text,
             body: body.to_owned(),
+            display_body: None,
+            mention_spans: Vec::new(),
+            document_name: None,
             sent_at,
             status: MessageStatus::Read,
             starred: false,
@@ -490,6 +510,13 @@ impl Message {
         self.sender == Sender::Me
     }
 
+    /// The text surfaces paint: the mention-resolved
+    /// display body when one stands, else the raw body.
+    #[must_use]
+    pub fn display_text(&self) -> &str {
+        self.display_body.as_deref().unwrap_or(&self.body)
+    }
+
     /// The media bytes a surface may paint for this
     /// message, or `None` when it must stand on its
     /// labelled tile. View-once media never paints from
@@ -526,22 +553,33 @@ impl Message {
                 | MessageKind::Event => "View once".to_owned(),
             };
         }
+        // Previews read the painted text: mention display
+        // names in place of wire numbers, rich markers
+        // dropped the way WhatsApp drops them in a snippet.
+        let painted = crate::rich_text::plain_text(self.display_text(), &self.mention_spans);
         match self.kind {
-            MessageKind::Text => self.body.clone(),
-            MessageKind::Image => labelled("Photo", &self.body),
-            MessageKind::Video => labelled("Video", &self.body),
+            MessageKind::Text => painted,
+            MessageKind::Image => labelled("Photo", &painted),
+            MessageKind::Video => labelled("Video", &painted),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
                     labelled("Voice message", &voice_duration_label(self.voice_secs))
                 } else {
-                    labelled("Voice message", &self.body)
+                    labelled("Voice message", &painted)
                 }
             }
-            MessageKind::Document => labelled("Document", &self.body),
-            MessageKind::Location => labelled("Location", &self.body),
+            MessageKind::Document => labelled(
+                "Document",
+                if painted.is_empty() {
+                    self.document_name.as_deref().unwrap_or("")
+                } else {
+                    &painted
+                },
+            ),
+            MessageKind::Location => labelled("Location", &painted),
             // The body carries the question and the name,
             // the egui preview for both kinds.
-            MessageKind::Poll | MessageKind::Event => self.body.clone(),
+            MessageKind::Poll | MessageKind::Event => painted,
         }
     }
 }
@@ -4170,5 +4208,20 @@ mod tests {
         assert!(!MediaAutoDownload::Never.allows());
         assert!(MediaAutoDownload::Wifi.allows());
         assert!(MediaAutoDownload::WifiAndMobile.allows());
+    }
+
+    #[test]
+    fn preview_reads_painted_text_without_markers() {
+        let mut message = Message::outgoing(1, 1, "*hi* @6281111111111", 0);
+        message.display_body = Some("*hi* @Alex Example".to_owned());
+        message.mention_spans = vec!["@Alex Example".to_owned()];
+        assert_eq!(message.preview(), "hi @Alex Example");
+        let document = Message {
+            kind: MessageKind::Document,
+            body: "the *caption*".to_owned(),
+            document_name: Some("report.pdf".to_owned()),
+            ..Message::outgoing(2, 1, "", 0)
+        };
+        assert_eq!(document.preview(), "Document: the caption");
     }
 }
