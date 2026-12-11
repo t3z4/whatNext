@@ -6823,6 +6823,44 @@ report at `missing_tiles=0` in both. A fourth fix
   tests) and 803 with `headless-shots` (799 at the
   critic's HEAD, 4 net new; 1 ignored capture); no
   paint code changed, so no capture run this round.
+  A seventh fix round closed the round five critic's
+  last gap, the mouse exits and two parking edges:
+  a `leave_caption_edit` landing (edit and paint end,
+  a tray ring lands on the clicked surface's stop)
+  now runs on the drawer header open and close, the
+  chat search pill, both search fields, a filter
+  chip, and the reply and edit bars, and the
+  same-class enumeration closed the funnels behind
+  them (every chat-list click but a hover, a
+  conversation click, any drawer click including
+  its fields, any search-bar answer, every media
+  click but the caption field and Send, menu,
+  dialog, forward, camera, call, account and bug
+  openings, the emoji and sticker panel shortcuts,
+  composer mic and emoji toggles, reply and edit
+  cancels, a toast answer), with a paint invariant
+  in the registry rebuild so the focused caption
+  paint can never outlive its edit by a frame. A
+  refused return whose chat was deleted while the
+  send stood drops with its temps instead of
+  parking under the gone id, and parking merges
+  ahead of an album already parked for the chat,
+  caption included, instead of replacing and losing
+  it; an album with no living chat to park under
+  drops the same way. The seams are locked by
+  headless shell tests, one per face (the mouse
+  exits with their ring landings and a hover keeping
+  the edit, the deleted-chat drop with its temp,
+  the park merge), failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the three new tests are headless; 2 ignored doc
+  tests) and 806 with `headless-shots` (803 at the
+  critic's HEAD, 3 net new; 1 ignored capture); no
+  paint code changed, so no capture run this round.
   Still
   UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted

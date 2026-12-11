@@ -5657,7 +5657,7 @@ impl Shell {
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
         match self.open_chat {
             Some(id) => {
-                self.end_caption_edit();
+                self.leave_caption_edit("conversation");
                 self.search_state.in_chat.open(id);
                 self.mobile_page = MobilePage::Conversation;
                 self.text_target = TextTarget::InChatSearch;
@@ -5784,6 +5784,16 @@ impl Shell {
             return;
         }
         self.platform.drawer_open = !self.platform.drawer_open;
+        // The header click blurs the caption like any
+        // click away from it, opening or closing: typing
+        // and Enter never answer the caption beside the
+        // drawer, and the tray ring lands on the drawer
+        // it opened (the conversation when it closed).
+        self.leave_caption_edit(if self.platform.drawer_open {
+            "info-drawer"
+        } else {
+            "conversation"
+        });
         if self.platform.drawer_open {
             self.drawer_subpage = InfoSubpage::Root;
             self.group_member_search.clear();
@@ -6403,6 +6413,7 @@ impl Shell {
     }
 
     fn on_toast_action(&mut self, cx: &mut Context<Self>) {
+        self.leave_caption_edit("conversation");
         self.toasts.dismiss();
         if let Some(undo) = self.toast_undo.take() {
             match undo {
@@ -6626,12 +6637,17 @@ impl Shell {
             return;
         }
         self.editing = None;
+        // The reply composer takes the typing: the
+        // caption edit ends instead of painting focused
+        // beside the reply bar.
+        self.leave_caption_edit("composer");
         self.reply_targets.insert(chat_id, id);
         self.pending_focus = PendingFocus::Composer;
         cx.notify();
     }
 
     fn cancel_reply(&mut self, cx: &mut Context<Self>) {
+        self.leave_caption_edit("composer");
         if let Some(chat_id) = self.open_chat {
             self.reply_targets.remove(&chat_id);
         }
@@ -6777,6 +6793,7 @@ impl Shell {
             link: event.join_link.clone(),
             allow_extra_guests: event.extra_guests,
         };
+        self.leave_caption_edit("conversation");
         self.event_edit = Some((chat_id, id));
         self.media_overlay = Some(MediaOverlay::Event);
         cx.notify();
@@ -6841,6 +6858,10 @@ impl Shell {
     }
 
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
+        // A menu opening is a click away from the
+        // caption; its rows (reply, edit, forward) then
+        // settle with the edit already ended.
+        self.end_caption_edit();
         let viewport = (self.platform.window.width, self.platform.window.height);
         let rows = match kind {
             MenuKind::Message(id) => self.message_menu_rows(id),
@@ -7351,6 +7372,7 @@ impl Shell {
     }
 
     fn open_dialog(&mut self, kind: DialogKind, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         self.close_menu();
         // The clear dialog's keep-starred checkbox is a
         // third trap stop between cancel and confirm.
@@ -7912,6 +7934,16 @@ impl Shell {
     // contract; ownership of every mutation stays here.
 
     fn on_chat_list_action(&mut self, action: ChatListAction, cx: &mut Context<Self>) {
+        // Every list click but a hover is a click away
+        // from the caption: the search pill, a filter
+        // chip, clearing the search, the kebab, a row
+        // menu or the selection bar all end its edit,
+        // and a tray ring lands on the list. Arms that
+        // park the ring themselves (kebab, selection)
+        // still win, running after this.
+        if !matches!(action, ChatListAction::HoverRow(_)) {
+            self.leave_caption_edit(chat_list::FOCUS_LIST);
+        }
         match action {
             ChatListAction::OpenChat(id) => {
                 self.chat_list_state.focused = Some(id);
@@ -8159,6 +8191,14 @@ impl Shell {
     }
 
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        // A click in the conversation (a call disc, the
+        // search or more button, a message, a voice
+        // note, a poll or event answer) blurs the
+        // caption; the anchor stamp is hover bookkeeping
+        // and the header owns its own drawer landing.
+        if !matches!(action, ConversationAction::MessageAnchor(..) | ConversationAction::OpenInfo) {
+            self.leave_caption_edit("conversation");
+        }
         match action {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.start_open_chat_call(true, cx),
@@ -8240,6 +8280,15 @@ impl Shell {
     }
 
     fn on_info_action(&mut self, action: InfoAction, cx: &mut Context<Self>) {
+        // The caption can be re-armed beside the open
+        // drawer; any drawer click then ends it again,
+        // its fields included, instead of leaving the
+        // focused paint beside the drawer's typing.
+        self.leave_caption_edit(if matches!(action, InfoAction::Close) {
+            "conversation"
+        } else {
+            "info-drawer"
+        });
         match action {
             InfoAction::Close => {
                 self.platform.drawer_open = false;
@@ -13635,6 +13684,15 @@ impl Shell {
     }
 
     fn on_search_action(&mut self, action: SearchAction, cx: &mut Context<Self>) {
+        // Clicking back into a search field (chat list,
+        // search page or in-chat) or answering its bar
+        // ends the caption edit and paint; only opening
+        // in-chat search did before.
+        self.leave_caption_edit(if self.destination == Destination::Surface(Surface::Search) {
+            "search-panel"
+        } else {
+            "conversation"
+        });
         match action {
             SearchAction::FocusSearch => {
                 self.text_target = TextTarget::SearchPage;
@@ -13858,6 +13916,7 @@ impl Shell {
     /// native wording. Dispatch only: the stage opens
     /// when the backend confirms Ringing.
     fn start_call_to(&mut self, chat_id: ChatId, video: bool, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         if !self.calls_live_gate(cx) {
             return;
         }
@@ -14565,6 +14624,22 @@ impl Shell {
     }
 
     fn on_media_action(&mut self, action: MediaAction, cx: &mut Context<Self>) {
+        // Every media click but the caption field itself
+        // and Send (whose arms park the ring by outcome)
+        // ends the caption edit: the picker tabs and
+        // picks, the attach rows, the overlay fields and
+        // sends, the gallery and viewer. Tray arms that
+        // park the ring still win, running after this.
+        if !matches!(
+            action,
+            MediaAction::FocusField(media::FieldId::Caption) | MediaAction::SendStaged
+        ) {
+            self.leave_caption_edit(if self.destination == Destination::Surface(Surface::Media) {
+                "media-gallery"
+            } else {
+                "composer"
+            });
+        }
         match action {
             MediaAction::CloseGallery => self.go(Destination::Chats, cx),
             MediaAction::SelectTab(tab) => {
@@ -15334,6 +15409,23 @@ impl Shell {
         }
     }
 
+    /// Leave the caption for another surface: the edit
+    /// ends and a ring naming a tray stop lands on the
+    /// surface's own stop, so typing, paint and ring
+    /// never stand in three places after a mouse exit
+    /// (the drawer header, a search field, a filter
+    /// chip, the reply or edit bar).
+    fn leave_caption_edit(&mut self, ring_home: &str) {
+        self.end_caption_edit();
+        if self
+            .focus_stop
+            .as_deref()
+            .is_some_and(|stop| stop.starts_with("staged-") || stop.starts_with("media-staged-"))
+        {
+            self.focus_stop = Some(ring_home.to_owned());
+        }
+    }
+
     /// Park the standing staged album with the chat it
     /// was attached in, the egui `switch_composer_chat`
     /// bundle rule: the files and caption leave
@@ -15348,9 +15440,27 @@ impl Shell {
         if staged.is_empty() && caption.is_empty() {
             return;
         }
-        if let Some(owner) = owner {
-            self.staged_parked.insert(owner, ParkedStaged { staged, caption });
-        }
+        // An album with no living chat to park under
+        // drops with its temps instead of resurrecting
+        // under a deleted or missing id.
+        let Some(owner) = owner.filter(|owner| self.model().chat(*owner).is_some()) else {
+            for entry in staged {
+                photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+            }
+            return;
+        };
+        // Merge ahead of an album already parked for
+        // the chat, the refused-return shape: parking
+        // over it once lost the earlier album and
+        // leaked its temps.
+        let parked = self
+            .staged_parked
+            .entry(owner)
+            .or_insert_with(|| ParkedStaged { staged: Vec::new(), caption: String::new() });
+        let mut staged = staged;
+        staged.append(&mut parked.staged);
+        parked.staged = staged;
+        parked.caption = merge_returned_caption(caption, &parked.caption);
     }
 
     /// Restore one chat's parked staged album into the
@@ -15624,6 +15734,16 @@ impl Shell {
             backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.to_string())
         });
         let mut remaining = outcome.remaining;
+        if !remaining.is_empty() && self.model().chat(chat_id).is_none() {
+            // The send's chat was deleted while the
+            // worker read: the refused files drop with
+            // their temps instead of parking under the
+            // gone id, where they would resurrect if the
+            // id ever returned.
+            for entry in remaining.drain(..) {
+                photo_editor::discard_pasted_temp(&entry.path, &data_dir);
+            }
+        }
         if !remaining.is_empty() && self.open_chat == Some(chat_id) {
             // Refused files return ahead of anything
             // staged during the send, and a caption that
@@ -16709,6 +16829,7 @@ impl Shell {
     /// if any, drops first, so at most one capture
     /// thread runs.
     fn open_camera_capture(&mut self, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
         let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
@@ -16959,6 +17080,7 @@ impl Shell {
             cx.notify();
             return;
         }
+        self.end_caption_edit();
         self.forward_state = media::ForwardState::new(messages);
         self.media_overlay = Some(MediaOverlay::Forward);
         self.focus_return = self.focus_stop.clone();
@@ -17023,6 +17145,7 @@ impl Shell {
     }
 
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         self.end_settings_field_edit();
         self.platform.bugs.mark_opened();
         self.bug_open = true;
@@ -18332,7 +18455,10 @@ impl Shell {
             .map(|message| message.body.clone());
         let Some(body) = body else { return };
         // One composer target at a time: arming the edit
-        // clears the chat's parked reply.
+        // clears the chat's parked reply, and the
+        // caption edit ends as the composer takes the
+        // message body.
+        self.leave_caption_edit("composer");
         self.reply_targets.remove(&chat_id);
         self.editing = Some(id);
         self.composer.update(cx, |composer, cx| composer.set_text(&body, cx));
@@ -18341,6 +18467,7 @@ impl Shell {
     }
 
     fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        self.leave_caption_edit("composer");
         self.sync_typing(false);
         if self.editing.take().is_some() {
             self.composer.update(cx, |composer, cx| composer.set_text("", cx));
@@ -18469,18 +18596,23 @@ impl Shell {
                 self.end_caption_edit();
                 self.start_recording(cx);
             }
-            ComposerEvent::MicReleased => self.mic_released(cx),
+            ComposerEvent::MicReleased => {
+                self.leave_caption_edit("composer");
+                self.mic_released(cx);
+            }
             ComposerEvent::MicLock => {
+                self.leave_caption_edit("composer");
                 if let Some(state) = &mut self.recording {
                     state.lock();
                 }
                 cx.notify();
             }
-            ComposerEvent::MicCancel => self.cancel_recording(cx),
+            ComposerEvent::MicCancel => {
+                self.leave_caption_edit("composer");
+                self.cancel_recording(cx);
+            }
             ComposerEvent::EmojiToggled(open) => {
-                if open {
-                    self.end_caption_edit();
-                }
+                self.leave_caption_edit("composer");
                 if open && !self.emoji_open {
                     self.refresh_sticker_packs();
                     self.refresh_local_gifs();
@@ -18599,6 +18731,9 @@ impl Shell {
             ShortcutAction::ChatInfo => self.toggle_drawer(cx),
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
+                if !self.emoji_open {
+                    self.leave_caption_edit("composer");
+                }
                 self.picker_state.tab = PickerTab::Emoji;
                 if !self.emoji_open {
                     self.refresh_sticker_packs();
@@ -18608,6 +18743,7 @@ impl Shell {
                 cx.notify();
             }
             ShortcutAction::StickerPanel => {
+                self.leave_caption_edit("composer");
                 self.refresh_sticker_packs();
                 self.picker_state.tab = PickerTab::Stickers;
                 self.emoji_open = true;
@@ -23227,6 +23363,7 @@ impl Shell {
     /// for the close. Opening an open switcher (its own
     /// manage row) moves nothing.
     fn open_account_switcher(&mut self) {
+        self.end_caption_edit();
         if self.account_open {
             return;
         }
@@ -23317,6 +23454,16 @@ impl Shell {
     /// before a key can dispatch the resolved stop
     /// behind an invisible ring.
     fn rebuild_focus_registry(&mut self) -> bool {
+        // The caption's focused paint mirrors its edit:
+        // a door that moved typing elsewhere without
+        // ending the edit can never leave the paint
+        // standing past this frame, and the repaint the
+        // return asks for shows it unfocused.
+        let caption_paint_cleared = self.text_target != TextTarget::Media(media::FieldId::Caption)
+            && self.media_focused == Some(media::FieldId::Caption);
+        if caption_paint_cleared {
+            self.media_focused = None;
+        }
         let mut registry = FocusRegistry::new();
         let base = focus_entries(
             self.destination,
@@ -23440,7 +23587,7 @@ impl Shell {
             }
         }
         self.focus_registry = registry;
-        ring_moved
+        ring_moved || caption_paint_cleared
     }
 
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -26145,6 +26292,178 @@ mod tests {
             assert_eq!(shell.text_target, TextTarget::None, "the failed open ends the edit");
             assert_eq!(shell.media_focused, None);
             let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// The mouse exits end the caption edit and paint
+    /// and park the tray ring on the surface clicked:
+    /// the drawer header, the chat search pill, both
+    /// search fields, a filter chip, the reply and
+    /// edit bars, and the same-class funnels (a
+    /// conversation click, a drawer field, a picker
+    /// tab). Typing and Enter afterwards answer the
+    /// clicked surface, never the caption beside it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn caption_edit_ends_on_mouse_exits() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            let ended = |shell: &Shell| {
+                shell.text_target != TextTarget::Media(media::FieldId::Caption)
+                    && shell.media_focused != Some(media::FieldId::Caption)
+                    && shell.focus_stop.as_deref() != Some("media-staged-caption")
+            };
+            arm_caption_edit(shell);
+            shell.toggle_drawer(cx);
+            assert!(shell.platform.drawer_open, "the drawer opens");
+            assert!(ended(shell), "the header click ends the edit");
+            assert_eq!(shell.focus_stop.as_deref(), Some("info-drawer"));
+            // Re-armed beside the drawer, a drawer field
+            // click ends it again.
+            arm_caption_edit(shell);
+            shell.on_info_action(InfoAction::FocusGroupField(GroupField::Subject), cx);
+            assert!(ended(shell), "the drawer field ends the edit");
+            assert_eq!(shell.text_target, TextTarget::GroupInfo(GroupField::Subject));
+            shell.platform.drawer_open = false;
+            arm_caption_edit(shell);
+            shell.on_chat_list_action(ChatListAction::FocusSearch, cx);
+            assert!(ended(shell), "the search pill ends the edit and paint");
+            assert_eq!(shell.text_target, TextTarget::ChatSearch);
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_LIST));
+            arm_caption_edit(shell);
+            shell.on_chat_list_action(ChatListAction::SelectFilter(ChatFilter::Unread), cx);
+            assert!(ended(shell), "the filter chip ends the edit");
+            assert_eq!(shell.text_target, TextTarget::None, "typing leaves the caption");
+            arm_caption_edit(shell);
+            shell.on_search_action(SearchAction::FocusInChatSearch, cx);
+            assert!(ended(shell), "the in-chat search field ends the edit");
+            assert_eq!(shell.text_target, TextTarget::InChatSearch);
+            arm_caption_edit(shell);
+            shell.on_search_action(SearchAction::FocusSearch, cx);
+            assert!(ended(shell), "the search-page field ends the edit");
+            assert_eq!(shell.text_target, TextTarget::SearchPage);
+            // Reply and edit arm the composer instead.
+            let message = shell
+                .model()
+                .messages_for(chat)
+                .first()
+                .map(|message| message.id)
+                .expect("the demo chat has a message");
+            arm_caption_edit(shell);
+            shell.start_reply(message, cx);
+            assert!(ended(shell), "the reply bar ends the edit");
+            assert_eq!(shell.focus_stop.as_deref(), Some("composer"));
+            shell.cancel_reply(cx);
+            let editable = shell
+                .model()
+                .messages_for(chat)
+                .iter()
+                .map(|message| message.id)
+                .find(|id| shell.message_editable(*id));
+            let editable = match editable {
+                Some(id) => id,
+                None => {
+                    let _ = shell.backend.send_message(chat, "edit me", None);
+                    shell.drain_backend_events();
+                    shell.refresh_view();
+                    shell
+                        .model()
+                        .messages_for(chat)
+                        .iter()
+                        .map(|message| message.id)
+                        .find(|id| shell.message_editable(*id))
+                        .expect("a just-sent message is editable")
+                }
+            };
+            arm_caption_edit(shell);
+            shell.start_edit(editable, cx);
+            assert!(ended(shell), "the edit bar ends the edit");
+            assert_eq!(shell.editing, Some(editable));
+            assert_eq!(shell.focus_stop.as_deref(), Some("composer"));
+            shell.cancel_edit(cx);
+            // Same-class funnels: a conversation click
+            // and a picker tab.
+            arm_caption_edit(shell);
+            shell.on_conversation_action(ConversationAction::ScrollToBottom, cx);
+            assert!(ended(shell), "a conversation click ends the edit");
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::SelectPickerTab(PickerTab::Stickers), cx);
+            assert!(ended(shell), "a picker tab ends the edit");
+            // Hover bookkeeping never blurs.
+            arm_caption_edit(shell);
+            shell.on_chat_list_action(ChatListAction::HoverRow(Some(chat)), cx);
+            assert_eq!(
+                shell.text_target,
+                TextTarget::Media(media::FieldId::Caption),
+                "a hover keeps the edit"
+            );
+        });
+    }
+
+    /// A refused return whose chat was deleted while
+    /// the send stood in flight drops with its temp
+    /// instead of parking under the gone id.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn refused_return_for_a_deleted_chat_drops() {
+        with_headless_shell(|shell, cx| {
+            let dir = photo_editor::pasted_dir_in(&backend_data_dir());
+            std::fs::create_dir_all(&dir).expect("pasted dir");
+            let path = dir.join(format!("whatnext-gap10-{}.png", std::process::id()));
+            std::fs::write(&path, b"temp").expect("temp writes");
+            shell.finish_staged_send(
+                ChatId(999_999),
+                "gone".to_owned(),
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, path.clone())],
+                vec![Err("refused".to_owned())],
+                cx,
+            );
+            assert!(
+                !shell.staged_parked.contains_key(&ChatId(999_999)),
+                "no album parks under the deleted chat"
+            );
+            assert!(shell.staged.is_empty(), "the open tray takes nothing");
+            assert!(!path.exists(), "the refused temp is discarded");
+        });
+    }
+
+    /// Parking over an album already parked for the
+    /// chat merges ahead of it, the refused-return
+    /// shape, instead of replacing and losing it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn park_staged_merges_ahead_of_the_parked_album() {
+        with_headless_shell(|shell, _cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged_parked.insert(
+                chat,
+                ParkedStaged {
+                    staged: vec![staged_entry(
+                        3,
+                        "a.png",
+                        media::StagedKind::Photo,
+                        PathBuf::from("a.png"),
+                    )],
+                    caption: "old".to_owned(),
+                },
+            );
+            shell.staged =
+                vec![staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png"))];
+            shell.staged_chat = Some(chat);
+            shell.staged_caption = "new".to_owned();
+            shell.park_staged();
+            let parked = shell.staged_parked.get(&chat).expect("the album parks");
+            assert_eq!(
+                parked.staged.iter().map(|entry| entry.item.id).collect::<Vec<_>>(),
+                [5, 3],
+                "the standing album merges ahead of the parked one"
+            );
+            assert_eq!(parked.caption, "new\nold");
         });
     }
 
