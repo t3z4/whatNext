@@ -7241,3 +7241,89 @@ report at `missing_tiles=0` in both. A fourth fix
   so the tray entry is still interim anatomy;
   the 1:1 verdict belongs to the independent
   critic on re-review.
+
+  A fourteenth fix round closed the round twelve
+  critic's last gap, the handler funnels the
+  thirteenth round had not guarded still acting
+  where their surface does not paint, with one
+  paint guard per funnel instead of per arm, the
+  closing and dismissing arms answering anywhere
+  so standing state can always be dismissed. The
+  app gate covers the whole window, so every
+  funnel below also stands down behind it, the
+  lock funnel and the closing arms excepted.
+  The complete funnel sweep, each event enum
+  against the surface its arms paint on:
+
+  | Funnel | Painted surface | Closing arms anywhere |
+  | --- | --- | --- |
+  | ChatListAction | Chats panel | SelectionClose |
+  | ConversationAction | conversation column | none |
+  | InfoAction | info drawer | Close, Back |
+  | MediaAction gallery and viewer arms | Media panel, viewer standing for viewer arms | CloseGallery, CloseItemMenu, ViewerClose, ClearSelection |
+  | MediaAction tray arms | conversation column | none |
+  | MediaAction picker arms | emoji picker over the column, or channels picker beside its panel or sheet | none |
+  | MediaAction Attach | attach menu over the column | CloseAttach |
+  | MediaAction overlay arms | standing overlay over the column or gallery, location arms also on the location panel | CloseLocation, CloseContacts, ClosePoll, CloseEvent, CloseForward |
+  | MediaAction camera arms | camera capture standing | CameraCancel |
+  | MediaAction FocusField and ClearSearch | the field's own painted surface above | none |
+  | SearchAction panel arms | Search panel | Back, CancelConfirm, CloseDateFilter, EndArchivedSelection |
+  | SearchAction in-chat arms | conversation column | CloseInChatSearch, ClearInChatSearch |
+  | BusinessAction | Business panel | Back |
+  | StatusAction | Status panel or its viewer and composer overlay | CloseViewer, CancelDelete, CloseComposer, CloseSheet, Escape |
+  | ChannelsAction | Channels panel, its sheet, or the portrait Updates channels section | Back, CloseSheet |
+  | CommunitiesAction | Communities panel | Back, CloseSheet |
+  | CallsAction | Calls panel or the active-call stage | Back, CloseSheet, DeclineCall, EndCall |
+  | NewChatAction | NewChat panel | Back, CancelConfirm |
+  | SettingsAction | Settings, Theme or About panel, about-dialog arms beside the standing dialog too | Back, CancelProfileEdit, CloseAboutDialog, CancelGradientStop, CancelAppLockSetup |
+  | ConnectAction screen arms | connect screen | CancelPasskeyPin, ClosePanel |
+  | ConnectAction account arms | account switcher, manage and add also on the connect screen | none |
+  | ConnectAction banner, update, crash and bug arms | panel banner, update dialog or toast phase, crash dialog, bug center | BannerDismiss, UpdateLater |
+  | EditorAction | photo editor stage standing | Cancel |
+  | LockAction | app gate standing | Cancel |
+  | DialogAction | dialog standing | Cancel |
+  | Menu, mute flyout, message choice, reaction and toast picks | the standing menu, flyout, choice sheet, reaction strip or picker, or toast | Escape and outside-click dismissal, unchanged |
+  | ComposerEvent | conversation column | recording finish and picker close, unchanged |
+  | ShortcutAction | the twelfth round's door rules | unchanged |
+  | NavTarget pick | rail modes, or the portrait panel page bottom bar | none |
+  | LinkAction and notification clicks | external doors landing on a painted surface | unchanged |
+
+  The release rule grew the standing selections
+  and panel-bound sheets and menus: a bulk chat
+  selection releases wherever the Chats panel
+  stops painting instead of standing unpainted
+  on the Media panel and resurfacing on the
+  return, and the gallery selection, viewer and
+  item menu, the archived selection, the
+  communities and calls sheets and the status
+  create and kebab menus release off their
+  panels the same way. The seam is locked by
+  one headless shell test collecting 44 faces
+  across every funnel above, the painted guards
+  and the closing arms, failing on the pre-fix
+  code with 27 defect faces false and the
+  painted and closing guards true and passing
+  after; two older caption tests now stand
+  their picker and reaction surfaces painted
+  before clicking them, assertions unchanged.
+  Gate once on the lane box: fmt clean after
+  the rustfmt hunks were applied, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 795
+  gpui-app tests passed (2 ignored doc tests),
+  816 with `headless-shots` (815 before this
+  round, 1 net new; 1 ignored capture); no
+  paint code changed, so no capture run this
+  round. Still UNVERIFIED: the stage in a real
+  GPU window (pointer drags, the painted cursor
+  per zone, Tab order, click ring and focus
+  return with a screen reader and IME), a live
+  send of an edited or pasted photo through
+  the worker against a real linked account (no
+  QR scan), sticker packs beyond the empty
+  state, Windows and macOS, and the native
+  screenshot pair; the stage-before-send
+  preview screen itself (doc_preview) remains
+  unported, so the tray entry is still interim
+  anatomy; the 1:1 verdict belongs to the
+  independent critic on re-review.

@@ -3605,6 +3605,14 @@ impl Shell {
     /// speaks instead of painting a reaction that never
     /// left.
     fn apply_reaction_pick(&mut self, id: MessageId, emoji: &str, cx: &mut Context<Self>) {
+        // A reaction pick answers only beside its
+        // painted strip or picker.
+        if self.gate.is_some()
+            || !(matches!(self.menu, Some(MenuKind::Message(_)))
+                || self.reaction_picker == Some(id))
+        {
+            return;
+        }
         // A direct conversation click outside the
         // funnel: the caption blurs like every funnel
         // click blurs it.
@@ -5517,13 +5525,14 @@ impl Shell {
     /// full-screen drawer. Closing a standing
     /// surface stays allowed everywhere.
     fn conversation_painted(&self) -> bool {
-        conversation_column_painted(
-            self.destination,
-            self.platform.mode,
-            self.mobile_page,
-            self.open_chat.is_some(),
-            self.platform.drawer_open,
-        )
+        self.gate.is_none()
+            && conversation_column_painted(
+                self.destination,
+                self.platform.mode,
+                self.mobile_page,
+                self.open_chat.is_some(),
+                self.platform.drawer_open,
+            )
     }
 
     /// Whether the info drawer paints as it stands:
@@ -5531,7 +5540,8 @@ impl Shell {
     /// single-pane page, never behind the Status
     /// placeholder or the connect screen.
     fn drawer_painted(&self) -> bool {
-        self.platform.drawer_open
+        self.gate.is_none()
+            && self.platform.drawer_open
             && self.open_chat.is_some()
             && self.destination != Destination::Connect
             && !(self.platform.mode == LayoutMode::TwoPane
@@ -5555,12 +5565,83 @@ impl Shell {
     /// drawer. The panel fields' typing targets answer
     /// this beside their destination.
     fn panel_painted(&self) -> bool {
-        self.destination != Destination::Connect
+        self.gate.is_none()
+            && self.destination != Destination::Connect
             && chat_list_panel_painted(
                 self.platform.mode,
                 self.mobile_page,
                 self.platform.drawer_open,
                 self.open_chat.is_some(),
+            )
+    }
+
+    /// Whether one destination's panel paints as the
+    /// shell stands: the deep-module funnels answer
+    /// only then, so no handler acts in a panel no
+    /// frame shows (behind the drawer page, the
+    /// connect screen or another destination).
+    fn panel_is(&self, destination: Destination) -> bool {
+        self.panel_painted() && self.destination == destination
+    }
+
+    /// Whether the media gallery paints: its panel.
+    fn gallery_painted(&self) -> bool {
+        self.panel_is(Destination::Surface(Surface::Media))
+    }
+
+    /// Whether the emoji picker paints: over a painted
+    /// composer, or the channels picker beside its
+    /// panel or full-window sheet.
+    fn picker_painted(&self) -> bool {
+        (self.emoji_open && self.conversation_painted())
+            || (self.channels_emoji_open
+                && (self.panel_is(Destination::Surface(Surface::Channels))
+                    || self.channels_state.sheet != channels::Sheet::None))
+    }
+
+    /// Whether one attach overlay paints: standing
+    /// over a painted column or the gallery it
+    /// forwards from, never behind the placeholder.
+    fn media_overlay_painted(&self, overlay: MediaOverlay) -> bool {
+        self.media_overlay == Some(overlay)
+            && (self.conversation_painted() || self.gallery_painted())
+    }
+
+    /// Whether the status surface paints: its panel
+    /// (the two-pane placeholder's share doors stand
+    /// beside it) or its full-window viewer or
+    /// composer overlay.
+    fn status_painted(&self) -> bool {
+        self.panel_is(Destination::Surface(Surface::Status))
+            || (self.gate.is_none() && self.status_state.overlay_open())
+    }
+
+    /// Whether the channels surface paints: its
+    /// panel, its full-window sheet, or the portrait
+    /// Updates page's channels section under the
+    /// status cards.
+    fn channels_painted(&self) -> bool {
+        self.panel_is(Destination::Surface(Surface::Channels))
+            || (self.gate.is_none() && self.channels_state.sheet != channels::Sheet::None)
+            || (self.platform.mode == LayoutMode::Portrait
+                && self.panel_is(Destination::Surface(Surface::Status))
+                && self.status_state.page == status::Page::Feed)
+    }
+
+    /// Whether the calls surface paints: its panel or
+    /// the full-window active-call stage.
+    fn calls_painted(&self) -> bool {
+        self.panel_is(Destination::Surface(Surface::Calls))
+            || (self.gate.is_none() && self.calls_state.active.is_some())
+    }
+
+    /// Whether the settings family paints: the
+    /// settings, theme or about panel.
+    fn settings_painted(&self) -> bool {
+        self.panel_painted()
+            && matches!(
+                self.destination,
+                Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
             )
     }
 
@@ -5704,6 +5785,53 @@ impl Shell {
                 && self.destination == Destination::Surface(Surface::Channels))
         {
             self.channels_emoji_open = false;
+            released = true;
+        }
+        // A bulk selection paints only in the Chats
+        // panel: carried by navigation to another
+        // panel or behind the drawer page it releases
+        // instead of standing unpainted and
+        // resurfacing on the return. The gallery and
+        // archived selections and the panel-bound
+        // sheets and menus answer the same rule.
+        if !self.panel_is(Destination::Chats) && self.chat_selection.is_some() {
+            self.chat_selection = None;
+            released = true;
+        }
+        if !self.gallery_painted()
+            && (self.gallery_state.selecting
+                || !self.gallery_state.selection.is_empty()
+                || self.gallery_state.menu_for.is_some()
+                || self.gallery_state.viewer.is_some())
+        {
+            self.gallery_state.clear_selection();
+            self.gallery_state.menu_for = None;
+            self.gallery_state.close_viewer();
+            released = true;
+        }
+        if !self.panel_is(Destination::Surface(Surface::Search))
+            && self.search_state.archived_selecting
+        {
+            self.search_state.end_archived_selection();
+            released = true;
+        }
+        if !self.panel_is(Destination::Surface(Surface::Communities))
+            && self.communities_state.sheet != communities::Sheet::None
+        {
+            self.communities_state.sheet = communities::Sheet::None;
+            released = true;
+        }
+        if !self.panel_is(Destination::Surface(Surface::Calls))
+            && self.calls_state.sheet != calls::Sheet::None
+        {
+            self.calls_state.sheet = calls::Sheet::None;
+            released = true;
+        }
+        if !self.panel_is(Destination::Surface(Surface::Status))
+            && (self.status_state.create_menu_open || self.status_state.kebab_open)
+        {
+            self.status_state.create_menu_open = false;
+            self.status_state.kebab_open = false;
             released = true;
         }
         if !self.text_target_painted() {
@@ -6787,6 +6915,11 @@ impl Shell {
     }
 
     fn on_toast_action(&mut self, cx: &mut Context<Self>) {
+        // The toast action answers only while its
+        // toast paints.
+        if self.gate.is_some() || self.toasts.current().is_none() {
+            return;
+        }
         self.leave_caption_edit("conversation");
         self.toasts.dismiss();
         if let Some(undo) = self.toast_undo.take() {
@@ -7481,6 +7614,9 @@ impl Shell {
     }
 
     fn on_flyout_hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.gate.is_some() || self.mute_flyout.is_none() {
+            return;
+        }
         self.flyout_state.highlighted = Some(index);
         cx.notify();
     }
@@ -7490,6 +7626,9 @@ impl Shell {
     /// and the keyboard row never stand apart, the egui
     /// menu row rule.
     fn on_menu_row_hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.gate.is_some() || self.menu.is_none() {
+            return;
+        }
         if self.menu_state.highlighted != Some(index) {
             self.menu_state.highlighted = Some(index);
             cx.notify();
@@ -7497,6 +7636,9 @@ impl Shell {
     }
 
     fn on_menu_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.gate.is_some() {
+            return;
+        }
         let Some(kind) = self.menu else { return };
         // The label checklist stays open across toggles:
         // each pick applies at once through the port and
@@ -7708,6 +7850,9 @@ impl Shell {
     /// One mute-flyout pick: the duration settles through
     /// the port and both menu surfaces close.
     fn on_mute_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.gate.is_some() {
+            return;
+        }
         let Some(id) = self.mute_flyout else { return };
         let Some(choice) = MuteChoice::ALL.get(index).copied() else { return };
         self.close_menu();
@@ -7911,6 +8056,13 @@ impl Shell {
     }
 
     fn on_dialog_action(&mut self, action: DialogAction, cx: &mut Context<Self>) {
+        // Dialog arms answer only while a dialog
+        // stands; Cancel dismisses anywhere.
+        if !matches!(action, DialogAction::Cancel) && (self.dialog.is_none() || self.gate.is_some())
+        {
+            cx.notify();
+            return;
+        }
         match action {
             DialogAction::ToggleCheckbox => {
                 self.clear_keep_starred = !self.clear_keep_starred;
@@ -8329,6 +8481,14 @@ impl Shell {
     // contract; ownership of every mutation stays here.
 
     fn on_chat_list_action(&mut self, action: ChatListAction, cx: &mut Context<Self>) {
+        // Closing the bulk selection dismisses
+        // standing state and answers anywhere; every
+        // other list arm needs its painted panel.
+        if matches!(action, ChatListAction::SelectionClose) {
+            self.chat_selection = None;
+            cx.notify();
+            return;
+        }
         // The list paints only as the Chats panel: a
         // list door behind the Status placeholder, the
         // connect screen or the drawer page stands no
@@ -8597,6 +8757,15 @@ impl Shell {
     }
 
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
+        // Conversation arms answer only beside the
+        // painted column: no menu, poll flip or call
+        // behind the Status placeholder, the connect
+        // screen, the drawer page or a panel page.
+        if !self.conversation_painted() {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         // A click in the conversation (a call disc, the
         // search or more button, a message, a voice
         // note, a poll or event answer) blurs the
@@ -8686,6 +8855,14 @@ impl Shell {
     }
 
     fn on_info_action(&mut self, action: InfoAction, cx: &mut Context<Self>) {
+        // Info arms answer only beside the painted
+        // drawer; Close and Back dismiss standing
+        // state and answer anywhere.
+        if !matches!(action, InfoAction::Close | InfoAction::Back) && !self.drawer_painted() {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         // The caption can be re-armed beside the open
         // drawer; any drawer click then ends it again,
         // its fields included, instead of leaving the
@@ -10157,6 +10334,39 @@ impl Shell {
     }
 
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        // Settings arms answer only as the
+        // settings-family panel, the about-dialog
+        // arms beside their standing dialog too; the
+        // closing and cancelling arms dismiss
+        // standing state and answer anywhere.
+        let settings_closing = matches!(
+            action,
+            SettingsAction::Back
+                | SettingsAction::CancelProfileEdit
+                | SettingsAction::CloseAboutDialog
+                | SettingsAction::CancelGradientStop
+                | SettingsAction::CancelAppLockSetup
+        );
+        let settings_about = matches!(
+            action,
+            SettingsAction::ToggleAboutEmojiPicker
+                | SettingsAction::PickAboutEmoji(_)
+                | SettingsAction::ToggleAboutDurationPicker
+                | SettingsAction::PickAboutDuration(_)
+                | SettingsAction::PickAboutPreset(_)
+                | SettingsAction::OpenAboutVisibility
+                | SettingsAction::ConfirmAboutDialog
+        );
+        if !settings_closing
+            && !self.settings_painted()
+            && !(settings_about
+                && self.gate.is_none()
+                && self.profile_editor.about_dialog.is_some())
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         // A row click must not strand keyboard focus on
         // the row element: the shell root holds it, so
         // Escape, shortcuts and the registry walk keep
@@ -11125,6 +11335,14 @@ impl Shell {
     }
 
     fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted business panel; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(action, BusinessAction::Back) && !(self.panel_is(Destination::Business)) {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         match &action {
             BusinessAction::Back
                 if self.business_browse_chat.is_some()
@@ -12331,6 +12549,22 @@ impl Shell {
     }
 
     fn on_status_action(&mut self, action: StatusAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted status panel or overlay; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(
+            action,
+            StatusAction::CloseViewer
+                | StatusAction::CancelDelete
+                | StatusAction::CloseComposer
+                | StatusAction::CloseSheet
+                | StatusAction::Escape
+        ) && !(self.status_painted())
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
             self.status_state.set_reply_focused(field == status::Field::Reply);
@@ -12835,6 +13069,16 @@ impl Shell {
     }
 
     fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted channels panel or sheet; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(action, ChannelsAction::Back | ChannelsAction::CloseSheet)
+            && !(self.channels_painted())
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         if let ChannelsAction::FocusField(field) = action {
             self.channels_state.apply(ChannelsAction::FocusField(field));
             self.text_target = TextTarget::Channels(field);
@@ -13351,6 +13595,16 @@ impl Shell {
     }
 
     fn on_communities_action(&mut self, action: CommunitiesAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted communities panel; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(action, CommunitiesAction::Back | CommunitiesAction::CloseSheet)
+            && !(self.panel_is(Destination::Surface(Surface::Communities)))
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         if let CommunitiesAction::FocusField(field) = action {
             self.communities_state.apply(CommunitiesAction::FocusField(field));
             self.text_target = TextTarget::Communities(field);
@@ -13713,6 +13967,16 @@ impl Shell {
     }
 
     fn on_new_chat_action(&mut self, action: NewChatAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted new-chat panel; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(action, NewChatAction::Back | NewChatAction::CancelConfirm)
+            && !(self.panel_is(Destination::NewChat))
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         if let NewChatAction::FocusField(field) = action {
             self.text_target = TextTarget::NewChat(field);
             self.pending_focus = PendingFocus::Shell;
@@ -14116,6 +14380,37 @@ impl Shell {
     }
 
     fn on_search_action(&mut self, action: SearchAction, cx: &mut Context<Self>) {
+        // Search panel arms answer only as the
+        // Search panel and in-chat arms only beside
+        // the painted column; the closing and
+        // clearing arms dismiss standing state and
+        // answer anywhere.
+        let search_closing = matches!(
+            action,
+            SearchAction::Back
+                | SearchAction::CancelConfirm
+                | SearchAction::CloseDateFilter
+                | SearchAction::EndArchivedSelection
+                | SearchAction::CloseInChatSearch
+                | SearchAction::ClearInChatSearch
+        );
+        let search_in_chat = matches!(
+            action,
+            SearchAction::FocusInChatSearch
+                | SearchAction::InChatNext
+                | SearchAction::InChatPrevious
+        );
+        if !search_closing
+            && !(if search_in_chat {
+                self.conversation_painted()
+            } else {
+                self.panel_is(Destination::Surface(Surface::Search))
+            })
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         // Clicking back into a search field (chat list,
         // search page or in-chat) or answering its bar
         // ends the caption edit and paint; only opening
@@ -14749,6 +15044,21 @@ impl Shell {
     }
 
     fn on_calls_action(&mut self, action: CallsAction, cx: &mut Context<Self>) {
+        // Arms answer only beside the painted calls panel or call stage; the
+        // closing arms dismiss standing state and
+        // answer anywhere.
+        if !matches!(
+            action,
+            CallsAction::Back
+                | CallsAction::CloseSheet
+                | CallsAction::DeclineCall
+                | CallsAction::EndCall
+        ) && !(self.calls_painted())
+        {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         if let CallsAction::FocusField(field) = action {
             self.calls_state.apply(CallsAction::FocusField(field));
             self.text_target = TextTarget::Calls(field);
@@ -15075,29 +15385,125 @@ impl Shell {
         // picks, the attach rows, the overlay fields and
         // sends, the gallery and viewer. Tray arms that
         // park the ring still win, running after this.
-        // The tray arms answer only beside their
-        // painted tray, the attach kind rule one
-        // funnel over: a SendStaged behind the
-        // placeholder dispatches no album, and no
-        // tile arm mutates an unpainted tray. A field
-        // focus stands only where the field paints.
-        match action {
+        // Every media arm answers only beside its
+        // painted surface, one guard for the funnel:
+        // gallery and viewer arms on the Media panel,
+        // tray arms beside the painted column, picker
+        // arms beside the painted picker, the attach
+        // pick beside its painted menu, and each
+        // overlay arm beside its standing overlay over
+        // a painted column or gallery (the location
+        // arms also on the location panel). The
+        // closing arms dismiss standing state and
+        // answer anywhere. A field focus stands only
+        // where the field paints, overlay fields
+        // beside their painted overlay.
+        let media_painted = match &action {
+            MediaAction::CloseGallery
+            | MediaAction::CloseItemMenu
+            | MediaAction::ViewerClose
+            | MediaAction::CloseAttach
+            | MediaAction::CameraCancel
+            | MediaAction::CloseLocation
+            | MediaAction::CloseContacts
+            | MediaAction::ClosePoll
+            | MediaAction::CloseEvent
+            | MediaAction::CloseForward
+            | MediaAction::ClearSelection => true,
+            MediaAction::SelectTab(_)
+            | MediaAction::OpenItem(_)
+            | MediaAction::ToggleSelect(_)
+            | MediaAction::EnterSelection
+            | MediaAction::SelectAllVisible
+            | MediaAction::ForwardSelection
+            | MediaAction::DeleteSelection
+            | MediaAction::OpenItemMenu(_)
+            | MediaAction::Item { .. } => self.gallery_painted(),
+            MediaAction::ViewerPrevious
+            | MediaAction::ViewerNext
+            | MediaAction::ViewerTogglePlay
+            | MediaAction::ViewerTransport(_)
+            | MediaAction::ViewerZoomIn
+            | MediaAction::ViewerZoomOut
+            | MediaAction::ViewerZoomReset
+            | MediaAction::ViewerToggleChrome
+            | MediaAction::ViewerToggleFullscreen
+            | MediaAction::ViewerJump(_) => {
+                self.gallery_painted() && self.gallery_state.viewer.is_some()
+            }
             MediaAction::RemoveStaged(_)
             | MediaAction::EditStaged(_)
             | MediaAction::ToggleStagedHd(_)
             | MediaAction::ToggleStagedViewOnce
-            | MediaAction::SendStaged
-                if !self.conversation_painted() =>
-            {
-                self.release_unpainted_standing_state();
-                cx.notify();
-                return;
+            | MediaAction::SendStaged => self.conversation_painted(),
+            MediaAction::Attach(_) => self.attach_state.open && self.conversation_painted(),
+            MediaAction::SelectPickerTab(_)
+            | MediaAction::SelectEmojiCategory(_)
+            | MediaAction::SetSkinTone(_)
+            | MediaAction::SelectStickerPack(_)
+            | MediaAction::PickEmoji(_)
+            | MediaAction::PickSticker(_)
+            | MediaAction::ToggleStickerFavorite(_)
+            | MediaAction::PickGif(_) => self.picker_painted(),
+            MediaAction::CameraTakePhoto => self.gate.is_none() && self.camera_capture.is_some(),
+            MediaAction::LocationSearch
+            | MediaAction::PickPlace(_)
+            | MediaAction::LocationZoomBy(_)
+            | MediaAction::SendLocation => {
+                self.media_overlay_painted(MediaOverlay::Location)
+                    || self.panel_is(Destination::Surface(Surface::Location))
             }
-            MediaAction::FocusField(field) if !self.media_field_painted(field) => {
-                cx.notify();
-                return;
+            MediaAction::ToggleContact(_) | MediaAction::SendContacts => {
+                self.media_overlay_painted(MediaOverlay::Contacts)
             }
-            _ => {}
+            MediaAction::ToggleForwardTarget(_) | MediaAction::SendForward => {
+                self.media_overlay_painted(MediaOverlay::Forward)
+            }
+            MediaAction::PollAddOption
+            | MediaAction::PollRemoveOption(_)
+            | MediaAction::PollToggleMultiple
+            | MediaAction::SendPoll => self.media_overlay_painted(MediaOverlay::Poll),
+            MediaAction::EventToggleExtraGuests | MediaAction::CreateEvent => {
+                self.media_overlay_painted(MediaOverlay::Event)
+            }
+            MediaAction::FocusField(field) => match field {
+                media::FieldId::PickerSearch => self.picker_painted(),
+                media::FieldId::LocationSearch | media::FieldId::LocationName => {
+                    self.media_overlay_painted(MediaOverlay::Location)
+                        || self.panel_is(Destination::Surface(Surface::Location))
+                }
+                media::FieldId::ContactSearch => self.media_overlay_painted(MediaOverlay::Contacts),
+                media::FieldId::ForwardSearch => self.media_overlay_painted(MediaOverlay::Forward),
+                media::FieldId::PollQuestion | media::FieldId::PollOption(_) => {
+                    self.media_overlay_painted(MediaOverlay::Poll)
+                }
+                media::FieldId::EventName
+                | media::FieldId::EventDescription
+                | media::FieldId::EventStartDate
+                | media::FieldId::EventStartTime
+                | media::FieldId::EventEndDate
+                | media::FieldId::EventEndTime
+                | media::FieldId::EventLocation
+                | media::FieldId::EventLink => self.media_overlay_painted(MediaOverlay::Event),
+                media::FieldId::Caption | media::FieldId::GallerySearch => {
+                    self.media_field_painted(*field)
+                }
+            },
+            MediaAction::ClearSearch(target) => match target {
+                media::SearchTarget::Gallery => self.gallery_painted(),
+                media::SearchTarget::Picker => self.picker_painted(),
+                media::SearchTarget::Location => {
+                    self.media_overlay_painted(MediaOverlay::Location)
+                        || self.panel_is(Destination::Surface(Surface::Location))
+                }
+                media::SearchTarget::Contact => self.media_overlay_painted(MediaOverlay::Contacts),
+                media::SearchTarget::Forward => self.media_overlay_painted(MediaOverlay::Forward),
+            },
+        };
+        if !media_painted {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
         }
         if !matches!(
             action,
@@ -15687,6 +16093,14 @@ impl Shell {
     }
 
     fn on_attach_kind(&mut self, kind: AttachKind, cx: &mut Context<Self>) {
+        // The attach pick answers only beside the
+        // painted column its menu and shortcut stand
+        // over.
+        if !self.conversation_painted() {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         self.end_caption_edit();
         self.attach_state.close();
         // Every attach kind lands in the composer
@@ -16559,6 +16973,14 @@ impl Shell {
     /// HD toggle flips the staged item's own quality
     /// choice, and only Cancel or Apply closes the stage.
     fn on_editor_action(&mut self, action: EditorAction, cx: &mut Context<Self>) {
+        // Editor arms answer only while the stage
+        // stands; Cancel dismisses it anywhere.
+        if !matches!(action, EditorAction::Cancel)
+            && (self.photo_editor.is_none() || self.gate.is_some())
+        {
+            cx.notify();
+            return;
+        }
         // Hover only names the cursor zone: repaint when
         // the painted cursor changes, not per pixel.
         if let EditorAction::StageHover(at) = action {
@@ -18185,6 +18607,54 @@ impl Shell {
     }
 
     fn on_connect_action(&mut self, action: ConnectAction, cx: &mut Context<Self>) {
+        // Each connect-family arm answers only beside
+        // its painted surface: the connect screen, the
+        // account switcher, the connection banner in
+        // the panel, the update dialog or toast, the
+        // crash dialog or the bug center. The
+        // dismissing arms answer anywhere.
+        let connect_painted = match &action {
+            ConnectAction::CancelPasskeyPin
+            | ConnectAction::BannerDismiss
+            | ConnectAction::UpdateLater
+            | ConnectAction::ClosePanel => true,
+            ConnectAction::SwitchAccount(_)
+            | ConnectAction::MyProfile
+            | ConnectAction::LockNow
+            | ConnectAction::ExitDemo
+            | ConnectAction::LogOut
+            | ConnectAction::Quit => self.gate.is_none() && self.account_open,
+            ConnectAction::ManageProfiles | ConnectAction::AddAccount => {
+                self.gate.is_none()
+                    && (self.account_open || self.destination == Destination::Connect)
+            }
+            ConnectAction::BannerRetry => self.panel_painted() && !self.banner_dismissed,
+            ConnectAction::UpdatePrimary | ConnectAction::UpdateReleasePage => {
+                self.gate.is_none()
+                    && (self.update_dialog_open
+                        || self.platform.update.phase != platform::UpdatePhase::Idle)
+            }
+            ConnectAction::CrashRestart => self.gate.is_none() && self.crash.is_some(),
+            ConnectAction::ReportBug(_) | ConnectAction::CopyBugDetails(_) => {
+                self.gate.is_none() && (self.crash.is_some() || self.bug_open)
+            }
+            ConnectAction::FocusBugSearch
+            | ConnectAction::ClearBugSearch
+            | ConnectAction::SetBugFilter(_)
+            | ConnectAction::ReportAllBugs
+            | ConnectAction::CopyBugBundle
+            | ConnectAction::ExportBugBundle
+            | ConnectAction::ClearBugs
+            | ConnectAction::ToggleBugDetails(_)
+            | ConnectAction::SetBugState(..)
+            | ConnectAction::DismissBug(_) => self.gate.is_none() && self.bug_open,
+            _ => self.gate.is_none() && self.destination == Destination::Connect,
+        };
+        if !connect_painted {
+            self.release_unpainted_standing_state();
+            cx.notify();
+            return;
+        }
         match action {
             ConnectAction::Back => {
                 // Back from an added account's pairing
@@ -21250,6 +21720,18 @@ impl Shell {
     /// the panel, Meta AI opens its bot chat, and the lower
     /// set runs its own entry.
     fn pick_nav(&mut self, target: NavTarget, cx: &mut Context<Self>) {
+        // A rail or bottom-bar pick answers only
+        // where that bar paints: the rail modes, or
+        // the portrait panel page's bottom bar.
+        let nav_painted = self.gate.is_none()
+            && self.destination != Destination::Connect
+            && (self.platform.mode.shows_rail()
+                || (self.platform.mode.shows_bottom_bar()
+                    && self.mobile_page == MobilePage::Panel
+                    && !self.platform.drawer_open));
+        if !nav_painted {
+            return;
+        }
         match target {
             NavTarget::Destination(destination) => self.go(destination, cx),
             NavTarget::MetaAi => {
@@ -22241,6 +22723,9 @@ impl Shell {
     /// caption blurs like every funnel click blurs
     /// it, then the pinned message scrolls into view.
     fn reveal_pinned_message(&mut self, message_id: MessageId, cx: &mut Context<Self>) {
+        if !self.conversation_painted() {
+            return;
+        }
         self.leave_caption_edit("conversation");
         if let Some(row) = self.rows.iter().position(|row| {
             matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
@@ -23002,6 +23487,9 @@ impl Shell {
     /// eligibility moved dispatches nothing, the egui
     /// revalidation rule.
     fn on_msg_choice_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.gate.is_some() || self.msg_choice.is_none() {
+            return;
+        }
         // The choice rows are direct clicks: the
         // caption blurs instead of re-arming beside
         // the conversation the sheet returns to.
@@ -27240,7 +27728,9 @@ mod tests {
             shell.on_conversation_action(ConversationAction::ScrollToBottom, cx);
             assert!(ended(shell), "a conversation click ends the edit");
             arm_caption_edit(shell);
+            shell.emoji_open = true;
             shell.on_media_action(MediaAction::SelectPickerTab(PickerTab::Stickers), cx);
+            shell.emoji_open = false;
             assert!(ended(shell), "a picker tab ends the edit");
             // Hover bookkeeping never blurs.
             arm_caption_edit(shell);
@@ -27465,7 +27955,9 @@ mod tests {
             shell.reveal_pinned_message(message, cx);
             faces.push(("pinned banner", ended(shell, "conversation")));
             arm_caption_edit(shell);
+            shell.reaction_picker = Some(message);
             shell.apply_reaction_pick(message, "\u{1f44d}", cx);
+            shell.reaction_picker = None;
             faces.push(("reaction pick", ended(shell, "conversation")));
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
@@ -28757,6 +29249,305 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "standing state releases where its surface unpaints: {faces:?}"
+            );
+        });
+    }
+
+    /// Every handler funnel answers only beside its
+    /// painted surface, closing arms anywhere: the
+    /// conversation, info, media, search, deep-module,
+    /// settings and connect arms behind the Status
+    /// placeholder, a panel page, the drawer page or
+    /// the gate act on nothing, and a bulk selection
+    /// releases where the Chats panel stops painting.
+    /// Painted arms and dismissals still answer.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn handler_funnels_answer_only_beside_their_painted_surface() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let mut faces: Vec<(&str, bool)> = Vec::new();
+            let reset = |shell: &mut Shell,
+                         destination: Destination,
+                         mode: LayoutMode,
+                         page: MobilePage,
+                         drawer: bool| {
+                shell.open_chat = Some(chat);
+                shell.destination = destination;
+                shell.platform.mode = mode;
+                shell.mobile_page = page;
+                shell.platform.drawer_open = drawer;
+                shell.drawer_subpage = InfoSubpage::Root;
+                shell.emoji_open = false;
+                shell.channels_emoji_open = false;
+                shell.attach_state.close();
+                shell.media_overlay = None;
+                shell.text_target = TextTarget::None;
+                shell.media_focused = None;
+                shell.chat_selection = None;
+                shell.gallery_state.clear_selection();
+                shell.gallery_state.menu_for = None;
+                shell.gallery_state.close_viewer();
+                shell.search_state.end_archived_selection();
+                shell.search_state.in_chat.close();
+                shell.status_state.composer = None;
+                shell.business_state.page = business::BusinessPage::Tools;
+                shell.gate = None;
+                shell.close_menu();
+            };
+            let status = Destination::Surface(Surface::Status);
+            let chats = Destination::Chats;
+            let two = LayoutMode::TwoPane;
+            let panel = MobilePage::Panel;
+            // Conversation funnel behind the placeholder
+            // and on the single-pane panel page.
+            reset(shell, status, two, panel, false);
+            shell.on_conversation_action(ConversationAction::More, cx);
+            faces.push(("conversation more behind placeholder", shell.menu.is_none()));
+            reset(shell, status, two, panel, false);
+            let message = shell.model().messages_for(chat)[0].id;
+            shell.on_conversation_action(ConversationAction::Message(message), cx);
+            faces.push(("conversation message behind placeholder", shell.menu.is_none()));
+            reset(shell, status, two, panel, false);
+            shell.poll_votes_open.clear();
+            shell.on_conversation_action(ConversationAction::TogglePollVotes(message), cx);
+            faces.push(("toggle poll votes behind placeholder", shell.poll_votes_open.is_empty()));
+            reset(shell, chats, LayoutMode::Portrait, panel, false);
+            shell.on_conversation_action(ConversationAction::More, cx);
+            faces.push(("conversation more on panel page", shell.menu.is_none()));
+            reset(shell, chats, two, panel, false);
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            shell.on_conversation_action(ConversationAction::More, cx);
+            faces.push(("conversation more behind gate", shell.menu.is_none()));
+            shell.gate = None;
+            // Info funnel behind the placeholder.
+            reset(shell, status, two, panel, true);
+            shell.on_info_action(InfoAction::OpenSubpage(InfoSubpage::GroupSettings), cx);
+            faces.push((
+                "info subpage behind placeholder",
+                shell.drawer_subpage == InfoSubpage::Root,
+            ));
+            // Media funnel off the gallery and overlay
+            // sends behind the placeholder.
+            reset(shell, chats, two, panel, false);
+            shell.gallery_state.selecting = true;
+            shell.gallery_state.selection.insert(media::MediaId(424242));
+            shell.on_media_action(MediaAction::DeleteSelection, cx);
+            // The guard releases the unpainted gallery
+            // selection instead of deleting through it.
+            faces.push(("delete selection off gallery", shell.gallery_state.selection.is_empty()));
+            reset(shell, chats, two, panel, false);
+            let item = shell.media_items().into_iter().find(|item| item.kind.viewable());
+            if let Some(item) = item {
+                shell.on_media_action(MediaAction::OpenItem(item.id), cx);
+                faces.push(("open item off gallery", shell.gallery_state.viewer.is_none()));
+            }
+            for (name, overlay) in
+                [("send poll no overlay", None), ("send poll overlay unpainted", Some(()))]
+            {
+                reset(shell, status, two, panel, false);
+                shell.poll_draft.question = "gap17".to_owned();
+                shell.poll_draft.options = vec!["a".to_owned(), "b".to_owned()];
+                if overlay.is_some() {
+                    shell.media_overlay = Some(MediaOverlay::Poll);
+                }
+                let before = shell.model().messages_for(chat).len();
+                shell.on_media_action(MediaAction::SendPoll, cx);
+                faces.push((name, shell.model().messages_for(chat).len() == before));
+            }
+            reset(shell, chats, two, panel, false);
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            faces.push(("pick emoji off picker", shell.pending_emoji.is_none()));
+            reset(shell, status, two, panel, false);
+            shell.attach_state.open_first(&[]);
+            shell.on_media_action(MediaAction::Attach(AttachKind::Poll), cx);
+            faces.push((
+                "attach pick behind placeholder",
+                shell.media_overlay != Some(MediaOverlay::Poll),
+            ));
+            // Search funnel behind the drawer and the
+            // placeholder.
+            let _ = shell.backend.set_archived(other, true);
+            shell.drain_backend_events();
+            shell.refresh_view();
+            reset(
+                shell,
+                Destination::Surface(Surface::Search),
+                LayoutMode::Portrait,
+                MobilePage::Conversation,
+                true,
+            );
+            shell.on_search_action(SearchAction::Unarchive(other), cx);
+            faces.push((
+                "unarchive behind drawer",
+                shell.model().chat(other).is_some_and(|chat| chat.archived),
+            ));
+            reset(shell, status, two, panel, false);
+            shell.on_search_action(SearchAction::OpenChat(other), cx);
+            faces.push(("search open chat behind placeholder", shell.open_chat == Some(chat)));
+            // Deep-module focus and act arms off panel.
+            reset(shell, chats, two, panel, false);
+            shell.on_business_action(
+                BusinessAction::FocusField(business::FieldId::CatalogSearch),
+                cx,
+            );
+            faces.push(("business focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_status_action(StatusAction::FocusField(status::Field::Reply), cx);
+            faces.push(("status focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_channels_action(
+                ChannelsAction::FocusField(channels::Field::FollowedSearch),
+                cx,
+            );
+            faces.push(("channels focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_communities_action(
+                CommunitiesAction::FocusField(communities::Field::CreateName),
+                cx,
+            );
+            faces.push(("communities focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_calls_action(CallsAction::FocusField(calls::Field::PanelSearch), cx);
+            faces.push(("calls focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::FocusField(new_chat::Field::Search), cx);
+            faces.push(("new chat focus off panel", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_connect_action(ConnectAction::FocusPhoneNumber, cx);
+            faces.push(("connect focus off connect", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_settings_action(SettingsAction::EditSettingsSearch, cx);
+            faces.push(("settings search off settings", shell.text_target == TextTarget::None));
+            reset(shell, chats, two, panel, false);
+            shell.on_status_action(StatusAction::CreateText, cx);
+            faces.push(("status create text off panel", shell.status_state.composer.is_none()));
+            reset(shell, chats, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::OpenChat(other), cx);
+            faces.push(("new chat open chat off panel", shell.open_chat == Some(chat)));
+            reset(shell, chats, two, panel, false);
+            shell.on_business_action(BusinessAction::OpenPage(business::BusinessPage::Catalog), cx);
+            faces.push((
+                "business open page off panel",
+                shell.business_state.page == business::BusinessPage::Tools,
+            ));
+            // Bulk selection releases off the Chats
+            // panel and does not resurface.
+            reset(shell, chats, two, panel, false);
+            let mut selection = ChatSelection::new();
+            selection.toggle(chat);
+            shell.chat_selection = Some(selection);
+            shell.go(Destination::Surface(Surface::Media), cx);
+            let released = shell.chat_selection.is_none();
+            shell.go(chats, cx);
+            faces.push((
+                "bulk selection releases off chats panel",
+                released && shell.chat_selection.is_none(),
+            ));
+            reset(shell, Destination::Surface(Surface::Media), two, panel, false);
+            shell.gallery_state.selecting = true;
+            shell.gallery_state.selection.insert(media::MediaId(424242));
+            shell.go(chats, cx);
+            faces.push((
+                "gallery selection releases off media panel",
+                shell.gallery_state.selection.is_empty() && !shell.gallery_state.selecting,
+            ));
+            // Painted guards: the same arms answer
+            // beside their surface.
+            reset(shell, chats, two, panel, false);
+            shell.on_conversation_action(ConversationAction::More, cx);
+            faces.push(("conversation more painted", shell.menu.is_some()));
+            shell.close_menu();
+            reset(shell, chats, two, panel, true);
+            shell.on_info_action(InfoAction::OpenSubpage(InfoSubpage::GroupSettings), cx);
+            faces.push((
+                "info subpage painted drawer",
+                shell.drawer_subpage == InfoSubpage::GroupSettings,
+            ));
+            reset(shell, Destination::Surface(Surface::Media), two, panel, false);
+            shell.gallery_state.selecting = true;
+            shell.gallery_state.selection.insert(media::MediaId(424242));
+            shell.on_media_action(MediaAction::DeleteSelection, cx);
+            faces.push(("delete selection on gallery", shell.gallery_state.selection.is_empty()));
+            reset(shell, chats, two, panel, false);
+            shell.poll_draft.question = "gap17 painted".to_owned();
+            shell.poll_draft.options = vec!["a".to_owned(), "b".to_owned()];
+            shell.media_overlay = Some(MediaOverlay::Poll);
+            let before = shell.model().messages_for(chat).len();
+            shell.on_media_action(MediaAction::SendPoll, cx);
+            faces.push((
+                "send poll overlay over column",
+                shell.model().messages_for(chat).len() == before + 1,
+            ));
+            reset(shell, Destination::Surface(Surface::Search), two, panel, false);
+            shell.on_search_action(SearchAction::Unarchive(other), cx);
+            faces.push((
+                "unarchive on search panel",
+                shell.model().chat(other).is_some_and(|chat| !chat.archived),
+            ));
+            reset(shell, Destination::Surface(Surface::Search), two, panel, false);
+            shell.on_search_action(SearchAction::OpenChat(other), cx);
+            faces.push(("search open chat painted", shell.open_chat == Some(other)));
+            reset(shell, Destination::Business, two, panel, false);
+            shell.on_business_action(
+                BusinessAction::FocusField(business::FieldId::CatalogSearch),
+                cx,
+            );
+            faces.push((
+                "business focus painted",
+                shell.text_target == TextTarget::Business(business::FieldId::CatalogSearch),
+            ));
+            reset(shell, status, two, panel, false);
+            shell.on_status_action(StatusAction::CreateText, cx);
+            faces.push(("status create text painted", shell.status_state.composer.is_some()));
+            reset(shell, Destination::NewChat, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::OpenChat(other), cx);
+            faces.push(("new chat open chat painted", shell.open_chat == Some(other)));
+            reset(shell, Destination::Business, two, panel, false);
+            shell.on_business_action(BusinessAction::OpenPage(business::BusinessPage::Catalog), cx);
+            faces.push((
+                "business open page painted",
+                shell.business_state.page == business::BusinessPage::Catalog,
+            ));
+            reset(shell, Destination::Connect, two, panel, false);
+            shell.on_connect_action(ConnectAction::FocusPhoneNumber, cx);
+            faces.push(("connect focus painted", shell.text_target == TextTarget::PhoneNumber));
+            reset(shell, Destination::Surface(Surface::Settings), two, panel, false);
+            shell.settings_state.page = SettingsPage::Root;
+            shell.on_settings_action(SettingsAction::EditSettingsSearch, cx);
+            faces
+                .push(("settings search painted", shell.text_target == TextTarget::SettingsSearch));
+            reset(shell, chats, two, panel, false);
+            let mut selection = ChatSelection::new();
+            selection.toggle(chat);
+            shell.chat_selection = Some(selection);
+            shell.rebuild_focus_registry();
+            faces.push(("bulk selection stands on chats panel", shell.chat_selection.is_some()));
+            // Closing arms answer anywhere.
+            reset(shell, status, two, panel, true);
+            shell.on_info_action(InfoAction::Close, cx);
+            faces.push(("info close behind placeholder", !shell.platform.drawer_open));
+            reset(shell, status, two, panel, false);
+            shell.media_overlay = Some(MediaOverlay::Poll);
+            shell.on_media_action(MediaAction::ClosePoll, cx);
+            faces.push(("close poll behind placeholder", shell.media_overlay.is_none()));
+            reset(shell, status, two, panel, false);
+            shell.search_state.in_chat.open(chat);
+            shell.on_search_action(SearchAction::CloseInChatSearch, cx);
+            faces.push((
+                "close in-chat search behind placeholder",
+                !shell.search_state.in_chat.open,
+            ));
+            reset(shell, chats, two, panel, false);
+            let mut selection = ChatSelection::new();
+            selection.toggle(chat);
+            shell.chat_selection = Some(selection);
+            shell.destination = Destination::Surface(Surface::Media);
+            shell.on_chat_list_action(ChatListAction::SelectionClose, cx);
+            faces.push(("selection close off panel", shell.chat_selection.is_none()));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "handler funnels answer only beside their painted surface: {faces:?}"
             );
         });
     }
