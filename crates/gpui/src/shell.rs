@@ -2773,6 +2773,13 @@ impl Shell {
                 BackendEvent::Disconnected => {
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
+                    // Fetches dispatched over the dead
+                    // link never land: the fetching marks
+                    // clear so a tap after the reconnect
+                    // asks again instead of stranding.
+                    self.voice_fetching.clear();
+                    self.voice_wanted = None;
+                    self.voice_pending_seek = None;
                 }
                 BackendEvent::LoggedOut => {
                     // The session ended for good, by the
@@ -3680,10 +3687,14 @@ impl Shell {
         // fetch per note and the cache bound stands.
         if self.settings_state.download_audio != settings_deep::AutoDownload::Never {
             let held = &self.voice_bytes;
-            let fetching = &self.voice_fetching;
-            let candidates = conversation::shown_voice_ids(&rows, |id| {
-                held.contains_key(&id) || fetching.contains(&id)
-            });
+            // Fetching marks do not exclude a candidate:
+            // the adapter's per-message mark answers
+            // no-op for a fetch still running, and a
+            // mark stranded by a worker crash (reset to
+            // idle in the adapter) redispatches here
+            // instead of waiting for a tap that the
+            // shell fetching set would refuse.
+            let candidates = conversation::shown_voice_ids(&rows, |id| held.contains_key(&id));
             // The adapter's per-message mark asks once:
             // a failed or landed note never prefetches
             // again on a row refresh, and only a fetch
@@ -4296,11 +4307,12 @@ impl Shell {
     /// Applies a start-at-login flip, the egui contract:
     /// write the OS entry first and persist the setting
     /// only on success, so the stored value never claims
-    /// autostart the OS does not hold. A dispatch refused
-    /// before assignment rolls the OS entry back; a
-    /// persist failure after assignment keeps the OS
-    /// entry on the assigned value paint and backend
-    /// already stand on. If the rollback itself fails the
+    /// autostart the OS does not hold. Any failed save
+    /// rolls the OS entry back, the egui rule: the
+    /// stored value still says the previous value, so
+    /// keeping the entry would strand it against the
+    /// document until the launch reconcile reverted it
+    /// silently. If the rollback itself fails the
     /// switch keeps the flipped value, which is the state
     /// the OS entry is actually in, and the notice says
     /// so. Demo flips the switch only: no real entry is
@@ -4321,52 +4333,43 @@ impl Shell {
             }
         }
         self.settings_state.autostart = next;
-        match self.sync_settings(cx) {
-            Ok(()) => cx.notify(),
-            Err(error) if autostart_assigned(self.backend.settings().autostart, next) => {
-                // The value assigned and only the
-                // document persist failed: paint and
-                // backend already stand on the new value,
-                // so the OS entry keeps it too. Rolling
-                // the OS back here would strand all three
-                // apart, and the reseed would repaint the
-                // assigned value over a reverted entry.
-                let text = i18n::tf(
-                    "notifications.autostart_save_failed",
-                    self.locale,
-                    &[("error", &error.to_string())],
-                );
-                self.toast(ToastKind::Info, text, None, cx);
-            }
-            Err(error) => {
-                // Dispatch refused before assignment:
-                // the backend still stands on the previous
-                // value, so the OS entry rolls back to it.
-                let rollback = if live { desktop::sync_autostart(previous) } else { Ok(()) };
-                match rollback {
-                    Ok(()) => {
-                        self.settings_state.autostart = previous;
-                        let _ = self.sync_settings(cx);
-                        let text = i18n::tf(
-                            "notifications.autostart_save_failed",
-                            self.locale,
-                            &[("error", &error.to_string())],
-                        );
-                        self.toast(ToastKind::Info, text, None, cx);
-                    }
-                    Err(rollback_error) => {
-                        let text = i18n::tf(
-                            "notifications.autostart_save_failed_unrestored",
-                            self.locale,
-                            &[
-                                ("error", &error.to_string()),
-                                ("rollback_error", &rollback_error.to_string()),
-                            ],
-                        );
-                        self.toast(ToastKind::Info, text, None, cx);
-                    }
+        if let Err(error) = self.sync_settings(cx) {
+            // The save failed, whether the dispatch was
+            // refused before assignment or only the
+            // document persist failed after it: the
+            // stored value still says the previous
+            // value, so the OS entry rolls back to match
+            // it, the egui rule, and the resync reverts
+            // any assigned value with it.
+            let rollback = if live { desktop::sync_autostart(previous) } else { Ok(()) };
+            match rollback {
+                Ok(()) => {
+                    self.settings_state.autostart = previous;
+                    let _ = self.sync_settings(cx);
+                    let text = i18n::tf(
+                        "notifications.autostart_save_failed",
+                        self.locale,
+                        &[("error", &error.to_string())],
+                    );
+                    self.toast(ToastKind::Info, text, None, cx);
+                }
+                Err(rollback_error) => {
+                    // The OS entry still holds the flipped
+                    // value: the switch keeps showing it.
+                    self.settings_state.autostart = next;
+                    let text = i18n::tf(
+                        "notifications.autostart_save_failed_unrestored",
+                        self.locale,
+                        &[
+                            ("error", &error.to_string()),
+                            ("rollback_error", &rollback_error.to_string()),
+                        ],
+                    );
+                    self.toast(ToastKind::Info, text, None, cx);
                 }
             }
+        } else {
+            cx.notify();
         }
     }
 
@@ -5902,6 +5905,9 @@ impl Shell {
         let words = settings_deep::parse_spell_personal(&self.spell_personal_text);
         let mut settings = self.backend.settings();
         if settings.spell_personal == words {
+            // Back at the standing words: a later
+            // failure is a new run and toasts again.
+            self.spell_persist_error_shown = false;
             return;
         }
         settings.spell_personal = words.clone();
@@ -17316,15 +17322,6 @@ fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bo
     (assigned, !error_shown, true)
 }
 
-/// Whether a failed autostart sync still assigned
-/// the new value (persist failed after assignment)
-/// rather than refusing before it (dispatch failed,
-/// backend still on the previous value). Only the
-/// refused case rolls the OS entry back.
-fn autostart_assigned(backend_value: bool, next: bool) -> bool {
-    backend_value == next
-}
-
 /// The paint state a refused settings write falls
 /// back to: every model-backed row reseeded from the
 /// standing settings, the page and the rows with no
@@ -17538,13 +17535,6 @@ fn nav_id(destination: Destination) -> Option<&'static str> {
         .map(|item| item.id)
 }
 
-/// Focus stops for one frame, in registry order, scoped to
-/// what the layout actually paints: the rail (or the portrait
-/// bottom bar, never both), the standing panel, the
-/// conversation and composer only while a chat stands open on
-/// screen, the drawer, then the open overlay. A dialog stop
-/// traps traversal inside the registry itself. Stops for
-/// surfaces the frame does not paint would let Tab walk
 /// Registry entries for the settings stops one
 /// render painted, in painted order.
 fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<FocusEntry> {
@@ -18129,14 +18119,6 @@ mod tests {
         assert_eq!(spell_sync_settlement(true, true, true), (true, false, true));
         assert_eq!(spell_sync_settlement(false, true, false), (false, true, true));
         assert_eq!(spell_sync_settlement(true, false, true), (true, false, false));
-    }
-
-    #[test]
-    fn autostart_rollback_only_when_dispatch_refused() {
-        assert!(autostart_assigned(true, true), "persist failed after assignment");
-        assert!(!autostart_assigned(false, true), "dispatch refused, backend stands previous");
-        assert!(autostart_assigned(false, false));
-        assert!(!autostart_assigned(true, false));
     }
 
     #[test]

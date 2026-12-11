@@ -167,6 +167,21 @@ fn register_focus_stop(stop: SettingsFocusStop) {
     });
 }
 
+/// Register one plain button stop (header back,
+/// search clear, root and profile rows): the same
+/// registry walk, ring and Enter/Space dispatch the
+/// row grammar carries, for the controls that paint
+/// outside it.
+fn register_button_stop(id: &str, label: String, action: SettingsAction) {
+    register_focus_stop(SettingsFocusStop { id: id.to_owned(), label, action, segment: None });
+}
+
+/// Whether the registry's standing stop names `id`:
+/// that control paints its focus ring.
+fn stop_focused(props: &SettingsDeepProps<'_>, id: &str) -> bool {
+    props.focused_stop == Some(id)
+}
+
 // ----------------------------------------------------------------
 // Pages
 // ----------------------------------------------------------------
@@ -2757,6 +2772,10 @@ pub fn render<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    // The header constructs before the body so its
+    // back stop registers ahead of the body stops,
+    // the painted order the registry walks.
+    let header = header(props, cx, on_action);
     let body: AnyElement = match props.state.page {
         SettingsPage::Root => root_body(props, cx, on_action).into_any_element(),
         SettingsPage::Account => account_body(props, cx, on_action).into_any_element(),
@@ -2793,7 +2812,7 @@ pub fn render<T: 'static>(
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(props, cx, on_action))
+        .child(header)
         .child(
             div()
                 .id("settings-deep-scroll")
@@ -2873,6 +2892,14 @@ fn header<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let page = props.state.page;
+    if page.parent().is_some() {
+        register_button_stop(
+            "settings-deep-back",
+            label("common.back", "Back", props.locale).to_string(),
+            SettingsAction::Back,
+        );
+    }
+    let back_focused = stop_focused(props, "settings-deep-back");
     div()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
@@ -2881,8 +2908,8 @@ fn header<T: 'static>(
         .gap(px(theme.spacing.s3))
         .when(page.parent().is_some(), |bar| {
             bar.child(
-                div()
-                    .id("settings-deep-back")
+                a11y::button(label("common.back", "Back", props.locale).to_string())
+                    .apply(div().id("settings-deep-back"))
                     .size(px(40.0))
                     .flex_none()
                     .rounded_full()
@@ -2890,6 +2917,11 @@ fn header<T: 'static>(
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .when(back_focused, |el| {
+                        el.bg(theme.colors.bg_search.gpui())
+                            .border_1()
+                            .border_color(theme.colors.focus_ring.gpui())
+                    })
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                     .child(icons::element_resting(
                         Icon::ArrowBack,
@@ -2898,6 +2930,12 @@ fn header<T: 'static>(
                     ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::Back, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::Back, cx);
+                        }
                     })),
             )
         })
@@ -3079,6 +3117,14 @@ fn search_field<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let query = props.search_query;
+    if !query.is_empty() {
+        register_button_stop(
+            "settings-deep-search-clear",
+            label("settings.clear_search", "Clear search", props.locale).to_string(),
+            SettingsAction::ClearSearch,
+        );
+    }
+    let clear_focused = stop_focused(props, "settings-deep-search-clear");
     div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(
         div()
             .h(px(theme.layout.search_pill))
@@ -3115,22 +3161,35 @@ fn search_field<T: 'static>(
             )
             .when(!query.is_empty(), |field| {
                 field.child(
-                    div()
-                        .id("settings-deep-search-clear")
-                        .size(px(theme.layout.hit_target_min))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .child(icons::element_resting(
-                            Icon::X,
-                            icons::SIZE_ROW,
-                            theme.colors.text_secondary,
-                        ))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, SettingsAction::ClearSearch, cx);
-                        })),
+                    a11y::button(
+                        label("settings.clear_search", "Clear search", props.locale).to_string(),
+                    )
+                    .apply(div().id("settings-deep-search-clear"))
+                    .size(px(theme.layout.hit_target_min))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .when(clear_focused, |el| {
+                        el.border_1().border_color(theme.colors.focus_ring.gpui())
+                    })
+                    .child(icons::element_resting(
+                        Icon::X,
+                        icons::SIZE_ROW,
+                        theme.colors.text_secondary,
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::ClearSearch, cx);
+                    }))
+                    .on_key_down(cx.listener(
+                        move |this, event: &KeyDownEvent, _window, cx| {
+                            if row_key_activates(event.keystroke.key.as_str()) {
+                                cx.stop_propagation();
+                                on_action(this, SettingsAction::ClearSearch, cx);
+                            }
+                        },
+                    )),
                 )
             }),
     )
@@ -3167,14 +3226,22 @@ fn profile_block<T: 'static>(
     } else {
         about_with_emoji(props)
     };
-    div()
-        .id("settings-deep-profile")
+    register_button_stop("settings-deep-profile", name.clone(), SettingsAction::EditProfile);
+    let focused = stop_focused(props, "settings-deep-profile");
+    a11y::button(name.clone())
+        .with_description(subtitle.clone())
+        .apply(div().id("settings-deep-profile"))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(crate::avatar::seeded_bytes(
             theme,
@@ -3187,6 +3254,12 @@ fn profile_block<T: 'static>(
         .child(text_block(theme, name, subtitle))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::EditProfile, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::EditProfile, cx);
+            }
         }))
 }
 
@@ -3214,8 +3287,15 @@ fn root_row<T: 'static>(
         SettingsPage::AppLockSetup => "settings-root-app-lock",
         _ => "settings-root-row",
     };
-    div()
-        .id(id)
+    register_button_stop(
+        id,
+        label(entry.title_key, entry.title, props.locale).to_string(),
+        SettingsAction::OpenPage(page),
+    );
+    let focused = stop_focused(props, id);
+    a11y::button(label(entry.title_key, entry.title, props.locale).to_string())
+        .with_description(label(entry.subtitle_key, entry.subtitle, props.locale).to_string())
+        .apply(div().id(id))
         .h(px(PANEL_ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3223,6 +3303,11 @@ fn root_row<T: 'static>(
         .gap(px(theme.spacing.s4))
         .rounded(px(theme.radius.small))
         .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(icon_seat(theme, entry.icon.into()))
         .child(text_block(
@@ -3235,6 +3320,12 @@ fn root_row<T: 'static>(
         })
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::OpenPage(page), cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::OpenPage(page), cx);
+            }
         }))
         .into_any_element()
 }
@@ -3714,11 +3805,20 @@ fn profile_value_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let row = div()
-        .id(match field {
-            ProfileField::Name => "settings-profile-name",
-            ProfileField::About => "settings-profile-about",
-        })
+    let id = match field {
+        ProfileField::Name => "settings-profile-name",
+        ProfileField::About => "settings-profile-about",
+    };
+    let action = match field {
+        ProfileField::Name => SettingsAction::EditProfileField(field),
+        ProfileField::About => SettingsAction::OpenAboutDialog,
+    };
+    if !saving {
+        register_button_stop(id, value.clone(), action);
+    }
+    let focused = stop_focused(props, id);
+    let row = a11y::button(value.clone())
+        .apply(div().id(id))
         .mx(px(theme.spacing.s2))
         .px(px(theme.spacing.s2))
         .min_h(px(46.0))
@@ -3726,6 +3826,11 @@ fn profile_value_row<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .rounded(px(theme.radius.small))
+        .when(focused && !saving, |row| {
+            row.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
         .when_some(leading, |row, icon| {
             row.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.accent))
         })
@@ -3746,18 +3851,17 @@ fn profile_value_row<T: 'static>(
     let row = if saving {
         row
     } else {
-        row.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
-            cx.listener(move |this, _event, _window, cx| {
-                on_action(
-                    this,
-                    match field {
-                        ProfileField::Name => SettingsAction::EditProfileField(field),
-                        ProfileField::About => SettingsAction::OpenAboutDialog,
-                    },
-                    cx,
-                );
-            }),
-        )
+        row.cursor_pointer()
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, action, cx);
+                }
+            }))
     };
     row.into_any_element()
 }

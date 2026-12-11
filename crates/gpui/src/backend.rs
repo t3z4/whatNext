@@ -1533,7 +1533,8 @@ pub trait BackendPort {
     /// (sender push names, group and community
     /// members, saved contacts, certified names, the
     /// own profile), beside the chat titles the shell
-    /// adds, the egui session names. The default
+    /// adds, a superset of the egui session names.
+    /// The default
     /// knows none.
     fn spell_names(&self) -> Vec<String> {
         Vec::new()

@@ -1283,7 +1283,8 @@ Main and staging are never touched. PR #624 stays draft.
   verified identical to the local lane before the run):
   fmt `--check` exit 1 with exactly the 5 held live/media
   diffs and nothing else, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
+  --all-targets -- -D warnings` clean with and
+  without
   `headless-shots`, 436 tests passed with and without
   `headless-shots` (1 ignored capture in the headless
   run), and the capture re-ran all 48 shots painted in
@@ -4468,7 +4469,8 @@ Main and staging are never touched. PR #624 stays draft.
   sha256 verified identical local and box before
   applying): fmt clean after one formatting commit
   on the merged seams, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
+  --all-targets -- -D warnings` clean with and
+  without
   `headless-shots`, 590 gpui-app tests passed in
   both configurations (579 at batch 25, 11 new: the
   gif tile 4, the critic-fix seams 3, the gif
@@ -4581,10 +4583,10 @@ Main and staging are never touched. PR #624 stays draft.
   left, so paint never reverts a value the account
   already took and a persist failure after assignment
   keeps the assigned values standing. The link-preview
-  handover waits for app-state sync evidence (first
-  privacy state or account adoption) with the egui
-  marker standing only once the dispatch leaves, and
-  retries on later polls. Voice auto-download
+  handover waits for app-state sync evidence with
+  the egui marker standing only once the dispatch
+  leaves, and retries on later polls (the evidence
+  is `SyncCompleted` alone, third round below). Voice auto-download
   prefetches through the adapter's per-message mark
   (idle once, failed waits for the tap, landed never
   again), capped at the byte-cache bound of most
@@ -4593,18 +4595,21 @@ Main and staging are never touched. PR #624 stays draft.
   spell switch with the egui parse, persistence and
   live checker update, seeded beside the live name
   directory (saved contacts and certified names).
-  Doodle tiles derive columns and rows from cover
-  bounds (8K whole) and the tile files live in
+  Doodle tiles derive columns and rows from the
+  pane bounds (third round below) and the tile
+  files live in
   `crates/ui-kit/assets` for both shells. Settings
   rows and segments carry switch, radio and button
   roles with toggled state, labels and descriptions,
-  tab stops, Enter and Space activation, and arrow
+  registry stops, Enter and Space activation, and
+  arrow
   movement across segments.
   Gate on the lane box (busy-heron-62096, branch clone
   at `4a77a0d`, patch gzip sha256 verified identical
   local and box, formatted tree pulled back
   hash-identical): fmt clean, clippy `-p gpui-app
-  --all-targets -D warnings` clean with and without
+  --all-targets -- -D warnings` clean with and
+  without
   `headless-shots`, clippy clean for spell, ui-kit
   and app, 607 gpui-app tests passed in both
   configurations (598 before, 9 new), spell and
@@ -4646,10 +4651,7 @@ Main and staging are never touched. PR #624 stays draft.
   shortcuts keep working. Doodle origins derive
   from the pane width and window height bounds and
   refuse non-finite sizes, replacing the 8K cover
-  grid. An autostart
-  persist failure after assignment keeps the OS
-  entry on the assigned value; only a dispatch
-  refused before assignment rolls it back. Partial
+  grid. Partial
   settle is proven through the real dispatch failing
   mid-sequence, and theme and wallpaper rollback
   assert whole. Gate on the lane box
@@ -4665,3 +4667,47 @@ Main and staging are never touched. PR #624 stays draft.
   and row focus in a real GPU window with a screen
   reader and IME, and the doodle grid on a real
   pane.
+  Fourth critic round (independent, over
+  `0fd1c2d`, verdict BELUM at that head, fixed in
+  this round): an autostart save failure rolls the
+  OS entry back whole, the egui rule, whether the
+  dispatch was refused before assignment or only
+  the document persist failed after it, and the
+  resync reverts any assigned value with it, so
+  entry, document and switch never strand apart
+  until the launch reconcile; a rollback failure
+  keeps the switch on the flipped value the entry
+  actually holds. Voice fetches dispatched over a
+  link that dies settle instead of stranding the
+  note: connection loss and log-out mark them
+  failed so the tap retries, a worker crash marks
+  them idle so auto-download prefetches the
+  restarted worker, the shell clears its fetching
+  marks on disconnect, and fetching marks no
+  longer exclude a prefetch candidate. The root
+  menu rows, profile block, header back, search
+  clear and profile value rows register registry
+  stops with button roles, focus rings and Enter
+  and Space dispatch like the row grammar, the
+  header constructing before the body so its stop
+  walks first; one new i18n key
+  (`settings.clear_search`) EN/ID paired. Spell
+  seeding is a superset of the egui session names,
+  stated as such, and a dictionary edit returning
+  to the standing words clears the persist-error
+  latch so a later failure toasts again.
+  Gate on the lane box (busy-heron-62096 resumed,
+  patch gzip sha256 verified identical local and
+  box, formatted tree pulled back hash-identical):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 611 gpui-app tests passed in
+  both configurations (612 before, the autostart
+  seam test removed with its helper), capture 88
+  PNG with `missing_tiles=0` and `skipped_bg=0` on
+  every shot.
+  Still UNVERIFIED: the handover and partial
+  settle against a real linked account, editor
+  and row focus in a real GPU window with a screen
+  reader and IME, the doodle grid on a real pane,
+  and voice tap recovery against live media.

@@ -1712,6 +1712,21 @@ impl LiveBackend {
     /// and unresolved-identifier labels (a raw number
     /// or masked LID standing in for a name) never
     /// enter the directory.
+    /// Reset voice fetches dispatched over a link
+    /// that just died: they never land, so the mark
+    /// must not strand the note. A lost connection
+    /// or log-out settles failed (the tap retries, a
+    /// prefetch does not); a worker crash settles
+    /// idle, so the auto-download prefetch asks the
+    /// restarted worker again on the next refresh.
+    fn reset_voice_loading(&mut self, settled: PhotoFetch) {
+        for meta in self.message_meta.values_mut() {
+            if meta.voice_fetch == PhotoFetch::Loading {
+                meta.voice_fetch = settled;
+            }
+        }
+    }
+
     fn learn_name(&mut self, jid: &str, name: &str) {
         let name = name.trim();
         if !name.is_empty() && !name.contains('\u{2022}') && !is_phone_label(name) {
@@ -1766,6 +1781,7 @@ impl LiveBackend {
             }
             WireEvent::LoggedOut => {
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Failed);
                 self.link_previews_synced = None;
                 // The session ended; the next account
                 // earns its own first sync.
@@ -1779,6 +1795,7 @@ impl LiveBackend {
             }
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Failed);
                 self.link_previews_synced = None;
                 self.connected_at = None;
                 self.last_error = Some(reason);
@@ -1789,6 +1806,7 @@ impl LiveBackend {
             }
             WireEvent::Crashed { summary, restarted } => {
                 self.connected = false;
+                self.reset_voice_loading(PhotoFetch::Idle);
                 self.link_previews_synced = None;
                 self.connected_at = None;
                 self.last_error = Some(summary);
@@ -6685,9 +6703,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn spell_names(&self) -> Vec<String> {
-        // The live name directory whole, the egui
-        // session names beside the chat titles the
-        // shell adds: learned sender, member and
+        // The live name directory whole beside the
+        // chat titles the shell adds, a superset of
+        // the egui session names: learned sender,
+        // member and
         // direct-chat names, saved contacts, certified
         // names, group and community member rows, the
         // senders standing on filed messages, and the
@@ -14193,6 +14212,27 @@ mod tests {
         assert!(!live.prefetch_voice(note).unwrap(), "landed is a no-op");
         assert!(cmd_rx.try_recv().is_err(), "landed notes never prefetch again");
         assert!(!live.prefetch_voice(MessageId(999_999)).unwrap(), "unknown note is a no-op");
+
+        // A fetch dispatched over a link that dies
+        // never lands and must not strand the note:
+        // connection loss settles it failed (tap
+        // retries), a worker crash settles it idle
+        // (prefetch asks the restarted worker).
+        live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+            "v2",
+            MediaKind::Voice,
+            1_700_000_820,
+        )));
+        let second = live.messages(chat_id).unwrap().pop().unwrap().id;
+        assert!(live.prefetch_voice(second).unwrap());
+        while cmd_rx.try_recv().is_ok() {}
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "gone".to_owned() });
+        assert!(!live.prefetch_voice(second).unwrap(), "failed after loss, tap stays live");
+        live.fetch_voice(second).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        assert!(live.prefetch_voice(second).unwrap(), "idle after crash, prefetch redispatches");
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchVoice { .. })));
     }
     #[test]
     fn own_profile_photo_and_about_land_in_settings() {

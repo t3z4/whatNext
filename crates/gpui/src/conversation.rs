@@ -597,7 +597,9 @@ impl<'a> Conversation<'a> {
     /// The same pane at a known size, so the stream
     /// margin follows the egui clamp instead of the
     /// desktop fallback and the doodle grid covers
-    /// exactly the painted bounds.
+    /// the bounds the caller measured (the shell
+    /// passes the pane width and the window height;
+    /// the layer clips the surplus).
     #[must_use]
     pub fn with_pane_size(mut self, pane_width: f32, pane_height: f32) -> Self {
         self.stream_margin = stream_margin_for_width(pane_width);
