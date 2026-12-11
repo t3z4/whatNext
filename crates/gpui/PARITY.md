@@ -6638,16 +6638,18 @@ Main and staging are never touched. PR #624 stays draft.
   sender-controlled body with a small constant: a link
   attempt validates its authority before scanning any
   path, the authority scan is capped at 512 characters
-  and a failed scan over a long run records the span
-  it proved, walking the run once from the right to
-  the first later start that could still succeed, so
-  starts inside it never rescan it (alternating a
+  and a failed scan records the span it proved,
+  walking its run once from the right to the first
+  later start that could still succeed, so starts
+  inside it never rescan it (alternating a
   boundary-script letter with an ASCII letter otherwise
   starts an authority scan every two characters,
-  segmented into runs just under the cap included,
-  linear with a freeze-sized constant on the preview
-  path; a valid domain, address or scheme at the end
-  of a long token still linkifies),
+  segmented into runs of any length included, linear
+  with a freeze-sized constant on the preview path; no
+  run length skips the walk, since a length threshold
+  is a cliff at exactly that segmentation, and a valid
+  domain, address or scheme at the end of a failed run
+  still linkifies, however short the run),
   and a link only starts after whitespace, an opening
   bracket or quote, a format marker, or a non-ASCII
   boundary, a marker whose closer search reaches the
@@ -6755,7 +6757,17 @@ Main and staging are never touched. PR #624 stays draft.
   against a first dead-span cut and fell to 8.1 ms
   and 10.2 ms once the walk covered validation
   failures too, with the valid-link control at
-  5.5 ms): fmt clean,
+  5.5 ms; the round 4 critic then found the walk's
+  48-character length threshold was itself the worst
+  segmentation, 48-character runs at 22.1 ms
+  (Arabic), 26.4 ms (Korean) and 8.0 ms (CJK) with
+  15 cold previews at 334 and 398 ms, and dropping
+  the threshold so every failed run records its span
+  brought those runs to 3.5, 4.3 and 1.4 ms, the
+  unsegmented level, 15 cold previews to 55 and
+  67 ms, and the segmented-under-cap shape to
+  3.6 ms, with ordinary words, ordinary text with
+  links and valid-link floods unchanged): fmt clean,
   clippy `-p gpui-app --all-targets -D warnings` clean
   with and without `headless-shots`, 778 gpui-app
   tests passed in both configurations (1 ignored

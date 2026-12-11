@@ -54,13 +54,13 @@
 //! validates its authority before it scans any path, the
 //! authority scan itself is capped (a host or address
 //! fits in 512 characters with room for userinfo) and a
-//! failed scan over a long run records the span it
-//! proved, walking the run once from the right to find
-//! the first later start that could still succeed, so
-//! starts inside that span never rescan it (alternating
-//! a boundary-script letter with an ASCII letter
+//! failed scan records the span it proved, walking the
+//! run once from the right to find the first later
+//! start that could still succeed, so starts inside
+//! that span never rescan it (alternating a
+//! boundary-script letter with an ASCII letter
 //! otherwise starts an authority scan every two
-//! characters, segmented into runs just under the cap
+//! characters, segmented into runs of any length
 //! included, linear with a freeze-sized constant), a
 //! link only starts
 //! after whitespace, an opening bracket or quote, a
@@ -913,7 +913,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
         while atom_char(atoms, run_end).is_some_and(is_authority_char) {
             run_end += 1;
         }
-        record_link_dead_span(atoms, start, run_end, link_dead_until);
+        record_link_dead_span(atoms, start, run_end, link_dead_until, true);
         return None;
     }
     let scan_end = authority_end;
@@ -952,7 +952,18 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
     };
     let is_email = kind == LinkKind::Mailto || (kind == LinkKind::Bare && authority.contains(&'@'));
     if !email {
-        record_link_dead_span(atoms, start, scan_end, link_dead_until);
+        // A later start in this run can only succeed
+        // on a dot, an `@` or a colon standing in the
+        // run (see `record_link_dead_span`); the
+        // trimmed tail counts, a scheme head at the
+        // run's end carries its colon there. An
+        // ordinary word holds none, so its failure
+        // records the span without walking it.
+        let may_hold_candidate = kind != LinkKind::Bare
+            || authority.iter().any(|c| matches!(c, '.' | '@' | ':'))
+            || (authority_end..scan_end)
+                .any(|index| matches!(atom_char(atoms, index), Some('.' | ':')));
+        record_link_dead_span(atoms, start, scan_end, link_dead_until, may_hold_candidate);
         return None;
     }
     // A path, query or fragment may follow a domain; a
@@ -1001,11 +1012,11 @@ const MAX_AUTHORITY_CHARS: usize = 512;
 /// alone is not enough: alternating a boundary-script
 /// letter with an ASCII letter starts a link attempt
 /// every two characters, and segmenting that shape
-/// into runs just under the cap (a space every 500
-/// characters) keeps every attempt scanning its whole
-/// suffix, linear in the body with a freeze-sized
-/// constant on the preview path. So a failed attempt
-/// over a long run walks the run once from the right,
+/// into runs of any length (a space every 500
+/// characters, or every 48) keeps every attempt
+/// scanning its whole suffix, linear in the body with
+/// a freeze-sized constant on the preview path. So a
+/// failed attempt walks its run once from the right,
 /// maintaining exactly whether each suffix authority
 /// would validate as a bare domain or an email (the
 /// same rules `valid_authority` and `valid_email`
@@ -1017,21 +1028,32 @@ const MAX_AUTHORITY_CHARS: usize = 512;
 /// address validates, or a bare suffix that
 /// validates inside the cap. Every start before it
 /// fails identically and is skipped; a valid domain,
-/// address or scheme standing at the end of a long
-/// token still linkifies. Each run is walked once
-/// per failure that reaches it, and the walk ends at
-/// a start that then succeeds or fails on its own
-/// run, so the whole parse stays linear with a small
-/// constant. Short runs skip the walk: their attempts
-/// are already bounded by the threshold.
+/// address or scheme standing at the end of a failed
+/// run still linkifies, however short the run. Each
+/// run is walked once per failure that reaches it,
+/// and the walk ends at a start that then succeeds or
+/// fails on its own run, so the whole parse stays
+/// linear with a small constant. No run length skips
+/// the walk: a length threshold is a cliff at exactly
+/// that segmentation, where every internal start
+/// rescans its suffix (48-character runs measured
+/// 22 ms of Arabic and 26 ms of Korean at maximal
+/// message size, against 3.5 and 4.3 ms once the
+/// walk covered them). The walk allocates nothing:
+/// its window fits the authority cap, so it stands on
+/// the stack, and a run holding no dot, `@` or colon
+/// proves every later start dead at once, since a
+/// bare domain needs its dot, an address its `@`, and
+/// a scheme or `mailto:` head its colon.
 fn record_link_dead_span(
     atoms: &[Atom],
     start: usize,
     scan_end: usize,
     link_dead_until: &mut usize,
+    may_hold_candidate: bool,
 ) {
-    const WALK_THRESHOLD: usize = 48;
-    if scan_end - start <= WALK_THRESHOLD {
+    if !may_hold_candidate {
+        *link_dead_until = (*link_dead_until).max(scan_end);
         return;
     }
     // A bare or `mailto:` candidate can only succeed
@@ -1069,8 +1091,15 @@ fn record_link_dead_span(
             return;
         }
     }
-    let chars: Vec<char> =
-        (window..scan_end).map(|index| atom_char(atoms, index).unwrap_or_default()).collect();
+    let mut char_buffer = ['\0'; MAX_AUTHORITY_CHARS + 8];
+    for (slot, index) in (window..scan_end).enumerate() {
+        char_buffer[slot] = atom_char(atoms, index).unwrap_or_default();
+    }
+    let chars = &char_buffer[..scan_end - window];
+    if !chars.iter().any(|c| matches!(c, '.' | '@' | ':')) {
+        *link_dead_until = (*link_dead_until).max(scan_end);
+        return;
+    }
     // The effective authority end, trailing sentence
     // punctuation trimmed the way `link_at` trims it;
     // every suffix candidate shares this end.
@@ -1090,8 +1119,8 @@ fn record_link_dead_span(
     }
     // Whether the suffix starting at each position
     // validates as a bare domain or as an email.
-    let mut domain_valid = vec![false; chars.len() + 1];
-    let mut email_valid = vec![false; chars.len() + 1];
+    let mut domain_valid = [false; MAX_AUTHORITY_CHARS + 9];
+    let mut email_valid = [false; MAX_AUTHORITY_CHARS + 9];
     // Right-to-left state over the suffix. `name_end`
     // is where the host name ends (the port colon, or
     // the authority end, a root dot standing aside);
@@ -2680,11 +2709,49 @@ mod tests {
             assert!(links(&body).is_empty());
             assert_eq!(plain_text(&body, &[]).len(), body.len());
         }
-        // A valid suffix standing after a long failed
-        // run still linkifies on its own: the dead span
-        // stops at the first start that could succeed,
-        // for a domain, an address, a scheme, an IP and
-        // a port alike.
+        // The same shape segmented into short runs:
+        // no run length may skip the dead-span walk, or
+        // that length is a cliff where every internal
+        // start rescans its suffix (48-character runs
+        // measured 22 ms of Arabic and 26 ms of Korean
+        // at 64k characters while 50-character runs took
+        // 8 and 10 ms, and 15 cold previews of the
+        // 48 shape took 326 and 388 ms). Sweep the run
+        // lengths and the separators; completion inside
+        // the suite is the lock, the box probe records
+        // the timings.
+        for letter in ['\u{627}', '\u{d55c}', '\u{6f22}'] {
+            for run in [8usize, 16, 24, 32, 40, 46, 48, 50] {
+                let unit: String =
+                    (0..run).map(|i| if i % 2 == 0 { letter } else { 'a' }).collect();
+                let body = format!("{unit} ").repeat(65_536 / (run + 1));
+                assert!(links(&body).is_empty(), "run {run}");
+                assert_eq!(plain_text(&body, &[]).len(), body.len(), "run {run}");
+            }
+            for separator in ["\n", "(", "\"", "*"] {
+                let body = format!("{}{separator}", format!("{letter}a").repeat(24)).repeat(1_337);
+                assert!(links(&body).is_empty(), "separator {separator:?}");
+                assert_eq!(plain_text(&body, &[]).len(), body.len());
+            }
+        }
+        // Short runs carrying the punctuation a suffix
+        // candidate needs walk the same span: an
+        // underscore run ending on a made-up TLD at
+        // exactly 48 characters, and a dotted run.
+        for body in [
+            format!("{}.zz ", "\u{627}a_".repeat(15)).repeat(1_337),
+            format!("{}.zz ", "\u{d55c}a_".repeat(15)).repeat(1_337),
+            format!("{}zzz ", "\u{627}a.".repeat(15)).repeat(1_337),
+        ] {
+            assert!(links(&body).is_empty());
+            assert_eq!(plain_text(&body, &[]).len(), body.len());
+        }
+        // A valid suffix standing after a failed run
+        // still linkifies on its own, long or short: the
+        // dead span stops at the first start that could
+        // succeed, for a domain, an address, a scheme,
+        // an IP and a port alike, and a phone number
+        // ending inside a short run keeps its attempt.
         let tail = |suffix: &str| format!("{}\u{627}{suffix}", "\u{627}a_".repeat(100));
         assert_eq!(links(&tail("example.com")), vec!["https://example.com"]);
         assert_eq!(links(&tail("example.com:8080/x")), vec!["https://example.com:8080/x"]);
@@ -2692,6 +2759,16 @@ mod tests {
         assert_eq!(links(&tail("https://example.com/x")), vec!["https://example.com/x"]);
         let mail = format!("{}\u{627}alex@example.com", "\u{627}a..b".repeat(60));
         assert_eq!(links(&mail), vec!["mailto:alex@example.com"]);
+        let short_tail = |suffix: &str| format!("{}\u{627}{suffix}", "\u{627}a_".repeat(8));
+        assert_eq!(links(&short_tail("example.com")), vec!["https://example.com"]);
+        assert_eq!(links(&short_tail("example.com:8080/x")), vec!["https://example.com:8080/x"]);
+        assert_eq!(links(&short_tail("192.168.1.1/x")), vec!["https://192.168.1.1/x"]);
+        assert_eq!(links(&short_tail("https://example.com/x")), vec!["https://example.com/x"]);
+        assert_eq!(links(&short_tail("mailto:alex@example.com")), vec!["mailto:alex@example.com"]);
+        let short_mail = format!("{}\u{627}alex@example.com", "\u{627}a..b".repeat(5));
+        assert_eq!(links(&short_mail), vec!["mailto:alex@example.com"]);
+        let short_phone = format!("{}\u{627}+1234567.{}", "\u{627}a".repeat(10), "b".repeat(30));
+        assert_eq!(links(&short_phone), vec!["tel:+1234567"]);
         // A fence flood still completes: monospace runs
         // form across the spaces and the text shrinks.
         let fences = "``` ".repeat(8_000);
