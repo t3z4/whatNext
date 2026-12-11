@@ -1585,6 +1585,9 @@ pub struct StatusState {
     pub composer: Option<ComposerState>,
     /// Item id awaiting delete confirmation.
     pub delete_confirm: Option<String>,
+    /// Feed scroll state kept across frames for the
+    /// variable height list past the virtualization line.
+    pub feed_scroll: crate::r#virtual::VariableScroll,
 }
 
 impl StatusState {
@@ -2622,16 +2625,28 @@ pub fn render<T: 'static>(
         return root;
     }
     root = root.child(panel_header(props, cx, on_action));
-    let mut body = div()
-        .id("status-feed-scroll")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .pb(px(theme.spacing.s4));
-    body = body.child(my_status_row(props, cx, on_action));
-    body = body.child(feed_body(props, cx, on_action));
-    root = root.child(body);
+    // Past the virtualization line the feed owns its
+    // scroller (the variable height row window) and My
+    // Status stands pinned above it; below it the standing
+    // whole body scroll, chrome moving with the rows,
+    // stays exact.
+    let rows = feed_rows(props.feed, props.now_unix);
+    if crate::r#virtual::virtualizes(rows.len()) {
+        root = root
+            .child(my_status_row(props, cx, on_action))
+            .child(feed_list(props, rows, cx, on_action));
+    } else {
+        let mut body = div()
+            .id("status-feed-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4));
+        body = body.child(my_status_row(props, cx, on_action));
+        body = body.child(feed_body(props, &rows, cx, on_action));
+        root = root.child(body);
+    }
     if props.state.create_menu_open {
         root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
             menu_surface(
@@ -2867,11 +2882,11 @@ fn my_status_row<T: 'static>(
 /// count: name and newest time alone, like native.
 fn feed_body<T: 'static>(
     props: &StatusProps<'_>,
+    rows: &[FeedRow],
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let rows = feed_rows(props.feed, props.now_unix);
     let mut body = div().flex().flex_col();
     if rows.is_empty() {
         return match props.load {
@@ -2880,8 +2895,45 @@ fn feed_body<T: 'static>(
             FeedLoad::Ready => body.child(empty_state(theme, props.locale)),
         };
     }
-    let total = rows.len();
+    let weak = cx.entity().downgrade();
+    for item in feed_items(props, rows) {
+        body = body.child(feed_item(props, &item, rows.len(), &weak, on_action));
+    }
+    body
+}
+
+/// One flattened feed item: a section label, an author
+/// row carrying its resolved photo and a11y position, or
+/// the Hidden disclosure row. The standing paint and the
+/// virtual window walk the same sequence, so section
+/// order, positions and totals cannot drift between them.
+enum FeedItem {
+    Section(String),
+    Row { row: FeedRow, photo: Option<ImageSource>, position: usize },
+    Hidden,
+}
+
+fn feed_items(props: &StatusProps<'_>, rows: &[FeedRow]) -> Vec<FeedItem> {
+    // Author photos resolved once: the standing row paint
+    // scanned the whole feed per row, quadratic at scale.
+    let mut photos: std::collections::HashMap<&str, (i64, Option<&ImageSource>)> =
+        std::collections::HashMap::new();
+    for item in props.feed {
+        let slot = photos.entry(item.author_id.as_str()).or_insert((i64::MIN, None));
+        if item.posted_at >= slot.0 {
+            *slot = (item.posted_at, item.author_photo.as_ref());
+        }
+    }
+    let mut items = Vec::new();
     let mut position = 0usize;
+    let push_row = |items: &mut Vec<FeedItem>, row: &FeedRow, position: &mut usize| {
+        *position += 1;
+        items.push(FeedItem::Row {
+            row: row.clone(),
+            photo: photos.get(row.author_id.as_str()).and_then(|(_, photo)| (*photo).cloned()),
+            position: *position,
+        });
+    };
     for (section, key) in
         [(FeedSection::Recent, "updates.recent"), (FeedSection::Viewed, "updates.viewed")]
     {
@@ -2890,24 +2942,89 @@ fn feed_body<T: 'static>(
         if section_rows.is_empty() {
             continue;
         }
-        body = body.child(section_label(theme, s(key, props.locale).to_owned()));
+        items.push(FeedItem::Section(s(key, props.locale).to_owned()));
         for row in section_rows {
-            position += 1;
-            body = body.child(feed_row(props, row, position, total, cx, on_action));
+            push_row(&mut items, row, &mut position);
         }
     }
     let muted_rows: Vec<&FeedRow> =
         rows.iter().filter(|row| row.section() == FeedSection::Muted).collect();
     if !muted_rows.is_empty() {
-        body = body.child(hidden_row(props, cx, on_action));
+        items.push(FeedItem::Hidden);
         if props.state.muted_expanded {
             for row in muted_rows {
-                position += 1;
-                body = body.child(feed_row(props, row, position, total, cx, on_action));
+                push_row(&mut items, row, &mut position);
             }
         }
     }
-    body
+    items
+}
+
+fn feed_item<T: 'static>(
+    props: &StatusProps<'_>,
+    item: &FeedItem,
+    total: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: StatusHandler<T>,
+) -> gpui::AnyElement {
+    match item {
+        FeedItem::Section(label) => section_label(props.theme, label.clone()).into_any_element(),
+        FeedItem::Row { row, photo, position } => {
+            feed_row(props, row, photo.as_ref(), *position, total, weak, on_action)
+                .into_any_element()
+        }
+        FeedItem::Hidden => hidden_row(props, weak, on_action).into_any_element(),
+    }
+}
+
+/// The feed past the virtualization line: section labels,
+/// author rows and the Hidden row flattened into the
+/// variable height list, only the visible window plus
+/// overdraw building per frame. Row paint, ids and a11y
+/// positions are the standing rows'.
+fn feed_list<T: 'static>(
+    props: &StatusProps<'_>,
+    rows: Vec<FeedRow>,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Div {
+    let total = rows.len();
+    let items: std::rc::Rc<[FeedItem]> = feed_items(props, &rows).into();
+    props.state.feed_scroll.sync(items.len());
+    // The list closure owns its inputs: theme, locale and
+    // clock copy, the muted flag the Hidden row reads, and
+    // the weak entity taps dispatch through.
+    let theme = props.theme;
+    let locale = props.locale;
+    let now_unix = props.now_unix;
+    let tz_offset_minutes = props.tz_offset_minutes;
+    let muted_expanded = props.state.muted_expanded;
+    let weak = cx.entity().downgrade();
+    div().flex_1().min_h(px(0.0)).child(
+        gpui::list(props.state.feed_scroll.state(), move |index, _window, _app| {
+            match &items[index] {
+                FeedItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
+                FeedItem::Row { row, photo, position } => feed_row_parts(
+                    theme,
+                    locale,
+                    now_unix,
+                    tz_offset_minutes,
+                    row,
+                    photo.as_ref(),
+                    *position,
+                    total,
+                    &weak,
+                    on_action,
+                )
+                .into_any_element(),
+                FeedItem::Hidden => {
+                    hidden_row_parts(theme, locale, muted_expanded, &weak, on_action)
+                        .into_any_element()
+                }
+            }
+        })
+        .size_full(),
+    )
 }
 
 /// The failed feed: the caller's error line and its retry,
@@ -2967,20 +3084,41 @@ fn failed_state<T: 'static>(
 fn feed_row<T: 'static>(
     props: &StatusProps<'_>,
     row: &FeedRow,
+    photo: Option<&ImageSource>,
     position: usize,
     total: usize,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
+    feed_row_parts(
+        props.theme,
+        props.locale,
+        props.now_unix,
+        props.tz_offset_minutes,
+        row,
+        photo,
+        position,
+        total,
+        weak,
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_row_parts<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    row: &FeedRow,
+    photo: Option<&ImageSource>,
+    position: usize,
+    total: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: StatusHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
-    let subtitle = age_label(props.now_unix, row.latest, props.tz_offset_minutes, props.locale);
-    let photo = props
-        .feed
-        .iter()
-        .filter(|item| item.author_id == row.author_id)
-        .max_by_key(|item| item.posted_at)
-        .and_then(|item| item.author_photo.as_ref());
+    let subtitle = age_label(now_unix, row.latest, tz_offset_minutes, locale);
     let label = if row.unviewed > 0 {
         format!("{}, {}, {} unviewed", row.name, subtitle, row.unviewed)
     } else {
@@ -3022,13 +3160,12 @@ fn feed_row<T: 'static>(
                         .child(subtitle),
                 ),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                StatusAction::OpenAuthor { author_id: author_id.clone(), open_index },
-                cx,
-            );
-        }));
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            StatusAction::OpenAuthor { author_id, open_index },
+            false,
+        ));
     node.apply(element)
 }
 
@@ -3038,15 +3175,23 @@ fn feed_row<T: 'static>(
 /// case, measured on the native frame.
 fn hidden_row<T: 'static>(
     props: &StatusProps<'_>,
-    cx: &mut Context<T>,
+    weak: &gpui::WeakEntity<T>,
     on_action: StatusHandler<T>,
 ) -> Div {
-    let theme = props.theme;
+    hidden_row_parts(props.theme, props.locale, props.state.muted_expanded, weak, on_action)
+}
+
+fn hidden_row_parts<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    expanded: bool,
+    weak: &gpui::WeakEntity<T>,
+    on_action: StatusHandler<T>,
+) -> Div {
     let colors = theme.colors;
-    let expanded = props.state.muted_expanded;
     let action_label =
-        s(if expanded { "updates.hide" } else { "updates.show" }, props.locale).to_uppercase();
-    let node = a11y::disclosure_button(s("updates.hidden", props.locale).to_owned(), expanded);
+        s(if expanded { "updates.hide" } else { "updates.show" }, locale).to_uppercase();
+    let node = a11y::disclosure_button(s("updates.hidden", locale).to_owned(), expanded);
     let toggle = div()
         .id("status-hidden-toggle")
         .min_h(px(40.0))
@@ -3058,9 +3203,12 @@ fn hidden_row<T: 'static>(
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
         .child(action_label)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, StatusAction::ToggleMutedSection, cx);
-        }));
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            StatusAction::ToggleMutedSection,
+            false,
+        ));
     div()
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
@@ -3071,7 +3219,7 @@ fn hidden_row<T: 'static>(
                 .flex_1()
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_secondary.gpui())
-                .child(s("updates.hidden", props.locale).to_owned()),
+                .child(s("updates.hidden", locale).to_owned()),
         )
         .child(node.apply(toggle))
 }

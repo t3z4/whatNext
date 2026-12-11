@@ -95,6 +95,191 @@ impl PartialEq for ListScroll {
 
 impl Eq for ListScroll {}
 
+/// The scroll state one mixed chrome list keeps across
+/// frames for GPUI's variable height `list`: section
+/// labels, fixed rows and chrome chunks of differing
+/// heights flattened into one item sequence, only the
+/// visible window plus overdraw building per frame, the
+/// conversation stream's pattern carried to the panel
+/// bodies whose chrome shares the scroller (status feed,
+/// communities, business pages, gallery rows, drawer
+/// members). Like [`ListScroll`], clones share the one
+/// scroll position and equality ignores it: where a list
+/// stands scrolled is view state, never model identity.
+#[derive(Clone)]
+pub struct VariableScroll {
+    state: gpui::ListState,
+    /// Item count the state was last synced to, so a
+    /// render whose flattened sequence kept its length
+    /// pays no splice or remeasure.
+    count: Rc<Cell<usize>>,
+}
+
+impl Default for VariableScroll {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VariableScroll {
+    /// A list scrolled to the top, overdrawn by the
+    /// conversation stream's 400 pt so rows scrolling in
+    /// are already measured.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(400.0)),
+            count: Rc::new(Cell::new(0)),
+        }
+    }
+
+    /// The state `gpui::list` tracks.
+    #[must_use]
+    pub fn state(&self) -> gpui::ListState {
+        self.state.clone()
+    }
+
+    /// Item count last synced.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.count.get()
+    }
+
+    /// Bring the state to `count` flattened items. A
+    /// length change splices the tail and remeasures, so
+    /// section toggles and filter changes never paint a
+    /// stale height table; the scroll position itself
+    /// stands where the user left it. Call once per
+    /// render before building the `list` element.
+    pub fn sync(&self, count: usize) {
+        let old = self.count.get();
+        if old == count {
+            return;
+        }
+        if count > old {
+            self.state.splice(old..old, count - old);
+        } else {
+            self.state.splice(count..old, 0);
+        }
+        self.state.remeasure_items(0..count);
+        self.count.set(count);
+    }
+
+    /// Forget every measured height without moving the
+    /// scroll position: the flattened sequence kept its
+    /// length but an item changed height in place (a
+    /// description expanded, a section swapped).
+    pub fn remeasure(&self) {
+        self.state.remeasure_items(0..self.count.get());
+    }
+
+    /// Scroll item `index` into view with the least
+    /// movement, the keyboard highlight's reveal. An
+    /// index past the standing items reveals nothing.
+    pub fn reveal(&self, index: usize) {
+        if index < self.count.get() {
+            self.state.scroll_to_reveal_item(index);
+        }
+    }
+
+    /// Back to the top with no measured heights, for a
+    /// page or query change that replaces the list.
+    pub fn reset(&self) {
+        self.state.reset(0);
+        self.count.set(0);
+    }
+}
+
+impl std::fmt::Debug for VariableScroll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VariableScroll").field("count", &self.count.get()).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for VariableScroll {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for VariableScroll {}
+
+/// A click handler for a row built inside a `gpui::list`
+/// closure, which receives no entity context: the weak
+/// entity dispatches the module action exactly as the
+/// `Context::listener` wiring in the standing paint does,
+/// so a virtualized row and its painted twin answer a tap
+/// through the one handler. `stop` mirrors the nested
+/// control rule (a row's trailing control never also
+/// fires the row).
+pub fn dispatch<T: 'static, A: Clone + 'static>(
+    weak: &gpui::WeakEntity<T>,
+    handler: fn(&mut T, A, &mut gpui::Context<T>),
+    action: A,
+    stop: bool,
+) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+    let weak = weak.clone();
+    move |_event, _window, app| {
+        let action = action.clone();
+        let _ = weak.update(app, |this, cx| {
+            if stop {
+                cx.stop_propagation();
+            }
+            handler(this, action, cx);
+        });
+    }
+}
+
+/// Rows a chunked grid of `items` at `columns` stands:
+/// the gallery's uniform row count, the last row short
+/// when the items do not fill it.
+#[must_use]
+pub const fn grid_rows(items: usize, columns: usize) -> usize {
+    if columns == 0 {
+        0
+    } else {
+        items.div_ceil(columns)
+    }
+}
+
+/// One flattened item of a mixed chrome body, built only
+/// when its window paints: chrome chunks and rows alike
+/// capture their owned snapshot and answer taps through
+/// the weak entity, so a body past the virtualization
+/// line builds no element for an off-screen row while the
+/// standing paint below the line builds every item in
+/// order, unchanged.
+pub type RowThunk<T> = Rc<dyn Fn(&gpui::WeakEntity<T>) -> gpui::AnyElement>;
+
+/// Paint flattened `items`: through the variable height
+/// `list` on `scroll` when `virtualize` (the caller counts
+/// its rows against [`virtualizes`]), else every item in
+/// order inside a plain column for the caller's scroller.
+/// The list fills its parent; the caller gives it a
+/// bounded height and keeps chrome that must stay pinned
+/// outside this call.
+pub fn paint_items<T: 'static>(
+    scroll: &VariableScroll,
+    items: Vec<RowThunk<T>>,
+    weak: gpui::WeakEntity<T>,
+    virtualize: bool,
+) -> gpui::AnyElement {
+    use gpui::prelude::*;
+    if virtualize {
+        scroll.sync(items.len());
+        let items: Rc<[RowThunk<T>]> = items.into();
+        gpui::list(scroll.state(), move |index, _window, _app| items[index](&weak))
+            .size_full()
+            .into_any_element()
+    } else {
+        gpui::div()
+            .flex()
+            .flex_col()
+            .children(items.iter().map(|item| item(&weak)))
+            .into_any_element()
+    }
+}
+
 /// Rows past which a secondary list virtualizes through
 /// `uniform_list` instead of painting every row into a
 /// scroll div. Forty fixed rows stand taller than any
@@ -836,6 +1021,28 @@ mod tests {
         let distinct: std::collections::HashSet<u32> =
             first.iter().map(|height| height.to_bits()).collect();
         assert!(distinct.len() > 8, "fixture must exercise varied heights");
+    }
+
+    #[test]
+    fn variable_scroll_syncs_counts_and_ignores_equality() {
+        let scroll = VariableScroll::new();
+        assert_eq!(scroll.count(), 0);
+        scroll.sync(10_000);
+        assert_eq!(scroll.count(), 10_000);
+        // Same length: no splice, count stands.
+        scroll.sync(10_000);
+        assert_eq!(scroll.count(), 10_000);
+        scroll.sync(41);
+        assert_eq!(scroll.count(), 41);
+        scroll.reveal(40);
+        scroll.reveal(41);
+        scroll.remeasure();
+        assert_eq!(scroll, VariableScroll::new());
+        scroll.reset();
+        assert_eq!(scroll.count(), 0);
+        assert_eq!(grid_rows(10_000, 3), 3_334);
+        assert_eq!(grid_rows(0, 3), 0);
+        assert_eq!(grid_rows(9, 0), 0);
     }
 
     #[test]

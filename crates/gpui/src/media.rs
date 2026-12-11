@@ -52,8 +52,8 @@
 use std::collections::BTreeSet;
 
 use gpui::{
-    div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
-    ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
+    div, image_cache, img, prelude::*, px, retain_all, uniform_list, AnyElement, Context, Div,
+    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -817,6 +817,13 @@ pub struct GalleryState {
     pub menu_for: Option<MediaId>,
     /// Viewer overlay, when open.
     pub viewer: Option<ViewerState>,
+    /// Grid row window past the virtualization line; the
+    /// chunked rows are uniform, so `uniform_list` owns it.
+    pub grid_scroll: crate::r#virtual::ListScroll,
+    /// Document and link row window past the line; row
+    /// heights vary with their text, so the variable list
+    /// owns it.
+    pub rows_scroll: crate::r#virtual::VariableScroll,
 }
 
 impl GalleryState {
@@ -3180,16 +3187,27 @@ pub fn render_gallery<T: 'static>(
     if state.selecting {
         root = root.child(selection_bar(props, cx, on_action));
     }
-    let body: AnyElement = if visible.is_empty() {
-        gallery_empty(props).into_any_element()
+    let (body, virtualized): (AnyElement, bool) = if visible.is_empty() {
+        (gallery_empty(props).into_any_element(), false)
     } else if state.tab.is_grid() {
-        gallery_grid(props, &visible, cx, on_action).into_any_element()
+        gallery_grid(props, &visible, cx, on_action)
     } else {
-        gallery_rows(props, &visible, cx, on_action).into_any_element()
+        gallery_rows(props, &visible, cx, on_action)
     };
-    root = root.child(
-        div().id("media-gallery-scroll").flex_1().overflow_y_scroll().flex().flex_col().child(body),
-    );
+    root = root.child(if virtualized {
+        // The row window owns the scroll past the line; no
+        // outer scroller nests around it.
+        div().flex_1().min_h(px(0.0)).flex().flex_col().child(body).into_any_element()
+    } else {
+        div()
+            .id("media-gallery-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(body)
+            .into_any_element()
+    });
     let mut stack = div().size_full().relative().child(root);
     if let Some(menu_id) = state.menu_for {
         if let Some(item) = props.items.iter().find(|item| item.id == menu_id) {
@@ -3414,10 +3432,59 @@ fn gallery_grid<T: 'static>(
     visible: &[&MediaItem],
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
     let theme = props.theme;
     let columns = grid_columns(props.width);
     let cell = grid_cell(props.width, columns);
+    if crate::r#virtual::virtualizes(visible.len()) {
+        // Chunked uniform rows: only the visible window of
+        // rows builds its cells, however many thousands of
+        // items stand behind it. The snapshot is owned so
+        // the processor never borrows the caller's slice.
+        let rows = crate::r#virtual::grid_rows(visible.len(), columns);
+        let snapshot: std::rc::Rc<[MediaItem]> =
+            visible.iter().map(|item| (*item).clone()).collect::<Vec<_>>().into();
+        let state = props.state.clone();
+        let list = uniform_list(
+            "media-gallery-grid",
+            rows,
+            cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                range
+                    .map(|row_index| {
+                        let start = row_index * columns;
+                        let end = (start + columns).min(snapshot.len());
+                        let cells: Vec<AnyElement> = (start..end)
+                            .map(|index| {
+                                media_cell(
+                                    theme,
+                                    &state,
+                                    &snapshot[index],
+                                    cell,
+                                    index,
+                                    cx,
+                                    on_action,
+                                )
+                                .into_any_element()
+                            })
+                            .collect();
+                        div()
+                            .px(px(theme.spacing.s4))
+                            .pb(px(GRID_GAP))
+                            .flex()
+                            .gap(px(GRID_GAP))
+                            .children(cells)
+                            .into_any_element()
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(props.state.grid_scroll.handle())
+        .size_full();
+        return (
+            div().flex_1().min_h(px(0.0)).pt(px(theme.spacing.s3)).child(list).into_any_element(),
+            true,
+        );
+    }
     let rows: Vec<AnyElement> = visible
         .chunks(columns)
         .enumerate()
@@ -3426,20 +3493,32 @@ fn gallery_grid<T: 'static>(
                 .iter()
                 .enumerate()
                 .map(|(col_index, item)| {
-                    media_cell(props, item, cell, row_index * columns + col_index, cx, on_action)
-                        .into_any_element()
+                    media_cell(
+                        theme,
+                        props.state,
+                        item,
+                        cell,
+                        row_index * columns + col_index,
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
                 })
                 .collect();
             div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
         })
         .collect();
-    div()
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
-        .flex()
-        .flex_col()
-        .gap(px(GRID_GAP))
-        .children(rows)
+    (
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
+            .flex()
+            .flex_col()
+            .gap(px(GRID_GAP))
+            .children(rows)
+            .into_any_element(),
+        false,
+    )
 }
 
 /// One overlay disc or badge a media tile can carry. The
@@ -3555,6 +3634,49 @@ fn with_tile_keyboard<T: 'static>(
     ))
 }
 
+/// [`with_tile_keyboard`] for a row built inside a
+/// `gpui::list` closure, which receives no entity context:
+/// the weak entity answers the key through the same
+/// [`gallery_tile_key`] mapping.
+fn with_tile_keyboard_weak<T: 'static>(
+    element: Stateful<Div>,
+    id: MediaId,
+    state: &GalleryState,
+    weak: &gpui::WeakEntity<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let menu_open = state.menu_for.is_some();
+    let viewer_open = state.viewer.is_some();
+    let selecting = state.selecting;
+    let weak = weak.clone();
+    element.tab_index(0).aria_keyshortcuts("Shift+F10").on_key_down(
+        move |event: &KeyDownEvent, _window, app| {
+            let modifiers = event.keystroke.modifiers;
+            let action = gallery_tile_key(
+                event.keystroke.key.as_str(),
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                modifiers.platform,
+                menu_open,
+                viewer_open,
+                selecting,
+            );
+            let action = match action {
+                Some(GalleryTileKey::OpenItemMenu) => MediaAction::OpenItemMenu(id),
+                Some(GalleryTileKey::CloseItemMenu) => MediaAction::CloseItemMenu,
+                Some(GalleryTileKey::CloseViewer) => MediaAction::ViewerClose,
+                Some(GalleryTileKey::ClearSelection) => MediaAction::ClearSelection,
+                None => return,
+            };
+            let _ = weak.update(app, |this, cx| {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            });
+        },
+    )
+}
+
 /// One grid cell: cover thumbnail, video play disc and
 /// duration, view-once lock with no content, and the
 /// selection ring. The tile carries no kebab disc over its
@@ -3564,16 +3686,15 @@ fn with_tile_keyboard<T: 'static>(
 /// does. Document and link rows keep their trailing menu
 /// control, the row anatomy.
 fn media_cell<T: 'static>(
-    props: &GalleryProps<'_>,
+    theme: Theme,
+    state: &GalleryState,
     item: &MediaItem,
     cell: f32,
     index: usize,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
-    let theme = props.theme;
     let colors = theme.colors;
-    let state = props.state;
     let selected = state.selection.contains(&item.id);
     let content: AnyElement = if item.view_once {
         tile_placeholder(theme, Icon::LooksOne, "View once", cell).into_any_element()
@@ -3740,131 +3861,160 @@ fn media_cell<T: 'static>(
 
 /// Document and link rows: icon disc, title over subtitle,
 /// menu control at the trailing edge.
+fn gallery_row<T: 'static>(
+    theme: Theme,
+    state: &GalleryState,
+    item: &MediaItem,
+    index: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let global = matches!(state.scope, GalleryScope::Global);
+    let (icon, title, subtitle) = match &item.kind {
+        MediaKind::Document { name, size_bytes, page_count } => {
+            let pages = page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
+            (Icon::Document, name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
+        }
+        MediaKind::Link { url, title } => {
+            let shown = if title.is_empty() { link_host(url).to_string() } else { title.clone() };
+            (Icon::Link, shown, url.clone())
+        }
+        kind => (Icon::Image, kind.label().to_string(), item.caption.clone()),
+    };
+    let meta = if global && !item.chat_name.is_empty() {
+        format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
+    } else {
+        format!("{} \u{b7} {}", item.sender, item.date_label)
+    };
+    let id = item.id;
+    let selecting = state.selecting;
+    let selected = state.selection.contains(&item.id);
+    let row = div()
+        .id(("media-row", index))
+        .role(Role::Button)
+        .aria_label(title.clone())
+        .aria_selected(selected)
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .when(selected, |row| row.bg(colors.chip_active.gpui()))
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(
+            div()
+                .size(px(theme.layout.avatar_header))
+                .flex_none()
+                .rounded(px(theme.radius.small))
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_secondary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body2))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(subtitle),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(meta),
+                ),
+        )
+        .when(item.starred, |row| {
+            row.child(icons::element_selected(Icon::Star, icons::SIZE_ROW, colors.warning))
+        })
+        .child(
+            div()
+                .id(("media-row-menu", index))
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_tile.gpui()))
+                .child(icons::element_resting(
+                    Icon::MoreVert,
+                    icons::SIZE_MENU,
+                    colors.text_secondary,
+                ))
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    MediaAction::OpenItemMenu(id),
+                    false,
+                )),
+        )
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            if selecting { MediaAction::ToggleSelect(id) } else { MediaAction::OpenItem(id) },
+            false,
+        ));
+    with_tile_keyboard_weak(row, id, state, weak, on_action)
+}
+
 fn gallery_rows<T: 'static>(
     props: &GalleryProps<'_>,
     visible: &[&MediaItem],
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (AnyElement, bool) {
     let theme = props.theme;
-    let colors = theme.colors;
-    let global = matches!(props.state.scope, GalleryScope::Global);
+    let weak = cx.entity().downgrade();
+    if crate::r#virtual::virtualizes(visible.len()) {
+        // Variable row heights over the flattened items:
+        // only the visible window builds, the snapshot owned
+        // so the list closure never borrows the caller.
+        let items: Vec<crate::r#virtual::RowThunk<T>> = visible
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let item = (*item).clone();
+                let state = props.state.clone();
+                let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
+                    gallery_row(theme, &state, &item, index, weak, on_action).into_any_element()
+                });
+                thunk
+            })
+            .collect();
+        let body = crate::r#virtual::paint_items(&props.state.rows_scroll, items, weak, true);
+        return (
+            div().flex_1().min_h(px(0.0)).py(px(theme.spacing.s2)).child(body).into_any_element(),
+            true,
+        );
+    }
     let rows: Vec<AnyElement> = visible
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let (icon, title, subtitle) = match &item.kind {
-                MediaKind::Document { name, size_bytes, page_count } => {
-                    let pages =
-                        page_count.map_or(String::new(), |pages| format!(" \u{b7} {pages} pages"));
-                    (Icon::Document, name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
-                }
-                MediaKind::Link { url, title } => {
-                    let shown =
-                        if title.is_empty() { link_host(url).to_string() } else { title.clone() };
-                    (Icon::Link, shown, url.clone())
-                }
-                kind => (Icon::Image, kind.label().to_string(), item.caption.clone()),
-            };
-            let meta = if global && !item.chat_name.is_empty() {
-                format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
-            } else {
-                format!("{} \u{b7} {}", item.sender, item.date_label)
-            };
-            let id = item.id;
-            let selecting = props.state.selecting;
-            let selected = props.state.selection.contains(&item.id);
-            let row_label = title.clone();
-            let row = div()
-                .id(("media-row", index))
-                .role(Role::Button)
-                .aria_label(row_label)
-                .aria_selected(selected)
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s3))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .cursor_pointer()
-                .when(selected, |row| row.bg(colors.chip_active.gpui()))
-                .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(
-                    div()
-                        .size(px(theme.layout.avatar_header))
-                        .flex_none()
-                        .rounded(px(theme.radius.small))
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icons::element_resting(
-                            icon,
-                            icons::SIZE_MENU,
-                            colors.text_secondary,
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body2))
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(subtitle),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_faint.gpui())
-                                .child(meta),
-                        ),
-                )
-                .when(item.starred, |row| {
-                    row.child(icons::element_selected(Icon::Star, icons::SIZE_ROW, colors.warning))
-                })
-                .child(
-                    div()
-                        .id(("media-row-menu", index))
-                        .size(px(theme.layout.hit_target_min))
-                        .flex_none()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|style| style.bg(colors.bg_tile.gpui()))
-                        .child(icons::element_resting(
-                            Icon::MoreVert,
-                            icons::SIZE_MENU,
-                            colors.text_secondary,
-                        ))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, MediaAction::OpenItemMenu(id), cx);
-                        })),
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    if selecting {
-                        on_action(this, MediaAction::ToggleSelect(id), cx);
-                    } else {
-                        on_action(this, MediaAction::OpenItem(id), cx);
-                    }
-                }));
-            with_tile_keyboard(row, id, props.state, cx, on_action).into_any_element()
+            gallery_row(theme, props.state, item, index, &weak, on_action).into_any_element()
         })
         .collect();
-    div().py(px(theme.spacing.s2)).flex().flex_col().children(rows)
+    (div().py(px(theme.spacing.s2)).flex().flex_col().children(rows).into_any_element(), false)
 }
 
 /// The item context menu, anchored top-right of the gallery

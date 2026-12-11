@@ -24,10 +24,16 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   mentions, formatting, bidi. Platform glue implements
   `EntityInputHandler` in one small adapter.
 - `virtual` variable height window math, prefix sums, anchoring,
-  plus the shared scroll handle and the forty row line past
-  which the fixed height secondary lists (channels, calls,
-  new chat, search) build only the visible window through
-  `uniform_list`, the chat list pattern.
+  plus the shared scroll handles and the forty row line past
+  which lists build only the visible window: the fixed height
+  secondary lists (channels, calls, new chat, search) and the
+  gallery grid chunks through `uniform_list`, the chat list
+  pattern, and the mixed chrome bodies (status feed,
+  communities, business pages, gallery document and link
+  rows, the drawer group root) flattened into owned row
+  thunks through the variable height `list`, chrome riding
+  the same scroller. At or below forty rows the standing
+  paint, chrome scrolling with the rows, stays exact.
 - `primitives` facade components: menu, dialog, combobox, slider,
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
 - `surfaces` one function per WhatsApp surface, slicing 1:1 native,

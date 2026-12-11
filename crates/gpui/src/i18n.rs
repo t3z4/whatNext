@@ -4032,7 +4032,10 @@ mod tests {
         // batch 30 proof: the virtualized channels panel
         // names its search hint and followed heading
         // through the catalog in the new row path.
-        assert_eq!(checked, 2324, "statically named lookup keys scanned");
+        // 2350 at the proof30 fixer: the flattened drawer
+        // root names its rows through the catalog in the
+        // weak paint path.
+        assert_eq!(checked, 2350, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16263,7 +16266,7 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        assert_eq!(checked, 5771, "key-shaped literal sites scanned");
+        assert_eq!(checked, 5797, "key-shaped literal sites scanned");
     }
 
     #[test]

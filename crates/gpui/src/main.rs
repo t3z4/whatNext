@@ -135,6 +135,40 @@ fn bench() {
         "channel_snapshot_clone_100x10000_ms={:.3} cloned={cloned}",
         started.elapsed().as_secs_f64() * 1000.0
     );
+    // Mixed chrome flatten derivation, the egui bench
+    // example's same fixture: a section label every 100
+    // rows over 10,000 rows, owned strings, paid before a
+    // variable list window paints.
+    let started = Instant::now();
+    let mut items = 0usize;
+    for _ in 0..100 {
+        let mut flat: Vec<String> = Vec::with_capacity(10_100);
+        for (index, name) in chats.iter().enumerate() {
+            if index % 100 == 0 {
+                flat.push(format!("Section {}", index / 100));
+            }
+            flat.push(name.clone());
+        }
+        items += std::hint::black_box(flat.len());
+    }
+    println!(
+        "mixed_flatten_100x10000_ms={:.3} items={items}",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    // Window clone: the visible window's owned rows cloned
+    // out of the 10,000-row snapshot, the per-frame cost a
+    // virtualized panel pays for the rows it paints.
+    let started = Instant::now();
+    let mut window_rows = 0usize;
+    for step in 0..10_000usize {
+        let first = step % (chats.len() - 20);
+        let window: Vec<String> = chats[first..first + 20].to_vec();
+        window_rows += std::hint::black_box(window.len());
+    }
+    println!(
+        "window_clone_10000x20_ms={:.3} rows={window_rows}",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     match rss_bytes() {
         Some(rss) => println!("rss_bytes={rss}"),
         None => println!("rss_bytes=unavailable"),

@@ -9235,50 +9235,78 @@ report at `missing_tiles=0` in both. A fourth fix
 
 - Batch 30 proof lane (A20 screenshot coverage, A21 secondary
   virtualization, over batch 29 `1c86b7c`). The capture set
-  stands at 206 shots (138 at batch 29): 65 module surfaces in
-  light and dark, 28 of them again in Indonesian in both
-  schemes, plus the shell states. The new surfaces are the
-  status viewer and composer, channel view and info, community
-  home and create, the call dialpad, starred, labels, blocked
-  and archived, the profile, wallpaper and custom theme
-  settings pages, the lock dial, the staged tray, the poll and
-  event picker sheets, the video transport over a labelled
-  fixture player, voice and rich kind bubbles, the drawer
-  starred sub-page and the business catalog. Fixture-backed
-  shots name their seed; no native-reference pair stands
-  behind any shot yet, and the CPU raster still does not prove
-  GPU compositing. The fixed height secondary lists
-  (channels followed, calls history and favorites, new chat
-  labels, label chats and blocked, search labels, label
-  chats, blocked and archived) build only the visible window
-  through `uniform_list` past forty rows, the chat list
-  pattern with a shared scroll handle in `virtual.rs`; at or
-  below forty rows the standing paint, chrome scrolling with
-  the rows, stays exact. The mixed chrome bodies (status
-  feed, communities, business pages, media gallery, drawer
-  member list) still paint every row into their scroll div;
-  virtualizing them needs their section chrome split from
-  the row window and stands open. The bench at 10,000 rows on
-  the lane box (touched-moth-35552, release): chat window
-  query 3.6 ns, secondary 72 pt rows 3.4 ns, secondary 64 pt
-  rows 3.1 ns, variable height bubbles 81.9 ns, search over
-  10,000 chats 29.388 ms for 100 queries, and the owned
-  channel snapshot the uniform processor closes over cloning
-  10,000 entries in about 2.78 ms per panel render. No egui
-  bench harness stands in the tree, so no egui comparison
-  number is claimed. Gate on the lane box, patch sha256
-  verified identical local and box before applying: fmt
-  `--all --check` clean, clippy `-p gpui-app --all-targets
-  -D warnings` clean with and without `headless-shots`, 851
-  gpui-app tests passed in the default configuration and 883
-  with `headless-shots` (0 failed in both; 1 ignored capture
-  with the feature, 2 ignored doc tests in both; batch 29
-  stood at 850 and 882, the one new test pins the scroll
-  handle equality), and the capture run writing 206 PNG,
-  every report at `missing_tiles=0`. The i18n pins move with
-  the lane: 2324 statically named lookup keys checked and
-  5771 key-shaped literals, the weekend.jpg fixture name
-  joining the non-catalog allowance by exact count. Still
-  UNVERIFIED: native-reference pixel pairs, GPU window paint
-  and frame time, the mixed chrome lists above at scale,
-  live QR pairing, Windows and macOS.
+  stands at 296 shots (206 at the first proof commit, 138 at
+  batch 29): 95 module surfaces in light and dark, 43 of them
+  again in Indonesian in both schemes where a catalog table
+  backs the surface, plus the shell states. The surfaces past
+  the first proof commit are the channel admin settings, the
+  call link create, join and send dialogs, the drawer media
+  links and docs, notifications, disappearing, encryption,
+  chat lock and group management sub-pages, the business
+  product, cart, orders, quick replies, labels, payments,
+  profile and hours pages, every toast state, and the emoji,
+  sticker, GIF, contacts, forward and camera pickers, over
+  the status viewer and composer, channel view and info,
+  community home and create, the call dialpad, starred,
+  labels, blocked and archived, the profile, wallpaper and
+  custom theme settings pages, the lock dial, the staged
+  tray, the poll and event picker sheets, the video
+  transport over a labelled fixture player, voice and rich
+  kind bubbles, the drawer starred sub-page and the business
+  catalog the first commit shot. Fixture-backed shots name
+  their seed; no native-reference pair stands behind any
+  shot yet, and the CPU raster still does not prove GPU
+  compositing. The fixed height secondary lists (channels
+  followed, calls history and favorites, new chat labels,
+  label chats and blocked, search labels, blocked and
+  archived) and the gallery grid chunks build only the
+  visible window through `uniform_list` past forty rows, the
+  chat list pattern with a shared scroll handle in
+  `virtual.rs`. The mixed chrome bodies (status feed,
+  communities home and overview, business list pages, media
+  gallery document and link rows, the drawer group root
+  member list) flatten their section chrome and rows into
+  owned item thunks and build only the visible window
+  through the variable height `list` past forty rows, chrome
+  riding the same scroller; at or below forty rows the
+  standing paint, chrome scrolling with the rows, stays
+  exact on every list. The bench at 10,000 rows on the lane
+  box (credible-aphid-31058, aarch64, release, headless):
+  GPUI chat window query 3.6 ns, secondary 72 pt rows 3.6 ns,
+  secondary 64 pt rows 3.1 ns, variable height bubbles
+  80.9 ns, mixed chrome flatten 27.386 ms for 100 passes
+  over 10,000 rows, visible window clone 3.403 ms for 10,000
+  windows of 20 rows, search 29.194 ms for 100 queries over
+  the GPUI chat rows, channel snapshot clone 282.001 ms for
+  100 clones of 10,000 channel entries, fixture build
+  0.508 ms, RSS 18,653,184 bytes. The egui side of the same
+  fixture (`cargo run --release -p app --example bench_10k`,
+  same box and conditions): fixture build 0.514 ms, search
+  7.035 ms for 100 queries over plain name strings, snapshot
+  clone 31.814 ms for 100 clones of 10,000 name strings,
+  mixed chrome flatten 33.085 ms for the same 100 passes,
+  and real headless egui frames over a
+  `ScrollArea::show_rows` chat list at 72 pt rows scrolling
+  through all 10,000 rows at 0.197 ms per frame over 100
+  frames, 1,300 rows painted. The asymmetries stand named:
+  the egui frame covers CPU layout and paint shapes only,
+  no GPU tessellation or presentation; the GPUI side has no
+  equivalent headless frame in the pinned stack, so its
+  numbers are window query, flatten and clone derivations;
+  the search and snapshot rows differ in entry shape between
+  the shells, so only the fixture build and the mixed
+  flatten compare like for like, and neither side claims a
+  GPU frame time. Gate on the lane box, tree identical to
+  the local clone with the transferred files sha256-verified
+  identical before applying: fmt `--all` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 853 gpui-app tests passed in
+  the default configuration and 885 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run writing
+  296 PNG, every report at `missing_tiles=0`. The i18n pins
+  move with the lane: 2350 statically named lookup keys
+  checked and 5797 key-shaped literals. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and frame
+  time, the mixed chrome lists at live scale on a real
+  account, live QR pairing, Windows and macOS.
