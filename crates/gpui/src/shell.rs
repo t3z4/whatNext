@@ -5511,10 +5511,12 @@ impl Shell {
         }
     }
 
-    /// Push scheme, draft and mention candidates into the
-    /// composer entity after a chat or theme switch.
+    /// Push scheme, render scale, draft and mention
+    /// candidates into the composer entity after a chat
+    /// or theme switch.
     fn sync_composer(&mut self, cx: &mut Context<Self>) {
         let scheme = self.scheme;
+        let render_scale = self.settings_state.render_scale as f32 / 100.0;
         let enter_to_send = self.model().settings.enter_to_send;
         let replace_emoticons = self.model().settings.replace_emoticons;
         let spell_check = self.model().settings.spell_check;
@@ -5529,6 +5531,7 @@ impl Shell {
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_render_scale(render_scale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
             composer.add_spell_names(spell_names);
@@ -10053,12 +10056,14 @@ impl Shell {
             LanguageChoice::System => Locale::system().unwrap_or(Locale::En),
         };
         let scheme = self.scheme;
+        let render_scale = state.render_scale as f32 / 100.0;
         let enter_to_send = state.enter_to_send;
         let replace_emoticons = state.replace_emoticons;
         let spell_check = state.spell_check;
         let spell_personal = self.backend.settings().spell_personal;
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_render_scale(render_scale, cx);
             composer.set_enter_to_send(enter_to_send);
             composer.set_chat_settings(replace_emoticons, spell_check, &spell_personal);
         });

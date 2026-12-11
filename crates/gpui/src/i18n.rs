@@ -1026,6 +1026,7 @@ pub const EN: &[(&str, &str)] = &[
     ("forward.recent_chats", "Recent chats"),
     ("forward.search", "Search"),
     ("forward.title", "Forward message to"),
+    ("gallery.menu", "Media menu"),
     ("group.history_added", "Added {count} member(s)."),
     ("group.history_refused", "{address} could not be added: {reason}."),
     ("group.history_shared", "Shared {count} recent messages with them."),
@@ -1640,6 +1641,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.empty", "No status updates yet"),
     ("updates.empty_caption", "Status updates from your contacts will show up here."),
     ("updates.hide", "Hide"),
+    ("updates.menu", "Status menu"),
     ("updates.mute", "Mute status updates"),
     ("updates.my_status", "My status"),
     ("updates.no_viewers", "No views yet"),
@@ -2486,6 +2488,7 @@ pub const ID: &[(&str, &str)] = &[
     ("forward.recent_chats", "Chat terbaru"),
     ("forward.search", "Cari"),
     ("forward.title", "Teruskan pesan ke"),
+    ("gallery.menu", "Menu media"),
     ("group.history_added", "{count} anggota ditambahkan."),
     ("group.history_refused", "{address} tidak dapat ditambahkan: {reason}."),
     ("group.history_shared", "{count} pesan terbaru dibagikan kepada mereka."),
@@ -3100,6 +3103,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.empty", "Belum ada pembaruan status"),
     ("updates.empty_caption", "Pembaruan status dari kontak Anda akan muncul di sini."),
     ("updates.hide", "Sembunyikan"),
+    ("updates.menu", "Menu status"),
     ("updates.mute", "Bisukan pembaruan status"),
     ("updates.my_status", "Status saya"),
     ("updates.no_viewers", "Belum ada yang melihat"),
@@ -3180,7 +3184,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1442, "central catalog key count");
+            assert_eq!(table.len(), 1444, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3194,7 +3198,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (195), with no key in two tables: a duplicate would
+        // (198), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3214,7 +3218,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1678, "1482 egui keys plus 196 GPUI-only");
+        assert_eq!(seen.len(), 1680, "1482 egui keys plus 198 GPUI-only");
     }
 
     #[test]
@@ -4081,7 +4085,9 @@ mod tests {
         // 2331 at batch 30: the advanced page rows and
         // the radius slider label name nine more keys,
         // the retired unavailable note one fewer.
-        assert_eq!(checked, 2331, "statically named lookup keys scanned");
+        // 2333 at the batch 30 critic fix: the media and
+        // status menu containers name their menu labels.
+        assert_eq!(checked, 2333, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16312,7 +16318,7 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        assert_eq!(checked, 5776, "key-shaped literal sites scanned");
+        assert_eq!(checked, 5782, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -16926,7 +16932,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 196 GPUI-only keys have no file to lock
+        // keys; the 198 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -16950,6 +16956,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xce85_f065_39bd_9241, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb3f2_58f7_56c5_2c29, "a table value changed; see the test note");
     }
 }

@@ -9241,8 +9241,11 @@ report at `missing_tiles=0` in both. A fourth fix
   row staying the honest GPUI statement batch 28 landed
   (no glow or wgpu choice exists to offer). Render scale
   (75 to 150) scales the theme token ladders in
-  `Theme::scaled`; the shell geometry pair (rail, chat
-  list) and literal sizes outside the tokens do not move,
+  `Theme::scaled`, and the composer entity receives the
+  same factor beside its scheme, so its tokens and caret
+  geometry move with the rest; the shell geometry pair
+  (rail, chat list) and literal sizes outside the tokens
+  do not move,
   because the pinned gpui-ce has no zoom factor, and that
   bound stands here instead of a resolution claim. The
   frame rate cap (unlimited, 30, 60, 120) throttles the
@@ -9276,11 +9279,14 @@ report at `missing_tiles=0` in both. A fourth fix
   node under an id with the localized label and range,
   and keeps the step buttons and presets; menu and
   context-menu containers stamp `Role::Menu` through
-  `a11y::menu` with a caller-named label. The advanced
+  `a11y::menu` with a localized label, the hand-built
+  media item menu and the status menus included, and
+  their rows stamp menu-item nodes. The advanced
   page joins the capture set in both schemes and both
   locales (142 shots). The unavailable-note catalog key
-  retires with the note (1442 central keys, 196
-  GPUI-only). Gate on the lane box (expert-bass-23309,
+  retires with the note, and the two menu container
+  labels join it (1444 central keys, 198 GPUI-only).
+  Gate on the lane box (expert-bass-23309,
   diff sha256 identical local and box): fmt clean,
   clippy `-p gpui-app --all-targets -D warnings` clean
   with and without `headless-shots`, 855 tests passed
