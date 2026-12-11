@@ -9232,3 +9232,44 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window, live QR pairing, and Windows and macOS stand
   unproven, and the theoretical guard forms beyond the shipped
   code stand as accepted limits rather than integration blockers.
+
+- Batch 30 Meta AI math lane (branch `feat/gpui-latex30` over batch
+  29 `1c86b7c`, class A item A16). Meta AI text bodies carrying
+  formulas now typeset instead of painting raw source: `latex`
+  ports the egui module whole, delimiter segmentation for
+  `$...$`, `$$...$$`, `\(...\)` and `\[...\]` with the currency
+  guard, fenced code raw, list markers kept, WhatsApp inline
+  styles through `rich_text`, each formula typeset by latex-rust
+  (the same crate and version the egui app carries, already in
+  the lockfile) and rasterized once into a cached image at three
+  times the point size under the egui raster budget, words and
+  inline formulas flowing on shared baselines and a display
+  formula centered on its own row, scaled down whole past the
+  bubble room. The gate is the egui gate: only a text body in a
+  Meta AI chat (the model flag stamped on the row, never the
+  chat name) with math outside fenced code reaches the path;
+  captions and ordinary chats keep rich text untouched. A
+  formula that cannot typeset, or one past the raster budget,
+  falls back to its raw source in mono with dollar delimiters,
+  and the stored body is never altered, so copy keeps the
+  original delimiters; link taps and text selection are not
+  registered on math bodies, the egui accepted cost on this
+  path only. The capture set stands at 140 shots (138 at batch
+  29), the new `latex-math` pair standing inline and display
+  formulas, the currency guard and the raw fallback in demo
+  Meta AI bubbles. Gate once on the lane box
+  (arriving-stud-68052, patch sha256 verified identical local
+  and box before applying, formatted patch sha256-identical
+  back): fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 863 gpui-app tests passed in the default
+  configuration and 895 with `headless-shots` (850 and 882 at
+  batch 29, the thirteen new tests being the twelve `latex`
+  tests and the conversation gate test; 0 failed in both, 1
+  ignored capture with the feature, 2 ignored doc tests in
+  both), and the capture run writing 140 PNG, every report at
+  `missing_tiles=0`, the `latex-math` pair carrying image
+  sprites in both schemes. Still UNVERIFIED: the paint in a
+  real GPU window, live QR pairing with a real Meta AI answer,
+  Windows and macOS, and a screen reader over the formula
+  images, which carry no text alternative on this path.

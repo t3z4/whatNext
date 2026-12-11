@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 138 shots, the shell in both schemes on desktop
+//! report: 140 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,7 +62,7 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 43
+//! shell list in both schemes, 44
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the connect screen, the
 //! About dialog, the bug center, and the info drawer
@@ -1104,6 +1104,7 @@ mod driver {
         ChatList,
         Conversation,
         RichText,
+        LatexMath,
         Settings,
         SettingsAccount,
         SettingsPrivacy,
@@ -1147,10 +1148,11 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 43] = [
+        const ALL: [(Self, &'static str, f32); 44] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
+            (Self::LatexMath, "latex-math", 1000.0),
             (Self::Settings, "settings", 440.0),
             (Self::SettingsAccount, "settings-account", 440.0),
             (Self::SettingsPrivacy, "settings-privacy", 440.0),
@@ -1508,6 +1510,62 @@ mod driver {
                                         })
                                     })
                                     .collect();
+                                message.reactions = Vec::new();
+                                message.my_reaction = None;
+                                message.media_bytes = None;
+                                message.poll = None;
+                                message.event = None;
+                                message
+                            })
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    let refs: Vec<&crate::model::Message> = messages.iter().collect();
+                    Rc::new(conversation::build_rows(chat, &refs, model.now_minutes(), None))
+                }
+                Some(_) if kind == ShotKind::LatexMath => {
+                    // The Meta AI math fixture: inline and
+                    // display formulas typeset in standing
+                    // bubbles of the demo Meta AI chat, the
+                    // currency guard and the raw-source
+                    // fallback beside them. Shot evidence
+                    // only; the bodies never paint as real
+                    // messages.
+                    let chat =
+                        model.chats().iter().find(|chat| chat.meta_ai).expect("demo Meta AI chat");
+                    let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
+                    let fixtures: [(Sender, &str); 4] = [
+                        (
+                            Sender::Other("Meta AI".to_owned()),
+                            "Energy $E = mc^2$ and the period $T = 2\\pi\\sqrt{m/k}$ hold.",
+                        ),
+                        (
+                            Sender::Other("Meta AI".to_owned()),
+                            "The integral:\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\nDone.",
+                        ),
+                        (Sender::Me, "It costs $5 and $10, right?"),
+                        (
+                            Sender::Other("Meta AI".to_owned()),
+                            "A broken one $\\frac{1}$ falls back to its source.",
+                        ),
+                    ];
+                    let messages: Vec<crate::model::Message> = match template {
+                        Some(template) => fixtures
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (sender, body))| {
+                                let mut message = template.clone();
+                                message.id = crate::model::MessageId(950 + index as u64);
+                                message.sender = sender;
+                                message.kind = MessageKind::Text;
+                                message.body = body.to_owned();
+                                message.deleted = false;
+                                message.view_once = false;
+                                message.reply_to = None;
+                                message.quoted_sender = None;
+                                message.quoted_body = None;
+                                message.display_body = None;
+                                message.mention_spans = Vec::new();
                                 message.reactions = Vec::new();
                                 message.my_reaction = None;
                                 message.media_bytes = None;
@@ -2005,7 +2063,11 @@ mod driver {
         fn conversation_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let rows = Rc::clone(&self.rows);
             let list_state = self.list_state.clone();
-            let chat = self.model.visible_chats().into_iter().next();
+            let chat = if self.kind == ShotKind::LatexMath {
+                self.model.chats().iter().find(|chat| chat.meta_ai)
+            } else {
+                self.model.visible_chats().into_iter().next()
+            };
             // The conversation surface paints 1000 pt wide;
             // feed that width so the stream margin follows
             // the settled pane rule instead of the
@@ -2399,7 +2461,9 @@ mod driver {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation | ShotKind::RichText => self.conversation_element(cx),
+                ShotKind::Conversation | ShotKind::RichText | ShotKind::LatexMath => {
+                    self.conversation_element(cx)
+                }
                 ShotKind::Settings
                 | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
@@ -3171,7 +3235,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 138);
+        assert_eq!(reports.len(), 140);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -3186,7 +3250,7 @@ mod capture_tests {
         // image sprite stands in the scene and its tile
         // resolved (the generic loop already refused
         // missing tiles and blank pixels).
-        for slug in ["call-stage", "call-group"] {
+        for slug in ["call-stage", "call-group", "latex-math"] {
             for scheme in ["light", "dark"] {
                 let report = reports
                     .iter()
@@ -3194,7 +3258,7 @@ mod capture_tests {
                     .unwrap_or_else(|| panic!("missing shot {slug}-{scheme}-desktop"));
                 assert!(
                     report.scene.polychrome_sprites > 0,
-                    "no decoded frame painted: {}",
+                    "no image sprite painted: {}",
                     report.summary()
                 );
             }

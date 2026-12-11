@@ -33,6 +33,7 @@ pub mod i18n;
 pub mod icons;
 mod icons_data;
 pub mod info_dock;
+pub(crate) mod latex;
 pub mod live;
 pub mod media;
 pub mod model;

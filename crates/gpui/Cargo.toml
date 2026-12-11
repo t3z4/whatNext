@@ -158,6 +158,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # characters bind it), already in the tree through
 # gpui-ce, pinned to the same major line.
 unicode-general-category = "1"
+# Typeset math for Meta AI answers (see src/latex.rs): pure
+# Rust TeX box model, STIX Two Math embedded, PNG rasterizer,
+# the same crate and version the egui app carries.
+latex-rust = { version = "2.1", features = ["png"] }
 cpal = "0.18"
 ogg = "0.9"
 opus = "0.4.0"

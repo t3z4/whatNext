@@ -28,7 +28,9 @@
 //! Body and caption text paints through `rich_text`: the
 //! WhatsApp markers, mentions and links of the egui bubble,
 //! with a link tap reported as [`ConversationAction::OpenLink`]
-//! for the owner to allowlist and open.
+//! for the owner to allowlist and open. A text body in a
+//! Meta AI chat carrying formulas paints through `latex`
+//! instead, the egui gate whole.
 //!
 //! Icons paint through the `icons` facade, core strings resolve
 //! through `i18n` for the pane's locale, and interactive nodes
@@ -60,6 +62,7 @@ use gpui::{
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::latex;
 use crate::model::{
     civil_from_wall_minutes, format_clock, format_day_label, voice_duration_label, Chat, ChatKind,
     EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, PhotoBytes,
@@ -376,6 +379,12 @@ pub struct MessageRow {
     /// The poll's View votes expansion stands open,
     /// stamped by the shell from its open set.
     pub poll_votes_open: bool,
+    /// The open chat is the Meta AI bot (the model's
+    /// `meta_ai` flag, stamped at snapshot time): a text
+    /// body carrying formulas typesets through `latex`,
+    /// the egui `frame.meta_ai` gate. Ordinary chats never
+    /// typeset, whatever their bodies carry.
+    pub meta_ai: bool,
 }
 
 /// One row of the conversation stream. Date chips and the
@@ -474,6 +483,7 @@ pub fn build_rows_localized(
             voice_progress: 0.0,
             voice_fetching: false,
             poll_votes_open: false,
+            meta_ai: chat.meta_ai,
         })));
         previous = Some(message);
     }
@@ -1745,7 +1755,7 @@ fn message_body<T: 'static>(
 ) -> Div {
     let message = &row.message;
     match message.kind {
-        MessageKind::Text => text_body(theme, row, weak, on_action),
+        MessageKind::Text => text_body(theme, row, weak, on_action, math_room(row, room)),
         MessageKind::Image => media_body(theme, row, locale, weak, on_action),
         MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
@@ -1756,20 +1766,45 @@ fn message_body<T: 'static>(
     }
 }
 
+/// The bubble inner room a Meta AI math body may typeset
+/// in, or None when this row paints ordinary rich text:
+/// the egui gate whole, a text kind in a Meta AI chat
+/// whose body carries math outside fenced code. Captions
+/// and ordinary chats never reach the math path.
+fn math_room(row: &MessageRow, room: StreamRoom) -> Option<f32> {
+    if !row.meta_ai
+        || row.message.kind != MessageKind::Text
+        || row.message.deleted
+        || !latex::has_math(row.message.display_text())
+    {
+        return None;
+    }
+    Some(card_width_for_pane(MAX_BUBBLE_W - 2.0 * BUBBLE_PAD_X, room.pane_width, room.extra))
+}
+
 /// The rich text body every text-bearing bubble paints
 /// through: a text message, a media caption, and the poll
 /// and event fallbacks share this one path, so formatting,
 /// mentions and link taps cannot drift between kinds. A
 /// link tap reports its index; the owner resolves and
-/// allowlists the URL from the raw body.
+/// allowlists the URL from the raw body. A Meta AI math
+/// body paints through `latex` instead when `math` stands.
 fn text_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    math: Option<f32>,
 ) -> Div {
     let message = &row.message;
     let id = message.id;
+    if let Some(max_width) = math {
+        if let Some(element) =
+            latex::element(theme, message.display_text(), &message.mention_spans, max_width)
+        {
+            return div().child(element);
+        }
+    }
     let weak_link = weak.clone();
     div().child(rich_text::element(
         theme,
@@ -1937,7 +1972,7 @@ fn media_body<T: 'static>(
             div()
                 .w(px(MEDIA_W))
                 .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action)),
+                .child(text_body(theme, row, weak, on_action, None)),
         )
     }
 }
@@ -2157,7 +2192,7 @@ fn video_body<T: 'static>(
             div()
                 .w(px(MEDIA_W))
                 .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action)),
+                .child(text_body(theme, row, weak, on_action, None)),
         )
     }
 }
@@ -2437,7 +2472,9 @@ fn document_body<T: 'static>(
         .flex()
         .flex_col()
         .child(document_tile(theme, name, locale))
-        .when(!message.body.is_empty(), |body| body.child(text_body(theme, row, weak, on_action)))
+        .when(!message.body.is_empty(), |body| {
+            body.child(text_body(theme, row, weak, on_action, None))
+        })
 }
 
 /// The document tile row: icon disc, file name, kind label.
@@ -2584,7 +2621,7 @@ fn poll_body<T: 'static>(
     let Some(poll) = &message.poll else {
         // A poll kind with no standing paints its
         // question alone, never an invented option set.
-        return text_body(theme, row, weak, on_action);
+        return text_body(theme, row, weak, on_action, None);
     };
     let total = poll.total_votes().max(1);
     let reveal = poll.quiz_revealed(outgoing);
@@ -2897,7 +2934,7 @@ fn event_body<T: 'static>(
     let message = &row.message;
     let outgoing = message.is_outgoing();
     let Some(event) = &message.event else {
-        return text_body(theme, row, weak, on_action);
+        return text_body(theme, row, weak, on_action, None);
     };
     let id = message.id;
     let tile = div()
@@ -3438,6 +3475,54 @@ mod tests {
         let messages = model.messages_for(ChatId(1));
         let rows = build_rows(&chat, &messages, model.now_minutes(), None);
         (model, rows)
+    }
+
+    #[test]
+    fn math_typesets_only_for_meta_ai_text_bodies() {
+        let room = StreamRoom {
+            margin: STREAM_MARGIN,
+            pane_width: 1000.0,
+            extra: 0.0,
+            selected: None,
+            focused_pick: None,
+        };
+        let row = |meta_ai: bool, kind: MessageKind, body: &str| {
+            let mut message = Message::outgoing(1, 1, body, 0);
+            message.kind = kind;
+            MessageRow {
+                message,
+                first_in_run: true,
+                sender_name: None,
+                avatar_column: false,
+                show_avatar: false,
+                quote: None,
+                photo: None,
+                voice_speed: VoiceSpeed::default(),
+                voice_session: false,
+                voice_playing: false,
+                voice_progress: 0.0,
+                voice_fetching: false,
+                poll_votes_open: false,
+                meta_ai,
+            }
+        };
+        // The egui gate whole: Meta AI chat, text kind, real
+        // math outside fenced code.
+        assert!(math_room(&row(true, MessageKind::Text, "Energy $E = mc^2$"), room).is_some());
+        assert!(math_room(&row(false, MessageKind::Text, "Energy $E = mc^2$"), room).is_none());
+        assert!(math_room(&row(true, MessageKind::Image, "Energy $E = mc^2$"), room).is_none());
+        assert!(math_room(&row(true, MessageKind::Text, "costs $5 and $10"), room).is_none());
+        assert!(math_room(&row(true, MessageKind::Text, "```\n$x$\n```"), room).is_none());
+        // The row snapshot stamps the chat flag, never the
+        // chat name.
+        let model = DemoModel::demo();
+        let bot = model.chats().iter().find(|chat| chat.meta_ai).expect("demo bot");
+        let messages = model.messages_for(bot.id);
+        let rows = build_rows(bot, &messages, model.now_minutes(), None);
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => row.meta_ai,
+            _ => true,
+        }));
     }
 
     #[test]

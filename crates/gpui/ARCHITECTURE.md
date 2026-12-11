@@ -28,6 +28,10 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
 - `surfaces` one function per WhatsApp surface, slicing 1:1 native,
   Tailwind-style GPUI builders, exact padding margin gap radius.
+- `latex` typeset math in Meta AI text bodies, the egui module
+  ported: delimiter segmentation with the currency guard,
+  latex-rust raster cached per formula, word flow on shared
+  baselines, raw-source fallback, copy on the raw body.
 - `main` shell entity only: navigation, theme, selection, overlay
   state. No business logic in render.
 
