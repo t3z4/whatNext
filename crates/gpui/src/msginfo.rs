@@ -147,6 +147,40 @@ pub fn push_receipt(
     }
 }
 
+/// Forget one message's receipt history whole, log and
+/// order queue together, the egui mirror rule: a
+/// message that leaves the mirror takes its history
+/// with it, so a recycled id never inherits receipts
+/// that were never its own.
+pub fn forget_receipt(
+    log: &mut BTreeMap<MessageId, Vec<MessageReceipt>>,
+    order: &mut VecDeque<MessageId>,
+    id: MessageId,
+) {
+    log.remove(&id);
+    order.retain(|held| *held != id);
+}
+
+/// The Message info card width for a window width: the
+/// egui dialog's 272 pt content preference yields to a
+/// narrow window by `dialog_content_width_for` (the
+/// frame padding and both edge margins come off
+/// first, no floor), and the card adds this shell's
+/// own 16 pt padding on both sides back.
+#[must_use]
+pub fn message_info_card_width(window_width: f32) -> f32 {
+    272.0_f32.min((window_width - 80.0).max(0.0)) + 32.0
+}
+
+/// The Message info scroll cap for a window height:
+/// the egui 300 pt preference yields so the header and
+/// mini bubble stay on screen, `min(300, height - 180)`
+/// floored at zero.
+#[must_use]
+pub fn message_info_scroll_max_height(window_height: f32) -> f32 {
+    300.0_f32.min((window_height - 180.0).max(0.0))
+}
+
 /// The standing multi-selection: its chat, the picked
 /// message ids, and whether the bulk delete stands
 /// armed (the first click arms, the second fires, the
@@ -391,6 +425,41 @@ mod tests {
         assert_eq!(log.len(), RECEIPT_LOG_CAP);
         assert!(!log.contains_key(&MessageId(0)));
         assert!(log.contains_key(&MessageId(RECEIPT_LOG_CAP as u64 + 3)));
+    }
+
+    #[test]
+    fn forgotten_receipts_leave_log_and_order_together() {
+        let mut log = BTreeMap::new();
+        let mut order = VecDeque::new();
+        for id in [1, 2, 3] {
+            push_receipt(&mut log, &mut order, MessageId(id), receipt(ReceiptKind::Read, 1, None));
+        }
+        forget_receipt(&mut log, &mut order, MessageId(2));
+        assert!(!log.contains_key(&MessageId(2)));
+        assert_eq!(order, VecDeque::from([MessageId(1), MessageId(3)]));
+        // Forgetting a message with no history is a
+        // no-op, and a later receipt files fresh.
+        forget_receipt(&mut log, &mut order, MessageId(9));
+        push_receipt(&mut log, &mut order, MessageId(2), receipt(ReceiptKind::Sent, 2, None));
+        assert_eq!(log[&MessageId(2)].len(), 1);
+        assert_eq!(order.back(), Some(&MessageId(2)));
+    }
+
+    #[test]
+    fn message_info_geometry_yields_on_small_windows() {
+        // Desktop: the 272 content preference inside
+        // the card padding, the full 300 scroll cap.
+        assert_eq!(message_info_card_width(1440.0), 304.0);
+        assert_eq!(message_info_scroll_max_height(900.0), 300.0);
+        // Narrow and short: content and scroll yield by
+        // the egui formulas, with no floor pushing the
+        // card past the edge.
+        assert_eq!(message_info_card_width(320.0), 272.0);
+        assert_eq!(message_info_card_width(240.0), 192.0);
+        assert_eq!(message_info_card_width(60.0), 32.0);
+        assert_eq!(message_info_scroll_max_height(400.0), 220.0);
+        assert_eq!(message_info_scroll_max_height(180.0), 0.0);
+        assert_eq!(message_info_scroll_max_height(120.0), 0.0);
     }
 
     #[test]

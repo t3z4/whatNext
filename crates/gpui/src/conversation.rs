@@ -130,6 +130,10 @@ struct StreamRoom<'a> {
     pane_width: f32,
     extra: f32,
     selected: Option<&'a HashSet<MessageId>>,
+    /// The bubble whose Select messages pick holds the
+    /// keyboard ring, when the shell's focus stop names
+    /// one.
+    focused_pick: Option<MessageId>,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -215,6 +219,65 @@ pub enum ConversationAction {
 /// Callback into the caller entity, a plain function pointer so the
 /// render stays stateless and ownership stays in one place.
 pub type ConversationHandler<T> = fn(&mut T, ConversationAction, &mut Context<T>);
+
+/// Focus stop ids for the Select messages bar, the same
+/// strings the elements stamp, so the shell registry,
+/// the painted ring and the keyboard activation cannot
+/// disagree about identity, the chat-list selection
+/// pattern.
+pub const FOCUS_SELECTION_CLOSE: &str = "message-selection-close";
+/// The selection bar's Copy stop.
+pub const FOCUS_SELECTION_COPY: &str = "message-selection-copy";
+/// The selection bar's Star stop.
+pub const FOCUS_SELECTION_STAR: &str = "message-selection-star";
+/// The selection bar's Delete stop.
+pub const FOCUS_SELECTION_DELETE: &str = "message-selection-delete";
+
+/// The focus stop one bubble's Select messages pick
+/// stands on, in conversation order in the registry.
+#[must_use]
+pub fn selection_pick_focus_stop(id: MessageId) -> String {
+    format!("message-selection-pick-{}", id.0)
+}
+
+/// The message a pick focus stop names, `None` for the
+/// bar stops and every other stop.
+#[must_use]
+pub fn selection_pick_id(stop: &str) -> Option<MessageId> {
+    stop.strip_prefix("message-selection-pick-")?.parse::<u64>().ok().map(MessageId)
+}
+
+/// The action one selection-bar focus stop activates on
+/// Enter or Space, the keyboard door to the same picks
+/// the pointer makes. `None` for the bubble picks,
+/// whose Enter toggles through [`selection_pick_id`],
+/// and for every other stop.
+#[must_use]
+pub fn selection_control_action(stop: &str) -> Option<ConversationAction> {
+    match stop {
+        FOCUS_SELECTION_CLOSE => Some(ConversationAction::SelectClose),
+        FOCUS_SELECTION_COPY => Some(ConversationAction::SelectCopy),
+        FOCUS_SELECTION_STAR => Some(ConversationAction::SelectStar),
+        FOCUS_SELECTION_DELETE => Some(ConversationAction::SelectDelete),
+        _ => None,
+    }
+}
+
+/// How far the picked bubble's wash and keyboard ring
+/// reach past the bubble rect, the egui overlay's
+/// `expand(3.0)`.
+pub const SELECTION_OVERLAY_EXPAND: f32 = 3.0;
+/// The wash's accent alpha, the egui overlay's
+/// unmultiplied 36 over whatever stands behind the
+/// bubble, never a mix into the bubble fill.
+pub const SELECTION_WASH_ALPHA: u8 = 36;
+
+/// The picked bubble's wash color: the accent at the
+/// egui alpha, painted over the expanded bubble rect.
+#[must_use]
+pub fn selection_wash(accent: crate::theme::Color) -> crate::theme::Color {
+    crate::theme::Color::with_alpha(accent.hex, SELECTION_WASH_ALPHA)
+}
 
 /// The quoted message as a bubble head renders it, resolved at
 /// snapshot time so the row never looks anything up.
@@ -653,6 +716,10 @@ pub struct Conversation<'a> {
     /// already answers, and the owner suppresses every
     /// other bubble action while it stands.
     pub selection: Option<&'a MessageSelection>,
+    /// The shell's standing keyboard focus stop, so the
+    /// selection bar and the picked bubble under the
+    /// ring paint it, the chat-list pattern.
+    pub focused_stop: Option<&'a str>,
 }
 
 impl<'a> Conversation<'a> {
@@ -681,6 +748,7 @@ impl<'a> Conversation<'a> {
             pane_height: 0.0,
             font_size_points: 16,
             selection: None,
+            focused_stop: None,
         }
     }
 
@@ -725,9 +793,17 @@ impl<'a> Conversation<'a> {
         // borrow the selection.
         let selected: Option<Rc<HashSet<MessageId>>> =
             self.selection.map(|selection| Rc::new(selection.selected().clone()));
+        let focused_pick = self.focused_stop.and_then(selection_pick_id);
+        let focused_stop = self.focused_stop;
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            let room = StreamRoom { margin, pane_width, extra: 0.0, selected: selected.as_deref() };
+            let room = StreamRoom {
+                margin,
+                pane_width,
+                extra: 0.0,
+                selected: selected.as_deref(),
+                focused_pick,
+            };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
         })
@@ -742,7 +818,7 @@ impl<'a> Conversation<'a> {
             .bg(theme.colors.bg_chat.gpui())
             .child(header(theme, chat, self.typing, locale, cx, on_action))
             .when_some(self.selection, |pane, selection| {
-                pane.child(selection_bar(theme, selection, locale, cx, on_action))
+                pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })
             .child(
                 div()
@@ -902,6 +978,7 @@ fn selection_bar<T: 'static>(
     theme: Theme,
     selection: &MessageSelection,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -927,6 +1004,9 @@ fn selection_bar<T: 'static>(
                         .bg(colors.bg_panel.gpui())
                         .border_1()
                         .border_color(colors.border.gpui())
+                        .when(focused_stop == Some(id), |button| {
+                            button.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .text_size(px(theme.type_scale.body2))
                         .text_color(ink.gpui())
                         .when(enabled, |button| button.cursor_pointer())
@@ -952,7 +1032,7 @@ fn selection_bar<T: 'static>(
             a11y::button(i18n::t("common.close", locale))
                 .apply(
                     div()
-                        .id("message-selection-close")
+                        .id(FOCUS_SELECTION_CLOSE)
                         .size(px(28.0))
                         .flex_none()
                         .rounded_full()
@@ -960,6 +1040,9 @@ fn selection_bar<T: 'static>(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .when(focused_stop == Some(FOCUS_SELECTION_CLOSE), |disc| {
+                            disc.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .child(icons::element_resting(
                             Icon::X,
                             icons::SIZE_ROW,
@@ -983,19 +1066,19 @@ fn selection_bar<T: 'static>(
                 )),
         )
         .child(action_button(
-            "message-selection-copy",
+            FOCUS_SELECTION_COPY,
             i18n::t("conversation.copy_selected", locale).to_owned(),
             false,
             ConversationAction::SelectCopy,
         ))
         .child(action_button(
-            "message-selection-star",
+            FOCUS_SELECTION_STAR,
             i18n::t("conversation.star_selected", locale).to_owned(),
             false,
             ConversationAction::SelectStar,
         ))
         .child(action_button(
-            "message-selection-delete",
+            FOCUS_SELECTION_DELETE,
             i18n::t(
                 if selection.delete_armed {
                     "conversation.delete_selected_confirm"
@@ -1380,11 +1463,11 @@ fn bubble<T: 'static>(
     let message = &row.message;
     let outgoing = message.is_outgoing();
     // Select messages: a picked bubble stands under the
-    // accent wash, the egui overlay's tint over the
+    // accent wash, the egui overlay's alpha over a rect
+    // expanded past the bubble, never a mix into the
     // bubble fill.
     let picked = room.selected.map(|set| set.contains(&message.id));
-    let base_fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
-    let fill = if picked == Some(true) { base_fill.mix(colors.accent, 0.14) } else { base_fill };
+    let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
     let radius = px(theme.radius.bubble);
     let square = px(0.0);
 
@@ -1436,9 +1519,6 @@ fn bubble<T: 'static>(
     if row.first_in_run {
         bubble = bubble.child(tail_notch(outgoing, fill));
     }
-    if let Some(picked) = picked {
-        bubble = bubble.child(select_disc(theme, picked));
-    }
     if let Some(name) = &row.sender_name {
         bubble = bubble.child(
             div()
@@ -1475,6 +1555,41 @@ fn bubble<T: 'static>(
     }
     if !message.reactions.is_empty() {
         bubble = bubble.child(reaction_pill(theme, &message.reactions, outgoing));
+    }
+    if picked == Some(true) {
+        // The wash paints over the whole bubble and
+        // reaches past the bubble on every side
+        // at the bubble radius grown by the same step,
+        // the egui overlay rect.
+        bubble = bubble.child(
+            div()
+                .absolute()
+                .left(px(-SELECTION_OVERLAY_EXPAND))
+                .top(px(-SELECTION_OVERLAY_EXPAND))
+                .right(px(-SELECTION_OVERLAY_EXPAND))
+                .bottom(px(-SELECTION_OVERLAY_EXPAND))
+                .rounded(px(theme.radius.bubble + 2.0))
+                .bg(selection_wash(colors.accent).gpui()),
+        );
+    }
+    if let Some(picked) = picked {
+        bubble = bubble.child(select_disc(theme, picked));
+    }
+    if picked.is_some() && room.focused_pick == Some(message.id) {
+        // The keyboard ring on the expanded rect, the
+        // egui overlay's focused stroke, painted last so
+        // the disc and wash never cover it.
+        bubble = bubble.child(
+            div()
+                .absolute()
+                .left(px(-SELECTION_OVERLAY_EXPAND))
+                .top(px(-SELECTION_OVERLAY_EXPAND))
+                .right(px(-SELECTION_OVERLAY_EXPAND))
+                .bottom(px(-SELECTION_OVERLAY_EXPAND))
+                .rounded(px(theme.radius.bubble + 2.0))
+                .border_2()
+                .border_color(colors.accent.gpui()),
+        );
     }
     bubble
 }
@@ -3197,6 +3312,45 @@ mod tests {
                 vec![ConversationAction::Search, ConversationAction::More]
             );
         }
+    }
+
+    #[test]
+    fn selection_stops_map_to_bar_actions_and_bubble_picks() {
+        // The bar stops activate their own actions; a
+        // pick stop names its message and no bar action,
+        // and neither answers for the other.
+        assert_eq!(
+            selection_control_action(FOCUS_SELECTION_CLOSE),
+            Some(ConversationAction::SelectClose)
+        );
+        assert_eq!(
+            selection_control_action(FOCUS_SELECTION_COPY),
+            Some(ConversationAction::SelectCopy)
+        );
+        assert_eq!(
+            selection_control_action(FOCUS_SELECTION_STAR),
+            Some(ConversationAction::SelectStar)
+        );
+        assert_eq!(
+            selection_control_action(FOCUS_SELECTION_DELETE),
+            Some(ConversationAction::SelectDelete)
+        );
+        let pick = selection_pick_focus_stop(MessageId(42));
+        assert_eq!(selection_pick_id(&pick), Some(MessageId(42)));
+        assert_eq!(selection_control_action(&pick), None);
+        assert_eq!(selection_pick_id(FOCUS_SELECTION_CLOSE), None);
+        assert_eq!(selection_pick_id("message-selection-pick-"), None);
+        assert_eq!(selection_pick_id("conversation"), None);
+    }
+
+    #[test]
+    fn selection_wash_is_the_egui_accent_alpha_expanded() {
+        // Alpha 36 unmultiplied over the expanded rect,
+        // never a percentage mix into the bubble fill.
+        let wash = selection_wash(crate::theme::Color::opaque(0x21_c063));
+        assert_eq!(wash.hex, 0x21_c063);
+        assert_eq!(wash.alpha, 36);
+        assert_eq!(SELECTION_OVERLAY_EXPAND, 3.0);
     }
 
     #[test]

@@ -6623,7 +6623,10 @@ Main and staging are never touched. PR #624 stays draft.
   one port read, `message_receipts`: the live adapter
   files every wire receipt into the bounded log the
   egui session keeps (32 entries a message, 4,096
-  histories, oldest first out) and resolves actor
+  histories, oldest first out, and a message leaving
+  the mirror forgets its history whole, log and order
+  together, on delete, clear, chat delete and channel
+  revoke alike) and resolves actor
   addresses to display labels at that boundary, never
   a raw JID; the demo backend answers one labelled
   fixture history for its seeded own read message so
@@ -6633,21 +6636,41 @@ Main and staging are never touched. PR #624 stays draft.
   never invented people or times. One member's named
   group Read now caps the ticks at Delivered, the
   egui group rule, while the panel still names the
-  reader. The panel is its own surface over the modal
-  backdrop at the choice dialog's deferred priority:
-  Escape, the header X and a backdrop click close it,
-  Tab and the arrows trap on its one control, the
-  composer and text fields hold under it, and search,
-  the profile drawer and a chat switch clear it, the
-  egui clearing rules. Select messages stands in the
+  reader, and a Played or PlayedSelf receipt rises
+  the ticks to Read, the egui receipt rule, under
+  that same group cap for a named member. The panel
+  is its own surface over the modal backdrop at the
+  choice dialog's deferred priority: Escape, the
+  header X and a backdrop click close it; the X is a
+  real focus stop with the ring, Tab and the arrows
+  trap onto it in the registry's dialog group, and
+  Enter or Space closes only while it holds the
+  ring, focus returning to the opener on close; the
+  card yields on small windows by the egui geometry
+  (272 content preference through
+  `dialog_content_width_for`, scroll capped at
+  `min(300, height - 180)`); the composer and text
+  fields hold under it, and search, the profile
+  drawer and a chat switch clear it, the egui
+  clearing rules. Select messages stands in the
   direct and group header menu after Mute, before the
   closing separator, never in a channel or broadcast
-  menu. While it stands the bar under the header
-  carries close, the live count and Copy, Star and
-  Delete in native order, disabled at an empty pick;
-  every bubble carries its checkbox disc and a picked
-  bubble stands under the accent wash, a bubble tap
-  toggles the pick, and every inner bubble action
+  menu; that seat is not yet the egui position, which
+  puts Disappearing and Add to favorites between Mute
+  and Select messages, rows another lane still owes.
+  While it stands the bar under the header carries
+  close, the live count and Copy, Star and Delete in
+  native order, disabled at an empty pick; the bar
+  and every bubble pick are focus stops in painted
+  order (close, Copy, Star, Delete while picked,
+  then the picks in conversation order) with rings,
+  and Enter or Space toggles a pick or fires the bar
+  action, so the mode runs keyboard-only; every
+  bubble carries its checkbox disc and a picked
+  bubble stands under the egui wash (accent alpha 36
+  over a rect expanded 3 pt past the bubble, the
+  focused pick ringed on that same rect), a bubble
+  tap toggles the pick, and every inner bubble action
   (voice, video, poll, event, join link) stands
   suppressed at the dispatch seam. Copy joins the
   visible text in conversation order with view-once
@@ -6676,13 +6699,30 @@ Main and staging are never touched. PR #624 stays draft.
   capture with the feature, 2 ignored doc tests in
   both), and the capture run writing 124 PNG (120 at
   batch 28, Message info and Select messages in both
-  schemes), every report at `missing_tiles=0`. Still
-  UNVERIFIED: receipt histories against a real linked
-  account (no QR scan in this lane; the log is
+  schemes), every report at `missing_tiles=0`. The
+  critic fix round (keyboard stops and rings for the
+  bar and picks, the real Message info focus trap,
+  the honest header-menu seat above, responsive panel
+  geometry, the expanded alpha wash, per-message
+  receipt forget, Played rising to Read) gated once
+  on the same lane box, resumed and reset to the
+  `b4c069a` base with the fix tree transferred as a
+  binary patch, gzip sha256
+  `0d19aad4bb09b193dcc802c84bcc35ba1ffbdb57197557802852f70d9e9e4f4b`
+  verified identical local and box before applying,
+  the box paused after: fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 773 gpui-app tests
+  passed in both configurations (766 before the fix
+  round, 7 new; 1 ignored capture with the feature,
+  2 ignored doc tests in both), and the capture run
+  writing 124 PNG, every report at `missing_tiles=0`.
+  Still UNVERIFIED: receipt histories against a
+  real linked account (no QR scan in this lane; the log is
   session state, so a restart starts it empty and the
   panel falls back), bulk copy, star and delete
   settlement on the wire, the panel, bar and discs in
   a real GPU window with a screen reader, and a
-  keyboard-only walk of the picks (the bubbles carry
-  checkbox roles and toggled state, but no focus stop
-  reaches them yet, the standing conversation gap).
+  keyboard-only walk of the picks and the panel trap
+  in that window (the registry stops, rings and
+  activation are unit-proven, not yet walked live).

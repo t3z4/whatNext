@@ -2781,6 +2781,22 @@ impl LiveBackend {
                 self.drafts.remove(&chat_jid);
                 self.pending_leave.remove(&chat_jid);
                 self.chats.remove(&chat_jid);
+                // The chat's messages leave the mirror
+                // whole, receipt histories with them, the
+                // egui forget rule.
+                let gone: Vec<MessageId> = self
+                    .messages
+                    .iter()
+                    .filter(|((chat, _), _)| chat == &chat_jid)
+                    .map(|(_, message)| message.id)
+                    .collect();
+                for id in gone {
+                    crate::msginfo::forget_receipt(
+                        &mut self.receipt_log,
+                        &mut self.receipt_log_order,
+                        id,
+                    );
+                }
                 self.messages.retain(|(chat, _), _| chat != &chat_jid);
                 self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
                 let chat_id = self.ids().chat(&chat_jid);
@@ -2811,6 +2827,22 @@ impl LiveBackend {
                     .filter(|(key, message)| keep(key, message))
                     .map(|(key, _)| key.clone())
                     .collect();
+                // Cleared messages leave the mirror, so
+                // their receipt histories leave too; a
+                // starred survivor keeps its own.
+                let gone: Vec<MessageId> = self
+                    .messages
+                    .iter()
+                    .filter(|(key, _)| !kept.contains(key))
+                    .map(|(_, message)| message.id)
+                    .collect();
+                for id in gone {
+                    crate::msginfo::forget_receipt(
+                        &mut self.receipt_log,
+                        &mut self.receipt_log_order,
+                        id,
+                    );
+                }
                 self.messages.retain(|key, _| kept.contains(key));
                 self.message_meta.retain(|key, _| kept.contains(key));
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
@@ -3317,6 +3349,11 @@ impl LiveBackend {
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.messages.remove(&(chat_jid.clone(), message_id.clone()));
                 self.message_meta.remove(&(chat_jid.clone(), message_id));
+                crate::msginfo::forget_receipt(
+                    &mut self.receipt_log,
+                    &mut self.receipt_log_order,
+                    id,
+                );
                 let chat_id = self.ids().chat(&chat_jid);
                 self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
             }
@@ -3916,6 +3953,13 @@ impl LiveBackend {
                 let key = (jid.clone(), message_id);
                 let removed = self.messages.remove(&key);
                 self.message_meta.remove(&key);
+                if let Some(message) = &removed {
+                    crate::msginfo::forget_receipt(
+                        &mut self.receipt_log,
+                        &mut self.receipt_log_order,
+                        message.id,
+                    );
+                }
                 if let Some(message) = removed {
                     self.pending.push(PortEvent::MessageDeleted {
                         chat_id: message.chat_id,
@@ -6842,10 +6886,15 @@ impl LiveBackend {
         }
         let mut status = match kind {
             ReceiptKind::Sent => MessageStatus::Sent,
-            ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
-                MessageStatus::Delivered
-            }
-            ReceiptKind::Read | ReceiptKind::ReadSelf => MessageStatus::Read,
+            ReceiptKind::Delivered => MessageStatus::Delivered,
+            // Played proves the peer opened the note,
+            // which is past read: the ticks rise to Read,
+            // the egui receipt rule, in a DM and under
+            // the group cap below alike.
+            ReceiptKind::Read
+            | ReceiptKind::ReadSelf
+            | ReceiptKind::Played
+            | ReceiptKind::PlayedSelf => MessageStatus::Read,
         };
         // Group correctness, the egui cap: one member's
         // named Read is not everyone's, so the ticks
@@ -9059,6 +9108,10 @@ impl BackendPort for LiveBackend {
         }
         self.messages.remove(&(chat_jid.clone(), message_id.clone()));
         self.message_meta.remove(&(chat_jid.clone(), message_id));
+        // The message leaves the mirror now, so its
+        // receipt history leaves with it, the egui
+        // funnel rule.
+        crate::msginfo::forget_receipt(&mut self.receipt_log, &mut self.receipt_log_order, id);
         let chat_id = self.ids().chat(&chat_jid);
         self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(&chat_jid);
@@ -14343,6 +14396,75 @@ mod tests {
         assert_eq!(live.message_receipts(message.id).len(), 2);
         // An unknown message has no history, honestly.
         assert!(live.message_receipts(MessageId(999_999)).is_empty());
+    }
+
+    #[test]
+    fn played_receipt_rises_to_read_and_forget_drops_history() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "note",
+            DM,
+            None,
+            "voice note",
+            1_700_000_400,
+            true,
+        )));
+        // A DM Played receipt is past read: the ticks
+        // rise to Read, never stop at Delivered.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["note".to_owned()],
+            kind: ReceiptKind::Played,
+            at: 1_700_000_500,
+            actor: Some(DM.to_owned()),
+        });
+        let message = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.body == "voice note")
+            .unwrap();
+        assert_eq!(message.status, MessageStatus::Read);
+        assert_eq!(live.message_receipts(message.id).len(), 1);
+        // The message leaving the mirror forgets its
+        // history whole, log and order together.
+        live.apply_wire_event(WireEvent::MessageDeletedForMe {
+            chat_jid: DM.to_owned(),
+            message_id: "note".to_owned(),
+        });
+        assert!(live.message_receipts(message.id).is_empty());
+        assert!(!live.receipt_log_order.contains(&message.id));
+        // PlayedSelf rises the same way on a fresh note.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "note2",
+            DM,
+            None,
+            "second note",
+            1_700_000_600,
+            true,
+        )));
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["note2".to_owned()],
+            kind: ReceiptKind::PlayedSelf,
+            at: 1_700_000_700,
+            actor: None,
+        });
+        let message = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.body == "second note")
+            .unwrap();
+        assert_eq!(message.status, MessageStatus::Read);
+        // Clearing the chat forgets what it removes.
+        live.apply_wire_event(WireEvent::ChatCleared {
+            chat_jid: DM.to_owned(),
+            delete_starred: true,
+            last_message_timestamp: None,
+        });
+        assert!(live.message_receipts(message.id).is_empty());
+        assert!(!live.receipt_log_order.contains(&message.id));
     }
 
     #[test]
