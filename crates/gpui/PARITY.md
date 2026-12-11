@@ -6784,7 +6784,46 @@ report at `missing_tiles=0` in both. A fourth fix
   the critic's HEAD, 2 net new; 2 ignored doc tests)
   and 799 with `headless-shots` (the two headless
   shell tests join; 1 ignored capture); no paint code
-  changed, so no capture run this round. Still
+  changed, so no capture run this round. A sixth
+  fix round closed the round four critic's last gap,
+  the caption edit and its focused paint surviving
+  every non-Tab exit: one `end_caption_edit` helper
+  now ends the edit on Escape closing the
+  conversation (the ring lands on the chat list,
+  never a dead tray stop), on a chat switch, on the
+  tray clicks that park the ring elsewhere (edit,
+  remove, HD, view-once, a refused Send), on the
+  editor open (failed opens included), close and
+  apply, and on the same-class exits the enumeration
+  found (rail navigation, archive or delete closing
+  the pane, composer typing, send, attach, emoji and
+  mic, the attach overlay and in-chat search
+  opening). The chat switch also carries the egui
+  per-chat staging rule whole: staging records its
+  chat, switching or closing parks the album and
+  caption with that chat and restores the entering
+  chat's, a refused send return parks with its
+  captured chat when another chat stands open, and
+  the send backstop refuses and drops a stage that
+  belongs to another chat in the egui
+  `attach.different_chat_files` words, English and
+  Indonesian, instead of sending it into the open
+  conversation. The seams are locked by headless
+  shell tests, one per face (Escape close and
+  reopen, per-chat parking with the backstop and
+  refused-return parking, tray clicks with Enter
+  answering the ring, the editor round trip and
+  failed open), failing on the pre-fix code and
+  passing after. Gate once on the lane box: fmt
+  clean after the rustfmt hunks were applied,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 795
+  gpui-app tests passed (the critic's HEAD count;
+  the four new tests are headless; 2 ignored doc
+  tests) and 803 with `headless-shots` (799 at the
+  critic's HEAD, 4 net new; 1 ignored capture); no
+  paint code changed, so no capture run this round.
+  Still
   UNVERIFIED: the stage
   in a real GPU window (pointer drags, the painted
   cursor per zone, Tab order, click ring and focus

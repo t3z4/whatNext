@@ -1828,6 +1828,16 @@ struct StagedEntry {
     mime: String,
 }
 
+/// One chat's staged album parked while another chat
+/// stands open, the egui `ParkedComposer` bundle's
+/// staged half: the files and their shared caption
+/// leave and return together, so an album attached in
+/// one chat can never paint, or send, in another.
+struct ParkedStaged {
+    staged: Vec<StagedEntry>,
+    caption: String,
+}
+
 /// A live camera capture session behind the attach Camera
 /// row, the egui dialog's session shape: a worker thread
 /// owns the camera (the `camera` crate) and posts RGBA
@@ -2634,6 +2644,15 @@ pub struct Shell {
     /// caption, in send order.
     staged: Vec<StagedEntry>,
     staged_caption: String,
+    /// The chat the staged files were attached in, the
+    /// egui `staged_chat` record: set at stage time,
+    /// checked again at send as the hard backstop.
+    staged_chat: Option<ChatId>,
+    /// Staged albums parked per chat, the egui
+    /// `chat_parked` rule for the staged bundle:
+    /// switching chats parks the leaving album here
+    /// and restores the entering chat's.
+    staged_parked: HashMap<ChatId, ParkedStaged>,
     next_staged_id: u64,
     /// A staged send's reads and standard-quality
     /// transforms stand on the worker: the tray's Send
@@ -3135,6 +3154,8 @@ impl Shell {
             poll_votes_open: HashSet::new(),
             staged: Vec::new(),
             staged_caption: String::new(),
+            staged_chat: None,
+            staged_parked: HashMap::new(),
             next_staged_id: 1,
             staged_sending: false,
             staged_send_seq: 0,
@@ -3781,7 +3802,13 @@ impl Shell {
         for entry in self.staged.drain(..) {
             photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
         }
+        for parked in self.staged_parked.drain().map(|(_, parked)| parked) {
+            for entry in parked.staged {
+                photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+            }
+        }
         self.staged_caption.clear();
+        self.staged_chat = None;
         self.next_staged_id = 1;
         self.staged_sending = false;
         self.staged_send_seq += 1;
@@ -4332,10 +4359,26 @@ impl Shell {
                     }
                     roster_moved = true;
                     if Some(chat_id) == self.open_chat {
+                        // The pane closes with the chat:
+                        // the caption edit ends and the
+                        // album drops with its chat, temps
+                        // included, instead of standing
+                        // for the next chat to send.
+                        self.end_caption_edit();
+                        for entry in self.staged.drain(..) {
+                            photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+                        }
+                        self.staged_caption.clear();
+                        self.staged_chat = None;
                         self.open_chat = None;
                         self.platform.drawer_open = false;
                         self.mobile_page = MobilePage::Panel;
                         refresh_rows = true;
+                    }
+                    if let Some(parked) = self.staged_parked.remove(&chat_id) {
+                        for entry in parked.staged {
+                            photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+                        }
                     }
                 }
                 BackendEvent::ActionFailed(message) => {
@@ -5507,6 +5550,11 @@ impl Shell {
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
+        // Navigation moves the ring to the destination
+        // and unpaints the tray: the caption edit ends
+        // with the exit instead of painting focused on
+        // the return.
+        self.end_caption_edit();
         self.prune_selection();
         // The settings root search holds typing only
         // while the root page paints it; on a drilled
@@ -5609,6 +5657,7 @@ impl Shell {
     fn open_in_chat_search(&mut self, cx: &mut Context<Self>) {
         match self.open_chat {
             Some(id) => {
+                self.end_caption_edit();
                 self.search_state.in_chat.open(id);
                 self.mobile_page = MobilePage::Conversation;
                 self.text_target = TextTarget::InChatSearch;
@@ -5644,6 +5693,19 @@ impl Shell {
         if self.view.chat(id).is_none() {
             return;
         }
+        // The staged album belongs to its chat, the
+        // egui parking rule: the leaving chat's album
+        // parks and the entering chat's restores, the
+        // caption edit ends with the switch, and the
+        // tray ring lands on the composer instead of a
+        // stop from the old tray. Reopening the standing
+        // chat keeps its tray and only ends the edit,
+        // the text target clear below made whole.
+        if self.open_chat == Some(id) {
+            self.end_caption_edit();
+        } else {
+            self.switch_staged_chat(Some(id), "composer");
+        }
         self.open_chat = Some(id);
         self.sync_presence();
         // Opening marks read through the port, the native
@@ -5675,6 +5737,12 @@ impl Shell {
         self.editing = None;
         self.sync_typing(false);
         self.save_draft(cx);
+        // Closing unpaints the tray: the caption edit
+        // ends with it, the album parks with its chat
+        // for the reopen, and the ring lands on the
+        // chat list, never on a dead tray stop whose
+        // Enter would send against no chat.
+        self.switch_staged_chat(None, chat_list::FOCUS_LIST);
         self.open_chat = None;
         self.sync_presence();
         self.platform.drawer_open = false;
@@ -7187,7 +7255,10 @@ impl Shell {
                 let result = self.backend.set_archived(id, archived);
                 if result.is_ok() && archived && self.open_chat == Some(id) {
                     // Archiving the open chat closes the
-                    // pane, the native move.
+                    // pane, the native move; the staged
+                    // album parks with its chat and the
+                    // caption edit ends with the tray.
+                    self.switch_staged_chat(None, chat_list::FOCUS_LIST);
                     self.open_chat = None;
                     self.platform.drawer_open = false;
                     self.mobile_page = MobilePage::Panel;
@@ -7961,6 +8032,7 @@ impl Shell {
                 id,
                 accepted,
             ) {
+                self.switch_staged_chat(None, chat_list::FOCUS_LIST);
                 self.open_chat = None;
                 self.platform.drawer_open = false;
                 self.mobile_page = MobilePage::Panel;
@@ -14675,6 +14747,11 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::RemoveStaged(id) => {
+                // The click parks the ring on a tray stop
+                // or the composer: the caption edit ends
+                // with it, so the next Enter answers the
+                // ring instead of sending the caption.
+                self.end_caption_edit();
                 // Unstaging ends the item's life: a pasted
                 // or edited temp file backing it is
                 // deleted (picked files are not).
@@ -14684,25 +14761,20 @@ impl Shell {
                 }
                 if self.staged.is_empty() {
                     self.staged_caption.clear();
-                    // The caption field left with the
-                    // tray: its edit ends with it.
-                    if self.text_target == TextTarget::Media(media::FieldId::Caption) {
-                        self.text_target = TextTarget::None;
-                    }
-                    if self.media_focused == Some(media::FieldId::Caption) {
-                        self.media_focused = None;
-                    }
+                    self.staged_chat = None;
                 }
                 self.repark_dead_tray_ring();
                 cx.notify();
             }
             MediaAction::EditStaged(id) => {
+                self.end_caption_edit();
                 // The pressed tile takes the ring, so the
                 // editor's focus return lands back on it.
                 self.focus_stop = Some(format!("staged-edit-{id}"));
                 self.open_photo_editor(id, cx);
             }
             MediaAction::ToggleStagedHd(id) => {
+                self.end_caption_edit();
                 self.focus_stop = Some(format!("staged-hd-{id}"));
                 if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
                     if media::staged_photo_editable(&entry.item) {
@@ -14712,6 +14784,7 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ToggleStagedViewOnce => {
+                self.end_caption_edit();
                 if self.staged.len() == 1 {
                     // The pressed toggle takes the ring,
                     // so the next Tab walks from it.
@@ -14725,19 +14798,23 @@ impl Shell {
                 if self.staged.is_empty() {
                     // The album left the tray: a ring on
                     // a tray stop lands on the composer
-                    // and the caption edit ends with the
+                    // (the chat list when no chat stands
+                    // open and no composer paints) and
+                    // the caption edit ends with the
                     // field that left.
                     if self.focus_stop.as_deref().is_some_and(|stop| {
                         stop.starts_with("staged-") || stop.starts_with("media-staged-")
                     }) {
-                        self.focus_stop = Some("composer".to_owned());
+                        self.focus_stop = Some(
+                            if self.open_chat.is_some() {
+                                "composer"
+                            } else {
+                                chat_list::FOCUS_LIST
+                            }
+                            .to_owned(),
+                        );
                     }
-                    if self.text_target == TextTarget::Media(media::FieldId::Caption) {
-                        self.text_target = TextTarget::None;
-                    }
-                    if self.media_focused == Some(media::FieldId::Caption) {
-                        self.media_focused = None;
-                    }
+                    self.end_caption_edit();
                 } else if self.staged_sending {
                     // A send already stands, so Send
                     // rests disabled and is no stop: the
@@ -14746,7 +14823,10 @@ impl Shell {
                     self.focus_stop = Some("media-staged-caption".to_owned());
                 } else {
                     // A refused send leaves the tray
-                    // standing with the ring on Send.
+                    // standing with the ring on Send;
+                    // the caption edit ends so Enter
+                    // answers that ring.
+                    self.end_caption_edit();
                     self.focus_stop = Some("media-staged-send".to_owned());
                 }
             }
@@ -15044,6 +15124,7 @@ impl Shell {
     }
 
     fn on_attach_kind(&mut self, kind: AttachKind, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         self.attach_state.close();
         match kind {
             AttachKind::Location => self.media_overlay = Some(MediaOverlay::Location),
@@ -15235,6 +15316,80 @@ impl Shell {
     /// second file staging past the view-once toggle, or
     /// a refused file returning ahead of a staged one.
     /// The rule itself is `tray_ring_after_stop_change`.
+    /// End the staged caption edit and its focused
+    /// paint, whichever exit leaves the caption: a Tab
+    /// landing, Escape closing the conversation, a chat
+    /// switch, a tray click parking the ring elsewhere,
+    /// the editor round trip, rail navigation, or the
+    /// composer taking the typing back. The caption
+    /// text itself stands; only the edit ends, so
+    /// typing and Enter never answer an unpainted or
+    /// unfocused caption behind the ring.
+    fn end_caption_edit(&mut self) {
+        if self.text_target == TextTarget::Media(media::FieldId::Caption) {
+            self.text_target = TextTarget::None;
+        }
+        if self.media_focused == Some(media::FieldId::Caption) {
+            self.media_focused = None;
+        }
+    }
+
+    /// Park the standing staged album with the chat it
+    /// was attached in, the egui `switch_composer_chat`
+    /// bundle rule: the files and caption leave
+    /// together, a chat with nothing attached leaves
+    /// no entry, and the tray stands empty for the
+    /// chat that opens next.
+    fn park_staged(&mut self) {
+        let owner = self.staged_chat.or(self.open_chat);
+        let staged = std::mem::take(&mut self.staged);
+        let caption = std::mem::take(&mut self.staged_caption);
+        self.staged_chat = None;
+        if staged.is_empty() && caption.is_empty() {
+            return;
+        }
+        if let Some(owner) = owner {
+            self.staged_parked.insert(owner, ParkedStaged { staged, caption });
+        }
+    }
+
+    /// Restore one chat's parked staged album into the
+    /// tray, the egui switch rule's other half: the
+    /// restored stage records its chat again, so the
+    /// send backstop can tell it from a foreign one.
+    fn restore_staged(&mut self, chat_id: ChatId) {
+        if let Some(parked) = self.staged_parked.remove(&chat_id) {
+            self.staged = parked.staged;
+            self.staged_caption = parked.caption;
+            if !self.staged.is_empty() {
+                self.staged_chat = Some(chat_id);
+            }
+        }
+    }
+
+    /// The staged tray across a conversation exit:
+    /// the caption edit ends, the leaving album parks
+    /// with its chat, the entering chat's album
+    /// restores, and a ring naming a tray stop lands
+    /// on `ring_home` instead of a stop that left with
+    /// the old tray (the composer on a switch, the
+    /// chat list on a close, where no composer
+    /// paints).
+    fn switch_staged_chat(&mut self, next: Option<ChatId>, ring_home: &str) {
+        self.end_caption_edit();
+        self.park_staged();
+        if let Some(chat_id) = next {
+            self.restore_staged(chat_id);
+        }
+        if self
+            .focus_stop
+            .as_deref()
+            .is_some_and(|stop| stop.starts_with("staged-") || stop.starts_with("media-staged-"))
+        {
+            self.focus_stop = Some(ring_home.to_owned());
+        }
+    }
+
     fn repark_dead_tray_ring(&mut self) {
         let items: Vec<media::StagedItem> =
             self.staged.iter().map(|entry| entry.item.clone()).collect();
@@ -15286,6 +15441,12 @@ impl Shell {
                 mime: attach_mime(&file.path, kind),
                 path: file.path,
             });
+        }
+        // The stage belongs to the chat it was attached
+        // in, the egui record; `send_staged` refuses to
+        // send it anywhere else.
+        if !self.staged.is_empty() {
+            self.staged_chat = self.open_chat;
         }
         // A second file makes an album, and an album
         // offers no view-once: a ring standing on that
@@ -15347,6 +15508,32 @@ impl Shell {
     /// file that cannot be read or sent returns to the
     /// tray with its refusal named, sent files leave.
     fn send_staged(&mut self, cx: &mut Context<Self>) {
+        if self.staged.is_empty() {
+            cx.notify();
+            return;
+        }
+        // Hard backstop behind the per-chat parking,
+        // the egui rule: a stage that belongs to
+        // another chat (a switch path that did not
+        // park, restored state from an older build) is
+        // refused and dropped, temps included, never
+        // sent into the conversation that happens to
+        // be open, and never against no chat at all.
+        if self.staged_chat != self.open_chat {
+            for entry in self.staged.drain(..) {
+                photo_editor::discard_pasted_temp(&entry.path, &backend_data_dir());
+            }
+            self.staged_caption.clear();
+            self.staged_chat = None;
+            self.end_caption_edit();
+            self.toast(
+                ToastKind::Info,
+                i18n::t("attach.different_chat_files", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let Some(chat_id) = self.open_chat else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
@@ -15360,15 +15547,12 @@ impl Shell {
             );
             return;
         }
-        if self.staged.is_empty() {
-            cx.notify();
-            return;
-        }
         let caption = self.staged_caption.trim().to_owned();
         self.staged_send_seq += 1;
         let seq = self.staged_send_seq;
         let entries = std::mem::take(&mut self.staged);
         self.staged_caption.clear();
+        self.staged_chat = None;
         self.staged_sending = true;
         // Only the path and the quality choice cross to
         // the worker; the tray items stay on this side,
@@ -15440,16 +15624,33 @@ impl Shell {
             backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.to_string())
         });
         let mut remaining = outcome.remaining;
-        if !remaining.is_empty() {
+        if !remaining.is_empty() && self.open_chat == Some(chat_id) {
             // Refused files return ahead of anything
             // staged during the send, and a caption that
             // never rode returns ahead of one typed while
             // the worker read.
             remaining.append(&mut self.staged);
             self.staged = remaining;
+            self.staged_chat = Some(chat_id);
             if outcome.caption_pending {
                 let merged = merge_returned_caption(caption, &self.staged_caption);
                 self.staged_caption = merged;
+            }
+        } else if !remaining.is_empty() {
+            // The send's chat no longer stands open:
+            // the refused files park with their own
+            // chat, ahead of anything parked there
+            // since, instead of landing in the tray of
+            // the chat that happens to be open.
+            let parked = self
+                .staged_parked
+                .entry(chat_id)
+                .or_insert_with(|| ParkedStaged { staged: Vec::new(), caption: String::new() });
+            remaining.append(&mut parked.staged);
+            parked.staged = remaining;
+            if outcome.caption_pending {
+                let merged = merge_returned_caption(caption, &parked.caption);
+                parked.caption = merged;
             }
         }
         // A refused file returning ahead of one staged
@@ -15545,6 +15746,11 @@ impl Shell {
     /// editor, and a photo that fails to decode is
     /// refused with an honest notice.
     fn open_photo_editor(&mut self, id: u64, cx: &mut Context<Self>) {
+        // The stage takes the keyboard, or the open
+        // fails with the ring on the tile: either way
+        // the caption edit ends here instead of
+        // painting focused beside the returning ring.
+        self.end_caption_edit();
         let Some(entry) = self.staged.iter().find(|entry| entry.item.id == id) else {
             return;
         };
@@ -15619,6 +15825,7 @@ impl Shell {
     /// Close the editor stage without applying, landing
     /// the ring back where it stood before the open.
     fn close_photo_editor(&mut self) {
+        self.end_caption_edit();
         self.photo_editor = None;
         self.editor_focus_stops.clear();
         self.text_target = TextTarget::None;
@@ -15637,6 +15844,7 @@ impl Shell {
     /// An untouched edit keeps the staged file byte for
     /// byte.
     fn apply_photo_editor(&mut self, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         let Some(editor) = self.photo_editor.take() else {
             return;
         };
@@ -17747,6 +17955,7 @@ impl Shell {
     }
 
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
+        self.end_caption_edit();
         if self.open_chat.is_some() {
             self.attach_state.open_first(&[]);
             self.focus_return = self.focus_stop.clone();
@@ -18197,6 +18406,7 @@ impl Shell {
         }
         match event {
             ComposerEvent::Send(text) => {
+                self.end_caption_edit();
                 self.sync_typing(false);
                 if let Some(editing) = self.editing.take() {
                     // The composer submit takes the edit
@@ -18255,7 +18465,10 @@ impl Shell {
                 cx.notify();
             }
             ComposerEvent::AttachRequested => self.attach_requested(cx),
-            ComposerEvent::MicPressed => self.start_recording(cx),
+            ComposerEvent::MicPressed => {
+                self.end_caption_edit();
+                self.start_recording(cx);
+            }
             ComposerEvent::MicReleased => self.mic_released(cx),
             ComposerEvent::MicLock => {
                 if let Some(state) = &mut self.recording {
@@ -18265,6 +18478,9 @@ impl Shell {
             }
             ComposerEvent::MicCancel => self.cancel_recording(cx),
             ComposerEvent::EmojiToggled(open) => {
+                if open {
+                    self.end_caption_edit();
+                }
                 if open && !self.emoji_open {
                     self.refresh_sticker_packs();
                     self.refresh_local_gifs();
@@ -18278,6 +18494,12 @@ impl Shell {
             }
             ComposerEvent::PasteImage(bytes) => self.stage_pasted_image(&bytes, cx),
             ComposerEvent::Changed { user_edit } => {
+                if user_edit {
+                    // Typing in the composer takes the
+                    // keyboard back from the caption:
+                    // its edit and focused paint end.
+                    self.end_caption_edit();
+                }
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
@@ -18782,7 +19004,10 @@ impl Shell {
         let _ = self.backend.set_archived(id, !was_archived);
         if !was_archived {
             // Archiving the open chat closes the pane, the
-            // native move.
+            // native move; the staged album parks with
+            // its chat and the caption edit ends with
+            // the tray.
+            self.switch_staged_chat(None, chat_list::FOCUS_LIST);
             self.open_chat = None;
             self.platform.drawer_open = false;
             self.mobile_page = MobilePage::Panel;
@@ -25663,6 +25888,8 @@ mod tests {
             // re-park.
             shell.staged =
                 vec![staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png"))];
+            shell.open_chat = Some(ChatId(1));
+            shell.staged_chat = Some(ChatId(1));
             shell.staged_sending = true;
             shell.focus_stop = Some("media-staged-view-once".to_owned());
             shell.finish_staged_send(
@@ -25682,6 +25909,242 @@ mod tests {
                 Some("staged-edit-3"),
                 "a refused return re-parks the dead view-once ring"
             );
+        });
+    }
+
+    /// Arm the caption edit the way its stop landing
+    /// and field click do, for the exit tests below.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn arm_caption_edit(shell: &mut Shell) {
+        shell.focus_stop = Some("media-staged-caption".to_owned());
+        shell.text_target = TextTarget::Media(media::FieldId::Caption);
+        shell.media_focused = Some(media::FieldId::Caption);
+    }
+
+    /// The first two demo chat ids, for switch tests.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    fn two_chat_ids(shell: &Shell) -> (ChatId, ChatId) {
+        let chats = shell.model().visible_chats();
+        (chats[0].id, chats[1].id)
+    }
+
+    /// Escape closing the conversation ends the caption
+    /// edit, parks the album with its chat, and lands
+    /// the ring on the chat list: typing and Enter
+    /// afterwards answer nothing staged, and reopening
+    /// the chat restores the album without the edit.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn caption_edit_ends_on_escape_close_and_album_parks() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(chat);
+            shell.staged_caption = "album".to_owned();
+            arm_caption_edit(shell);
+            shell.escape(cx);
+            assert_eq!(shell.open_chat, None, "escape closes the conversation");
+            assert_eq!(shell.text_target, TextTarget::None, "the caption edit ends");
+            assert_eq!(shell.media_focused, None, "the caption paint unfocuses");
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some(chat_list::FOCUS_LIST),
+                "the ring lands on the chat list, not a dead tray stop"
+            );
+            assert!(shell.staged.is_empty(), "the tray unpaints with the close");
+            assert_eq!(
+                shell.staged_parked.get(&chat).map(|parked| parked.staged.len()),
+                Some(1),
+                "the album parks with its chat"
+            );
+            // Enter after the close sends nothing staged
+            // and parks no ring on a dead stop.
+            shell.on_media_action(MediaAction::SendStaged, cx);
+            assert_eq!(
+                shell.staged_parked.get(&chat).map(|parked| parked.staged.len()),
+                Some(1),
+                "the parked album is untouched"
+            );
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_LIST));
+            shell.activate_chat(chat, cx);
+            assert_eq!(shell.staged.len(), 1, "reopening restores the album");
+            assert_eq!(shell.staged_caption, "album");
+            assert_eq!(shell.staged_chat, Some(chat));
+            assert_eq!(shell.text_target, TextTarget::None, "the edit does not return");
+            assert_eq!(shell.media_focused, None, "the paint does not return focused");
+        });
+    }
+
+    /// Switching chats parks the leaving album and
+    /// restores the entering chat's, the egui per-chat
+    /// rule: chat 1's album never paints or sends in
+    /// chat 2, each chat keeps its own, and the send
+    /// backstop refuses and drops a stage that somehow
+    /// stands in the wrong chat, in the egui words.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn staged_album_parks_per_chat_and_backstop_drops_foreign() {
+        with_headless_shell(|shell, cx| {
+            let (first, second) = two_chat_ids(shell);
+            shell.open_chat = Some(first);
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            shell.staged_chat = Some(first);
+            shell.staged_caption = "first".to_owned();
+            arm_caption_edit(shell);
+            shell.activate_chat(second, cx);
+            assert_eq!(shell.open_chat, Some(second));
+            assert!(shell.staged.is_empty(), "chat 1's album does not paint in chat 2");
+            assert_eq!(shell.text_target, TextTarget::None, "the caption edit ends");
+            assert_eq!(shell.media_focused, None, "no focused paint crosses chats");
+            assert_eq!(shell.focus_stop.as_deref(), Some("composer"));
+            // Stage in chat 2, then walk back and forth:
+            // each chat restores its own album.
+            shell.next_staged_id = 5;
+            shell.stage_selection(
+                platform::AttachSelection {
+                    staged: vec![platform::StagedFile {
+                        path: PathBuf::from("b.png"),
+                        kind: platform::AttachFileKind::Photo,
+                        size_bytes: Some(10),
+                    }],
+                    refused: Vec::new(),
+                },
+                cx,
+            );
+            assert_eq!(shell.staged_chat, Some(second), "staging records its chat");
+            shell.activate_chat(first, cx);
+            assert_eq!(
+                shell.staged.iter().map(|entry| entry.item.id).collect::<Vec<_>>(),
+                [3],
+                "chat 1 restores its own album"
+            );
+            assert_eq!(shell.staged_caption, "first");
+            shell.activate_chat(second, cx);
+            assert_eq!(
+                shell.staged.iter().map(|entry| entry.item.id).collect::<Vec<_>>(),
+                [5],
+                "chat 2 restores its own album"
+            );
+            // The backstop: a stage standing in the wrong
+            // chat is refused and dropped, never sent.
+            shell.staged_chat = Some(first);
+            shell.staged_caption = "foreign".to_owned();
+            shell.send_staged(cx);
+            assert!(shell.staged.is_empty(), "the foreign stage drops");
+            assert!(shell.staged_caption.is_empty());
+            assert_eq!(shell.staged_chat, None);
+            assert_eq!(
+                i18n::t("attach.different_chat_files", Locale::En),
+                "Those files were attached in a different chat and were not sent."
+            );
+            assert_eq!(
+                i18n::t("attach.different_chat_files", Locale::Id),
+                "File tersebut dilampirkan di chat lain dan tidak terkirim."
+            );
+            // A refused return while another chat stands
+            // open parks with its captured chat instead
+            // of landing in the open tray.
+            shell.finish_staged_send(
+                first,
+                "back".to_owned(),
+                vec![staged_entry(7, "c.png", media::StagedKind::Photo, PathBuf::from("c.png"))],
+                vec![Err("refused".to_owned())],
+                cx,
+            );
+            assert!(shell.staged.is_empty(), "the open tray stays empty");
+            let parked = shell.staged_parked.get(&first).expect("refused parks home");
+            assert_eq!(
+                parked.staged.iter().map(|entry| entry.item.id).collect::<Vec<_>>(),
+                [7, 3],
+                "the refused file parks ahead of the parked album"
+            );
+            assert_eq!(parked.caption, "back\nfirst");
+        });
+    }
+
+    /// Tray clicks that park the ring elsewhere end
+    /// the caption edit: HD, view-once and removing one
+    /// of several all leave Enter answering the ring
+    /// stop instead of sending the caption behind it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn tray_clicks_end_the_caption_edit() {
+        with_headless_shell(|shell, cx| {
+            shell.staged =
+                vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::ToggleStagedHd(3), cx);
+            assert_eq!(shell.focus_stop.as_deref(), Some("staged-hd-3"));
+            assert_eq!(shell.text_target, TextTarget::None, "HD click ends the edit");
+            assert_eq!(shell.media_focused, None);
+            assert!(shell.staged[0].item.hd, "the click flipped HD");
+            // Enter now answers the ring: it flips HD
+            // back instead of sending the album.
+            assert!(shell.activate_staged_focus_stop(cx));
+            assert!(!shell.staged[0].item.hd, "Enter answers the HD ring");
+            assert_eq!(shell.staged.len(), 1, "nothing sent");
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::ToggleStagedViewOnce, cx);
+            assert_eq!(shell.focus_stop.as_deref(), Some("media-staged-view-once"));
+            assert_eq!(shell.text_target, TextTarget::None, "view-once click ends the edit");
+            assert_eq!(shell.media_focused, None);
+            shell.staged.push(staged_entry(
+                5,
+                "b.png",
+                media::StagedKind::Photo,
+                PathBuf::from("b.png"),
+            ));
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::RemoveStaged(5), cx);
+            assert_eq!(shell.staged.len(), 1);
+            assert_eq!(shell.text_target, TextTarget::None, "removal ends the edit");
+            assert_eq!(shell.media_focused, None);
+        });
+    }
+
+    /// The editor round trip from the tray ends the
+    /// caption edit at the open and keeps it ended at
+    /// the cancel, so the caption never paints focused
+    /// beside the tile ring the focus returns to. A
+    /// failed open ends it too, with the ring parked
+    /// on the tile.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn editor_round_trip_ends_the_caption_edit() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            let dir =
+                std::env::temp_dir().join(format!("whatnext-gap9-editor-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let path = dir.join("photo.png");
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255]))
+                .save(&path)
+                .expect("photo writes");
+            shell.staged = vec![staged_entry(3, "photo.png", media::StagedKind::Photo, path)];
+            shell.staged_chat = Some(chat);
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::EditStaged(3), cx);
+            assert!(shell.photo_editor.is_some(), "the editor opens");
+            assert_eq!(shell.text_target, TextTarget::None, "the open ends the edit");
+            assert_eq!(shell.media_focused, None);
+            shell.close_photo_editor();
+            assert_eq!(shell.focus_stop.as_deref(), Some("staged-edit-3"));
+            assert_eq!(shell.text_target, TextTarget::None, "the cancel keeps it ended");
+            assert_eq!(shell.media_focused, None, "no focused paint beside the tile ring");
+            // A failed open: the ring parks on the tile
+            // and the edit still ends.
+            shell.staged[0].path = dir.join("gone.png");
+            arm_caption_edit(shell);
+            shell.on_media_action(MediaAction::EditStaged(3), cx);
+            assert!(shell.photo_editor.is_none(), "the open fails honestly");
+            assert_eq!(shell.focus_stop.as_deref(), Some("staged-edit-3"));
+            assert_eq!(shell.text_target, TextTarget::None, "the failed open ends the edit");
+            assert_eq!(shell.media_focused, None);
+            let _ = std::fs::remove_dir_all(&dir);
         });
     }
 
