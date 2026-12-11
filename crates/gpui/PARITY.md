@@ -5123,7 +5123,7 @@ Main and staging are never touched. PR #624 stays draft.
   Select chats runs keyboard-only end to end and focus
   lands on the row list on entry and on leave; the
   hover chevron absolute over the snippet line's right
-  end at the egui rect, the preview keeping its 40 pt
+  end at the egui rect, the preview keeping its 38 pt
   truncation reserve, so hover no longer raises the
   text column or shifts the title; hover washing the
   label checklist and kebab rows with the one highlight
@@ -5204,3 +5204,31 @@ Main and staging are never touched. PR #624 stays draft.
   `missing_tiles=0` on every shot including the
   row-menu and Select chats pairs in both schemes,
   box paused after.
+  The next re-critic pass closed its two gaps: the
+  header kebab and selection bar answer Enter or
+  Space only while the chat-list panel itself paints
+  (never on the single-pane conversation page or
+  behind a full-screen drawer, where a standing focus
+  stop would fire a bulk pick, delete included, on a
+  surface nobody can see), the kebab stop answers
+  nothing in the Archived destination whose header
+  paints the back chevron instead, and the overlay
+  gate also covers the emoji panel, an active call
+  and the status overlay; and the hover chevron's
+  preview truncation reserve is the egui 38 pt right
+  limit (the square's left edge 32 pt short of the
+  row edge, the preview 6 pt short of that), not
+  the 40 pt the earlier pass painted.
+  The fix gated once on the lane box
+  (folk-upstash-localsettle27, proud-boxer-80526,
+  resumed and reset to 1fffa63, patch gzip sha256
+  `03691f7a` verified identical local and box, tree
+  diff sha256 `2f829b5b` identical local and box):
+  fmt clean, clippy `-p gpui-app --all-targets --
+  -D warnings` clean with and without
+  `headless-shots`, 662 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every
+  shot including the row-menu and Select chats
+  pairs in both schemes, box paused after.

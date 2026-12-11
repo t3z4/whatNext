@@ -6720,6 +6720,9 @@ impl Shell {
             account_menu: self.account_open,
             bug_center: self.bug_open,
             update_dialog: self.update_dialog_open,
+            emoji_panel: self.emoji_open,
+            active_call: self.calls_state.active.is_some(),
+            status_overlay: self.status_state.overlay_open(),
         }
     }
 
@@ -16084,7 +16087,20 @@ impl Shell {
         // behind a picker, menu or dialog. The dialog,
         // choice, reaction and menu layers above already
         // returned, so they need no second gate here.
+        // The panel itself must paint, the focus
+        // registry's own rule: a standing stop on the
+        // single-pane conversation page or behind a
+        // full-screen drawer answers nothing, and the
+        // kebab stop answers nothing in the Archived
+        // destination, whose header paints the back
+        // chevron instead of the kebab.
+        let panel_painted = (self.platform.mode == LayoutMode::TwoPane
+            || self.mobile_page == MobilePage::Panel)
+            && !(self.platform.drawer_open
+                && self.platform.mode.is_single_pane()
+                && self.open_chat.is_some());
         if self.destination == Destination::Chats
+            && panel_painted
             && !self.chat_list_overlay().blocks_controls()
             && self.text_target == TextTarget::None
             && matches!(key, "enter" | "space")
@@ -16094,9 +16110,13 @@ impl Shell {
             && !event.keystroke.modifiers.platform
         {
             if let Some(action) = self.focus_stop.as_deref().and_then(chat_list::control_action) {
-                self.on_chat_list_action(action, cx);
-                cx.stop_propagation();
-                return;
+                if action != ChatListAction::OpenMenu
+                    || self.model().filter() != ChatFilter::Archived
+                {
+                    self.on_chat_list_action(action, cx);
+                    cx.stop_propagation();
+                    return;
+                }
             }
         }
 
@@ -19801,6 +19821,9 @@ struct ChatListOverlay {
     account_menu: bool,
     bug_center: bool,
     update_dialog: bool,
+    emoji_panel: bool,
+    active_call: bool,
+    status_overlay: bool,
 }
 
 impl ChatListOverlay {
@@ -19815,6 +19838,9 @@ impl ChatListOverlay {
             || self.account_menu
             || self.bug_center
             || self.update_dialog
+            || self.emoji_panel
+            || self.active_call
+            || self.status_overlay
     }
 }
 
@@ -20993,6 +21019,9 @@ mod tests {
             ChatListOverlay { account_menu: true, ..Default::default() },
             ChatListOverlay { bug_center: true, ..Default::default() },
             ChatListOverlay { update_dialog: true, ..Default::default() },
+            ChatListOverlay { emoji_panel: true, ..Default::default() },
+            ChatListOverlay { active_call: true, ..Default::default() },
+            ChatListOverlay { status_overlay: true, ..Default::default() },
         ] {
             assert!(overlay.blocks_controls(), "{overlay:?} must block the controls");
         }

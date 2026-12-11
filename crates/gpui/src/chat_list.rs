@@ -80,12 +80,13 @@ const HEADER_DISC: f32 = 40.0;
 const TEXT_X: f32 = 68.0;
 /// The hover chevron's square, the egui `hover_menu_rect`
 /// measure, and the snippet reserve it keeps: the square
-/// plus its 6 pt gap plus the text column's 6 pt right
-/// padding, so the preview truncates 40 pt short of the
-/// row's right edge while the chevron stands.
+/// ends 4 pt short of the row's right edge, so its left
+/// edge stands 32 pt short, and the preview truncates
+/// 6 pt short of that, 38 pt short of the row's right
+/// edge, the egui right limit while the chevron stands.
 pub const CHEVRON_SIZE: f32 = 28.0;
 /// The preview truncation reserve while the chevron stands.
-pub const CHEVRON_RESERVE: f32 = 40.0;
+pub const CHEVRON_RESERVE: f32 = 38.0;
 
 /// Focus stop ids for the header kebab and the selection
 /// bar, the same strings the elements stamp, so the
@@ -1072,14 +1073,17 @@ fn snippet_line<T: 'static>(
         // line's right end, the visible door to the same
         // menu a right-click opens; the pin and badge
         // rest covered under it while it stands, as in
-        // the reference, and the preview keeps its 40 pt
+        // the reference, and the preview keeps its 38 pt
         // truncation reserve through a zero-height spacer
-        // where the square overlays. In flow the 28 pt
+        // where the square overlays: the spacer plus the
+        // 6 pt flex gap plus the text column's 6 pt right
+        // padding is the reserve, so the spacer stands
+        // 2 pt narrower than the square. In flow the 28 pt
         // square raised the text column and shifted the
         // title 4 pt on hover; absolute, nothing moves.
         // Its click anchors the menu under the chevron
         // and never opens the chat.
-        line = line.child(div().w(px(CHEVRON_SIZE)).h(px(0.0)).flex_none());
+        line = line.child(div().w(px(CHEVRON_RESERVE - 12.0)).h(px(0.0)).flex_none());
         let (chevron_right, chevron_top) = chevron_offsets(theme.type_scale.leading_body2);
         let id = row.id;
         // The chevron's painted bounds, captured at
@@ -1557,8 +1561,12 @@ mod tests {
         // so the square stands 2 past the line's edge.
         assert_eq!(chevron_offsets(20.0), (-2.0, -4.0));
         // The reserve the preview truncates against: the
-        // square, its 6 pt gap and the 6 pt column pad.
-        assert_eq!(CHEVRON_RESERVE, CHEVRON_SIZE + 6.0 + 6.0);
+        // square's left edge 32 pt short of the row edge,
+        // the preview 6 pt short of that, the egui right
+        // limit. The spacer is the reserve less the 6 pt
+        // flex gap and the 6 pt column pad.
+        assert_eq!(CHEVRON_RESERVE, CHEVRON_SIZE + 4.0 + 6.0);
+        assert_eq!(CHEVRON_RESERVE - 12.0, CHEVRON_SIZE - 2.0);
     }
 
     #[test]
