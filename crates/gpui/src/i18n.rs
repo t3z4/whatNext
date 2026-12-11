@@ -4029,7 +4029,10 @@ mod tests {
         // 2322 at the batch 29 integration: the message
         // info, photo editor and rich text modules join
         // SOURCES with their shipped lookups.
-        assert_eq!(checked, 2322, "statically named lookup keys scanned");
+        // 2326 at batch 30 albumlink: the encryption
+        // notice and the album tile labels resolve
+        // through the catalog instead of literals.
+        assert_eq!(checked, 2326, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16149,6 +16152,8 @@ mod tests {
             ("calls.rs", "wa.me", 1),
             ("channels.rs", "s.whatsapp.net", 1),
             ("communities.rs", "no.such.key", 2),
+            ("conversation.rs", "blog.example.com", 1),
+            ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
             ("desktop.rs", "instance.lock", 2),
             ("i18n.rs", "no.such.key", 5),
@@ -16260,7 +16265,7 @@ mod tests {
         // Pinned so the inventory cannot silently match
         // nothing after a rename; update it with the
         // literal that changes the count.
-        assert_eq!(checked, 5768, "key-shaped literal sites scanned");
+        assert_eq!(checked, 5776, "key-shaped literal sites scanned");
     }
 
     #[test]

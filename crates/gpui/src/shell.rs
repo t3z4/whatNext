@@ -5450,19 +5450,15 @@ impl Shell {
             if Some(selection.chat_id) == self.open_chat {
                 let present: HashSet<MessageId> = rows
                     .iter()
-                    .filter_map(|row| match row {
-                        ConversationRow::Message(row) => Some(row.message.id),
-                        _ => None,
-                    })
+                    .flat_map(|row| row.message_rows())
+                    .map(|row| row.message.id)
                     .collect();
                 selection.retain_present(&present);
             }
         }
         if let Some((chat_id, message_id)) = self.message_info {
             let stands = Some(chat_id) == self.open_chat
-                && rows.iter().any(|row| {
-                    matches!(row, ConversationRow::Message(row) if row.message.id == message_id)
-                });
+                && rows.iter().any(|row| row.contains_message(message_id));
             if !stands {
                 self.close_message_info();
             }
@@ -6332,9 +6328,7 @@ impl Shell {
     /// row the message stands on.
     fn jump_to_message(&mut self, chat_id: ChatId, message_id: MessageId, cx: &mut Context<Self>) {
         self.activate_chat(chat_id, cx);
-        if let Some(row) = self.rows.iter().position(|row| {
-            matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
-        }) {
+        if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
             self.list_state.scroll_to_reveal_item(row);
         }
         cx.notify();
@@ -7852,9 +7846,7 @@ impl Shell {
                 let point = match self.menu_anchor_point {
                     Some((anchor_id, x, y)) if anchor_id == id => (x, y),
                     _ => {
-                        let row = self.rows.iter().position(|row| {
-                            matches!(row, ConversationRow::Message(message) if message.message.id == id)
-                        });
+                        let row = self.rows.iter().position(|row| row.contains_message(id));
                         let fraction = match (row, self.rows.len()) {
                             (Some(row), len) if len > 0 => (row + 1) as f32 / len as f32,
                             _ => 0.5,
@@ -9245,7 +9237,10 @@ impl Shell {
                 | ConversationAction::TogglePollVotes(_)
                 | ConversationAction::EventRsvp(..)
                 | ConversationAction::EventGuests(..)
-                | ConversationAction::OpenJoinLink(_) => return,
+                | ConversationAction::OpenJoinLink(_)
+                | ConversationAction::OpenPreviewLink(_)
+                | ConversationAction::OpenNotice(_)
+                | ConversationAction::OpenEncryptionNotice => return,
                 _ => {}
             }
         }
@@ -9346,6 +9341,36 @@ impl Shell {
                 }) {
                     platform::open_external_target(&link);
                 }
+            }
+            ConversationAction::OpenPreviewLink(id) => {
+                // The embed card's own URL, through the
+                // same external allowlist as a body link.
+                if let Some(url) = self
+                    .open_message(id)
+                    .and_then(|message| message.link_preview)
+                    .map(|preview| preview.url)
+                    .filter(|url| !url.trim().is_empty())
+                {
+                    platform::open_external_target(&url);
+                }
+            }
+            ConversationAction::OpenNotice(id) => {
+                // The notice card's learn-more span opens
+                // the service help page native uses for
+                // that notice kind, the egui destination.
+                if let Some(kind) = self.open_message(id).and_then(|message| message.notice) {
+                    let url = if kind == crate::model::NoticeKind::Encryption {
+                        "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption"
+                    } else {
+                        "https://faq.whatsapp.com/"
+                    };
+                    platform::open_external_target(url);
+                }
+            }
+            ConversationAction::OpenEncryptionNotice => {
+                platform::open_external_target(
+                    "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption",
+                );
             }
         }
     }
@@ -14943,9 +14968,7 @@ impl Shell {
 
     fn reveal_in_chat_match(&mut self) {
         if let Some(message_id) = self.search_state.in_chat.current_match() {
-            if let Some(row) = self.rows.iter().position(|row| {
-                matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
-            }) {
+            if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
                 self.list_state.scroll_to_reveal_item(row);
             }
         }
@@ -15944,17 +15967,29 @@ impl Shell {
                         page_count: None,
                     },
                     MessageKind::Text => {
-                        let Some(url) =
-                            message.body.split_whitespace().find(|word| word.starts_with("http"))
-                        else {
-                            continue;
+                        // A carried link preview names the link
+                        // and its title exactly; only a previewless
+                        // body falls back to the first URL it states.
+                        let (url, title) = match &message.link_preview {
+                            Some(preview) => (preview.url.clone(), preview.title.clone()),
+                            None => {
+                                let Some(url) = message
+                                    .body
+                                    .split_whitespace()
+                                    .find(|word| word.starts_with("http"))
+                                else {
+                                    continue;
+                                };
+                                (url.to_owned(), String::new())
+                            }
                         };
-                        media::MediaKind::Link { url: url.to_owned(), title: String::new() }
+                        media::MediaKind::Link { url, title }
                     }
                     MessageKind::Voice
                     | MessageKind::Location
                     | MessageKind::Poll
-                    | MessageKind::Event => continue,
+                    | MessageKind::Event
+                    | MessageKind::Notice => continue,
                 };
                 let mut item = media::MediaItem::photo(
                     message.id.0,
@@ -19717,18 +19752,13 @@ impl Shell {
         let starred: Vec<MessageId> = self
             .rows
             .iter()
-            .filter_map(|row| match row {
-                ConversationRow::Message(message) if message.message.starred => {
-                    Some(message.message.id)
-                }
-                _ => None,
-            })
+            .flat_map(|row| row.message_rows())
+            .filter(|row| row.message.starred)
+            .map(|row| row.message.id)
             .collect();
         // The dock lists newest first; rows run oldest first.
         let id = starred.iter().rev().nth(index)?;
-        self.rows.iter().position(
-            |row| matches!(row, ConversationRow::Message(message) if message.message.id == *id),
-        )
+        self.rows.iter().position(|row| row.contains_message(*id))
     }
 
     fn toggle_mute_open(&mut self, cx: &mut Context<Self>) {
@@ -23648,9 +23678,7 @@ impl Shell {
             return;
         }
         self.leave_caption_edit("conversation");
-        if let Some(row) = self.rows.iter().position(|row| {
-            matches!(row, ConversationRow::Message(message) if message.message.id == message_id)
-        }) {
+        if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
             self.list_state.scroll_to_reveal_item(row);
         }
         cx.notify();
@@ -25914,16 +25942,19 @@ impl Shell {
                 picks: self
                     .rows
                     .iter()
-                    .filter_map(|row| match row {
-                        ConversationRow::Message(row) => Some((
+                    .flat_map(|row| row.message_rows())
+                    // A notice is never selectable, the
+                    // egui stream rule.
+                    .filter(|row| row.message.kind != MessageKind::Notice)
+                    .map(|row| {
+                        (
                             row.message.id,
                             format!(
                                 "{}: {}",
                                 i18n::t("conversation.select_messages", self.locale),
                                 row.message.preview_in(self.locale)
                             ),
-                        )),
-                        _ => None,
+                        )
                     })
                     .collect(),
             });
@@ -26877,7 +26908,7 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Poll => search::HitKind::Poll,
         MessageKind::Event => search::HitKind::Event,
         MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
-        MessageKind::Text => search::HitKind::Text,
+        MessageKind::Text | MessageKind::Notice => search::HitKind::Text,
     }
 }
 

@@ -252,7 +252,11 @@ pub fn visible_text(message: &Message) -> &str {
         MessageKind::Text | MessageKind::Image | MessageKind::Video | MessageKind::Document => {
             &message.body
         }
-        MessageKind::Voice | MessageKind::Location | MessageKind::Poll | MessageKind::Event => "",
+        MessageKind::Voice
+        | MessageKind::Location
+        | MessageKind::Poll
+        | MessageKind::Event
+        | MessageKind::Notice => "",
     }
 }
 
@@ -334,6 +338,8 @@ mod tests {
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
             event: None,
+            link_preview: None,
+            notice: None,
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,

@@ -254,9 +254,9 @@ use backend::{
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
-    LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus,
-    MediaKind, ParticipantOp, PhotoRef, PinDuration as WirePinDuration, PosterRef, QuotedRef,
-    ReceiptKind, VideoRef, VoiceRef,
+    LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind,
+    LiveNoticeKind, LivePreview, LiveStatus, MediaKind, ParticipantOp, PhotoRef,
+    PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -276,11 +276,11 @@ use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
     CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
     ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
-    CommunityMember, CommunityOtherGroup, DemoModel, EventMessage, EventRsvp, Label,
-    MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt, MessageStatus, PhotoBytes,
-    PinDuration, PollMessage, Privacy, ReceiptKind as ModelReceiptKind, Sender, Settings,
-    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate,
-    StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
+    CommunityMember, CommunityOtherGroup, DemoModel, EventMessage, EventRsvp, Label, LinkPreview,
+    MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt, MessageStatus, NoticeKind,
+    PhotoBytes, PinDuration, PollMessage, Privacy, ReceiptKind as ModelReceiptKind, Sender,
+    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
+    StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -2974,11 +2974,18 @@ impl LiveBackend {
                 }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
-            WireEvent::MessageSent { chat_jid, message_id, .. } => {
+            WireEvent::MessageSent { chat_jid, message_id, link_preview, .. } => {
                 let id = self.ids().message(&chat_jid, &message_id);
                 if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
                     if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
                         message.status = MessageStatus::Sent;
+                    }
+                    // The preview the send attached to the
+                    // wire stamps onto the bound echo, so
+                    // the sender's bubble carries the same
+                    // card the recipients render.
+                    if let Some(preview) = &link_preview {
+                        message.link_preview = Some(link_preview_from_wire(preview));
                     }
                 }
                 let chat_id = self.ids().chat(&chat_jid);
@@ -6436,6 +6443,18 @@ impl LiveBackend {
             video_fetch,
             poll: poll_standing,
             event: event_standing_value,
+            // The preview the sender attached rides the
+            // upsert whole; a re-upsert that states none
+            // keeps the standing card, the voice-played
+            // preservation rule, so an edit or receipt
+            // echo cannot strip the embed.
+            link_preview: live.link_preview.as_ref().map(link_preview_from_wire).or_else(|| {
+                self.messages.get(&key).and_then(|message| message.link_preview.clone())
+            }),
+            notice: match &live.kind {
+                LiveMessageKind::Notice(kind) => Some(notice_kind_from_wire(*kind)),
+                _ => None,
+            },
         };
         let reaction_actors = self
             .message_meta
@@ -6500,7 +6519,15 @@ impl LiveBackend {
         );
         self.messages.insert(key.clone(), message.clone());
         self.register_rich_secret(&live);
-        if is_new && !live.from_me {
+        // A stub notice is not a participant message:
+        // it never notifies and never counts unread,
+        // the backend contract. The one-time passcode
+        // notice is a real message and still does.
+        let stub_notice = matches!(
+            live.kind,
+            LiveMessageKind::Notice(kind) if kind != LiveNoticeKind::OneTimeCode
+        );
+        if is_new && !live.from_me && !stub_notice {
             // The notification history gate, decided here
             // where the wire stamp and the connect stamp
             // both stand in seconds: catch-up never pops up.
@@ -8082,6 +8109,32 @@ fn event_standing(
     }
 }
 
+/// The port notice kind for a wire one, the core
+/// `NoticeKind` set whole.
+fn notice_kind_from_wire(kind: LiveNoticeKind) -> NoticeKind {
+    match kind {
+        LiveNoticeKind::Encryption => NoticeKind::Encryption,
+        LiveNoticeKind::Business => NoticeKind::Business,
+        LiveNoticeKind::MetaAi => NoticeKind::MetaAi,
+        LiveNoticeKind::OneTimeCode => NoticeKind::OneTimeCode,
+    }
+}
+
+/// The port link preview for a wire one: title,
+/// description and URL whole, and the embedded
+/// thumbnail bytes shared behind the model's `Arc`
+/// when the sender carried any. An empty thumbnail
+/// reads as none, so the card stands text-only
+/// instead of painting a broken image.
+fn link_preview_from_wire(preview: &LivePreview) -> LinkPreview {
+    LinkPreview {
+        title: preview.title.clone(),
+        description: preview.description.clone(),
+        url: preview.url.clone(),
+        thumbnail: preview.thumbnail.as_deref().filter(|bytes| !bytes.is_empty()).map(Arc::from),
+    }
+}
+
 /// The port kind and display body for a wire message. Rich kinds
 /// the model cannot carry yet (buttons, list, contact,
 /// carousel, order) read as text with the label the wire itself
@@ -8120,12 +8173,12 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Other(label) | LiveMessageKind::Unsupported(label) => {
             (MessageKind::Text, label.clone())
         }
+        LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Buttons { .. }
         | LiveMessageKind::ListMsg { .. }
         | LiveMessageKind::Carousel { .. }
         | LiveMessageKind::Order { .. }
-        | LiveMessageKind::Unavailable
-        | LiveMessageKind::Notice(_) => (MessageKind::Text, live.body.clone()),
+        | LiveMessageKind::Unavailable => (MessageKind::Text, live.body.clone()),
     }
 }
 
@@ -8469,6 +8522,8 @@ impl LiveBackend {
             mention_spans: Vec::new(),
             document_name: None,
             event: None,
+            link_preview: None,
+            notice: None,
         };
         let key = (jid.to_owned(), wire_id);
         self.message_meta.insert(
@@ -9171,6 +9226,8 @@ impl BackendPort for LiveBackend {
             mention_spans: Vec::new(),
             document_name: None,
             event: None,
+            link_preview: None,
+            notice: None,
         };
         let key = (jid.clone(), wire_id);
         self.message_meta.insert(
@@ -10300,6 +10357,8 @@ impl BackendPort for LiveBackend {
                             mention_spans: Vec::new(),
                             document_name: None,
                             event: None,
+                            link_preview: None,
+                            notice: None,
                         },
                     }
                 })
@@ -11108,7 +11167,7 @@ impl BackendPort for LiveBackend {
                             MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
-                            MessageKind::Location | MessageKind::Event => {
+                            MessageKind::Location | MessageKind::Event | MessageKind::Notice => {
                                 ChannelPostKind::Unsupported
                             }
                             MessageKind::Poll => ChannelPostKind::Poll,
@@ -15456,6 +15515,80 @@ mod tests {
             link_preview: None,
         });
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
+    fn notice_and_link_preview_ride_the_upsert_whole() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A stub notice files as its own kind with the
+        // notice standing, and never notifies.
+        let mut notice = LiveMessage::text(
+            "n1",
+            DM,
+            None,
+            "This chat is with a business account.",
+            1_700_000_400,
+            false,
+        );
+        notice.kind = LiveMessageKind::Notice(LiveNoticeKind::Business);
+        live.apply_wire_event(WireEvent::MessageUpsert(notice));
+        assert!(
+            live.drain_events()
+                .iter()
+                .all(|event| !matches!(event, PortEvent::MessageReceived { .. })),
+            "a stub notice never notifies"
+        );
+        // A carried link preview lands whole, thumbnail
+        // bytes included, and a bare re-upsert keeps it.
+        let mut link = LiveMessage::text(
+            "l1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Read this: https://example.com/guide",
+            1_700_000_500,
+            false,
+        );
+        link.link_preview = Some(LivePreview {
+            title: "Guide".to_owned(),
+            description: "The complete guide.".to_owned(),
+            url: "https://example.com/guide".to_owned(),
+            thumbnail: Some(vec![0xff, 0xd8, 0xff, 0xe0]),
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(link));
+        let bare = LiveMessage::text(
+            "l1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Read this: https://example.com/guide",
+            1_700_000_500,
+            false,
+        );
+        live.apply_wire_event(WireEvent::MessageUpsert(bare));
+        let messages = live.messages(chat_id).unwrap();
+        let notice = messages.iter().find(|m| m.kind == MessageKind::Notice).unwrap();
+        assert_eq!(notice.notice, Some(NoticeKind::Business));
+        let link = messages.iter().find(|m| m.body.contains("guide")).unwrap();
+        let preview = link.link_preview.as_ref().expect("the preview stands");
+        assert_eq!(preview.title, "Guide");
+        assert_eq!(preview.url, "https://example.com/guide");
+        assert_eq!(preview.thumbnail.as_deref(), Some(&[0xff, 0xd8, 0xff, 0xe0][..]));
+        // The sent confirmation stamps the preview the
+        // send attached onto the bound echo.
+        let id = live.send_message(chat_id, "see https://example.com/guide", None).unwrap();
+        let wire_id = live.ids().message_wire[&id].1.clone();
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: wire_id,
+            echo_id: None,
+            link_preview: Some(LivePreview {
+                title: "Guide".to_owned(),
+                description: String::new(),
+                url: "https://example.com/guide".to_owned(),
+                thumbnail: None,
+            }),
+        });
+        let echo = live.messages(chat_id).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(echo.link_preview.map(|preview| preview.title), Some("Guide".to_owned()));
     }
 
     #[test]
