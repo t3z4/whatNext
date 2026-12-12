@@ -15851,6 +15851,12 @@ impl Shell {
                     self.toast(ToastKind::Error, error.to_string(), None, cx);
                 }
             },
+            NewChatAction::NewCommunity => {
+                // The egui door: close the picker, land on
+                // Communities with its create page standing.
+                self.communities_state.apply(CommunitiesAction::OpenCreate);
+                self.go(Destination::Surface(Surface::Communities), cx);
+            }
             NewChatAction::PickGroupPicture => self.prompt_picture(PictureTarget::GroupCreate, cx),
             NewChatAction::OpenBroadcast(id) => {
                 let chat_id = self
@@ -33409,6 +33415,13 @@ mod tests {
             reset(shell, Destination::NewChat, two, panel, false);
             shell.on_new_chat_action(NewChatAction::OpenChat(other), cx);
             faces.push(("new chat open chat painted", shell.open_chat == Some(other)));
+            reset(shell, Destination::NewChat, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::NewCommunity, cx);
+            faces.push((
+                "new community door lands on create page",
+                shell.destination == Destination::Surface(Surface::Communities)
+                    && shell.communities_state.page == communities::Page::Create,
+            ));
             reset(shell, Destination::Business, two, panel, false);
             shell.on_business_action(BusinessAction::OpenPage(business::BusinessPage::Catalog), cx);
             faces.push((

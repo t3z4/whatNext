@@ -11619,3 +11619,31 @@ report at `missing_tiles=0` in both. A fourth fix
   chain the log records no origin to paint,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 37 chat list lane (branch
+  `feat/gpui-chatlist37` over the batch 36 head
+  `ed15310`): the audit against the egui chat list
+  found the starred door standing in the kebab, the
+  locked folder gated at every door since batch 36,
+  and the broadcast list pages wired end to end, but
+  the new-chat picker missing the egui New community
+  door: its action rows stood New group, New
+  contact, New broadcast where the egui picker stands
+  New group, New contact, New community. The picker
+  now paints the New community row in the egui slot
+  ahead of the broadcast row, the keyboard order
+  mirrors the paint, and the door routes the egui
+  way, closing the picker and landing on the
+  Communities surface with its create page standing.
+  The i18n pins move to 3123 checked and 7372 dotted
+  over the one new community.new lookup site. Gate
+  on the lane box (folk-chatlist36,
+  sharing-ferret-12980, rust large aarch64, https
+  clone reset to the branch head, paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean,
+  932 gpui-app tests passed in the default
+  configuration (0 failed). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, the picker and create page live
+  in a real window, live QR pairing, Windows and
+  macOS, and the headless-shots configuration.
