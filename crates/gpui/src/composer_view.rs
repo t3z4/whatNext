@@ -61,7 +61,8 @@ use gpui::{
 
 use crate::a11y;
 use crate::composer::{
-    Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome, TextDirection,
+    format_core_range, Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome,
+    TextDirection,
 };
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
@@ -273,9 +274,10 @@ pub fn primary_action(state: &ComposerState) -> PrimaryAction {
     }
 }
 
-/// Whether `format` markers already wrap the selection (inside or
-/// directly outside it), mirroring `ComposerState::toggle_format`
-/// so the toolbar can show the active state it would remove.
+/// Whether `format` markers already wrap the selection's
+/// non-whitespace core (inside or directly outside it), mirroring
+/// `ComposerState::toggle_format` so the toolbar can show the
+/// active state it would remove.
 pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let marker = format.marker();
     let selection = state.selection();
@@ -283,6 +285,10 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     if selection.is_empty() {
         return text[..selection.start].ends_with(marker)
             && text[selection.start..].starts_with(marker);
+    }
+    let selection = format_core_range(text, selection);
+    if selection.is_empty() {
+        return false;
     }
     let inner = &text[selection.clone()];
     let wrapped_inside =
@@ -2022,6 +2028,19 @@ mod tests {
         state.toggle_format(Format::Bold);
         assert!(format_active(&state, Format::Bold));
         assert!(!format_active(&state, Format::Italic));
+
+        // Edge whitespace in the selection does not hide the
+        // markers hugging its core, the toggle's own rule.
+        let mut state = ComposerState::from_text("make *bold* please");
+        state.set_selection(4, 12);
+        assert_eq!(state.selected_text(), " *bold* ");
+        assert!(format_active(&state, Format::Bold));
+        let mut state = ComposerState::from_text("make it bold please");
+        state.set_selection(8, 13);
+        assert_eq!(state.selected_text(), "bold ");
+        assert!(!format_active(&state, Format::Bold));
+        state.set_selection(7, 8);
+        assert!(!format_active(&state, Format::Bold));
     }
 
     #[test]

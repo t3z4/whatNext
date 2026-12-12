@@ -85,6 +85,17 @@ impl Format {
     }
 }
 
+/// The non-whitespace core of `selection` in `text`: the range
+/// formatting markers hug, shared by the toggle and the toolbar's
+/// active check so the two can never disagree. Empty when the
+/// selection holds whitespace alone.
+pub(crate) fn format_core_range(text: &str, selection: Range<usize>) -> Range<usize> {
+    let inner = &text[selection.clone()];
+    let start = selection.start + (inner.len() - inner.trim_start().len());
+    let end = selection.end - (inner.len() - inner.trim_end().len());
+    start..end.max(start)
+}
+
 /// An in-progress `@mention` under the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MentionQuery {
@@ -832,10 +843,16 @@ impl ComposerState {
 
     /// Toggle WhatsApp formatting around the selection.
     ///
-    /// With a selection this wraps it, or unwraps when the markers are
-    /// already present inside or directly outside the selection. With a
-    /// collapsed cursor it inserts an empty marker pair and puts the cursor
-    /// between the markers, or removes the pair when already inside one.
+    /// With a selection this wraps its non-whitespace core, or unwraps
+    /// when the markers are already present inside or directly outside
+    /// that core: the markers hug the core and any whitespace the
+    /// selection carried at its edges (a double-click word selection
+    /// brings its trailing space) stays outside them, because a marker
+    /// beside whitespace formats nothing and would stand in the sent
+    /// message as literal text. A whitespace-only selection formats
+    /// nothing and stands unchanged. With a collapsed cursor it inserts
+    /// an empty marker pair and puts the cursor between the markers, or
+    /// removes the pair when already inside one.
     pub fn toggle_format(&mut self, format: Format) {
         if self.is_composing() {
             self.commit_marked();
@@ -859,6 +876,10 @@ impl ComposerState {
             return;
         }
 
+        let selection = format_core_range(&self.text, selection);
+        if selection.is_empty() {
+            return;
+        }
         let inner = &self.text[selection.clone()];
         let wrapped_inside =
             inner.len() > marker.len() * 2 && inner.starts_with(marker) && inner.ends_with(marker);
@@ -1892,6 +1913,44 @@ mod tests {
         assert_eq!(composer.text(), "```make``` it bold please");
         composer.toggle_format(Format::Monospace);
         assert_eq!(composer.text(), "make it bold please");
+    }
+
+    #[test]
+    fn formatting_markers_hug_the_non_whitespace_core() {
+        // A double-click word selection brings its trailing
+        // space; the closing marker must hug the word, or it
+        // stands beside whitespace, formats nothing, and
+        // sends as a literal asterisk.
+        let mut composer = state("make it bold please");
+        composer.set_selection(8, 13);
+        assert_eq!(composer.selected_text(), "bold ");
+        composer.toggle_format(Format::Bold);
+        assert_eq!(composer.text(), "make it *bold* please");
+        assert_eq!(composer.selected_text(), "bold");
+        // Selecting the wrapped word with its edge spaces
+        // toggles back off instead of wrapping a second pair.
+        composer.set_selection(7, 15);
+        assert_eq!(composer.selected_text(), " *bold* ");
+        composer.toggle_format(Format::Bold);
+        assert_eq!(composer.text(), "make it bold please");
+
+        // Edge whitespace on both sides, newline included,
+        // stays outside the markers.
+        let mut composer = state("say\n  hi  \nthere");
+        composer.set_selection(3, 10);
+        assert_eq!(composer.selected_text(), "\n  hi  ");
+        composer.toggle_format(Format::Italic);
+        assert_eq!(composer.text(), "say\n  _hi_  \nthere");
+        assert_eq!(composer.selected_text(), "hi");
+
+        // A whitespace-only selection formats nothing and
+        // records no undo step.
+        let mut composer = state("a  b");
+        composer.set_selection(1, 3);
+        composer.toggle_format(Format::Bold);
+        assert_eq!(composer.text(), "a  b");
+        assert_eq!(composer.selected_text(), "  ");
+        assert!(!composer.can_undo());
     }
 
     #[test]
