@@ -16823,6 +16823,7 @@ mod tests {
             ("platform.rs", "a.webp", 1),
             ("platform.rs", "empty.png", 1),
             ("platform.rs", "gone.jpg", 1),
+            ("platform.rs", "json.tmp", 1),
             ("platform.rs", "notes.pdf", 1),
             ("platform.rs", "photo.png", 1),
             ("rich_text.rs", "example.aero", 1),
@@ -16932,8 +16933,9 @@ mod tests {
         // business labels lookups and their three new
         // catalog rows, the media lane viewer lookups,
         // and the shell lane toast close common.close
-        // sites.
-        assert_eq!(checked, 6900, "key-shaped literal sites scanned");
+        // sites. 6901 at batch 35: the bug bundle lane
+        // issue store temp extension site.
+        assert_eq!(checked, 6901, "key-shaped literal sites scanned");
     }
 
     #[test]

@@ -10872,3 +10872,71 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 35 bug bundle lane (branch
+  `feat/gpui-bugbundle35` over batch 34 integration
+  `98d2ff8`, the two remainders the batch 34 seam
+  review left, audited against the egui bug center;
+  the origin, area and cause limit from batch 33
+  stands). Error entries were never recorded:
+  `BugLog::log_error` had no production caller, and
+  the failures the shell spoke raised the info toast,
+  which dismisses itself unseen and carries no close,
+  where the egui banner pass records every Error
+  notice into the center. The shell toast seam now
+  records every error toast as its bug entry with
+  the egui derived severity (send, sync and call
+  failures high, a refused, rate-limited or storage
+  failure medium, the rest low, over the egui area
+  and cause check order), info and busy toasts record
+  nothing, and the synchronous failure sites raise
+  the error voice instead of info: every `Err` arm
+  that toasted its error, the bulk first error, the
+  staged send and failure summaries, the cart and
+  camera save failures, and the queued chat clear,
+  chat delete, video fetch and voice fetch failures
+  with the picture write errors, mirroring the media
+  download settle. Issue management state did not
+  survive a restart either: state, severity and the
+  fixed version lived in memory alone, where egui
+  persists them by fingerprint in `bug-issues.json`.
+  The log now loads and saves that shared store in
+  the same JSON shape, atomically and owner-only,
+  the fingerprint byte for byte the egui identity so
+  both shells key the same issue; the live shell
+  attaches the store before the crash load, demo and
+  tests never touch the real file, a saved state
+  stands over the derived defaults on the next
+  sighting, an error seen again after its fix
+  reopens and persists the reopen while a crash
+  entry keeps its saved state, and marking seen on
+  close, cycling severity and moving state each
+  persist, the egui rules. One new test locks the
+  persistence across restarts with the store shape,
+  its permissions and the severity ranking; the
+  toast dispatch test now also locks the error entry
+  landing in the center while the info toast records
+  nothing. The dotted pin moves to 6901 for the
+  issue store temp extension site. Gate on the lane
+  box (folk-bugbundle35, sought-yak-12411, rust
+  large aarch64, https clone of the lane branch at
+  `68319d3`, lane patch sha256
+  b9b699c24ce3076d8ae02476ba764ae9b280f7d3c7b33ce2ff5ca684fd9ecac6
+  over the base, system link libraries and cmake
+  installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 916 gpui-app tests passed in the
+  default configuration (915 before, 1 new) and 951
+  with `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no new surface stands, the
+  error card is the batch 34 anatomy. Still
+  UNVERIFIED: an error toast landing in the center
+  and issue state surviving a restart live in a real
+  window over the real data dir, the backend failure
+  notices that still queue as info outside the
+  `Err` and failed-event sites (community, group and
+  channel action messages, the profile and business
+  save settles), native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

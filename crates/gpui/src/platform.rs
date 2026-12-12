@@ -2395,6 +2395,16 @@ impl IssueState {
             Self::Fixed => "fixed",
         }
     }
+
+    fn from_str(text: &str) -> Option<Self> {
+        match text {
+            "new" => Some(Self::New),
+            "seen" => Some(Self::Seen),
+            "reported" => Some(Self::Reported),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
 }
 
 /// How much an issue matters. A crash is critical; a
@@ -2416,6 +2426,16 @@ impl Severity {
             Self::Medium => "medium",
             Self::High => "high",
             Self::Critical => "critical",
+        }
+    }
+
+    fn from_str(text: &str) -> Option<Self> {
+        match text {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "critical" => Some(Self::Critical),
+            _ => None,
         }
     }
 
@@ -2476,12 +2496,27 @@ pub struct BugEntry {
     pub crash: Option<core::crash::CrashReport>,
 }
 
+/// Persisted per-issue management state, keyed by
+/// fingerprint in `bug-issues.json` under the data dir,
+/// the egui store shape both shells share.
+#[derive(Debug, Clone, PartialEq)]
+struct PersistedIssue {
+    state: IssueState,
+    fixed_in: Option<String>,
+    severity: Severity,
+}
+
 /// The bug log: deduplicated failures, newest first, with
 /// the pending crash report loaded once per session.
+/// Issue state, severity and the fixed version persist
+/// by fingerprint across restarts when a store stands;
+/// a log without one (tests, the demo) never touches disk.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BugLog {
     entries: Vec<BugEntry>,
     crash_loaded: bool,
+    store_path: Option<PathBuf>,
+    persisted: std::collections::HashMap<String, PersistedIssue>,
     /// Whether the center has been opened since the last
     /// new entry landed; drives the unseen badge.
     opened: bool,
@@ -2491,6 +2526,43 @@ impl BugLog {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A log whose issue management state loads from and
+    /// saves to `path` (`bug-issues.json` under the data
+    /// dir), the egui constructor. A missing or unreadable
+    /// store is an empty map: management state must never
+    /// block the log itself.
+    #[must_use]
+    pub fn with_store(path: PathBuf) -> Self {
+        let persisted = load_persisted_issues(&path);
+        Self { store_path: Some(path), persisted, ..Self::default() }
+    }
+
+    /// Applies persisted state and severity to a fresh
+    /// entry, the egui `apply_persisted`.
+    fn apply_persisted(&self, entry: &mut BugEntry) {
+        if let Some(saved) = self.persisted.get(&entry.fingerprint()) {
+            entry.state = saved.state;
+            entry.fixed_in = saved.fixed_in.clone();
+            entry.severity = saved.severity;
+        }
+    }
+
+    /// Records one entry's management state to disk,
+    /// best effort, the egui `persist_entry`.
+    fn persist_entry(&mut self, entry: &BugEntry) {
+        self.persisted.insert(
+            entry.fingerprint(),
+            PersistedIssue {
+                state: entry.state,
+                fixed_in: entry.fixed_in.clone(),
+                severity: entry.severity,
+            },
+        );
+        if let Some(path) = &self.store_path {
+            save_persisted_issues(path, &self.persisted);
+        }
     }
 
     #[must_use]
@@ -2519,8 +2591,10 @@ impl BugLog {
                 entry.crash = crash;
             }
             // A recurrence after a fix is a regression: the
-            // issue reopens instead of staying fixed.
-            if entry.state == IssueState::Fixed {
+            // issue reopens instead of staying fixed, and
+            // the reopen persists, the egui rule.
+            let reopened = entry.state == IssueState::Fixed;
+            if reopened {
                 entry.state = IssueState::New;
                 entry.fixed_in = None;
             }
@@ -2528,22 +2602,40 @@ impl BugLog {
                 entry.severity = entry.severity.bumped();
             }
             self.entries.insert(0, entry);
+            if reopened {
+                let entry = self.entries[0].clone();
+                self.persist_entry(&entry);
+            }
         } else {
-            self.entries.insert(
-                0,
-                BugEntry {
-                    message: message.to_owned(),
-                    kind,
-                    state: IssueState::New,
-                    severity,
-                    count: 1,
-                    first_unix: now_unix,
-                    last_unix: now_unix,
-                    fixed_in: None,
-                    crash,
-                },
-            );
+            let mut entry = BugEntry {
+                message: message.to_owned(),
+                kind,
+                state: IssueState::New,
+                severity,
+                count: 1,
+                first_unix: now_unix,
+                last_unix: now_unix,
+                fixed_in: None,
+                crash,
+            };
+            // Management state from a previous run stands
+            // over the derived defaults; an error seen
+            // again after its fix shipped reopens as a
+            // regression and persists that way, while a
+            // crash entry keeps its saved state, the egui
+            // split between `log_error` and the crash load.
+            self.apply_persisted(&mut entry);
+            let reopened = kind == BugKind::Error && entry.state == IssueState::Fixed;
+            if reopened {
+                entry.state = IssueState::New;
+                entry.fixed_in = None;
+            }
+            self.entries.insert(0, entry);
             self.trim();
+            if reopened {
+                let entry = self.entries[0].clone();
+                self.persist_entry(&entry);
+            }
         }
         self.opened = false;
     }
@@ -2622,10 +2714,15 @@ impl BugLog {
     /// Other states stand.
     pub fn mark_seen(&mut self) {
         self.opened = true;
+        let mut changed = Vec::new();
         for entry in &mut self.entries {
             if entry.state == IssueState::New {
                 entry.state = IssueState::Seen;
+                changed.push(entry.clone());
             }
+        }
+        for entry in &changed {
+            self.persist_entry(entry);
         }
     }
 
@@ -2640,6 +2737,8 @@ impl BugLog {
                 Severity::High => Severity::Critical,
                 Severity::Critical => Severity::Low,
             };
+            let entry = entry.clone();
+            self.persist_entry(&entry);
         }
     }
 
@@ -2649,6 +2748,8 @@ impl BugLog {
         if let Some(entry) = self.entries.get_mut(index) {
             entry.state = state;
             entry.fixed_in = if state == IssueState::Fixed { fixed_in } else { None };
+            let entry = entry.clone();
+            self.persist_entry(&entry);
         }
     }
 
@@ -2853,17 +2954,150 @@ pub fn bug_expanded_after_removal(expanded: Option<usize>, removed: usize) -> Op
 
 impl BugEntry {
     /// Stable identity of one issue: FNV-1a over the
-    /// dedupe identity (kind and message), hex, the egui
-    /// fingerprint. Carries no identifier itself.
+    /// dedupe identity (kind, message and the origin
+    /// field this log leaves empty), hex, the egui
+    /// fingerprint byte for byte, so both shells key the
+    /// same issue in the shared store. Carries no
+    /// identifier itself.
     #[must_use]
     pub fn fingerprint(&self) -> String {
-        let identity = format!("{:?}|{}", self.kind, self.message);
+        let identity = format!("{:?}|{}|", self.kind, self.message);
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for byte in identity.bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
         format!("{hash:016x}")
+    }
+}
+
+/// Severity at capture for a bare error message, the
+/// egui `derive_severity` over its derived area and
+/// likely cause: failures that block the user's own
+/// action (send, sync, calls) are high, a refused,
+/// rate-limited or storage failure is medium, the rest
+/// low. The area and cause classifications keep the
+/// egui check order, most specific noun first, so the
+/// same message ranks the same in both shells.
+#[must_use]
+pub fn derive_error_severity(message: &str) -> Severity {
+    let m = message.to_lowercase();
+    // The egui area order as one predicate: export
+    // first, then call and sync, then the group and
+    // media nouns ahead of the send words.
+    let group_or_media = m.contains("group")
+        || m.contains("channel")
+        || m.contains("community")
+        || m.contains("image")
+        || m.contains("photo")
+        || m.contains("video")
+        || m.contains("media")
+        || m.contains("sticker")
+        || m.contains("file")
+        || m.contains("download")
+        || m.contains("save");
+    let area_high = !m.contains("export")
+        && (m.contains("call")
+            || m.contains("sync")
+            || (!group_or_media
+                && (m.contains("send") || m.contains("sent") || m.contains("message"))));
+    if area_high {
+        return Severity::High;
+    }
+    let cause_medium = if m.contains("disk full") || m.contains("no space") || m.contains("storage")
+    {
+        true
+    } else if m.contains("connection")
+        || m.contains("internet")
+        || m.contains("offline")
+        || m.contains("network")
+        || m.contains("dropped")
+        || m.contains("timed out")
+        || m.contains("timeout")
+        || m.contains("took too long")
+    {
+        false
+    } else if m.contains("permission")
+        || m.contains("denied")
+        || m.contains("refused")
+        || m.contains("not authorized")
+        || m.contains("forbidden")
+        || m.contains("admin")
+    {
+        true
+    } else if m.contains("not found") || m.contains("missing") || m.contains("no such") {
+        false
+    } else {
+        m.contains("rate limit")
+    };
+    if cause_medium {
+        Severity::Medium
+    } else {
+        Severity::Low
+    }
+}
+
+/// Loads persisted issue state, the egui `load_persisted`
+/// over the same JSON shape. A missing or unreadable
+/// file, and any entry whose state or severity does not
+/// parse, is skipped: management state must never block
+/// the log itself.
+fn load_persisted_issues(path: &Path) -> std::collections::HashMap<String, PersistedIssue> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return std::collections::HashMap::new();
+    };
+    let mut out = std::collections::HashMap::new();
+    if let Some(map) = value.as_object() {
+        for (fingerprint, saved) in map {
+            let state = saved.get("state").and_then(|v| v.as_str()).and_then(IssueState::from_str);
+            let severity =
+                saved.get("severity").and_then(|v| v.as_str()).and_then(Severity::from_str);
+            if let (Some(state), Some(severity)) = (state, severity) {
+                out.insert(
+                    fingerprint.clone(),
+                    PersistedIssue {
+                        state,
+                        fixed_in: saved.get("fixed_in").and_then(|v| v.as_str()).map(str::to_owned),
+                        severity,
+                    },
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Saves persisted issue state atomically (temp plus
+/// rename), owner-only on Unix, the egui
+/// `save_persisted`. Best effort: a failed save loses
+/// the management state, never the issue itself.
+fn save_persisted_issues(
+    path: &Path,
+    persisted: &std::collections::HashMap<String, PersistedIssue>,
+) {
+    let mut map = serde_json::Map::new();
+    for (fingerprint, saved) in persisted {
+        map.insert(
+            fingerprint.clone(),
+            serde_json::json!({
+                "state": saved.state.as_str(),
+                "fixed_in": saved.fixed_in,
+                "severity": saved.severity.as_str(),
+            }),
+        );
+    }
+    let Ok(text) = serde_json::to_string_pretty(&serde_json::Value::Object(map)) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if write_owner_only(&tmp, text.as_bytes()).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
     }
 }
 
@@ -4277,6 +4511,75 @@ mod tests {
         log.cycle_severity(0);
         assert_eq!(log.entries()[0].severity, Severity::Low, "critical wraps to low");
         log.cycle_severity(99);
+    }
+
+    #[test]
+    fn bug_issue_state_severity_and_fixed_version_persist_by_fingerprint() {
+        // The egui persistence rule over the shared store:
+        // state, severity and the fixed version survive a
+        // restart keyed by fingerprint, a recurrence after
+        // the fix reopens and persists the reopen, and the
+        // seen-on-close state stands on the next start.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-bug-issues-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("bug-issues.json");
+        let mut log = BugLog::with_store(path.clone());
+        log.log_error(
+            "The message was not sent.",
+            derive_error_severity("The message was not sent."),
+            10,
+        );
+        assert_eq!(log.entries()[0].severity, Severity::High, "send failures are high");
+        log.cycle_severity(0);
+        assert_eq!(log.entries()[0].severity, Severity::Critical);
+        log.set_state(0, IssueState::Fixed, Some("0.3.0".to_owned()));
+        // The store carries the egui JSON shape under the
+        // egui fingerprint, owner-only on Unix.
+        let text = std::fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let saved = &value[log.entries()[0].fingerprint()];
+        assert_eq!(saved["state"], "fixed");
+        assert_eq!(saved["fixed_in"], "0.3.0");
+        assert_eq!(saved["severity"], "critical");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the issue store is owner-only");
+        }
+        // A fresh log over the same store restores the
+        // severity, and the recurrence reopens the fixed
+        // issue instead of standing fixed.
+        let mut reopened = BugLog::with_store(path.clone());
+        reopened.log_error("The message was not sent.", Severity::High, 20);
+        assert_eq!(reopened.entries()[0].state, IssueState::New, "recurrence reopens");
+        assert_eq!(reopened.entries()[0].fixed_in, None);
+        assert_eq!(reopened.entries()[0].severity, Severity::Critical, "severity persisted");
+        // Closing marks it seen and that persists too: the
+        // next start reads Seen, not New.
+        reopened.mark_seen();
+        let mut next = BugLog::with_store(path.clone());
+        next.log_error("The message was not sent.", Severity::High, 30);
+        assert_eq!(next.entries()[0].state, IssueState::Seen, "seen persisted");
+        assert_eq!(next.entries()[0].severity, Severity::Critical);
+        // A reported state and its cleared fixed version
+        // persist the same way.
+        next.set_state(0, IssueState::Reported, Some("9.9.9".to_owned()));
+        let mut reported = BugLog::with_store(path);
+        reported.log_error("The message was not sent.", Severity::High, 40);
+        assert_eq!(reported.entries()[0].state, IssueState::Reported);
+        assert_eq!(reported.entries()[0].fixed_in, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        // Severity derivation keeps the egui ranking and
+        // check order: an export of an image is an export,
+        // a refused group request is medium, the rest low.
+        assert_eq!(derive_error_severity("Sync failed."), Severity::High);
+        assert_eq!(derive_error_severity("The call dropped."), Severity::High);
+        assert_eq!(derive_error_severity("Group update refused: admin only."), Severity::Medium);
+        assert_eq!(derive_error_severity("Export failed: disk full."), Severity::Medium);
+        assert_eq!(derive_error_severity("Export of the image failed."), Severity::Low);
+        assert_eq!(derive_error_severity("Something odd happened."), Severity::Low);
     }
 
     #[test]
