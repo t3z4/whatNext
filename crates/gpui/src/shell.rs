@@ -3783,7 +3783,14 @@ impl Shell {
             if self.pending_business_save == Some(BusinessSaveKind::Profile) {
                 self.settle_business_save(success, message.clone());
             } else if !success {
+                // The egui business-name refusal speaks
+                // as an error notice beside the inline
+                // editor failure, so it lands in the bug
+                // center too.
                 self.business_state.save_failed = message.clone();
+                if let Some(message) = &message {
+                    self.queue_error_notice(message.clone());
+                }
             }
         }
         if self.profile_editor.saving {
@@ -3805,7 +3812,7 @@ impl Shell {
                 }));
             }
         } else if !success && !was_business_name {
-            self.queue_notice(
+            self.queue_error_notice(
                 message.unwrap_or_else(|| {
                     i18n::t("shell.profile_save_failed", self.locale).to_owned()
                 }),
@@ -4393,7 +4400,7 @@ impl Shell {
                     // words, so the status line stays
                     // specific while the banner stays
                     // readable in the shell locale.
-                    self.queue_notice(humanized_notice(&message, self.locale));
+                    self.queue_error_notice(humanized_notice(&message, self.locale));
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
@@ -4438,7 +4445,7 @@ impl Shell {
                         self.locale,
                         crate::live::local_utc_offset_seconds,
                     );
-                    self.queue_notice(notice);
+                    self.queue_error_notice(notice);
                 }
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
@@ -4685,7 +4692,7 @@ impl Shell {
                         self.business_state.saving = false;
                         self.business_state.save_failed = Some(message.clone());
                     }
-                    self.queue_notice(message);
+                    self.queue_error_notice(message);
                 }
                 BackendEvent::ChatClearFailed { chat_id, message } => {
                     if self.pending_busy.settle_clear(chat_id) {
@@ -5096,7 +5103,7 @@ impl Shell {
                             CallControlKind::Invite => calls::ControlKind::Invite,
                         });
                     }
-                    self.queue_notice(message);
+                    self.queue_error_notice(message);
                 }
                 BackendEvent::MediaSaved { message_id, path } => {
                     self.media_downloads.remove(&message_id);
@@ -5354,7 +5361,7 @@ impl Shell {
                                     self.queue_error_notice(error.to_string());
                                 }
                             }
-                            None => self.queue_notice(
+                            None => self.queue_error_notice(
                                 i18n::t("shell.community_photo_failed", self.locale).to_owned(),
                             ),
                         }
@@ -5393,14 +5400,21 @@ impl Shell {
                 self.communities_state.note_subgroup_settled(success);
                 if !success {
                     if let Some(message) = message {
-                        self.queue_notice(message);
+                        self.queue_error_notice(message);
                     }
                 }
             }
             CommunityActionKind::JoinGroup(group_id) => {
                 self.communities_state.note_group_join_settled(&group_id.0.to_string());
                 if let Some(message) = message {
-                    self.queue_notice(message);
+                    // A settled join speaks its approval
+                    // notice in the info voice, the egui
+                    // rule; a refusal is an error.
+                    if success {
+                        self.queue_notice(message);
+                    } else {
+                        self.queue_error_notice(message);
+                    }
                 }
             }
             CommunityActionKind::Deactivate | CommunityActionKind::Exit => {
@@ -5409,7 +5423,7 @@ impl Shell {
                         self.communities_state.note_community_vanished(&id.0.to_string());
                     }
                 } else if let Some(message) = message {
-                    self.queue_notice(message);
+                    self.queue_error_notice(message);
                 }
             }
             CommunityActionKind::LinkGroup
@@ -5420,7 +5434,7 @@ impl Shell {
             | CommunityActionKind::ResetInvite => {
                 if !success {
                     if let Some(message) = message {
-                        self.queue_notice(message);
+                        self.queue_error_notice(message);
                     }
                 }
             }
@@ -5473,10 +5487,13 @@ impl Shell {
                 }
                 if action != GroupActionKind::FetchReported {
                     if let Some(message) = message {
-                        self.queue_notice(message);
+                        if success {
+                            self.queue_notice(message);
+                        } else {
+                            self.queue_error_notice(message);
+                        }
                     }
                 }
-                let _ = success;
             }
         }
     }
@@ -5533,7 +5550,7 @@ impl Shell {
             | ChannelActionKind::EditPost => {
                 if !success {
                     if let Some(message) = message {
-                        self.queue_notice(message);
+                        self.queue_error_notice(message);
                     }
                 }
             }
@@ -12502,7 +12519,9 @@ impl Shell {
 
     /// A business save settled: release the guard, close
     /// the editor on success, keep the draft and speak
-    /// the failure in place otherwise.
+    /// the failure in place and as an error notice
+    /// otherwise, the egui rule, so the failure lands
+    /// in the bug center too.
     fn settle_business_save(&mut self, success: bool, message: Option<String>) {
         let Some(kind) = self.pending_business_save.take() else {
             return;
@@ -12524,7 +12543,10 @@ impl Shell {
                 }
             }
         } else {
-            self.business_state.save_failed = message;
+            self.business_state.save_failed = message.clone();
+            if let Some(message) = message {
+                self.queue_error_notice(message);
+            }
         }
     }
 
@@ -30860,6 +30882,87 @@ mod tests {
             assert_eq!(entries[0].message, "Download failed");
             assert_eq!(entries[0].kind, platform::BugKind::Error);
             assert_eq!(shell.platform.bugs.unseen_count(), 1);
+        });
+    }
+
+    /// Backend failure settlements speak in the error
+    /// voice, the egui `Notice::error` rule, so each
+    /// lands in the bug center: community, group and
+    /// channel refusals, the business save failure
+    /// beside its inline editor failure, and the
+    /// profile failure outside its editor. Success
+    /// words and approval notices stay info and record
+    /// nothing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn backend_failure_settlements_record_as_errors() {
+        with_headless_shell(|shell, cx| {
+            shell.settle_community_action(
+                None,
+                CommunityActionKind::LinkGroup,
+                false,
+                Some("link refused".to_owned()),
+            );
+            shell.settle_group_action(
+                None,
+                GroupActionKind::UpdateInfo,
+                false,
+                Some("group refused".to_owned()),
+            );
+            shell.settle_channel_action(
+                None,
+                ChannelActionKind::CreatePoll,
+                false,
+                Some("poll refused".to_owned()),
+            );
+            shell.pending_business_save = Some(BusinessSaveKind::Hours);
+            shell.settle_business_save(false, Some("hours refused".to_owned()));
+            assert_eq!(
+                shell.business_state.save_failed.as_deref(),
+                Some("hours refused"),
+                "the inline editor failure stands beside the notice"
+            );
+            shell.settle_own_profile_save(false, Some("profile refused".to_owned()));
+            assert_eq!(
+                shell.pending_notices,
+                vec![
+                    (ToastKind::Error, "link refused".to_owned()),
+                    (ToastKind::Error, "group refused".to_owned()),
+                    (ToastKind::Error, "poll refused".to_owned()),
+                    (ToastKind::Error, "hours refused".to_owned()),
+                    (ToastKind::Error, "profile refused".to_owned()),
+                ],
+                "every failure queues in the error voice"
+            );
+            shell.flush_pending_notices(cx);
+            assert_eq!(
+                shell.platform.bugs.entries().len(),
+                5,
+                "every failure lands in the bug center"
+            );
+
+            shell.settle_group_action(
+                None,
+                GroupActionKind::ReportToAdmins,
+                true,
+                Some("report sent".to_owned()),
+            );
+            shell.settle_community_action(
+                None,
+                CommunityActionKind::JoinByLink,
+                true,
+                Some("pending approval".to_owned()),
+            );
+            assert_eq!(
+                shell.pending_notices,
+                vec![
+                    (ToastKind::Info, "report sent".to_owned()),
+                    (ToastKind::Info, "pending approval".to_owned()),
+                ],
+                "success words stay info"
+            );
+            shell.flush_pending_notices(cx);
+            assert_eq!(shell.platform.bugs.entries().len(), 5, "info settlements record nothing");
         });
     }
 
