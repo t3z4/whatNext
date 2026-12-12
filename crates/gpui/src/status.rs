@@ -5671,9 +5671,13 @@ fn emoji_sheet<T: 'static>(
         .emoji
         .iter()
         .filter(|entry| {
+            // The egui `matches`: the glyph itself, or
+            // every query word landing inside some keyword.
             query.is_empty()
                 || entry.glyph.contains(&query)
-                || entry.keywords.to_lowercase().contains(&query)
+                || query.split_whitespace().all(|word| {
+                    entry.keywords.split_whitespace().any(|keyword| keyword.contains(word))
+                })
         })
         .collect();
     let tabs: Vec<AnyElement> = props

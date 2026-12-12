@@ -4896,8 +4896,11 @@ mod tests {
         // already carried, and the labels lane catalog
         // item editor names its two new validation keys
         // and the catalog edit unavailable line through
-        // the catalog.
-        assert_eq!(checked, 3126, "statically named lookup keys scanned");
+        // the catalog. 3078 at batch 38: the conversation
+        // lane emoji catalog carries the egui keyword
+        // table, so the shell and shots standing-set
+        // tables naming the 24 emoji.name keys retire.
+        assert_eq!(checked, 3078, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17183,8 +17186,10 @@ mod tests {
         // chat list lane picker community.new site, and
         // the labels lane two new validation keys with
         // their catalog rows, lookup and test sites, and
-        // the catalog edit unavailable lookup site.
-        assert_eq!(checked, 7386, "key-shaped literal sites scanned");
+        // the catalog edit unavailable lookup site. 7338
+        // at batch 38: the same 48 retired emoji.name
+        // literal sites leave the scan.
+        assert_eq!(checked, 7338, "key-shaped literal sites scanned");
     }
 
     #[test]
