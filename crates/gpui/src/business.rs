@@ -5164,7 +5164,8 @@ fn other_profile_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
-    let status = props.now.and_then(|(day, minute)| profile.open_status(day, minute));
+    let status =
+        props.now.and_then(|(day, minute)| profile.open_status_in(day, minute, props.locale));
     let mut body = div().flex().flex_col();
     if !profile.name.trim().is_empty() {
         body = body.child(
@@ -5486,6 +5487,7 @@ fn profile_field_block<T: 'static>(
 /// the draft refuses or a save is in flight.
 fn own_profile_body<T: 'static>(
     props: &BusinessProps<'_>,
+    profile: &BusinessProfile,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
@@ -5593,7 +5595,7 @@ fn own_profile_body<T: 'static>(
         "business-profile-hours",
         Icon::Schedule,
         text("business.hours", props.locale, "Opening hours").to_owned(),
-        Some(hours_summary(&props.state.hours_draft, props.locale)),
+        Some(hours_summary(&profile.hours, props.locale)),
         true,
         BusinessAction::OpenPage(BusinessPage::Hours),
         weak,
@@ -5624,21 +5626,24 @@ fn own_profile_body<T: 'static>(
 }
 
 /// The hours row's one-line summary in the profile editor:
-/// always open only when every day states it, else the
-/// count of stated days, never an invented schedule.
-fn hours_summary(draft: &HoursDraft, locale: Locale) -> String {
-    if draft.days.iter().all(|day| day.mode == HoursMode::Open24h) {
-        return text("business.always_open", locale, "Always open").to_owned();
+/// the schedule template the stated days name, in WA's own
+/// template wording, ported from the egui `hours_template`.
+/// It reads the saved profile's stated days, not the editor
+/// draft: the draft pads unstated days closed, so a profile
+/// stating only closed or appointment days would otherwise
+/// read as no hours or as open days.
+fn hours_summary(hours: &[DayHours], locale: Locale) -> String {
+    if hours.is_empty() {
+        return text("business.add_hours", locale, "Add opening hours").to_owned();
     }
-    let stated = draft.days.iter().filter(|day| day.mode != HoursMode::Closed).count();
-    match stated {
-        0 => text("business.add_hours", locale, "Add opening hours").to_owned(),
-        count => i18n::plural(
-            "business.hours_open_days_one",
-            "business.hours_open_days_many",
-            count as u64,
-            locale,
-        ),
+    if hours.iter().all(|day| day.mode == HoursMode::Closed) {
+        text("business.closed", locale, "Closed").to_owned()
+    } else if hours.iter().all(|day| day.mode == HoursMode::Open24h) {
+        text("business.always_open", locale, "Always open").to_owned()
+    } else if hours.iter().all(|day| day.mode == HoursMode::AppointmentOnly) {
+        text("business.appointments_only", locale, "Appointments only").to_owned()
+    } else {
+        text("business.selected_hours", locale, "Open for selected hours").to_owned()
     }
 }
 
@@ -5687,7 +5692,7 @@ fn profile_body<T: 'static>(
         )),
         ProfileLoad::Loaded(profile) => {
             if props.own {
-                own_profile_body(props, weak, on_action)
+                own_profile_body(props, profile, weak, on_action)
             } else {
                 other_profile_body(props, profile, weak, on_action)
             }
@@ -7430,7 +7435,41 @@ mod tests {
         assert_eq!(draft.validation_error(), None);
         draft.days[3].open = "nine".to_owned();
         assert!(draft.validation_error().is_some());
-        assert_eq!(hours_summary(&HoursDraft::default(), Locale::En), "Add opening hours");
+        // The summary names the egui schedule templates
+        // from the stated days alone.
+        let stated = |modes: &[HoursMode]| {
+            modes
+                .iter()
+                .map(|mode| DayHours { day: Weekday::Monday, mode: mode.clone() })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hours_summary(&[], Locale::En), "Add opening hours");
+        assert_eq!(
+            hours_summary(&stated(&[HoursMode::Open24h, HoursMode::Open24h]), Locale::En),
+            "Always open"
+        );
+        assert_eq!(
+            hours_summary(&stated(&[HoursMode::AppointmentOnly]), Locale::En),
+            "Appointments only"
+        );
+        assert_eq!(
+            hours_summary(
+                &stated(&[
+                    HoursMode::Specific { open_minutes: Some(540), close_minutes: Some(1020) },
+                    HoursMode::Closed,
+                ]),
+                Locale::En,
+            ),
+            "Open for selected hours"
+        );
+        assert_eq!(
+            hours_summary(&stated(&[HoursMode::Closed, HoursMode::Closed]), Locale::En),
+            "Closed"
+        );
+        assert_eq!(
+            hours_summary(&stated(&[HoursMode::AppointmentOnly]), Locale::Id),
+            "Hanya dengan janji temu"
+        );
     }
 
     #[test]
