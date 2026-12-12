@@ -13140,10 +13140,14 @@ impl Shell {
                 .or_else(|| directory.iter().find(|c| c.name == name))
                 .map(|c| c.id.clone())
         };
-        let kept: Vec<String> =
-            draft.categories.iter().filter_map(|name| category_id(name)).take(3).collect();
+        let kept: Vec<String> = draft
+            .categories
+            .iter()
+            .filter_map(|name| category_id(name))
+            .take(business::MAX_CATEGORIES)
+            .collect();
         let mut categories = kept;
-        for extra in profile.categories.iter().skip(3) {
+        for extra in profile.categories.iter().skip(business::MAX_CATEGORIES) {
             if !categories.contains(&extra.id) {
                 categories.push(extra.id.clone());
             }

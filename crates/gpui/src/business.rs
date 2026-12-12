@@ -95,6 +95,9 @@ pub const ROW_MIN_H: f32 = 52.0;
 /// Most websites the own profile editor offers boxes for, the
 /// native cap the egui form enforces.
 pub const MAX_WEBSITES: usize = 2;
+/// Most categories the own profile editor offers chips for,
+/// the native cap the egui form enforces.
+pub const MAX_CATEGORIES: usize = 3;
 /// Most items one cart line may hold; the stepper stops here
 /// instead of running away on a held tap.
 pub const MAX_CART_QUANTITY: u32 = 99;
@@ -1818,14 +1821,20 @@ pub struct ProfileDraft {
     /// most). A trailing empty entry is a box the add-another
     /// line just opened.
     pub websites: Vec<String>,
-    /// Category names kept; new categories cannot be added
-    /// (the protocol offers no directory to a linked device),
-    /// so the form only carries the ones the profile has.
+    /// Category names kept ([`MAX_CATEGORIES`] at most); new
+    /// categories cannot be added (the protocol offers no
+    /// directory to a linked device), so the form only
+    /// carries the ones the profile has.
     pub categories: Vec<String>,
 }
 
 impl ProfileDraft {
-    /// Seeded from the fetched own profile.
+    /// Seeded from the fetched own profile. Only the native
+    /// caps seed: a profile carrying more websites or
+    /// categories keeps the extras server-side and the
+    /// caller's delta re-appends them, the egui form's rule,
+    /// so the editor never paints a box or chip whose edit
+    /// the delta would silently drop.
     #[must_use]
     pub fn from_profile(profile: &BusinessProfile) -> Self {
         Self {
@@ -1833,8 +1842,8 @@ impl ProfileDraft {
             description: profile.description.clone(),
             email: profile.email.clone().unwrap_or_default(),
             address: profile.address.clone().unwrap_or_default(),
-            websites: profile.websites.clone(),
-            categories: profile.categories.clone(),
+            websites: profile.websites.iter().take(MAX_WEBSITES).cloned().collect(),
+            categories: profile.categories.iter().take(MAX_CATEGORIES).cloned().collect(),
         }
     }
 
@@ -7482,6 +7491,35 @@ mod tests {
         assert_eq!(draft.validation_error(), None);
         draft.name = "  ".to_owned();
         assert_eq!(draft.validation_error(), Some("business.own_name_empty"));
+    }
+
+    #[test]
+    fn profile_draft_seeds_only_the_native_caps() {
+        // A profile carrying more than the native two
+        // websites or three categories seeds only the shown
+        // boxes and chips, the egui form's rule: the extras
+        // stay server-side for the delta to re-append, and
+        // no painted box or chip carries an edit the delta
+        // would silently drop.
+        let profile = BusinessProfile {
+            name: "Shop".to_owned(),
+            websites: vec![
+                "https://one.example".to_owned(),
+                "https://two.example".to_owned(),
+                "https://three.example".to_owned(),
+            ],
+            categories: vec![
+                "Cafe".to_owned(),
+                "Bakery".to_owned(),
+                "Books".to_owned(),
+                "Flowers".to_owned(),
+            ],
+            ..BusinessProfile::default()
+        };
+        let draft = ProfileDraft::from_profile(&profile);
+        assert_eq!(draft.websites, profile.websites[..MAX_WEBSITES]);
+        assert_eq!(draft.categories, profile.categories[..MAX_CATEGORIES]);
+        assert_eq!(draft.validation_error(), None);
     }
 
     #[test]

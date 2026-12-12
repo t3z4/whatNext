@@ -12969,3 +12969,36 @@ report at `missing_tiles=0` in both. A fourth fix
   scroll and keyboard reveal over a long roster,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 42 labels lane (branch `feat/gpui-labels42`
+  over batch 41 `56e2961`), the own business profile
+  editor overflow seeding audited against the egui
+  form. One real defect settled: the profile draft
+  seeded every website and category the profile
+  carries, so a profile over the native caps painted
+  a third website box and a fourth category chip
+  whose edits the save delta silently dropped (the
+  delta caps at two websites and three categories
+  and re-appends the profile extras, so editing the
+  third box or removing the fourth chip saved
+  nothing and said nothing), where the egui form
+  seeds only the shown boxes and chips and keeps the
+  extras server-side. The draft now seeds at most
+  `MAX_WEBSITES` websites and `MAX_CATEGORIES`
+  categories, the shell delta reads the same category
+  cap instead of its own literal, and one test locks
+  the capped seeding. No i18n string changed, so the
+  pins stand at 3074 checked and 7365 dotted. Gate
+  on the lane box (folk-labels38,
+  endless-salmon-74692, rust large aarch64, https
+  clone reset to `56e2961` plus the lane patch with
+  sha256
+  af82b5aac809de2d65135db5d75a2a1fd6439c19e832a7d9144ddc3539d1f58f
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 974
+  gpui-app tests passed (973 before, 1 new; 0
+  failed, 2 ignored doc tests). Still UNVERIFIED: a
+  live own business profile carrying overflow
+  websites or categories against a real account,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
