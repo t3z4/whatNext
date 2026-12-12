@@ -768,6 +768,16 @@ impl ItemAction {
     }
 }
 
+/// Whether one item may be deleted from the gallery at
+/// all: mine anywhere, anyone's outside channels, the
+/// egui gallery menu rule. The item menu, the viewer
+/// overflow and the selection delete all read this one
+/// gate, so no door deletes what another hides.
+#[must_use]
+pub const fn delete_eligible(item: &MediaItem, in_channel: bool) -> bool {
+    item.mine || !in_channel
+}
+
 /// Which menu rows one item offers, the egui gallery's gating:
 /// view-once is never forwarded or downloaded, channels carry
 /// no forward, star or delete-for-me, and Delete shows only
@@ -789,7 +799,7 @@ pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
         rows.push(ItemAction::CopyLink);
     }
     rows.push(ItemAction::ShowInChat);
-    if item.mine || !in_channel {
+    if delete_eligible(item, in_channel) {
         rows.push(ItemAction::Delete);
     }
     rows
@@ -834,7 +844,7 @@ pub fn viewer_overflow_rows(item: &MediaItem, in_channel: bool) -> Vec<ViewerOve
     if item.mine && !in_channel {
         rows.push(ViewerOverflow::MessageInfo);
     }
-    if item.mine || !in_channel {
+    if delete_eligible(item, in_channel) {
         rows.push(ViewerOverflow::DeleteForMe);
     }
     rows
@@ -948,6 +958,12 @@ pub struct GalleryState {
     pub selecting: bool,
     /// Selected item ids in selection mode.
     pub selection: BTreeSet<MediaId>,
+    /// The selection delete stands armed: the first tap
+    /// on Delete only arms it and the bar names the
+    /// confirmation, the conversation selection rule, so
+    /// a stray tap never deletes a picked set. Any change
+    /// to the pick disarms it.
+    pub delete_armed: bool,
     /// Item whose context menu stands open.
     pub menu_for: Option<MediaId>,
     /// Viewer overlay, when open.
@@ -1036,6 +1052,7 @@ impl GalleryState {
     /// Enter or leave selection mode. Leaving clears.
     pub fn set_selecting(&mut self, selecting: bool) {
         self.selecting = selecting;
+        self.delete_armed = false;
         if !selecting {
             self.selection.clear();
         }
@@ -1045,6 +1062,7 @@ impl GalleryState {
     /// mode when the first item is picked.
     pub fn toggle_select(&mut self, id: MediaId) {
         self.selecting = true;
+        self.delete_armed = false;
         if !self.selection.remove(&id) {
             self.selection.insert(id);
         }
@@ -1053,6 +1071,7 @@ impl GalleryState {
     /// Select every currently visible item.
     pub fn select_all_visible(&mut self, items: &[MediaItem]) {
         self.selecting = true;
+        self.delete_armed = false;
         self.selection = self.visible(items).iter().map(|item| item.id).collect();
     }
 
@@ -1060,6 +1079,7 @@ impl GalleryState {
     pub fn clear_selection(&mut self) {
         self.selecting = false;
         self.selection.clear();
+        self.delete_armed = false;
     }
 
     /// Open the viewer on an item when its kind is viewable
@@ -3103,7 +3123,10 @@ pub enum MediaAction {
     ClearSelection,
     /// Forward the selection.
     ForwardSelection,
-    /// Delete the selection; confirmation is the caller's.
+    /// Delete the selection for me. The first tap arms
+    /// [`GalleryState::delete_armed`] and deletes
+    /// nothing; the armed tap fires, gated per item by
+    /// [`delete_eligible`].
     DeleteSelection,
     /// Open an item's context menu.
     OpenItemMenu(MediaId),
@@ -4166,22 +4189,31 @@ fn selection_bar<T: 'static>(
             cx,
             on_action,
         ))
-        .child(text_button(
-            theme,
-            "media-selection-forward",
-            i18n::t("gallery.forward", props.locale),
-            MediaAction::ForwardSelection,
-            cx,
-            on_action,
-        ))
-        .child(text_button(
-            theme,
-            "media-selection-delete",
-            i18n::t("common.delete", props.locale),
-            MediaAction::DeleteSelection,
-            cx,
-            on_action,
-        ))
+        .when(count > 0, |bar| {
+            bar.child(text_button(
+                theme,
+                "media-selection-forward",
+                i18n::t("gallery.forward", props.locale),
+                MediaAction::ForwardSelection,
+                cx,
+                on_action,
+            ))
+            .child(text_button(
+                theme,
+                "media-selection-delete",
+                i18n::t(
+                    if props.state.delete_armed {
+                        "conversation.delete_selected_confirm"
+                    } else {
+                        "common.delete"
+                    },
+                    props.locale,
+                ),
+                MediaAction::DeleteSelection,
+                cx,
+                on_action,
+            ))
+        })
         .child(text_button(
             theme,
             "media-selection-clear",
@@ -7957,6 +7989,10 @@ mod tests {
         // Theirs in a channel: no row applies, so the
         // header paints no overflow button at all.
         assert!(viewer_overflow_rows(&theirs, true).is_empty());
+        // The one gate every gallery delete door reads.
+        assert!(delete_eligible(&mine, true));
+        assert!(delete_eligible(&theirs, false));
+        assert!(!delete_eligible(&theirs, true));
         // Stepping closes an open sheet, so its rows
         // never act on the neighbour it opened beside.
         let mut viewer = ViewerState::open(MediaId(1));
@@ -7990,6 +8026,18 @@ mod tests {
         assert!(gallery.selecting);
         gallery.select_all_visible(&items);
         assert_eq!(gallery.selection.len(), 1, "photos tab only");
+        // The armed selection delete disarms on any
+        // change to the pick, so the confirming tap
+        // always names the set it fires on.
+        gallery.delete_armed = true;
+        gallery.toggle_select(MediaId(2));
+        assert!(!gallery.delete_armed, "toggling a pick disarms");
+        gallery.delete_armed = true;
+        gallery.select_all_visible(&items);
+        assert!(!gallery.delete_armed, "select all disarms");
+        gallery.delete_armed = true;
+        gallery.set_selecting(true);
+        assert!(!gallery.delete_armed, "re-entering selection disarms");
         gallery.menu_for = Some(MediaId(1));
         assert!(gallery.escape(), "menu closes first");
         assert!(gallery.selecting, "selection survives the menu");

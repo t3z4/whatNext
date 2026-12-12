@@ -12748,3 +12748,52 @@ report at `missing_tiles=0` in both. A fourth fix
   build), native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+
+- Batch 41 media lane (branch `feat/gpui-media41` over
+  batch 40 `134d914`), auditing the gallery, viewer and
+  download states against the egui gallery and viewer.
+  The gallery delete doors stood unsafe beside the egui
+  ones. The item menu Delete deleted for me on the tap
+  itself, where the egui gallery opens the delete forms
+  dialog (everyone for mine or a group admin, for-me
+  outside channels) as the confirmation step; it opens
+  that dialog now, bound to the item's own chat, and
+  the pick revalidates against the bound chat, its
+  channel kind and the admin record instead of
+  whichever chat stands open behind the global
+  gallery, the for-me form revalidated beside the
+  everyone form. The selection Delete fired on one tap
+  over the whole pick, read no channel gate, and a
+  refusal or an all-ineligible pick settled in silence;
+  it arms on the first tap with the bar naming the
+  delete-for-me confirmation, the conversation
+  selection rule, any change to the pick disarms it,
+  the armed tap deletes only the items the item menu
+  gate allows read against each item's own chat, and a
+  refusal toasts as an error beside the deleted count.
+  The selection bar paints Forward and Delete only
+  while something is picked. The viewer overflow
+  delete-for-me keeps its direct named form and now
+  toasts a refusal instead of settling silently, and
+  one `delete_eligible` gate backs the item menu, the
+  viewer overflow and the selection delete. The i18n
+  pins move to 3051 checked and 7354 dotted for the
+  armed bar confirmation and the media unavailable
+  toast sites. Gate on the lane box (folk-media38,
+  becoming-badger-39497, rust large aarch64, https
+  clone reset to `134d914` plus the lane patch with
+  sha256
+  ef0cf9bfc894fe5667fd5848973457d78cf8e5043f5605a370c6932768dd8620
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 968 gpui-app tests
+  passed in the default configuration and 1008 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), the new gallery delete forms and armed
+  selection test among the headless set. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, live media
+  bytes and a live delete against a real account,
+  Windows and macOS.
