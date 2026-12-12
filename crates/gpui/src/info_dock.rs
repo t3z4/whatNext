@@ -160,15 +160,15 @@ pub enum MediaTab {
     /// Photos and videos grid.
     #[default]
     Media,
-    /// Shared links list.
-    Links,
     /// Shared documents list.
     Docs,
+    /// Shared links list.
+    Links,
 }
 
 impl MediaTab {
     /// All tabs in native order.
-    pub const ALL: [Self; 3] = [Self::Media, Self::Links, Self::Docs];
+    pub const ALL: [Self; 3] = [Self::Media, Self::Docs, Self::Links];
 
     /// Tab label in `locale`.
     #[must_use]

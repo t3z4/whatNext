@@ -16212,40 +16212,52 @@ impl Shell {
                 continue;
             };
             for message in messages {
+                // Deleted content stands on no tab, the
+                // core gallery rule the dock counts read.
+                if message.deleted {
+                    continue;
+                }
+                // The carried link, by the dock's one
+                // extraction: a captioned photo or document
+                // stands on Links beside its own tab, and a
+                // text or voice message carrying one stands
+                // as its link row. View-once surfaces none.
+                let link = (!message.view_once)
+                    .then(|| info_dock::gallery_link_url(&message))
+                    .flatten()
+                    .map(|url| media::MediaLink {
+                        title: message
+                            .link_preview
+                            .as_ref()
+                            .map(|preview| preview.title.clone())
+                            .unwrap_or_default(),
+                        url,
+                    });
                 let kind = match message.kind {
                     MessageKind::Image => media::MediaKind::Photo,
                     MessageKind::Video => {
                         media::MediaKind::Video { duration_secs: message.video_secs }
                     }
                     MessageKind::Document => media::MediaKind::Document {
-                        name: message.body.clone(),
-                        size_bytes: 0,
+                        // The file name rides its own field;
+                        // the body is the caption. The model
+                        // states no size, so none is painted.
+                        name: message.document_name.clone().unwrap_or_default(),
+                        size_bytes: None,
                         page_count: None,
                     },
-                    MessageKind::Text => {
-                        // A carried link preview names the link
-                        // and its title exactly; only a previewless
-                        // body falls back to the first URL it states.
-                        let (url, title) = match &message.link_preview {
-                            Some(preview) => (preview.url.clone(), preview.title.clone()),
-                            None => {
-                                let Some(url) = message
-                                    .body
-                                    .split_whitespace()
-                                    .find(|word| word.starts_with("http"))
-                                else {
-                                    continue;
-                                };
-                                (url.to_owned(), String::new())
-                            }
-                        };
-                        media::MediaKind::Link { url, title }
-                    }
-                    MessageKind::Voice
+                    MessageKind::Text
+                    | MessageKind::Voice
                     | MessageKind::Location
                     | MessageKind::Poll
                     | MessageKind::Event
-                    | MessageKind::Notice => continue,
+                    | MessageKind::Notice => match &link {
+                        Some(link) => media::MediaKind::Link {
+                            url: link.url.clone(),
+                            title: link.title.clone(),
+                        },
+                        None => continue,
+                    },
                 };
                 let mut item = media::MediaItem::photo(
                     message.id.0,
@@ -16258,10 +16270,13 @@ impl Shell {
                 item.chat = Some(chat.id);
                 item.chat_name = chat.name.clone();
                 item.caption = match message.kind {
-                    MessageKind::Image | MessageKind::Video => message.body.clone(),
+                    MessageKind::Image | MessageKind::Video | MessageKind::Document => {
+                        message.body.clone()
+                    }
                     _ => String::new(),
                 };
                 item.kind = kind;
+                item.link = link;
                 item.starred = message.starred;
                 item.mine = matches!(message.sender, Sender::Me);
                 item.apply_message_media(&message);
@@ -16438,8 +16453,27 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ForwardSelection => {
-                let selected: Vec<media::MediaId> =
-                    self.gallery_state.selection.iter().copied().collect();
+                // Selection forwarding keeps the item
+                // menu's gating: view-once is never
+                // forwarded, and a channel scope forwards
+                // nothing.
+                let in_channel = match &self.gallery_state.scope {
+                    media::GalleryScope::Chat { chat, .. } => {
+                        self.model().chat(*chat).is_some_and(|chat| chat.is_channel())
+                    }
+                    media::GalleryScope::Global => false,
+                };
+                let items = self.media_items();
+                let selected: Vec<media::MediaId> = if in_channel {
+                    Vec::new()
+                } else {
+                    self.gallery_state
+                        .selection
+                        .iter()
+                        .copied()
+                        .filter(|id| items.iter().any(|item| item.id == *id && !item.view_once))
+                        .collect()
+                };
                 self.open_forward_picker(selected, cx);
             }
             MediaAction::DeleteSelection => {
@@ -16951,10 +16985,7 @@ impl Shell {
                     if item.id != id {
                         return None;
                     }
-                    match item.kind {
-                        media::MediaKind::Link { url, .. } => Some(url),
-                        _ => None,
-                    }
+                    item.link_payload().map(|(url, _)| url.to_owned())
                 });
                 if let Some(url) = link {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
@@ -18632,7 +18663,7 @@ impl Shell {
             self.toast(ToastKind::Info, i18n::t("shell.media_unavailable", self.locale), None, cx);
             return;
         };
-        match media::open_route(&item) {
+        match media::open_route_on_tab(&item, self.gallery_state.tab) {
             media::OpenRoute::Viewer => {
                 if self.gallery_state.open_viewer(&item) {
                     self.focus_return = self.focus_stop.clone();
@@ -23737,6 +23768,12 @@ impl Shell {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
+                props.in_channel = match &self.gallery_state.scope {
+                    media::GalleryScope::Chat { chat, .. } => {
+                        self.model().chat(*chat).is_some_and(|chat| chat.is_channel())
+                    }
+                    media::GalleryScope::Global => false,
+                };
                 props.width = width.unwrap_or(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
@@ -24302,7 +24339,33 @@ impl Shell {
         let slice = info_dock::gallery_messages(&messages, tab);
         let gallery_owned: Vec<(String, String)> = slice
             .iter()
-            .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))
+            .map(|message| match tab {
+                // Link rows name the preview or the host
+                // over the URL, document rows the file
+                // name, the egui sections; media tiles keep
+                // the localized preview as their label.
+                MediaTab::Links => {
+                    let url = info_dock::gallery_link_url(message).unwrap_or_default();
+                    let title = message
+                        .link_preview
+                        .as_ref()
+                        .map(|preview| preview.title.trim())
+                        .filter(|title| !title.is_empty())
+                        .map_or_else(|| media::link_host(&url).to_string(), str::to_owned);
+                    (title, url)
+                }
+                MediaTab::Docs => (
+                    message
+                        .document_name
+                        .clone()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| i18n::t("message.document", self.locale).to_owned()),
+                    crate::model::format_clock(message.sent_at),
+                ),
+                MediaTab::Media => {
+                    (message.preview_in(self.locale), crate::model::format_clock(message.sent_at))
+                }
+            })
             .collect();
         let gallery: Vec<GalleryItem<'_>> =
             gallery_owned.iter().map(|(title, subtitle)| GalleryItem { title, subtitle }).collect();
