@@ -10528,3 +10528,62 @@ report at `missing_tiles=0` in both. A fourth fix
   the seams only; native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 34 bug bundle lane (branch
+  `feat/gpui-bugbundle34` over batch 33 integration
+  `6604cbb`, bug center, report issue and crash audited
+  again against the egui popup, the egui main and the
+  core crash module; the origin, area and cause limit
+  from batch 33 stands). The crash lifecycle was dead
+  end to end: this binary installed no panic hook, so a
+  panic wrote no report; the pending report from a
+  previous run was never loaded, so the center listed
+  worker crashes alone; and dismissing or reporting a
+  crash entry recorded nothing on disk, so it would
+  have returned on the next start. The egui main's
+  panic hook now stands in this binary (contained
+  capture, redacted report under the shared data dir's
+  crashes folder, no raw payload on stderr), the live
+  shell loads the unseen report once at construction
+  (demo paints fixtures and reads no real log), the
+  report rides its entry so Copy carries the full
+  report text, Report opens the crash's own prefilled
+  issue and the bundle fences the full text, and
+  dismissing or reporting the entry records the
+  dismissal on disk through the core marker. Clear-all
+  still records no dismissal, so a cleared pending
+  crash returns on the next start, the egui rule.
+  Further real gaps closed in the same audit: Copy
+  details on a plain entry copied the message alone
+  where the report body also names version, OS and
+  count, so Copy and Report now share the one report
+  text; dismissing an entry above the expanded detail
+  left the expansion naming the next entry (or
+  collapsed it outright from the row's own dismiss),
+  so the expansion now follows its entry through the
+  shift; and the severity chip painted its raw warning
+  and danger tones on their tints, illegible in the
+  light scheme at caption size, where the egui chip
+  steps the ink to the AA floor and stands critical
+  solid on its on-color. Two new tests lock the
+  expansion shift with the crash dismissal naming its
+  report, and the light severity ink stepping; the
+  bundle test now also fences the full crash text and
+  the dedupe test the dismissal timestamp. Gate on the
+  lane box (folk-bugbundle34, pure-moth-49660, rust
+  large aarch64, https clone of `gpui` reset to
+  `6604cbb` plus the lane patch, patch sha256
+  f36817da986f726871c8e762012b4a4142af6142f2ac8051a55997546a5f0997
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 910 gpui-app tests passed in the
+  default configuration (908 before, 2 new) and 943
+  with `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests). No capture run: the chip paint
+  change is ink and fill values proven by the color
+  test, not a new surface. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, a real panic writing its report and the
+  next start listing and settling it live, live QR
+  pairing, Windows and macOS.

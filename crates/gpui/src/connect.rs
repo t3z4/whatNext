@@ -4263,6 +4263,34 @@ fn bug_filter_chips<T: 'static>(
     row
 }
 
+/// The severity chip's fill and ink, the egui chip: low
+/// stays neutral, medium and high tint the card rung and
+/// step their tone toward the primary text until it
+/// clears the AA floor on its own tint (the raw warning
+/// tone on its light tint sits near 1.6:1, illegible at
+/// caption size), and critical stands solid danger with
+/// its on-color.
+fn severity_chip_colors(theme: Theme, severity: Severity) -> (Color, Color) {
+    let colors = theme.colors;
+    let rgb = |color: Color| {
+        core::theme::Rgb((color.hex >> 16) as u8, (color.hex >> 8) as u8, color.hex as u8)
+    };
+    let color = |rgb: core::theme::Rgb| {
+        Color::opaque((u32::from(rgb.0) << 16) | (u32::from(rgb.1) << 8) | u32::from(rgb.2))
+    };
+    let tinted = |tone: Color, amount: f32| {
+        let fill = core::theme::mix(rgb(colors.bg_panel_alt), rgb(tone), amount);
+        let ink = core::theme::contrast_stepped(rgb(tone), fill, rgb(colors.text_primary));
+        (color(fill), color(ink))
+    };
+    match severity {
+        Severity::Low => (colors.bg_search, colors.text_secondary),
+        Severity::Medium => tinted(colors.warning, 0.28),
+        Severity::High => tinted(colors.danger, 0.24),
+        Severity::Critical => (colors.danger, colors.on_danger),
+    }
+}
+
 /// One bug entry card: severity pill, state and count, the
 /// scrubbed message, the meta line, and the row actions.
 /// Expanded, the details and state moves stand under it.
@@ -4279,11 +4307,7 @@ fn bug_entry_row<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let severity_ink = match entry.severity {
-        Severity::Critical | Severity::High => colors.danger,
-        Severity::Medium => colors.warning,
-        Severity::Low => colors.text_secondary,
-    };
+    let (severity_fill, severity_ink) = severity_chip_colors(theme, entry.severity);
     let severity_label = match entry.severity {
         Severity::Low => strings.bug_severity_low,
         Severity::Medium => strings.bug_severity_medium,
@@ -4343,7 +4367,7 @@ fn bug_entry_row<T: 'static>(
                                 .items_center()
                                 .rounded_full()
                                 .cursor_pointer()
-                                .bg(severity_ink.mix(colors.bg_panel_alt, 0.82).gpui())
+                                .bg(severity_fill.gpui())
                                 .text_color(severity_ink.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::MEDIUM)
@@ -4871,12 +4895,41 @@ mod tests {
     #[test]
     fn bug_log_feeds_the_center_counts() {
         let mut log = BugLog::new();
-        log.load_crash_once(Some(("panic in sync", 10)));
+        let mut report = core::crash::CrashReport::capture(
+            "0.2.0",
+            "panic in sync".to_owned(),
+            None,
+            String::new(),
+        );
+        report.timestamp_unix = 10;
+        log.load_crash_once(Some(report));
         log.log_error("send failed", Severity::Medium, 20);
         assert_eq!(log.summary_counts(), (2, 2, 1));
         assert_eq!(log.visible_indices(IssueFilter::New).len(), 2);
         log.set_state(0, IssueState::Fixed, Some("0.3.0".into()));
         assert_eq!(log.visible_indices(IssueFilter::Fixed), vec![0]);
+    }
+
+    #[test]
+    fn severity_chip_ink_steps_to_legible_in_light() {
+        let light = Theme::light();
+        // Critical stands solid, low stays neutral, the
+        // egui chip in both schemes.
+        assert_eq!(
+            severity_chip_colors(light, Severity::Critical),
+            (light.colors.danger, light.colors.on_danger)
+        );
+        assert_eq!(
+            severity_chip_colors(light, Severity::Low),
+            (light.colors.bg_search, light.colors.text_secondary)
+        );
+        // The raw warning and danger tones are illegible
+        // on their light tints, so their inks step toward
+        // the primary text instead of painting raw.
+        let (_, medium_ink) = severity_chip_colors(light, Severity::Medium);
+        assert_ne!(medium_ink, light.colors.warning);
+        let (_, high_ink) = severity_chip_colors(light, Severity::High);
+        assert_ne!(high_ink, light.colors.danger);
     }
 
     #[test]
