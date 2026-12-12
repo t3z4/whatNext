@@ -10495,3 +10495,36 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the header chevron, tooltip and keyboard
   dispatch live in a real window, live QR pairing,
   Windows and macOS.
+- Batch 33 integration (all six lanes merged into `gpui`
+  one by one, no cherry-picking: bug bundle, chat list,
+  labels, conversation, media, shell; the labels branch
+  also carried the in-chat search stepping clamp, merged
+  once with it). The seam review named one real defect:
+  the chat row spoken description had no order between
+  the typing line and the label tags, so it now follows
+  the painted snippet precedence, typing first, then the
+  draft, then the tags ahead of the preview. The header
+  back chevron paints and answers only in the single-pane
+  modes, and the dock gallery tap resolves by identity
+  into the chat-scoped viewer, both seams clean. The i18n
+  pins settle at 2847 checked and 6862 dotted, the sum of
+  the lane deltas over the batch 32 pins. Gate once on
+  the integration box (folk-integration33,
+  immense-finch-06515, rust large aarch64, clone reset to
+  the remote `gpui` head `cbb90e0` plus the integration
+  patch, patch sha256
+  d992d7d444cad01a88fc544e8afe17cce09059c4b32d67303026094656f7adf6
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 908 gpui-app tests passed in the
+  default configuration and 941 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both). The capture run painted
+  314 shots, every report line at `missing_tiles=0`.
+  Still UNVERIFIED: everything the six lane entries above
+  name, none of it re-proven by this gate, which proves
+  the seams only; native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing, Windows
+  and macOS.
