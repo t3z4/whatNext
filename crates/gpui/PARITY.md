@@ -12134,3 +12134,55 @@ report at `missing_tiles=0` in both. A fourth fix
   this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 39 chat list lane (branch
+  `feat/gpui-chatlist39` over batch 38 `27fb822`),
+  the jump landing left over from the chat list
+  lane's global search, audited against the egui
+  locate. Every jump only scrolled: a global or
+  starred result, an in-chat search match, the dock
+  starred entry, a view-once gallery item and the
+  pinned banner all revealed their row with no
+  highlight, and the quote card was not a jump
+  target at all, so the landed bubble never singled
+  itself out. One landing now serves them all: the
+  row reveals and the accent wash paints over the
+  bubble expanded by 3 at the bubble radius grown
+  by 2, fading from alpha 70 across 1.8 seconds,
+  resting steady at 40 with animation off and one
+  wake at the span's end, the ui-kit motion law
+  whole. The wash paints last over the selection
+  wash, disc and ring, over the whole album card
+  for a tile landing, over the notice and passcode
+  cards, and over the full unsupported row, the
+  egui rects. A quote tap travels to its original
+  and a self-named target refuses outright; Select
+  messages suppresses the quote jump with the other
+  inner controls. A jump whose chat did not open
+  (the gate, a locked folder) lands nowhere instead
+  of revealing in the standing chat, a target the
+  rows do not hold clears the standing wash and
+  travels nowhere, and a chat switch or a vanished
+  message clears it in the row refresh. Two tests
+  lock the alpha law and every landing face. Gate
+  once on the lane box (folk-chatlist39,
+  awaited-stinkbug-35445, rust large aarch64, https
+  clone reset to `27fb822` plus the lane patch with
+  sha256
+  9736858f32e2ed696da78fabfadd0099166fc9a3644a4937cc478e95095787b2
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on
+  the box, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  951 gpui-app tests passed in the default
+  configuration (950 before, 1 new) and 990 with
+  `headless-shots` (988 before, 2 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: the
+  wash is a timed overlay no standing shot arms.
+  Still UNVERIFIED: the wash and its fade painted
+  live in a real window, a target outside the
+  loaded rows (the egui archive paging has no GPUI
+  counterpart yet), native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.

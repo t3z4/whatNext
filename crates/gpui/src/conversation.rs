@@ -189,6 +189,11 @@ struct StreamRoom<'a> {
     /// keyboard ring, when the shell's focus stop names
     /// one.
     focused_pick: Option<MessageId>,
+    /// The locate highlight standing on one message:
+    /// its id and the wash alpha this frame paints,
+    /// the egui jump landing (search, starred,
+    /// gallery and pinned reveals).
+    locate: Option<(MessageId, u8)>,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -385,6 +390,11 @@ pub enum ConversationAction {
     OpenEncryptionNotice,
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
+    /// A quote card tapped: travel to the quoted
+    /// original, the egui quote jump. The quoting
+    /// message rides along so a self-named target
+    /// refuses outright, the egui resolver rule.
+    QuoteJump(MessageId, MessageId),
     /// Selection bar close tapped: leave Select
     /// messages and drop the picks.
     SelectClose,
@@ -472,6 +482,55 @@ pub const SELECTION_WASH_ALPHA: u8 = 36;
 #[must_use]
 pub fn selection_wash(accent: crate::theme::Color) -> crate::theme::Color {
     crate::theme::Color::with_alpha(accent.hex, SELECTION_WASH_ALPHA)
+}
+
+/// How far the locate wash reaches past the bubble
+/// rect, the egui overlay's `expand(3.0)`.
+pub const LOCATE_OVERLAY_EXPAND: f32 = 3.0;
+/// The locate highlight span in seconds, the ui-kit
+/// motion law both shells share: long enough to
+/// survive the scroll travel to the target.
+pub const LOCATE_HIGHLIGHT_SECS: f64 = 1.8;
+
+/// The wash alpha for a locate highlight `elapsed`
+/// seconds in, or `None` once the span is over, the
+/// ui-kit `locate_highlight_alpha` whole: animated
+/// it fades from 70, with animation off it rests
+/// steady at 40 for the same span instead of
+/// fading, and the caller wakes once for its end.
+#[must_use]
+pub fn locate_highlight_alpha(elapsed: f64, animated: bool) -> Option<u8> {
+    if !(0.0..LOCATE_HIGHLIGHT_SECS).contains(&elapsed) {
+        return None;
+    }
+    if animated {
+        Some(((1.0 - elapsed / LOCATE_HIGHLIGHT_SECS) * 70.0) as u8)
+    } else {
+        Some(40)
+    }
+}
+
+/// The locate wash color: the accent at the frame's
+/// alpha, painted over the expanded bubble rect,
+/// never a mix into the bubble fill.
+#[must_use]
+pub fn locate_wash(accent: crate::theme::Color, alpha: u8) -> crate::theme::Color {
+    crate::theme::Color::with_alpha(accent.hex, alpha)
+}
+
+/// The locate wash overlay over its parent rect:
+/// expanded past it on every side at the bubble
+/// radius grown by the same step, the egui
+/// `paint_locate_wash` rect.
+fn locate_overlay(theme: Theme, alpha: u8) -> Div {
+    div()
+        .absolute()
+        .left(px(-LOCATE_OVERLAY_EXPAND))
+        .top(px(-LOCATE_OVERLAY_EXPAND))
+        .right(px(-LOCATE_OVERLAY_EXPAND))
+        .bottom(px(-LOCATE_OVERLAY_EXPAND))
+        .rounded(px(theme.radius.bubble + 2.0))
+        .bg(locate_wash(theme.colors.accent, alpha).gpui())
 }
 
 /// The quoted message as a bubble head renders it, resolved at
@@ -1240,6 +1299,12 @@ pub struct Conversation<'a> {
     /// selection bar and the picked bubble under the
     /// ring paint it, the chat-list pattern.
     pub focused_stop: Option<&'a str>,
+    /// The locate highlight standing on one message
+    /// of this chat: its id and the wash alpha this
+    /// frame paints. The caller arms it on a jump
+    /// landing and clears it at the span's end, the
+    /// egui highlight state whole.
+    pub locate_highlight: Option<(MessageId, u8)>,
     /// Paint the header back chevron before the avatar:
     /// the single-pane modes only, where the panel page
     /// is not beside the conversation. Two-pane never
@@ -1274,6 +1339,7 @@ impl<'a> Conversation<'a> {
             font_size_points: 16,
             selection: None,
             focused_stop: None,
+            locate_highlight: None,
             show_back: false,
         }
     }
@@ -1320,6 +1386,7 @@ impl<'a> Conversation<'a> {
         let selected: Option<Rc<HashSet<MessageId>>> =
             self.selection.map(|selection| Rc::new(selection.selected().clone()));
         let focused_pick = self.focused_stop.and_then(selection_pick_id);
+        let locate = self.locate_highlight;
         let focused_stop = self.focused_stop;
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
@@ -1329,6 +1396,7 @@ impl<'a> Conversation<'a> {
                 extra: 0.0,
                 selected: selected.as_deref(),
                 focused_pick,
+                locate,
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -2068,6 +2136,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
     }
     div().w_full().flex().px(px(room.margin)).pt(px(RUN_GAP)).child(
         div()
+            .relative()
             .max_w(px(bubble_max_width(room.pane_width, 0.0, false)))
             .px(px(BUBBLE_PAD_X))
             .py(px(BUBBLE_PAD_Y))
@@ -2100,7 +2169,10 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
                     .text_color(colors.text_faint.gpui())
                     .text_size(px(11.0))
                     .child(format_clock(message.sent_at)),
-            ),
+            )
+            .when_some(room.locate.filter(|(id, _)| *id == message.id), |bubble, (_, alpha)| {
+                bubble.child(locate_overlay(theme, alpha))
+            }),
     )
 }
 
@@ -2291,6 +2363,15 @@ fn album_row<T: 'static>(
                 .border_2()
                 .border_color(colors.accent.gpui()),
         );
+    }
+    // The album is one bubble: a locate landing on
+    // any tile washes the whole card, painted last
+    // over the selection wash and ring, the egui
+    // paint order.
+    if let Some((id, alpha)) = room.locate {
+        if items.iter().any(|row| row.message.id == id) {
+            card = card.child(locate_overlay(theme, alpha));
+        }
     }
 
     let top = if first.first_in_run { RUN_GAP } else { RUN_TIGHT };
@@ -2487,11 +2568,21 @@ fn message_row<T: 'static>(
         // subtitle: the payload kind (a live location
         // share above all) stays in the preview and
         // search body, the egui stream row whole.
-        return system_row(
+        // A locate can target this row: the wash
+        // covers the whole notice row expanded past
+        // it, the egui notice rect, never only the
+        // centered chip.
+        let row = system_row(
             theme,
             room.margin,
             date_chip(theme, i18n::t("conversation.unsupported", locale)),
         );
+        return match room.locate {
+            Some((id, alpha)) if id == message.id => {
+                div().relative().w_full().child(row).child(locate_overlay(theme, alpha))
+            }
+            _ => row,
+        };
     }
     if let Some(kind) = message.notice {
         if kind == NoticeKind::OneTimeCode {
@@ -2509,6 +2600,15 @@ fn message_row<T: 'static>(
                     });
                 });
         }
+        // A locate landing on a notice washes its
+        // card expanded past it, the bubble rect
+        // rule the egui stream paints notices under.
+        let card = match room.locate {
+            Some((id, alpha)) if id == message.id => {
+                div().relative().child(card).child(locate_overlay(theme, alpha)).into_any_element()
+            }
+            _ => card.into_any_element(),
+        };
         return system_row(theme, room.margin, card);
     }
     let outgoing = message.is_outgoing();
@@ -2662,7 +2762,7 @@ fn bubble<T: 'static>(
         );
     }
     if let Some(quote) = &row.quote {
-        bubble = bubble.child(quote_card(theme, id, quote, fill));
+        bubble = bubble.child(quote_card(theme, id, quote, fill, weak, on_action));
     }
     if message.deleted {
         // The tombstone: the native deleted sentence in
@@ -2738,6 +2838,12 @@ fn bubble<T: 'static>(
                 .border_2()
                 .border_color(colors.accent.gpui()),
         );
+    }
+    if let Some((_, alpha)) = room.locate.filter(|(id, _)| *id == message.id) {
+        // The locate wash paints over the whole
+        // bubble last, over the selection wash, disc
+        // and ring, the egui stream order.
+        bubble = bubble.child(locate_overlay(theme, alpha));
     }
     bubble
 }
@@ -2904,7 +3010,14 @@ fn link_preview_card<T: 'static>(
 /// sender line over a one-line preview, and a quoted photo
 /// or video as a thumbnail square as tall as the card at
 /// its right edge, the egui quote block.
-fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Color) -> Div {
+fn quote_card<T: 'static>(
+    theme: Theme,
+    id: MessageId,
+    quote: &Quote,
+    fill: crate::theme::Color,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
     // The square side is the card height itself: the
     // vertical padding plus one caption line for the
@@ -2912,7 +3025,9 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
     let lines = if quote.sender.is_empty() { 1.0 } else { 2.0 };
     let thumb_side = 2.0 * theme.spacing.s1_5 + lines * theme.type_scale.leading_caption;
     let mut card = div()
+        .id(("conversation-quote", id.0 as usize))
         .mb(px(theme.spacing.s1))
+        .cursor_pointer()
         .rounded(px(theme.radius.bubble))
         .bg(fill.mix(colors.bg_chat, 0.45).gpui())
         .flex()
@@ -2961,7 +3076,23 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
     if let Some(media) = &quote.media {
         card = card.child(quote_thumbnail(theme, media, thumb_side));
     }
-    card
+    // The card is the jump target, the native click
+    // on a quoted reply: the tap travels to the
+    // original instead of opening the quoting
+    // bubble's menu, so propagation stops here.
+    let target = quote.id;
+    let weak = weak.clone();
+    let label = if quote.sender.is_empty() {
+        quote.preview.clone()
+    } else {
+        format!("{}: {}", quote.sender, quote.preview)
+    };
+    a11y::button(label).apply(card).on_click(move |_event, _window, app| {
+        let _ = weak.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::QuoteJump(id, target), cx);
+        });
+    })
 }
 
 /// The quoted media square at the quote card's right
@@ -5252,6 +5383,7 @@ mod tests {
             extra: 0.0,
             selected: None,
             focused_pick: None,
+            locate: None,
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);
@@ -5461,6 +5593,27 @@ mod tests {
         assert_eq!(wash.hex, 0x21_c063);
         assert_eq!(wash.alpha, 36);
         assert_eq!(SELECTION_OVERLAY_EXPAND, 3.0);
+    }
+
+    #[test]
+    fn locate_wash_fades_and_rests_like_the_egui_law() {
+        // The ui-kit span whole: animated fades from
+        // 70 across 1.8 seconds, animation off rests
+        // steady at 40, and the span ends the wash
+        // either way.
+        assert_eq!(locate_highlight_alpha(0.0, true), Some(70));
+        assert_eq!(locate_highlight_alpha(0.9, true), Some(35));
+        assert_eq!(locate_highlight_alpha(0.0, false), Some(40));
+        assert_eq!(locate_highlight_alpha(1.7, false), Some(40), "steady, not fading");
+        assert_eq!(locate_highlight_alpha(LOCATE_HIGHLIGHT_SECS, true), None);
+        assert_eq!(locate_highlight_alpha(LOCATE_HIGHLIGHT_SECS, false), None);
+        assert_eq!(locate_highlight_alpha(-0.1, true), None);
+        assert_eq!(locate_highlight_alpha(f64::NAN, true), None);
+        assert_eq!(locate_highlight_alpha(f64::INFINITY, false), None);
+        let wash = locate_wash(crate::theme::Color::opaque(0x21_c063), 70);
+        assert_eq!(wash.hex, 0x21_c063);
+        assert_eq!(wash.alpha, 70);
+        assert_eq!(LOCATE_OVERLAY_EXPAND, 3.0);
     }
 
     #[test]
