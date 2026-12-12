@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1712 keys) and the module tables in
+//! this central catalog (1713 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 467 keys only
+//! keys resolves in both locales, plus 468 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -681,6 +681,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.not_on_whatsapp", "{phone} is not on WhatsApp."),
     ("chats.phone", "Phone"),
     ("chats.phone_number", "Phone number"),
+    ("chats.row_mentioned", "mentioned"),
     ("chats.row_muted", "muted"),
     ("chats.row_pinned", "pinned"),
     ("chats.save_name_required", "Enter a first name to save the contact."),
@@ -2411,6 +2412,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.not_on_whatsapp", "{phone} tidak menggunakan WhatsApp."),
     ("chats.phone", "Telepon"),
     ("chats.phone_number", "Nomor telepon"),
+    ("chats.row_mentioned", "disebut"),
     ("chats.row_muted", "dibisukan"),
     ("chats.row_pinned", "disematkan"),
     ("chats.save_name_required", "Masukkan nama depan untuk menyimpan kontak."),
@@ -3726,7 +3728,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1712, "central catalog key count");
+            assert_eq!(table.len(), 1713, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3740,7 +3742,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (467), with no key in two tables: a duplicate would
+        // (468), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3760,7 +3762,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1949, "1482 egui keys plus 467 GPUI-only");
+        assert_eq!(seen.len(), 1950, "1482 egui keys plus 468 GPUI-only");
     }
 
     #[test]
@@ -4650,8 +4652,9 @@ mod tests {
         // The media lane document fallback names
         // message.document at two sites.
         // The shell lane header back chevron and its
-        // focus stop name common.back.
-        assert_eq!(checked, 2847, "statically named lookup keys scanned");
+        // focus stop name common.back. 2848 at batch 34:
+        // the chat row label names its mention state.
+        assert_eq!(checked, 2848, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16912,7 +16915,9 @@ mod tests {
         // lookups add two.
         // The media lane document fallback sites add two.
         // The shell lane common.back sites add two.
-        assert_eq!(checked, 6862, "key-shaped literal sites scanned");
+        // 6865 at batch 34: the row mention key, its two
+        // catalog rows and the label lookup site.
+        assert_eq!(checked, 6865, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17526,7 +17531,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 467 GPUI-only keys have no file to lock
+        // keys; the 468 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17550,6 +17555,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x8635_5554_e3ec_d601, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb5c6_91f9_a5c1_e0f6, "a table value changed; see the test note");
     }
 }

@@ -413,6 +413,9 @@ pub struct ChatHit {
     pub time_label: String,
     /// Unread count; zero paints no badge.
     pub unread_count: u32,
+    /// An unread mention stands: the @ circle paints
+    /// beside the badge, the chat row rule.
+    pub mentioned: bool,
     /// Pinned chats wear the pin glyph.
     pub pinned: bool,
     /// Muted chats wear the muted glyph and a quiet badge.
@@ -437,6 +440,7 @@ impl ChatHit {
             preview: preview.into(),
             time_label: String::new(),
             unread_count: 0,
+            mentioned: false,
             pinned: false,
             muted: false,
             archived: false,
@@ -548,6 +552,8 @@ pub struct LabelChat {
     pub time_label: String,
     /// Unread count; zero paints no badge.
     pub unread_count: u32,
+    /// An unread mention stands, the chat row rule.
+    pub mentioned: bool,
     /// Muted chats wear the muted glyph.
     pub muted: bool,
     /// Pinned chats wear the pin glyph.
@@ -582,6 +588,8 @@ pub struct ArchivedItem {
     pub time_label: String,
     /// Unread count; zero paints no badge.
     pub unread_count: u32,
+    /// An unread mention stands, the chat row rule.
+    pub mentioned: bool,
     /// Muted chats wear the muted glyph.
     pub muted: bool,
     /// Pinned chats wear the pin glyph.
@@ -1679,6 +1687,25 @@ fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
 
 /// Unread badge: the native green disc, quiet on muted
 /// chats, capped the way the chat list caps it.
+/// The mention circle beside the count pill, the chat
+/// list badge stack on the search row: badge fill and
+/// ink at the pill's height, never greyed by mute.
+fn mention_badge(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .size(px(BADGE_H))
+        .flex_none()
+        .rounded_full()
+        .bg(colors.badge_bg.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(theme.type_scale.caption))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.badge_text.gpui())
+        .child("@")
+}
+
 fn unread_badge(theme: Theme, unread: u32, muted: bool) -> Div {
     let colors = theme.colors;
     let (fill, ink) = if muted {
@@ -2094,7 +2121,14 @@ fn chat_row<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let label = a11y::chat_row_label(&hit.name, hit.unread_count, hit.muted, hit.pinned, locale);
+    let label = a11y::chat_row_label(
+        &hit.name,
+        hit.unread_count,
+        hit.mentioned,
+        hit.muted,
+        hit.pinned,
+        locale,
+    );
     let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()
@@ -2123,6 +2157,9 @@ fn chat_row<T: 'static>(
     }
     if hit.pinned {
         glyphs = glyphs.child(icons::element(Icon::Pin, icons::SIZE_ROW, colors.text_faint, true));
+    }
+    if hit.mentioned {
+        glyphs = glyphs.child(mention_badge(theme));
     }
     if hit.unread_count > 0 {
         glyphs = glyphs.child(unread_badge(theme, hit.unread_count, hit.muted));
@@ -3115,6 +3152,7 @@ fn search_label_chat_row<T: 'static>(
         preview: chat.preview.clone(),
         time_label: chat.time_label.clone(),
         unread_count: chat.unread_count,
+        mentioned: chat.mentioned,
         pinned: chat.pinned,
         muted: chat.muted,
         archived: false,
@@ -3458,6 +3496,7 @@ fn search_archived_row<T: 'static>(
         preview: item.preview.clone(),
         time_label: item.time_label.clone(),
         unread_count: item.unread_count,
+        mentioned: item.mentioned,
         pinned: item.pinned,
         muted: item.muted,
         archived: false,
@@ -4685,6 +4724,7 @@ mod tests {
                 preview: "studio".into(),
                 time_label: "Yesterday".into(),
                 unread_count: 0,
+                mentioned: false,
                 muted: false,
                 pinned: false,
                 group: false,

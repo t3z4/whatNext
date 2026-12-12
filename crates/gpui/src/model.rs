@@ -120,6 +120,13 @@ pub struct Chat {
     /// same path a live bot chat takes.
     pub meta_ai: bool,
     pub unread_count: u32,
+    /// Unread messages in the tail that mention the
+    /// account, the core model's `mentions`: the row
+    /// paints the native @ circle beside the count pill
+    /// while this stands. Never past `unread_count`;
+    /// [`Chat::set_unread_count`] keeps the cap, so a
+    /// read clears the circle with the count.
+    pub mention_count: u32,
     pub pinned: bool,
     pub archived: bool,
     pub muted: bool,
@@ -152,6 +159,7 @@ impl Chat {
             photo: None,
             meta_ai: false,
             unread_count: 0,
+            mention_count: 0,
             pinned: false,
             archived: false,
             muted: false,
@@ -161,6 +169,17 @@ impl Chat {
             disappearing_secs: 0,
             last_activity,
         }
+    }
+
+    /// Sets the unread count and caps the mention
+    /// count at it: the mention circle counts a share
+    /// of the unread tail, so an adopted smaller tail
+    /// (a read on another device) cannot leave the
+    /// circle counting messages no longer unread, the
+    /// egui read-change rule.
+    pub fn set_unread_count(&mut self, unread: u32) {
+        self.unread_count = unread;
+        self.mention_count = self.mention_count.min(unread);
     }
 
     #[must_use]
@@ -1687,6 +1706,11 @@ impl DemoModel {
             Chat::new(2, "Studio Slicing", ChatKind::Group, "Alya, Bimo, Citra, You", at(3, 17, 5));
         studio.pinned = true;
         studio.unread_count = 5;
+        // One of the unread tail mentions the account,
+        // the labelled demo share the live adapter
+        // derives from the tail, so the @ circle paints
+        // through the one row path.
+        studio.mention_count = 1;
 
         let mut bimo = Chat::new(
             3,
@@ -2344,14 +2368,17 @@ impl DemoModel {
         hits
     }
 
-    /// Badge count: unread messages outside the archive, muted chats
-    /// and channels excluded, matching the native rail badge:
-    /// channel unread posts belong to the Channels surface.
+    /// Badge count: unread messages outside the archive, muted chats,
+    /// locked chats and channels excluded, matching the native rail
+    /// badge: channel unread posts belong to the Channels surface,
+    /// and a locked chat's unread stays behind the folder gate
+    /// instead of leaking its count onto the rail, the egui
+    /// roster-total rule.
     #[must_use]
     pub fn unread_badge_count(&self) -> u32 {
         self.chats
             .iter()
-            .filter(|chat| !chat.archived && !chat.muted && !chat.is_channel())
+            .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
             .map(|chat| chat.unread_count)
             .sum()
     }
@@ -2394,7 +2421,7 @@ impl DemoModel {
         let Some(chat) = self.chat_mut(id) else {
             return false;
         };
-        chat.unread_count = 0;
+        chat.set_unread_count(0);
         for message in self
             .messages
             .iter_mut()
@@ -2411,7 +2438,7 @@ impl DemoModel {
         let Some(chat) = self.chat_mut(id) else {
             return false;
         };
-        chat.unread_count = chat.unread_count.max(1);
+        chat.set_unread_count(chat.unread_count.max(1));
         true
     }
 
@@ -2666,7 +2693,7 @@ impl DemoModel {
         self.drafts.remove(&chat_id);
         if let Some(chat) = self.chat_mut(chat_id) {
             chat.last_activity = sent_at;
-            chat.unread_count = 0;
+            chat.set_unread_count(0);
             chat.archived = false;
         }
         Some(id)
@@ -3992,7 +4019,7 @@ mod tests {
     }
 
     #[test]
-    fn badge_excludes_archived_and_muted() {
+    fn badge_excludes_archived_muted_and_locked() {
         let mut model = DemoModel::demo();
         // Alya 2 + Studio 5 + Citra 1; Keluarga and Sinta are muted.
         assert_eq!(model.unread_badge_count(), 8);
@@ -4001,6 +4028,10 @@ mod tests {
         assert!(model.toggle_muted(ChatId(1)));
         assert_eq!(model.unread_badge_count(), 8);
         assert!(!model.set_muted(ChatId(99), true));
+        // A locked chat's unread stays behind the folder
+        // gate instead of leaking onto the rail badge.
+        assert!(model.set_locked(ChatId(2), true));
+        assert_eq!(model.unread_badge_count(), 3);
     }
 
     #[test]

@@ -315,7 +315,7 @@ pub fn render_localized<T: 'static>(
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, cx, on_action))
             .child(filter_chips(theme, model, locale, cx, on_action))
-            .when(show_archived_entry(model), |panel| {
+            .when(show_archived_entry(model, selection.is_some()), |panel| {
                 panel.child(archived_entry(theme, model.archived_count(), locale, cx, on_action))
             });
     }
@@ -605,11 +605,16 @@ fn filter_chips<T: 'static>(
 }
 
 /// The Archived entry stands only on the plain, unnarrowed list
-/// while archived chats exist (egui `archived_entry_shown`).
-fn show_archived_entry(model: &DemoModel) -> bool {
+/// while archived chats exist (egui `archived_entry_shown`):
+/// a label filter or a search narrows the list just as a chip
+/// does, and while Select chats stands a navigation row above
+/// the toggling rows would leave the mode behind on a panel
+/// it was not made in.
+fn show_archived_entry(model: &DemoModel, selection_active: bool) -> bool {
     model.filter() == ChatFilter::All
         && model.label_filter().is_none()
         && model.search_query().is_empty()
+        && !selection_active
         && model.archived_count() > 0
 }
 
@@ -712,6 +717,12 @@ struct RowData {
     draft: Option<String>,
     time: String,
     unread: u32,
+    /// An unread mention stands in the tail: the @
+    /// circle paints beside the count pill, stepped
+    /// left past it, the egui badge-stack rule. The
+    /// count itself never paints; native shows the
+    /// circle alone.
+    mentioned: bool,
     pinned: bool,
     muted: bool,
     selected: bool,
@@ -794,6 +805,7 @@ impl RowData {
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
             time: time_label(chat.last_activity, model.now_minutes(), locale),
             unread: chat.unread_count,
+            mentioned: chat.mention_count > 0,
             pinned: chat.pinned,
             muted: chat.muted,
             selected: model.selected_chat() == Some(chat.id),
@@ -935,7 +947,14 @@ fn chat_row<T: 'static>(
     // state the check disc paints.
     let node = if pickable {
         a11y::checkbox(
-            a11y::chat_row_label(&row.name, row.unread, row.muted, row.pinned, locale),
+            a11y::chat_row_label(
+                &row.name,
+                row.unread,
+                row.mentioned,
+                row.muted,
+                row.pinned,
+                locale,
+            ),
             if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
         )
     } else {
@@ -943,6 +962,7 @@ fn chat_row<T: 'static>(
             &row.name,
             Some(description),
             row.unread,
+            row.mentioned,
             row.muted,
             row.pinned,
             row.selected,
@@ -1103,8 +1123,8 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
         })
 }
 
-/// Ticks or draft prefix, the preview, then pin and unread badge
-/// at the right edge, pin stepped left of the badge.
+/// Ticks or draft prefix, the preview, then pin, mention circle
+/// and unread badge at the right edge, pin stepped left of the stack.
 fn snippet_line<T: 'static>(
     theme: Theme,
     row: &RowData,
@@ -1227,6 +1247,9 @@ fn snippet_line<T: 'static>(
     if row.pinned {
         line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
     }
+    if row.mentioned {
+        line = line.child(mention_badge(theme));
+    }
     if row.unread > 0 {
         line = line.child(unread_badge(theme, row));
     }
@@ -1276,6 +1299,28 @@ fn preview_text(theme: Theme, text: String) -> Div {
         .line_height(px(theme.type_scale.leading_body2))
         .text_color(theme.colors.text_secondary.gpui())
         .child(text)
+}
+
+/// The mention circle beside the count pill: the badge
+/// component's circle form at the pill's height, badge
+/// fill and ink even on a muted chat (the egui
+/// `paint_mention_badge` never greys it), stepped left
+/// past the pill by the snippet line's gap. The pin
+/// steps left of the whole stack.
+fn mention_badge(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .size(px(BADGE_H))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.badge_bg.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.badge_text.gpui())
+        .child("@")
 }
 
 /// The unread count pill. Muted chats wear the grey variant:
@@ -1661,14 +1706,39 @@ mod tests {
     }
 
     #[test]
+    fn mention_circle_rides_the_unread_tail() {
+        // The demo group carries one unread mention:
+        // its row paints the circle beside the count.
+        // A read settles both together, and an adopted
+        // smaller unread tail caps the mention share
+        // instead of leaving the circle over messages
+        // no longer unread.
+        let mut model = DemoModel::demo();
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
+        assert!(studio.mentioned && studio.unread == 5);
+        let plain = rows.iter().find(|row| row.id == ChatId(1)).unwrap();
+        assert!(!plain.mentioned, "unread alone paints no circle");
+        let mut chat = model.chat(ChatId(2)).unwrap().clone();
+        chat.set_unread_count(0);
+        assert_eq!(chat.mention_count, 0, "a read clears the circle");
+        chat.mention_count = 3;
+        chat.set_unread_count(2);
+        assert_eq!(chat.mention_count, 2, "the tail caps the share");
+        assert!(model.mark_read(ChatId(2)));
+        assert_eq!(model.chat(ChatId(2)).unwrap().mention_count, 0);
+    }
+
+    #[test]
     fn archived_entry_only_on_the_plain_list() {
         let mut model = DemoModel::demo();
-        assert!(show_archived_entry(&model));
+        assert!(show_archived_entry(&model, false));
+        assert!(!show_archived_entry(&model, true), "no nav row over Select chats");
         model.set_search_query("alya");
-        assert!(!show_archived_entry(&model));
+        assert!(!show_archived_entry(&model, false));
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
-        assert!(!show_archived_entry(&model));
+        assert!(!show_archived_entry(&model, false));
         // The demo archived chat joins the locked folder:
         // it leaves the Archived destination, so the entry
         // row leaves with it instead of standing over an
@@ -1676,7 +1746,7 @@ mod tests {
         model.set_filter(ChatFilter::All);
         assert!(model.set_locked(ChatId(6), true));
         assert_eq!(model.archived_count(), 0);
-        assert!(!show_archived_entry(&model));
+        assert!(!show_archived_entry(&model, false));
         model.set_filter(ChatFilter::Archived);
         assert!(model.visible_chats().is_empty());
     }

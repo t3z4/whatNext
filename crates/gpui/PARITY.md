@@ -10587,3 +10587,50 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, a real panic writing its report and the
   next start listing and settling it live, live QR
   pairing, Windows and macOS.
+- Batch 34 chat list lane (branch `feat/gpui-chatlist34`
+  over batch 33 `6604cbb`). Folder filter chips, select
+  mode bulk actions, hover chevron, draft preview,
+  locked and starred doors and the new chat door were
+  audited against the egui contracts with no further
+  gap found. Three gaps stood proven in code. First,
+  the mention badge never painted: the chat carried no
+  mention count, the live adapter filed no mentioned-JID
+  list, and the row painted the count pill alone where
+  egui stacks the @ circle left of it. The count now
+  stands on the chat capped at the unread tail, derives
+  in the live adapter from the last unread incoming
+  rows whose filed mention list names the account (the
+  egui tail rule, refreshed on roster upsert, read
+  change, own-profile landing and sync completion, and
+  never guessed before the own addresses stand), and
+  paints on the chat list, search, label and archived
+  rows and the community group rows, whose shell mapping
+  hardcoded zero before. The row label names the mention
+  state through the new catalog key. Second, the
+  Archived entry stood over Select chats, where the egui
+  entry rule hides the navigation row while the mode
+  stands. Third, a locked chat's unread leaked onto the
+  rail badge in both the model and the live adapter,
+  where the egui roster total excludes the folder. New
+  tests lock the tail derivation across read changes,
+  the circle riding the unread tail, the entry leaving
+  under selection, and the locked badge exclusion; the
+  i18n pins move to 2848 checked and 6865 dotted for the
+  row mention key. Gate on the lane box
+  (folk-chatlist34, allowing-iguana-71763, rust large
+  aarch64, https clone of `gpui` reset to the batch 33
+  base, the lane patch sha256
+  4b70148c83588c62f673311ee42bfe25b19bffb5dc2aea137dc2c7e01d29aa1d
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 910 gpui-app tests passed in the
+  default configuration and 943 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both). No capture run: the
+  circle reuses the badge paint at the pill height.
+  Still UNVERIFIED: native-reference pixel pairs for
+  the list and the mention circle, the badge derivation
+  against a live linked account, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

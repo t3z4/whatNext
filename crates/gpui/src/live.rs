@@ -997,6 +997,12 @@ struct MessageMeta {
     /// Other responders' latest event answers, the
     /// poll ballots' counterpart.
     event_ballots: Vec<(String, WireRsvp)>,
+    /// The wire mentioned-JID list the message carries,
+    /// filed beside it the way the egui session files
+    /// `message_mentions`: the chat row's mention badge
+    /// derives from the unread tail's lists naming the
+    /// account, never from the painted body text.
+    mentions: Vec<String>,
 }
 
 struct StatusEntry {
@@ -3680,11 +3686,13 @@ impl LiveBackend {
                     other => other,
                 };
                 let painted = standing.unwrap_or(unread_count);
-                self.update_chat(&chat_jid, |chat| chat.unread_count = painted);
+                self.update_chat(&chat_jid, |chat| chat.set_unread_count(painted));
+                self.refresh_mention_count(&chat_jid);
             }
             WireEvent::MarkUnreadFailed { chat_jid, message } => {
                 if let Some(previous) = queue_fail(&mut self.pending_reads, &chat_jid) {
-                    self.update_chat(&chat_jid, |chat| chat.unread_count = previous);
+                    self.update_chat(&chat_jid, |chat| chat.set_unread_count(previous));
+                    self.refresh_mention_count(&chat_jid);
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -5289,6 +5297,10 @@ impl LiveBackend {
                 }
                 self.own_jid = profile.jid;
                 self.own_lid = profile.lid;
+                // The account's addresses stand now, so
+                // every filed unread tail can name its
+                // mention share, the egui refresh point.
+                self.refresh_all_mention_counts();
                 if !profile.name.is_empty() {
                     self.settings.profile_name = profile.name;
                 }
@@ -5333,6 +5345,11 @@ impl LiveBackend {
             }
             WireEvent::SyncCompleted => {
                 self.note_sync_completed();
+                // The seeded tails stand filed now, so a
+                // roster row that landed before its
+                // messages names its mention share, the
+                // egui archive-install refresh point.
+                self.refresh_all_mention_counts();
             }
             WireEvent::PrivacyState(state) => {
                 // A privacy state is not bootstrap
@@ -6217,6 +6234,76 @@ impl LiveBackend {
         }
     }
 
+    /// The mention badge one chat's unread tail supports,
+    /// derived from the filed messages, the egui
+    /// `derive_chat_mentions` rule: among the chat's last
+    /// `unread` incoming rows, the ones whose mentioned-JID
+    /// list names the account. `None` while the count
+    /// cannot be known: the account's own addresses are
+    /// not known yet, or no row of the chat is filed. A
+    /// zero unread is always derivable: the tail is
+    /// empty, so the badge is zero.
+    fn derive_mention_count(&self, chat_jid: &str, unread: u32) -> Option<u32> {
+        if unread == 0 {
+            return Some(0);
+        }
+        if self.own_jid.is_empty() && self.own_lid.is_empty() {
+            return None;
+        }
+        // The meta map keys by (chat, message), so the
+        // chat's rows are one range, never a whole-map
+        // scan per roster upsert.
+        let mut rows: Vec<(&String, &MessageMeta)> = self
+            .message_meta
+            .range((chat_jid.to_owned(), String::new())..)
+            .take_while(|((chat, _), _)| chat == chat_jid)
+            .map(|((_, message_id), meta)| (message_id, meta))
+            .collect();
+        if rows.is_empty() {
+            return None;
+        }
+        rows.sort_by(|a, b| b.1.timestamp.cmp(&a.1.timestamp).then_with(|| b.0.cmp(a.0)));
+        let count = rows
+            .iter()
+            .filter(|(_, meta)| !meta.from_me)
+            .take(unread as usize)
+            .filter(|(_, meta)| {
+                meta.mentions.iter().any(|jid| {
+                    (!self.own_jid.is_empty() && jid == &self.own_jid)
+                        || (!self.own_lid.is_empty() && jid == &self.own_lid)
+                })
+            })
+            .count();
+        Some(count as u32)
+    }
+
+    /// Re-derives one chat's mention badge from its
+    /// standing unread tail, pushing the upsert only
+    /// when the count actually moves: the landing points
+    /// are a read change adopting a new tail length, the
+    /// own-profile read-back naming the account, and
+    /// sync completion filing the seeded tails (a roster
+    /// upsert derives in place instead). A chat whose
+    /// tail cannot be derived keeps its badge.
+    fn refresh_mention_count(&mut self, chat_jid: &str) {
+        let Some(unread) = self.chats.get(chat_jid).map(|entry| entry.chat.unread_count) else {
+            return;
+        };
+        let Some(derived) = self.derive_mention_count(chat_jid, unread) else {
+            return;
+        };
+        if self.chats.get(chat_jid).is_some_and(|entry| entry.chat.mention_count != derived) {
+            self.update_chat(chat_jid, |chat| chat.mention_count = derived);
+        }
+    }
+
+    fn refresh_all_mention_counts(&mut self) {
+        let chat_jids: Vec<String> = self.chats.keys().cloned().collect();
+        for chat_jid in &chat_jids {
+            self.refresh_mention_count(chat_jid);
+        }
+    }
+
     /// The mute a roster upsert settles on: the flag and
     /// its end ride together, the egui `protect_mute`
     /// rule. An arrival upsert does not learn either
@@ -6255,6 +6342,14 @@ impl LiveBackend {
         let id = self.ids().chat(&live.jid);
         let previous = self.chats.get(&live.jid);
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
+        // The roster row carries no mention count: the
+        // badge derives from the filed unread tail, and
+        // a tail that cannot be derived yet keeps the
+        // standing count capped at the reported unread.
+        let mention_count =
+            self.derive_mention_count(&live.jid, live.unread).unwrap_or_else(|| {
+                previous.map_or(0, |entry| entry.chat.mention_count.min(live.unread))
+            });
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
         let typing_until = previous.and_then(|entry| entry.typing_until);
@@ -6296,6 +6391,7 @@ impl LiveBackend {
                 // number), never the display name.
                 meta_ai: is_meta_ai_jid(&live.jid),
                 unread_count: live.unread,
+                mention_count,
                 pinned: live.pinned,
                 archived: live.archived,
                 muted,
@@ -6358,6 +6454,7 @@ impl LiveBackend {
                     photo: None,
                     meta_ai: is_meta_ai_jid(&live.chat_jid),
                     unread_count: 0,
+                    mention_count: 0,
                     pinned: false,
                     archived: false,
                     muted: false,
@@ -6759,6 +6856,7 @@ impl LiveBackend {
                 reaction_actors,
                 poll_ballots,
                 event_ballots,
+                mentions: live.mentions.clone(),
             },
         );
         self.messages.insert(key.clone(), message.clone());
@@ -7351,7 +7449,7 @@ impl LiveBackend {
         if matches!(kind, ReceiptKind::ReadSelf | ReceiptKind::PlayedSelf) {
             // Read on another of the account's own devices: the
             // chat's unread state follows.
-            self.update_chat(chat_jid, |chat| chat.unread_count = 0);
+            self.update_chat(chat_jid, |chat| chat.set_unread_count(0));
         }
     }
 
@@ -8810,12 +8908,13 @@ impl LiveBackend {
                 reaction_actors: BTreeMap::new(),
                 poll_ballots: Vec::new(),
                 event_ballots: Vec::new(),
+                mentions: Vec::new(),
             },
         );
         self.messages.insert(key, message);
         if let Some(entry) = self.chats.get_mut(jid) {
             entry.chat.last_activity = minutes(now);
-            entry.chat.unread_count = 0;
+            entry.chat.set_unread_count(0);
             entry.chat.archived = false;
             entry.preview = body;
         }
@@ -8922,6 +9021,7 @@ impl BackendPort for LiveBackend {
                 entry.wire_kind != LiveChatKind::Channel
                     && !entry.chat.archived
                     && !entry.chat.muted
+                    && !entry.chat.locked
             })
             .map(|entry| entry.chat.unread_count)
             .sum()
@@ -8960,7 +9060,7 @@ impl BackendPort for LiveBackend {
             }
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
-            entry.chat.unread_count = 0;
+            entry.chat.set_unread_count(0);
         }
         for ((chat, _), message) in &mut self.messages {
             if chat == &jid && !message.is_outgoing() {
@@ -8980,7 +9080,7 @@ impl BackendPort for LiveBackend {
             self.pending_reads.entry(jid.clone()).or_default().push(0, 1);
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
-            entry.chat.unread_count = entry.chat.unread_count.max(1);
+            entry.chat.set_unread_count(entry.chat.unread_count.max(1));
         }
         self.push_chat_upsert(&jid);
         Ok(())
@@ -9519,6 +9619,7 @@ impl BackendPort for LiveBackend {
                 reaction_actors: BTreeMap::new(),
                 poll_ballots: Vec::new(),
                 event_ballots: Vec::new(),
+                mentions: Vec::new(),
             },
         );
         self.messages.insert(key, message);
@@ -9527,7 +9628,7 @@ impl BackendPort for LiveBackend {
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
-            entry.chat.unread_count = 0;
+            entry.chat.set_unread_count(0);
             entry.chat.archived = false;
             entry.preview = body.to_owned();
         }
@@ -11392,7 +11493,7 @@ impl BackendPort for LiveBackend {
         // marking the channel read is marking that chat read.
         self.send(WireCommand::MarkChatRead { chat_jid: jid.clone() })?;
         if let Some(entry) = self.chats.get_mut(&jid) {
-            entry.chat.unread_count = 0;
+            entry.chat.set_unread_count(0);
         }
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.unread_count = 0;
@@ -12345,7 +12446,7 @@ impl BackendPort for LiveBackend {
         }
         for subgroup in &unread_subgroups {
             if let Some(entry) = self.chats.get_mut(subgroup) {
-                entry.chat.unread_count = 0;
+                entry.chat.set_unread_count(0);
             }
         }
         if let Some(snapshot) = self.community_snapshot(&jid) {
@@ -13616,6 +13717,7 @@ impl BackendPort for LiveBackend {
                     photo: self.settings.own_photo.clone(),
                     meta_ai: false,
                     unread_count: 0,
+                    mention_count: 0,
                     pinned: false,
                     archived: false,
                     muted: false,
@@ -14832,6 +14934,57 @@ mod tests {
             photo: Some(vec![0xff, 0xd8, 0xff, 9]),
         }));
         assert_eq!(live.settings().own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+    }
+
+    #[test]
+    fn mention_badge_derives_from_the_unread_tail() {
+        // The egui badge rule: only mentions inside the
+        // last `unread` incoming rows count, the count
+        // waits for the account's own addresses, and a
+        // read change re-derives against the new tail.
+        let (mut live, _cmd_rx) = manual();
+        let mut group = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_300);
+        group.unread = 2;
+        live.apply_wire_event(WireEvent::ChatUpsert(group));
+        for (id, timestamp, mentions_me) in
+            [("m1", 1_700_000_100, true), ("m2", 1_700_000_200, true), ("m3", 1_700_000_300, false)]
+        {
+            let mut message =
+                LiveMessage::text(id, GROUP, Some("Bimo".to_owned()), "ping", timestamp, false);
+            if mentions_me {
+                message.mentions = vec!["10000000000@s.whatsapp.net".to_owned()];
+            }
+            live.apply_wire_event(WireEvent::MessageUpsert(message));
+        }
+        let badge = |live: &LiveBackend| live.chats(ChatFilter::All, "")[0].mention_count;
+        assert_eq!(badge(&live), 0, "own addresses unknown, nothing guessed");
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Me".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        assert_eq!(badge(&live), 1, "one mention inside the two-row tail");
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: GROUP.to_owned(),
+            read: false,
+            unread_count: 1,
+        });
+        assert_eq!(badge(&live), 0, "the one-row tail holds no mention");
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: GROUP.to_owned(),
+            read: false,
+            unread_count: 3,
+        });
+        assert_eq!(badge(&live), 2, "the wider tail reaches both mentions");
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: GROUP.to_owned(),
+            read: true,
+            unread_count: 0,
+        });
+        assert_eq!(badge(&live), 0, "a read clears the circle with the count");
     }
 
     #[test]

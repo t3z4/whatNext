@@ -1621,7 +1621,14 @@ fn group_row<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let label = a11y::chat_row_label(&group.title, group.unread, group.muted, group.pinned, locale);
+    let label = a11y::chat_row_label(
+        &group.title,
+        group.unread,
+        group.mentions > 0,
+        group.muted,
+        group.pinned,
+        locale,
+    );
     let node = a11y::list_item(label, false, position, total);
     let leading: AnyElement = if announcement {
         // The announcement group wears the community's
