@@ -3996,7 +3996,7 @@ pub fn bug_center<T: 'static>(
                     strings.bug_clear_all,
                     false,
                     bundle.clear_all,
-                    bundle_reason,
+                    None,
                     ConnectAction::ClearBugs,
                     cx,
                     on_action,
