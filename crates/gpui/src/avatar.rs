@@ -52,7 +52,7 @@ use gpui::{
 };
 
 use crate::icons::{self, Icon};
-use crate::theme::{AvatarPair, Theme};
+use crate::theme::{AvatarPair, Color, Theme};
 
 /// Which native default form an identity wears without a
 /// photo. The kind is the caller's fact (chat kind, own
@@ -261,6 +261,118 @@ pub fn seeded_bytes(
     seeded(theme, name, kind, source.as_ref(), size, seed)
 }
 
+/// The community composite geometry at seat `size`, the
+/// egui `paint_community_composite` measures: the community
+/// square's side (the standalone tile's 1.9 radii), the
+/// group circle's diameter (0.68 of the side, inscribed at
+/// the square's bottom right) and the circle's left and top
+/// offset inside the seat, ring excluded.
+#[must_use]
+pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
+    let side = size * 0.95;
+    let circle = side * 0.68;
+    let offset = (size - side) / 2.0 + side - circle;
+    (side, circle, offset)
+}
+
+/// The chat list parent-line avatar: the community's own
+/// avatar as a large rounded square behind, the group's own
+/// avatar as a smaller circle overlapping it at the bottom
+/// right with a ring in the row's surface, the native
+/// construction the egui composite paints. The square's
+/// photo-less glyph stands offset up and left at 0.46 of
+/// the side so its body clears the group circle; the
+/// circle's glyph spans 0.58 of its diameter. A delivered
+/// photo paints as itself in either element.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn community_composite(
+    theme: Theme,
+    community_name: &str,
+    community_photo: Option<&[u8]>,
+    community_seed: u8,
+    group_name: &str,
+    group_photo: Option<&[u8]>,
+    group_seed: u8,
+    size: f32,
+    surface: Color,
+) -> gpui::Div {
+    let (side, circle, offset) = composite_geometry(size);
+    let square = match community_photo.and_then(photo_source) {
+        Some(source) => seeded(
+            theme,
+            community_name,
+            AvatarKind::Community,
+            Some(&source),
+            side,
+            community_seed,
+        ),
+        None => {
+            let pair = pair_for(theme, AvatarKind::Community, community_seed);
+            div()
+                .size(px(side))
+                .flex_none()
+                .rounded(px(AvatarKind::Community.radius(side)))
+                .bg(pair.disc.gpui())
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(side * 0.5 - side * 0.17 - side * 0.23))
+                        .top(px(side * 0.5 - side * 0.17 - side * 0.23))
+                        .child(glyph(Icon::Group, side * 0.46, pair)),
+                )
+                .into_any_element()
+        }
+    };
+    div()
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .child(
+            div()
+                .absolute()
+                .left(px((size - side) / 2.0))
+                .top(px((size - side) / 2.0))
+                .child(square),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(offset - 2.0))
+                .top(px(offset - 2.0))
+                .size(px(circle + 4.0))
+                .rounded_full()
+                .bg(surface.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(match group_photo.and_then(photo_source) {
+                    Some(source) => seeded(
+                        theme,
+                        group_name,
+                        AvatarKind::Group,
+                        Some(&source),
+                        circle,
+                        group_seed,
+                    ),
+                    None => {
+                        let pair = pair_for(theme, AvatarKind::Group, group_seed);
+                        div()
+                            .size(px(circle))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(pair.disc.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(glyph(Icon::Group, circle * 0.58, pair))
+                            .into_any_element()
+                    }
+                }),
+        )
+}
+
 /// The photo-less form: the kind's mark on its disc (or the
 /// community rounded square). Glyph proportions are the egui
 /// painter's: silhouette and channel span 0.67 of the disc,
@@ -315,6 +427,17 @@ fn pair_for(theme: Theme, kind: AvatarKind, seed: u8) -> AvatarPair {
 mod tests {
     use super::*;
     use crate::theme::Scheme;
+
+    #[test]
+    fn composite_geometry_inscribes_the_group_circle() {
+        // The 49 pt list seat: square 46.55, circle 31.654
+        // ending flush with the square's bottom right edge.
+        let (side, circle, offset) = composite_geometry(49.0);
+        assert!((side - 46.55).abs() < 0.001);
+        assert!((circle - side * 0.68).abs() < 0.001);
+        assert!((offset + circle - ((49.0 - side) / 2.0 + side)).abs() < 0.001);
+        assert!(offset > 0.0 && offset + circle < 49.0);
+    }
 
     #[test]
     fn initial_is_one_letter_or_the_silhouette() {

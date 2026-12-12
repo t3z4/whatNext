@@ -12,15 +12,20 @@
 //! and chip row leave, and the archived explainer stands above
 //! the rows, exactly the egui filtered construction.
 //!
-//! Rows render through GPUI's `uniform_list` (docs.rs gpui-ce,
-//! lists-and-scrolling guide): every row is [`ROW_H`] tall, the
-//! callback builds only the visible range, and the caller-owned
-//! [`ChatListState`] keeps the `UniformListScrollHandle` across
-//! frames. Row data is snapshotted into owned [`RowData`] once
-//! per render because the `uniform_list` processor callback runs
-//! during layout, after the model borrow has ended; the snapshot
-//! is shared into the callback with `Rc`, so a frame clones
-//! strings once per visible-model row, never per painted row.
+//! Rows render through GPUI's variable-height `list` (docs.rs
+//! gpui-ce, lists-and-scrolling guide): a plain row is
+//! [`ROW_H`] tall and a community subgroup row carrying its
+//! parent line is [`PARENT_ROW_H`] tall, the egui three-line
+//! construction, so one height cannot serve both. The
+//! callback builds only the viewport plus overdraw, and the
+//! caller-owned [`ChatListState`] keeps the list state across
+//! frames, synced to the row sequence's identity and parent
+//! flags each render the way the guide requires. Row data is
+//! snapshotted into owned [`RowData`] once per render because
+//! the `list` callback runs during layout, after the model
+//! borrow has ended; the snapshot is shared into the callback
+//! with `Rc`, so a frame clones strings once per visible-model
+//! row, never per painted row.
 //!
 //! The facade is one render function plus one action enum. The
 //! caller entity owns the model, the theme scheme and
@@ -44,13 +49,11 @@
 //! font weights need the bundled families registered before the
 //! medium/semibold steps paint as measured.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui::{
-    canvas, div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful,
-    UniformListScrollHandle,
-};
+use gpui::{canvas, div, list, prelude::*, px, Context, Div, FontWeight, Stateful, WeakEntity};
 
 use crate::a11y;
 use crate::business::label_tag_pill;
@@ -67,6 +70,14 @@ use crate::theme::{Color, Theme};
 /// (64 pt row, 44 pt avatar) is superseded here by the theme
 /// layout table this rewrite slices against.
 pub const ROW_H: f32 = 72.0;
+/// Parent-line row height: a community subgroup carries its
+/// community's name as a line above its own, with the
+/// timestamp on that line and the badge stack risen to the
+/// title line (the native three-line arrangement). The egui
+/// row stands 81 against its 64 plain row; the theme's plain
+/// row stands 8 taller than the egui one, so the parent row
+/// keeps the egui 17 pt step over [`ROW_H`].
+pub const PARENT_ROW_H: f32 = ROW_H + 17.0;
 /// Archived entry row height: one line, no snippet slot
 /// (ui-kit `ENTRY_ROW_H`).
 pub const ENTRY_ROW_H: f32 = 44.0;
@@ -151,12 +162,13 @@ pub fn chevron_offsets(snippet_height: f32) -> (f32, f32) {
     (-2.0, (snippet_height - CHEVRON_SIZE) / 2.0)
 }
 
-/// Caller-owned list state: the scroll handle that must survive
-/// across frames for `uniform_list` to keep its position.
+/// Caller-owned list state: the variable-height list state
+/// that must survive across frames for `list` to keep its
+/// position and measured row heights.
 #[derive(Debug, Default)]
 pub struct ChatListState {
-    /// Scroll position of the row list.
-    pub scroll: UniformListScrollHandle,
+    /// Scroll position and measured heights of the row list.
+    pub scroll: crate::r#virtual::VariableScroll,
     /// The row under the pointer, whose hover chevron
     /// stands (the native visible door to the row menu).
     pub hovered: Option<ChatId>,
@@ -165,10 +177,16 @@ pub struct ChatListState {
     pub focused: Option<ChatId>,
     /// The row list's painted top edge in window points,
     /// captured each frame: the keyboard walk's page size
-    /// and menu anchor read the real chrome height (the
-    /// Archived explainer wraps), never a flat estimate.
-    /// Zero until the first paint.
+    /// reads the real chrome height (the Archived explainer
+    /// wraps), never a flat estimate. Zero until the first
+    /// paint.
     pub rows_top: Rc<Cell<f32>>,
+    /// Each painted row's bottom edge in window points,
+    /// captured at prepaint: the Menu key anchors its menu
+    /// under the focused row's real bottom, parent-line rows
+    /// standing taller than plain ones, never an index times
+    /// one height estimate.
+    pub row_bottoms: Rc<RefCell<BTreeMap<ChatId, f32>>>,
 }
 
 impl ChatListState {
@@ -182,15 +200,14 @@ impl ChatListState {
     /// least movement, the keyboard walk's landing: a
     /// row already fully visible does not move the list.
     pub fn reveal(&self, index: usize) {
-        self.scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        self.scroll.reveal(index);
     }
 
-    /// The list's standing scroll offset in points, zero
-    /// at the top and negative as it scrolls down, from
-    /// the last painted frame.
+    /// The painted bottom edge of `id`'s row in window
+    /// points, when a frame has captured it.
     #[must_use]
-    pub fn scroll_offset_y(&self) -> f32 {
-        f32::from(self.scroll.0.borrow().base_handle.offset().y)
+    pub fn row_bottom(&self, id: ChatId) -> Option<f32> {
+        self.row_bottoms.borrow().get(&id).copied()
     }
 
     /// The painted row-list top, when a frame has
@@ -739,6 +756,13 @@ struct RowData {
     /// keeps its backend seed.
     photo: Option<crate::model::PhotoBytes>,
     avatar_seed: u8,
+    /// The community this group belongs to, when it stands
+    /// as a joined subgroup: its name paints as the parent
+    /// line above the title and its avatar behind the
+    /// group's in the composite, the egui parent-line row.
+    /// The announcement (parent) group itself carries none:
+    /// it is the community, not a subgroup of it.
+    parent: Option<ParentData>,
     preview: String,
     /// Up to two label tags (name, palette index) leading
     /// the snippet line, in label-name order.
@@ -774,6 +798,41 @@ struct RowData {
     hovered: bool,
     /// Keyboard focus stands on this row.
     focused: bool,
+}
+
+/// One parent line's owned paint data: the community's
+/// name, and its avatar inputs (the announcement chat's
+/// delivered photo and seed when the roster carries it,
+/// otherwise the name's stable facade seed, the same inputs
+/// the communities tile paints from).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParentData {
+    name: String,
+    photo: Option<crate::model::PhotoBytes>,
+    avatar_seed: u8,
+}
+
+/// The parent a chat row carries, the egui
+/// `chat_has_parent_line` condition over the GPUI model: a
+/// group chat standing in a named community's joined
+/// subgroups. The announcement chat never carries its own
+/// community as a parent line.
+fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
+    if !chat.is_group() {
+        return None;
+    }
+    let community = model.communities().iter().find(|community| {
+        !community.name.trim().is_empty()
+            && community.announcement_chat != Some(chat.id)
+            && community.groups.contains(&chat.id)
+    })?;
+    let announcement = community.announcement_chat.and_then(|id| model.chat(id));
+    Some(ParentData {
+        name: community.name.clone(),
+        photo: announcement.and_then(|chat| chat.photo.clone()),
+        avatar_seed: announcement
+            .map_or_else(|| crate::avatar::seed_for(&community.name), |chat| chat.avatar_seed),
+    })
 }
 
 fn snapshot(
@@ -832,6 +891,7 @@ impl RowData {
             meta_ai: chat.meta_ai,
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
+            parent: parent_of(model, chat),
             preview,
             tags: model
                 .chat_tags(chat.id)
@@ -870,6 +930,19 @@ impl RowData {
     /// channel, whose menu door is shut.
     fn shows_chevron(&self) -> bool {
         self.hovered && !self.selecting && !self.channel
+    }
+
+    /// The row's painted height: the parent-line row stands
+    /// taller by the egui step, every other row plain. The
+    /// list sync and the row painter read this one rule, so
+    /// a row's lines and its allocated height cannot
+    /// disagree.
+    fn height(&self) -> f32 {
+        if self.parent.is_some() {
+            PARENT_ROW_H
+        } else {
+            ROW_H
+        }
     }
 }
 
@@ -913,6 +986,23 @@ fn row_list<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let count = rows.len();
+    // The variable-height state follows the data: the row
+    // sequence's ids and parent flags are the revision, so a
+    // reorder, a filter change or a subgroup gaining its
+    // parent line remeasures instead of painting stale
+    // heights, while the scroll position stands (the guide's
+    // splice and remeasure rule, through the shared
+    // VariableScroll sync the secondary lists use).
+    let revision: Vec<(u32, bool)> =
+        rows.iter().map(|row| (row.id.0, row.parent.is_some())).collect();
+    state.scroll.sync_keyed(count, "chat-list-rows", revision);
+    // The captured bottoms describe the last painted frame
+    // alone: a row scrolled away since must not anchor a
+    // menu at its stale position, so each render starts the
+    // map empty and the painted rows refill it at prepaint.
+    state.row_bottoms.borrow_mut().clear();
+    let weak = cx.entity().downgrade();
+    let row_bottoms = state.row_bottoms.clone();
     let rows_top = state.rows_top.clone();
     div()
         .relative()
@@ -933,29 +1023,23 @@ fn row_list<T: 'static>(
             .size(px(1.0)),
         )
         .child(
-            uniform_list(
-                "chat-list-rows",
-                count,
-                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
-                    range
-                        .map(|index| {
-                            chat_row(theme, &rows[index], index, count, locale, cx, on_action)
-                        })
-                        .collect::<Vec<_>>()
-                }),
-            )
-            .track_scroll(&state.scroll)
+            list(state.scroll.state(), move |index, _window, _app| {
+                chat_row(theme, &rows[index], index, count, locale, &weak, &row_bottoms, on_action)
+                    .into_any_element()
+            })
             .size_full(),
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn chat_row<T: 'static>(
     theme: Theme,
     row: &RowData,
     index: usize,
     count: usize,
     locale: Locale,
-    cx: &mut Context<T>,
+    weak: &WeakEntity<T>,
+    row_bottoms: &Rc<RefCell<BTreeMap<ChatId, f32>>>,
     on_action: ChatListHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
@@ -1009,9 +1093,24 @@ fn chat_row<T: 'static>(
             locale,
         )
     };
+    // The surface the row stands on, for the composite
+    // avatar's ring and the hover chevron's seat: the
+    // picked wash over the selected fill, the hover wash
+    // while the pointer stands, else the panel.
+    let surface = if row.picked {
+        picked_wash(theme, selected)
+    } else if row.selected {
+        selected_fill
+    } else if row.hovered {
+        hover
+    } else {
+        colors.bg_panel
+    };
+    let captured_bottoms = row_bottoms.clone();
     node.apply(
         div()
             .id(("chat-list-row", id.0 as usize))
+            .relative()
             // Full panel width with a shrinkable text column:
             // without both, the row shrink-wraps to its longest
             // line, the preview runs past the right edge on a
@@ -1021,7 +1120,7 @@ fn chat_row<T: 'static>(
             // the same rule the communities overview rows use.
             .w_full()
             .min_w(px(0.0))
-            .h(px(ROW_H))
+            .h(px(row.height()))
             .flex()
             .items_center()
             .rounded(px(theme.radius.small))
@@ -1030,7 +1129,21 @@ fn chat_row<T: 'static>(
             .when(row.selected, |row| row.bg(selected_fill.gpui()))
             .when(row.picked, |div| div.bg(picked_wash(theme, selected).gpui()))
             .hover(move |style| style.bg(hover.gpui()))
-            .child(avatar(theme, row))
+            .child(
+                canvas(
+                    move |bounds, _window, _cx| {
+                        captured_bottoms
+                            .borrow_mut()
+                            .insert(id, f32::from(bounds.origin.y + bounds.size.height));
+                    },
+                    |_bounds, _state, _window, _cx| {},
+                )
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full(),
+            )
+            .child(avatar(theme, row, surface))
             .child(
                 div()
                     .flex_1()
@@ -1040,37 +1153,53 @@ fn chat_row<T: 'static>(
                     .flex()
                     .flex_col()
                     .gap(px(theme.spacing.half))
+                    .when_some(row.parent.clone(), |column, parent| {
+                        column.child(parent_line(theme, row, &parent))
+                    })
                     .child(title_line(theme, row))
-                    .child(snippet_line(theme, row, hover, locale, cx, on_action)),
+                    .child(snippet_line(theme, row, surface, locale, weak, on_action)),
             ),
     )
-    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
-        on_action(this, ChatListAction::HoverRow(hovered.then_some(id)), cx);
-    }))
-    .on_mouse_down(
-        gpui::MouseButton::Right,
-        cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+    .on_hover({
+        let weak = weak.clone();
+        move |hovered: &bool, _window, app| {
+            let hovered = *hovered;
+            let _ = weak.update(app, |this, cx| {
+                on_action(this, ChatListAction::HoverRow(hovered.then_some(id)), cx);
+            });
+        }
+    })
+    .on_mouse_down(gpui::MouseButton::Right, {
+        let weak = weak.clone();
+        move |event: &gpui::MouseDownEvent, _window, app| {
             // A right-click opens the row menu at the
             // pointer; while Select chats stands the menu
             // stays shut and the click toggles nothing,
             // the egui rule.
             if !selecting && !channel {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
-                on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+                let _ = weak.update(app, |this, cx| {
+                    on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+                });
             }
-        }),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        // A channel row in Select chats is inert: no
-        // pick stands for it and the mode keeps every
-        // row from opening, the toggle door's refusal
-        // painted honestly.
-        if pickable {
-            on_action(this, ChatListAction::ToggleSelect(id), cx);
-        } else if !selecting {
-            on_action(this, ChatListAction::OpenChat(id), cx);
         }
-    }))
+    })
+    .on_click({
+        let weak = weak.clone();
+        move |_event, _window, app| {
+            // A channel row in Select chats is inert: no
+            // pick stands for it and the mode keeps every
+            // row from opening, the toggle door's refusal
+            // painted honestly.
+            let _ = weak.update(app, |this, cx| {
+                if pickable {
+                    on_action(this, ChatListAction::ToggleSelect(id), cx);
+                } else if !selecting {
+                    on_action(this, ChatListAction::OpenChat(id), cx);
+                }
+            });
+        }
+    })
 }
 
 /// The 49 pt avatar in its seat, through the shared facade:
@@ -1080,7 +1209,7 @@ fn chat_row<T: 'static>(
 /// group glyph in its pair, and the Meta AI bot the WDS
 /// flower in its measured gradient. The seat keeps the
 /// text column at [`TEXT_X`] exactly as before.
-fn avatar(theme: Theme, row: &RowData) -> Div {
+fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     let kind = if row.meta_ai {
         crate::avatar::AvatarKind::MetaAi
     } else if row.group {
@@ -1088,15 +1217,32 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
     } else {
         crate::avatar::AvatarKind::Person
     };
-    let seat =
-        div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
+    // A parent-line row wears the community composite: the
+    // community square behind, the group circle over its
+    // bottom right, ringed in the row's surface.
+    let mark = match &row.parent {
+        Some(parent) => crate::avatar::community_composite(
+            theme,
+            &parent.name,
+            parent.photo.as_deref(),
+            parent.avatar_seed,
+            &row.name,
+            row.photo.as_deref(),
+            row.avatar_seed,
+            theme.layout.avatar_list,
+            surface,
+        )
+        .into_any_element(),
+        None => crate::avatar::seeded_bytes(
             theme,
             &row.name,
             kind,
             row.photo.as_deref(),
             theme.layout.avatar_list,
             row.avatar_seed,
-        ));
+        ),
+    };
+    let seat = div().w(px(TEXT_X)).flex_none().flex().justify_center().child(mark);
     if !row.pickable() {
         return seat;
     }
@@ -1128,12 +1274,70 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
     )
 }
 
+/// The timestamp and muted bell cluster, on the title line
+/// of a plain row and on the parent line of a subgroup row.
+fn time_cluster(theme: Theme, row: &RowData) -> Div {
+    let colors = theme.colors;
+    let time_ink = if row.unread > 0 && !row.muted { colors.accent } else { colors.text_faint };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .flex_none()
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(time_ink.gpui())
+                .child(row.time.clone()),
+        )
+        .when(row.muted, |line| {
+            line.child(icons::element_resting(Icon::BellOff, icons::SIZE_BADGE, colors.text_faint))
+        })
+}
+
+/// The mention circle and unread pill, in reading order:
+/// on the snippet line of a plain row, risen to the title
+/// line of a parent-line row, the native arrangement.
+fn badge_stack(theme: Theme, row: &RowData) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s1_5))
+        .flex_none()
+        .when(row.mentioned, |line| line.child(mention_badge(theme)))
+        .when(row.unread > 0, |line| line.child(unread_badge(theme, row)))
+}
+
+/// The parent line itself: the community's name at the
+/// preview text size, secondary, truncating into the width
+/// left of the timestamp that shares its line.
+fn parent_line(theme: Theme, row: &RowData, parent: &ParentData) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(parent.name.clone()),
+        )
+        .child(time_cluster(theme, row))
+}
+
 /// Name, then the timestamp and the muted bell at the right
 /// edge. The name keeps one weight read or unread; unread is
 /// carried by the timestamp color and the badge (native rule).
+/// On a parent-line row the timestamp stands on the parent
+/// line instead and the badge stack takes this line's right
+/// edge.
 fn title_line(theme: Theme, row: &RowData) -> Div {
-    let colors = theme.colors;
-    let time_ink = if row.unread > 0 && !row.muted { colors.accent } else { colors.text_faint };
     div()
         .flex()
         .items_center()
@@ -1149,15 +1353,10 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
                 .font_weight(FontWeight::MEDIUM)
                 .child(row.name.clone()),
         )
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(time_ink.gpui())
-                .child(row.time.clone()),
-        )
-        .when(row.muted, |line| {
-            line.child(icons::element_resting(Icon::BellOff, icons::SIZE_BADGE, colors.text_faint))
+        .child(if row.parent.is_some() {
+            badge_stack(theme, row)
+        } else {
+            time_cluster(theme, row)
         })
 }
 
@@ -1168,7 +1367,7 @@ fn snippet_line<T: 'static>(
     row: &RowData,
     surface: Color,
     locale: Locale,
-    cx: &mut Context<T>,
+    weak: &WeakEntity<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
@@ -1268,28 +1467,34 @@ fn snippet_line<T: 'static>(
                             colors.text_secondary,
                         )),
                 )
-                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _window, cx| {
-                    let (x, y) = chevron_anchor.get();
-                    let (x, y) = if x > 0.0 || y > 0.0 {
-                        (x, y)
-                    } else {
-                        let position = event.position();
-                        (f32::from(position.x) - 14.0, f32::from(position.y) + 14.0)
-                    };
-                    on_action(this, ChatListAction::RowMenu(id, x, y), cx);
-                    cx.stop_propagation();
-                })),
+                .on_click({
+                    let weak = weak.clone();
+                    move |event: &gpui::ClickEvent, _window, app| {
+                        let (x, y) = chevron_anchor.get();
+                        let (x, y) = if x > 0.0 || y > 0.0 {
+                            (x, y)
+                        } else {
+                            let position = event.position();
+                            (f32::from(position.x) - 14.0, f32::from(position.y) + 14.0)
+                        };
+                        let _ = weak.update(app, |this, cx| {
+                            on_action(this, ChatListAction::RowMenu(id, x, y), cx);
+                            cx.stop_propagation();
+                        });
+                    }
+                }),
         );
         return line;
     }
+    // The pin keeps the snippet line's right end on every
+    // row; the badge stack joins it there only on a plain
+    // row, risen to the title line on a parent-line row, so
+    // the snippet keeps the full width there.
     if row.pinned {
         line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
     }
-    if row.mentioned {
-        line = line.child(mention_badge(theme));
-    }
-    if row.unread > 0 {
-        line = line.child(unread_badge(theme, row));
+    if row.parent.is_none() && (row.mentioned || row.unread > 0) {
+        line = line.child(badge_stack(theme, row));
     }
     line
 }
@@ -1888,6 +2093,27 @@ mod tests {
         // the flag, so only its row wears the flower.
         let bots: Vec<u32> = rows.iter().filter(|row| row.meta_ai).map(|row| row.id.0).collect();
         assert_eq!(bots, vec![8]);
+    }
+
+    #[test]
+    fn snapshot_carries_the_community_parent_line() {
+        let model = DemoModel::demo();
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        // Studio Slicing stands in the Informatika 26
+        // community's joined subgroups, so its row alone
+        // carries the parent line and the taller height;
+        // Keluarga is a group outside any community and
+        // every direct row carries none.
+        let parents: Vec<(u32, &str)> = rows
+            .iter()
+            .filter_map(|row| row.parent.as_ref().map(|parent| (row.id.0, parent.name.as_str())))
+            .collect();
+        assert_eq!(parents, vec![(2, "Informatika 26")]);
+        for row in &rows {
+            let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
+            assert_eq!(row.height(), want, "row {} height", row.id.0);
+        }
+        assert_eq!(PARENT_ROW_H, ROW_H + 17.0);
     }
 
     #[test]
