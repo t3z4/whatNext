@@ -273,7 +273,9 @@ pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
 /// Compresses a take's level taps into the waveform
 /// bytes the bubble paints and the send carries: the
 /// whole take resampled to [`WAVEFORM_BARS`] bars,
-/// peak-normalized, one byte per bar.
+/// peak-normalized, one byte per bar on the wire
+/// waveform's 0..=255 scale, so a recorded echo and
+/// a received note paint through one reading.
 #[must_use]
 pub fn waveform_bytes(levels: &[f32]) -> Vec<u8> {
     let mut bars = resample_bars(levels, WAVEFORM_BARS);
@@ -283,7 +285,7 @@ pub fn waveform_bytes(levels: &[f32]) -> Vec<u8> {
             *bar = (*bar / peak).clamp(0.06, 1.0);
         }
     }
-    bars.iter().map(|bar| (bar * 100.0).round() as u8).collect()
+    bars.iter().map(|bar| (bar * 255.0).round() as u8).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1249,6 +1251,8 @@ mod tests {
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
+            document_size_bytes: 0,
+            document_page_count: None,
             event: None,
             link_preview: None,
             notice: None,
@@ -1306,8 +1310,8 @@ mod tests {
         levels[99] = 1.0;
         let bytes = waveform_bytes(&levels);
         assert_eq!(bytes.len(), WAVEFORM_BARS);
-        assert_eq!(*bytes.last().unwrap(), 100, "the loud tail is the peak bar");
-        assert!(bytes[0] >= 6, "quiet bars keep the floor");
+        assert_eq!(*bytes.last().unwrap(), 255, "the loud tail is the peak bar");
+        assert!(bytes[0] >= 15, "quiet bars keep the floor");
         assert_eq!(waveform_bytes(&[]).len(), WAVEFORM_BARS);
     }
 

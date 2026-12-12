@@ -46,8 +46,10 @@
 //! to full pixels when the fetch lands) cover-cropped into
 //! the tile, and stands as a labelled tile until then,
 //! never a fake photo; a location bubble paints its map
-//! snapshot the same way; document bodies are labelled
-//! rows, never invented file metadata; the link embed card
+//! snapshot the same way; a document body is the egui
+//! card whole, its embedded preview banner over the
+//! file row with the honest size and page sub-line and
+//! the received file's download chip; the link embed card
 //! stands on the fixed 360 pt measure the other rich cards use
 //! instead of the egui natural text width. All of it is
 //! UNVERIFIED against a native screenshot pair.
@@ -334,6 +336,11 @@ pub enum ConversationAction {
     /// playhead; a note with no session begins at the
     /// sought position.
     VoiceSeek(MessageId, f32),
+    /// A received document or voice note's download
+    /// chip tapped: save the file to the downloads
+    /// folder through the owner's one deduped funnel,
+    /// the egui chip click.
+    DownloadMedia(MessageId),
     /// A poll option row tapped: cast, move or retract
     /// my vote, the egui option click.
     PollVote(MessageId, usize),
@@ -572,6 +579,11 @@ pub struct MessageRow {
     /// The note's bytes are being fetched; the disc
     /// stands dim until playback actually starts.
     pub voice_fetching: bool,
+    /// A save of this message's media stands in
+    /// flight; its download chip stands dim and a
+    /// second tap dispatches nothing, the egui
+    /// downloads set stamped by the shell.
+    pub media_downloading: bool,
     /// The poll's View votes expansion stands open,
     /// stamped by the shell from its open set.
     pub poll_votes_open: bool,
@@ -784,6 +796,7 @@ pub fn build_rows_localized(
             voice_playing: false,
             voice_progress: 0.0,
             voice_fetching: false,
+            media_downloading: false,
             poll_votes_open: false,
             meta_ai: chat.meta_ai,
             channel_post: chat.kind == ChatKind::Channel,
@@ -3512,13 +3525,24 @@ fn voice_body<T: 'static>(
     // incoming note stands faint until heard, the egui
     // played fill.
     let played = message.voice_played || row.voice_session;
+    // The whole wire waveform resamples into the
+    // painted bars, never its first bars alone: the
+    // wire carries more levels than the bubble
+    // paints, and truncating them would state the
+    // note's opening as its whole shape. Levels read
+    // on the wire's 0..=255 scale with the egui
+    // floor, so a loud passage and a quiet one keep
+    // their relation instead of both clamping tall.
+    let levels: Vec<f32> = match message.voice_waveform.as_deref() {
+        Some(waveform) if !waveform.is_empty() => {
+            waveform.iter().map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88).collect()
+        }
+        _ => vec![0.3; crate::voice::WAVEFORM_BARS],
+    };
+    let levels = crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS);
     let bars: Vec<_> = (0..crate::voice::WAVEFORM_BARS)
         .map(|index| {
-            let level = message
-                .voice_waveform
-                .as_ref()
-                .and_then(|waveform| waveform.get(index).copied())
-                .map_or(0.18, |byte| f32::from(byte) / 100.0);
+            let level = levels.get(index).copied().unwrap_or(0.3);
             let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
             let consumed = row.voice_session
                 && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
@@ -3576,34 +3600,43 @@ fn voice_body<T: 'static>(
     // The speed pill parks at the waveform's right end
     // while a session stands, the native placement; a
     // tap cycles 1x, 1.5x, 2x for this message only.
+    // With no session a received note parks its
+    // download chip in the same slot, the egui voice
+    // card; the two never stand together.
     let weak_speed = weak.clone();
-    let speed_pill = div().flex().items_center().when(row.voice_session, |row_el| {
-        row_el.child(
-            a11y::button(format!("Playback speed: {}", row.voice_speed.label()))
-                .apply(
-                    div()
-                        .id(("voice-speed", id.0 as usize))
-                        .w(px(42.0))
-                        .h(px(22.0))
-                        .flex_none()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .bg(colors.bg_search.gpui())
-                        .text_color(colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .child(row.voice_speed.label()),
-                )
-                .on_click(move |_event, _window, app| {
-                    let _ = weak_speed.update(app, |this, cx| {
-                        cx.stop_propagation();
-                        on_action(this, ConversationAction::VoiceSpeed(id), cx);
-                    });
-                }),
-        )
-    });
+    let speed_pill = div()
+        .flex()
+        .items_center()
+        .when(!row.voice_session && !outgoing, |row_el| {
+            row_el.child(download_chip(theme, row, locale, weak, on_action))
+        })
+        .when(row.voice_session, |row_el| {
+            row_el.child(
+                a11y::button(format!("Playback speed: {}", row.voice_speed.label()))
+                    .apply(
+                        div()
+                            .id(("voice-speed", id.0 as usize))
+                            .w(px(42.0))
+                            .h(px(22.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .bg(colors.bg_search.gpui())
+                            .text_color(colors.text_primary.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(row.voice_speed.label()),
+                    )
+                    .on_click(move |_event, _window, app| {
+                        let _ = weak_speed.update(app, |this, cx| {
+                            cx.stop_propagation();
+                            on_action(this, ConversationAction::VoiceSpeed(id), cx);
+                        });
+                    }),
+            )
+        });
     // The waveform is the scrubber, the egui strip: a
     // press seeks to the pointer's fraction of the bars
     // and a drag keeps seeking until release, so the
@@ -3732,56 +3765,210 @@ fn document_body<T: 'static>(
         .clone()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| i18n::t("message.document", locale).to_owned());
+    // The egui document card whole: one inner card in
+    // the bubble, the document's own embedded preview
+    // banner at its top when the payload carried one,
+    // then the file row. A view-once document carries
+    // no paintable bytes, so it stands on the row
+    // alone and offers no download chip.
+    let banner: Option<AnyElement> = message
+        .paintable_media_bytes()
+        .and_then(|bytes| crate::avatar::media_source(bytes))
+        .map(|source| {
+            let loading = theme;
+            let fallback = theme;
+            img(source)
+                .w(px(MEDIA_W))
+                .h(px(DOC_THUMB_H))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .w(px(MEDIA_W))
+                        .h(px(DOC_THUMB_H))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || {
+                    div()
+                        .w(px(MEDIA_W))
+                        .h(px(DOC_THUMB_H))
+                        .bg(fallback.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .into_any_element()
+        });
+    let card = div()
+        .w(px(MEDIA_W))
+        .flex()
+        .flex_col()
+        .rounded(px(theme.radius.small))
+        .overflow_hidden()
+        .bg(inner_fill(theme, message.is_outgoing()).gpui())
+        .children(banner)
+        .child(document_tile(theme, row, name, locale, weak, on_action));
     div()
         .flex()
         .flex_col()
-        .child(document_tile(theme, name, locale))
+        .gap(px(theme.spacing.s1))
+        .child(card)
         .when(!message.body.is_empty(), |body| {
-            body.child(text_body(theme, row, weak, on_action, None))
+            body.child(div().w(px(MEDIA_W)).child(text_body(theme, row, weak, on_action, None)))
         })
 }
 
-/// The document tile row: icon disc, file name, kind label.
-/// The caption paints rich below it in `document_body`.
-fn document_tile(theme: Theme, name: String, locale: Locale) -> Div {
+/// Height of a document card's preview banner, the
+/// egui `DOC_THUMB_H`: the embedded preview
+/// cover-crops into the fixed shape, never stretches.
+const DOC_THUMB_H: f32 = 96.0;
+
+/// A byte count the way file cards state it, the egui
+/// `human_size`: bytes under 1 KiB, whole KiB below
+/// 1 MiB, then MiB and GiB with one decimal.
+fn human_size(size_bytes: u64) -> String {
+    if size_bytes < 1024 {
+        format!("{size_bytes} B")
+    } else if size_bytes < 1024 * 1024 {
+        format!("{} KB", size_bytes / 1024)
+    } else if size_bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+    }
+}
+
+/// A document card's sub-line, the egui `doc_sub_line`:
+/// the honest size, the page count when the sender's
+/// client stated one, and the view-once state for a
+/// sealed document.
+fn document_sub_line(message: &Message, locale: Locale) -> String {
+    let mut line = if message.document_size_bytes > 0 {
+        human_size(message.document_size_bytes)
+    } else {
+        i18n::t("attach.document", locale).to_owned()
+    };
+    if let Some(pages) = message.document_page_count {
+        if pages == 1 {
+            line.push_str(&format!(" \u{00b7} {}", i18n::t("message.page_one", locale)));
+        } else {
+            line.push_str(&format!(
+                " \u{00b7} {}",
+                i18n::tf("message.pages", locale, &[("count", &pages.to_string())])
+            ));
+        }
+    }
+    if message.view_once {
+        line.push_str(&format!(
+            " \u{00b7} {}",
+            i18n::t(
+                if message.view_once_opened { "message.opened" } else { "view_once.label" },
+                locale,
+            )
+        ));
+    }
+    line
+}
+
+/// The received file's download chip, the egui chip on
+/// document and voice cards: a download disc at the
+/// card's right edge, dim while its save stands in
+/// flight. The tap reports through the owner's one
+/// deduped save funnel and never opens the bubble's
+/// menu over it.
+fn download_chip<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> AnyElement {
     let colors = theme.colors;
+    let id = row.message.id;
+    let downloading = row.media_downloading;
+    let weak_chip = weak.clone();
+    a11y::button(
+        i18n::t(if downloading { "menu.downloading" } else { "menu.save_to_device" }, locale)
+            .to_owned(),
+    )
+    .apply(
+        div()
+            .id(("media-download", id.0 as usize))
+            .size(px(34.0))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(colors.bg_search.gpui())
+            .child(icons::element_resting(
+                Icon::Download,
+                icons::SIZE_MENU,
+                if downloading { colors.text_faint } else { colors.accent },
+            )),
+    )
+    .on_click(move |_event, _window, app| {
+        let _ = weak_chip.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::DownloadMedia(id), cx);
+        });
+    })
+    .into_any_element()
+}
+
+/// The document card's file row: icon disc, file name
+/// over the size and page sub-line, and the download
+/// chip on a received file. The caption paints rich
+/// below the card in `document_body`.
+fn document_tile<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    name: String,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
     div()
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
-        .py(px(theme.spacing.s1))
+        .gap(px(10.0))
+        .px(px(8.0))
+        .py(px(6.0))
         .child(
             div()
-                .size(px(40.0))
+                .size(px(38.0))
                 .flex_none()
-                .rounded_full()
+                .rounded(px(theme.radius.small))
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(colors.bg_search.gpui())
-                .child(icons::element_resting(
-                    Icon::Document,
-                    icons::SIZE_MENU,
-                    colors.text_primary,
-                )),
+                .child(icons::element_resting(Icon::Document, icons::SIZE_MENU, colors.accent)),
         )
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
                 .flex()
                 .flex_col()
                 .child(
                     div()
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 )
                 .child(
                     div()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child(i18n::t("message.document", locale)),
+                        .child(document_sub_line(message, locale)),
                 ),
         )
+        .when(!message.is_outgoing() && !message.view_once, |tile| {
+            tile.child(download_chip(theme, row, locale, weak, on_action))
+        })
 }
 
 /// Location body: the map snapshot tile over the place
@@ -4995,6 +5182,7 @@ mod tests {
                 voice_playing: false,
                 voice_progress: 0.0,
                 voice_fetching: false,
+                media_downloading: false,
                 poll_votes_open: false,
                 meta_ai,
                 channel_post: false,
@@ -5018,6 +5206,31 @@ mod tests {
             ConversationRow::Message(row) => row.meta_ai,
             _ => true,
         }));
+    }
+
+    #[test]
+    fn document_sub_line_states_size_pages_and_view_once() {
+        let mut document = Message::outgoing(1, 1, "", 0);
+        document.kind = MessageKind::Document;
+        // No stated size or pages: the kind label alone,
+        // never invented metadata.
+        assert_eq!(document_sub_line(&document, Locale::En), "Document");
+        document.document_size_bytes = 470 * 1024;
+        assert_eq!(document_sub_line(&document, Locale::En), "470 KB");
+        document.document_page_count = Some(1);
+        assert_eq!(document_sub_line(&document, Locale::En), "470 KB \u{00b7} 1 page");
+        document.document_page_count = Some(12);
+        document.document_size_bytes = 1_572_864;
+        assert_eq!(document_sub_line(&document, Locale::En), "1.5 MB \u{00b7} 12 pages");
+        document.view_once = true;
+        assert_eq!(
+            document_sub_line(&document, Locale::En),
+            "1.5 MB \u{00b7} 12 pages \u{00b7} View once"
+        );
+        document.view_once_opened = true;
+        assert!(document_sub_line(&document, Locale::En).ends_with("Opened"));
+        assert_eq!(human_size(512), "512 B");
+        assert_eq!(human_size(3 * 1024 * 1024 * 1024), "3.0 GB");
     }
 
     #[test]

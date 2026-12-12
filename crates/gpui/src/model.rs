@@ -518,6 +518,17 @@ pub struct Message {
     /// the caption paints rich under it. `None` for every
     /// other kind and for a document the wire did not name.
     pub document_name: Option<String>,
+    /// A document message's announced size in bytes,
+    /// the wire media size; 0 when the wire stated
+    /// none or the kind is not a document. The card's
+    /// sub-line states it honestly instead of the
+    /// kind label alone, the egui document card.
+    pub document_size_bytes: u64,
+    /// A document message's page count when the
+    /// sender's client stated one (the wire
+    /// `document_page_count`); `None` states no
+    /// count rather than an invented one.
+    pub document_page_count: Option<u32>,
     pub sent_at: i64,
     /// Only meaningful for outgoing messages; incoming ones stay `Read`
     /// once seen and `Delivered` before that.
@@ -651,6 +662,8 @@ impl Message {
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
+            document_size_bytes: 0,
+            document_page_count: None,
             sent_at,
             status: MessageStatus::Read,
             starred: false,
