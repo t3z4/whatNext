@@ -9850,3 +9850,51 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing against a real archive,
   Windows and macOS.
+- Batch 32 info dock lane (branch `feat/gpui-infodock32`
+  over batch 31 `755be10`). The contact, group, channel
+  and community dock and its drill-in sub-pages stand
+  audited against the native anatomy and the repo
+  contracts; the drawer push column and the in-dock
+  drill (back arrow to the root, never a popup) stand
+  as coded. The one gap proven in code: gallery
+  membership in `MediaTab::includes` had drifted from
+  the core contract the egui dock paints from
+  (`conversation_counts` and the `gallery_*`
+  collectors). Links stood only for a text message
+  whose body contains the substring http, so a `www.`
+  or bare-domain link the bubble linkifies, an
+  attached link preview with no URL in the body, and
+  a caption URL on a photo all missed the Links tab
+  and its count, while the bare word http stood as a
+  link; and a deleted message still counted and
+  painted on every tab. Membership now reads the
+  core rule through the one shared predicate the
+  counts, gallery items and gallery bytes already
+  share: deleted stands on no tab, media and docs
+  follow the kind with a view-once photo keeping its
+  placeholder tile, and a link is an attached preview
+  or a web link the bubble itself linkifies in the
+  painted body or caption (scheme in any case, `www.`
+  and bare domains standing, email addresses, phone
+  numbers, the bare word http and view-once content
+  surfacing none), resolved through the rich text
+  linkify so the tab and the bubble can never
+  disagree on what a link is. One new test locks the
+  membership and the counts agreeing with the gallery
+  slices. No new wording, so the i18n pins stand.
+  Gate on the lane box (folk-infodock32,
+  well-pug-85276, rust large aarch64, https clone of
+  `gpui` plus the batch 31 base bundle, the lane patch
+  sha256 identical local and box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 891 gpui-app tests passed in the
+  default configuration and 923 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no paint code changed, only which loaded
+  messages the gallery counts and lists. Still
+  UNVERIFIED: native-reference pixel pairs for the
+  dock and every sub-page, GPU window paint and frame
+  time, the gallery membership against a live linked
+  account, live QR pairing, Windows and macOS.

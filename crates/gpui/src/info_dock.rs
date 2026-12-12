@@ -197,17 +197,43 @@ impl MediaTab {
 }
 
 impl MediaTab {
-    /// Whether a message belongs on this tab: photos are
-    /// image messages, docs are document messages, and
-    /// links are text messages carrying a URL (a caption
-    /// URL on a photo stays a photo). The one rule the
-    /// counts, the gallery items, and the gallery bytes
-    /// all share, so they can never disagree.
+    /// Whether a message belongs on this tab, the core
+    /// gallery contract (`conversation_counts` and the
+    /// `gallery_*` collectors the egui dock paints from):
+    /// a deleted message stands on no tab, media and docs
+    /// follow the message kind (a view-once photo still
+    /// stands as its placeholder tile), and a link is an
+    /// attached link preview or a web link the bubble
+    /// itself linkifies in the painted body or caption,
+    /// so a `www.` or bare-domain link, an uppercase
+    /// scheme, and a caption URL all stand, while the
+    /// bare word http, an email address, a phone number
+    /// and view-once content surface no link. The one
+    /// rule the counts, the gallery items, and the
+    /// gallery bytes all share, so they can never
+    /// disagree.
     #[must_use]
     pub fn includes(self, message: &Message) -> bool {
+        if message.deleted {
+            return false;
+        }
         match self {
             Self::Media => matches!(message.kind, MessageKind::Image | MessageKind::Video),
-            Self::Links => message.kind == MessageKind::Text && message.body.contains("http"),
+            Self::Links => {
+                !message.view_once
+                    && (message.link_preview.is_some() || {
+                        let painted = message.display_body.as_deref().unwrap_or(&message.body);
+                        crate::rich_text::parse_cached(painted, &message.mention_spans)
+                            .links
+                            .iter()
+                            .any(|href| {
+                                href.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+                                    || href
+                                        .get(..8)
+                                        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+                            })
+                    })
+            }
             Self::Docs => message.kind == MessageKind::Document,
         }
     }
@@ -309,10 +335,8 @@ impl MediaCounts {
     /// Count one chat's loaded messages by gallery tab. The
     /// single rule every caller shares, so the entry row, the
     /// tab chips and the gallery items behind them can never
-    /// disagree: photos are image messages, docs are document
-    /// messages, and links are text messages carrying a URL
-    /// (a caption URL on a photo stays a photo, the same rule
-    /// the shell gallery mapping uses).
+    /// disagree: [`MediaTab::includes`] alone decides, the
+    /// core gallery contract.
     #[must_use]
     pub fn from_messages<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Self {
         let mut counts = Self::default();
@@ -3774,6 +3798,86 @@ mod tests {
         let mut once = slice[0].clone();
         once.view_once = true;
         assert_eq!(gallery_photos(&[&once]), vec![None]);
+    }
+
+    #[test]
+    fn gallery_membership_follows_the_core_contract() {
+        let model = crate::model::DemoModel::demo();
+        let base = model.messages_for(crate::model::ChatId(1))[0].clone();
+        let case = |kind: MessageKind, body: &str| {
+            let mut message = base.clone();
+            message.kind = kind;
+            message.body = body.to_owned();
+            message.display_body = None;
+            message.mention_spans = Vec::new();
+            message.deleted = false;
+            message.view_once = false;
+            message.link_preview = None;
+            message
+        };
+        // A web link stands however WhatsApp linkifies it:
+        // scheme in any case, www. and bare domains, and a
+        // caption URL on a photo, which then stands on the
+        // media tab beside the links tab, the core rule.
+        for body in [
+            "see https://example.com/a",
+            "see HTTPS://EXAMPLE.COM/A",
+            "see www.example.com/a",
+            "see example.com/a",
+        ] {
+            assert!(MediaTab::Links.includes(&case(MessageKind::Text, body)), "{body}");
+        }
+        let captioned = case(MessageKind::Image, "the guide is at www.example.com/a");
+        assert!(MediaTab::Media.includes(&captioned));
+        assert!(MediaTab::Links.includes(&captioned));
+        // An attached preview is a link even when the body
+        // carries no URL of its own.
+        let mut previewed = case(MessageKind::Text, "read this");
+        previewed.link_preview = Some(crate::model::LinkPreview {
+            title: "Guide".to_owned(),
+            description: String::new(),
+            url: "https://example.com/a".to_owned(),
+            thumbnail: None,
+        });
+        assert!(MediaTab::Links.includes(&previewed));
+        // The bare word, an email address and a phone
+        // number paint no web link in the bubble, so none
+        // stands here either.
+        for body in ["the http spec", "mail alex@example.co.id", "call +62 851-9651-9731"] {
+            assert!(!MediaTab::Links.includes(&case(MessageKind::Text, body)), "{body}");
+        }
+        // Deleted content stands on no tab and view-once
+        // surfaces no link, while its placeholder tile
+        // still stands on the media tab.
+        for (kind, tab) in [
+            (MessageKind::Image, MediaTab::Media),
+            (MessageKind::Document, MediaTab::Docs),
+            (MessageKind::Text, MediaTab::Links),
+        ] {
+            let mut deleted = case(kind, "see www.example.com/a");
+            deleted.deleted = true;
+            assert!(!tab.includes(&deleted), "{kind:?} deleted stands nowhere");
+        }
+        let mut once = case(MessageKind::Image, "see www.example.com/a");
+        once.view_once = true;
+        assert!(MediaTab::Media.includes(&once));
+        assert!(!MediaTab::Links.includes(&once));
+        // The counts read the same membership, so the
+        // entry row total can never promise a row the
+        // gallery does not paint.
+        let rows = [
+            case(MessageKind::Text, "see www.example.com/a"),
+            captioned,
+            case(MessageKind::Document, ""),
+        ];
+        let counts = MediaCounts::from_messages(rows.iter());
+        assert_eq!((counts.media, counts.links, counts.docs), (1, 2, 1));
+        for tab in MediaTab::ALL {
+            assert_eq!(
+                gallery_messages(&rows.iter().collect::<Vec<_>>(), tab).len(),
+                counts.of(tab)
+            );
+        }
     }
 
     #[test]
