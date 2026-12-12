@@ -828,12 +828,14 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
         ranges.extend(phrase_ranges(text, token));
     }
     ranges.sort_by_key(|range| range.start);
-    // Overlapping and adjacent word matches form one marked
-    // run, so a query whose words share letters paints as a
-    // single highlight, the egui span rule.
+    // Overlapping word matches form one marked run, so a
+    // query whose words share letters paints as a single
+    // highlight, the egui span rule. Adjacent matches stay
+    // apart: repeated matches of one word stand as their
+    // own runs.
     let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
     for range in ranges {
-        if let Some(last) = merged.last_mut().filter(|last| range.start <= last.end) {
+        if let Some(last) = merged.last_mut().filter(|last| range.start < last.end) {
             last.end = last.end.max(range.end);
         } else {
             merged.push(range);

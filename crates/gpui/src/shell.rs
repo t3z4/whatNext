@@ -16154,9 +16154,7 @@ impl Shell {
             // locked or channel chat's messages do not
             // surface here either.
             .filter(|hit| {
-                self.model()
-                    .chat(hit.chat_id)
-                    .is_none_or(|chat| !chat.locked && !chat.is_channel())
+                self.model().chat(hit.chat_id).is_none_or(|chat| !chat.locked && !chat.is_channel())
             })
             .map(|hit| {
                 // A hit in a chat the roster no longer lists
