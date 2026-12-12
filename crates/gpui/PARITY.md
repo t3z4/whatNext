@@ -13576,3 +13576,63 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 44 bug bundle lane (branch
+  `feat/gpui-bugbundle44` over batch 43 integration
+  `724dada`, the debug inspector batches 40 to 43 left
+  unbuilt audited against the egui debug surface). The
+  smallest real slice stood on the data already here,
+  so it landed whole: while `--debug` stands on a debug
+  or test build the shell paints the egui debug banner
+  in flow over the body at its 30 pt, dot, wording and
+  doors, pushing the body down instead of covering it,
+  and the Inspector door opens the inspector screen
+  under the banner and under every deferred overlay,
+  Escape peeling it last. The screen names the
+  connection (demo, or live with its status) and lists
+  the live log ring the launch tracing already feeds,
+  newest first under the egui honest count, capped at
+  a hundred lines in the egui line shape, behind the
+  five egui severity choices; an empty match says so.
+  The banner export answers the one-click rule the
+  launch flag already answers, no dialog and no
+  bodies, with the egui toast wording. The dev
+  protocol gains the `debug` navigate name the egui
+  catalog carries, turning debug mode on with it, the
+  state dump names the inspector screen while it
+  stands, and landing another surface leaves it. A
+  release build paints neither banner nor inspector
+  whatever the flag says, the egui stub rule, and the
+  persisted Advanced logging choice alone stands no
+  banner. One new test locks the log lines (filter,
+  cap, honest heading, empty state, severity labels);
+  the dev-protocol shell test now also lands the
+  inspector, reads its screen name and leaves it. No
+  i18n string changed, so the pins stand at 3030
+  checked and 7319 dotted, 1829 central keys and 574
+  GPUI-only. Gate on the lane box (folk-bugbundle44,
+  stirring-bullfrog-76559, rust large aarch64, https
+  clone reset to `724dada` plus the lane patch with
+  sha256
+  ee1a50a369972f1e331040ae46a5ce0c7efe81c01637e7e0351f1754e1de127f
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught the
+  formatting and the missing system libraries, the
+  final tree re-gated on the same box): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 987 gpui-app tests passed in the
+  default configuration (986 before, 1 new) and 1030
+  with `headless-shots` (1029 before, 1 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: the
+  banner and inspector stand only under `--debug`,
+  which no standing shot arms. Still UNVERIFIED: the
+  banner and inspector painted live in a real window
+  over a real account, the trace sections, reveal
+  bodies toggle, motion line, log substring filter,
+  performance overlay and export dialog (this shell
+  keeps no trace ring, bodies or animation counter
+  to feed them), the screenshot dev action,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

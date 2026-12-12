@@ -1,7 +1,10 @@
 //! Launch diagnostics: the one-shot `--state-dump <path>` and
 //! `--diagnostic-bundle`, the egui `consume_pending_dev_actions`
-//! contract, and the `--dev-protocol` file channel the shell
-//! polls, the egui `poll_dev_protocol` contract. All compile
+//! contract, the `--dev-protocol` file channel the shell
+//! polls, the egui `poll_dev_protocol` contract, and the
+//! debug banner and inspector the shell paints while
+//! `--debug` stands, the egui `draw_debug_banner` and
+//! `draw_debug_screen` over the data this shell holds. All compile
 //! into debug and test builds only; in a release build the
 //! flags are inert, exactly as the egui stubs leave them, and
 //! `--debug` writes structured logs alone.
@@ -39,14 +42,12 @@ pub struct LaunchDiagnostics {
 /// Every name the dev protocol's `navigate` action accepts
 /// and its `surfaces` action returns: the destinations this
 /// shell paints, named as the state dump names them, plus
-/// the search-family pages and the bug center overlay that
-/// stand on a destination of their own. The app lock gate
-/// is not a navigate target: the egui `locked` screen is
-/// the locked-chats folder, a different surface, and no
-/// door here locks the window for a file request. The
-/// debug inspector is not listed either: it does not stand
-/// in this shell yet, so naming it would promise a page
-/// nothing paints.
+/// the search-family pages, the bug center overlay and
+/// the debug inspector that stand on a destination of
+/// their own. The app lock gate is not a navigate
+/// target: the egui `locked` screen is the locked-chats
+/// folder, a different surface, and no door here locks
+/// the window for a file request.
 pub const DEV_SURFACES: &[&str] = &[
     "chats",
     "calls",
@@ -66,6 +67,7 @@ pub const DEV_SURFACES: &[&str] = &[
     "business",
     "connect",
     "bug-center",
+    "debug",
 ];
 
 impl LaunchDiagnostics {
@@ -224,6 +226,61 @@ pub fn poll_dev_protocol(
     }
     let _ = std::fs::remove_file(&request_path);
     true
+}
+
+/// The severity choices the inspector's live log viewer
+/// offers, the egui selectable labels whole: the label and
+/// the highest rank it admits (`None` admits every level).
+pub const LOG_SEVERITIES: [(&str, Option<u8>); 5] = [
+    ("All", None),
+    ("Error", Some(0)),
+    ("Warn+", Some(1)),
+    ("Info+", Some(2)),
+    ("Debug+", Some(3)),
+];
+
+/// A section heading with an honest count: a capped list
+/// says how much of the whole it shows instead of looking
+/// complete, the egui `count_heading`.
+#[must_use]
+pub fn count_heading(title: &str, shown: usize, total: usize) -> String {
+    if shown < total {
+        format!("{title} (showing {shown} of {total})")
+    } else {
+        format!("{title} ({total})")
+    }
+}
+
+/// The inspector's live log section over the standing ring
+/// entries, the egui `draw_log_viewer` read: every entry
+/// the severity admits counts in the heading, the newest
+/// hundred paint newest first in the egui line shape, and
+/// an empty match says so instead of painting nothing.
+/// Entries were redacted at push, so no line here can carry
+/// a secret the ring did not already scrub.
+#[must_use]
+pub fn inspector_log_lines(
+    entries: &[core::debug::LogEntry],
+    max_rank: Option<u8>,
+) -> (String, Vec<String>) {
+    let matching: Vec<&core::debug::LogEntry> = entries
+        .iter()
+        .filter(|entry| max_rank.is_none_or(|rank| core::debug::level_rank(&entry.level) <= rank))
+        .collect();
+    let shown = matching.len().min(100);
+    let heading = count_heading("Live logs", shown, matching.len());
+    if matching.is_empty() {
+        return (heading, vec!["(no log entries match)".to_owned()]);
+    }
+    let lines = matching
+        .iter()
+        .rev()
+        .take(shown)
+        .map(|entry| {
+            format!("#{} {:<5} {} {}", entry.seq, entry.level, entry.target, entry.message)
+        })
+        .collect();
+    (heading, lines)
 }
 
 /// Writes a file owner-only on Unix (state dumps and bundles
@@ -452,14 +509,47 @@ mod tests {
         assert_eq!(bad["ok"], false);
         assert!(bad["error"].as_str().is_some_and(|e| e.starts_with("bad request json")));
         assert!(!request.exists());
-        // Every surface the channel names is unique, and
-        // the gate and the inspector stay unlisted.
+        // Every surface the channel names is unique, the
+        // inspector stands listed now that it paints, and
+        // the gate stays unlisted.
         let mut seen = std::collections::HashSet::new();
         for name in DEV_SURFACES {
             assert!(seen.insert(*name), "duplicate surface {name}");
         }
-        assert!(!DEV_SURFACES.contains(&"lock") && !DEV_SURFACES.contains(&"debug"));
+        assert!(!DEV_SURFACES.contains(&"lock") && DEV_SURFACES.contains(&"debug"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspector_log_lines_filter_cap_and_count_honestly() {
+        let entry = |seq: u64, level: &str| core::debug::LogEntry {
+            seq,
+            level: level.to_owned(),
+            target: "shell".to_owned(),
+            message: format!("line {seq}"),
+        };
+        let entries: Vec<_> =
+            (1..=105).map(|seq| entry(seq, if seq % 5 == 0 { "error" } else { "info" })).collect();
+        // All admits every entry; the newest hundred paint
+        // newest first and the heading says what it caps.
+        let (heading, lines) = inspector_log_lines(&entries, None);
+        assert_eq!(heading, "Live logs (showing 100 of 105)");
+        assert_eq!(lines.len(), 100);
+        assert_eq!(lines[0], "#105 error shell line 105");
+        assert_eq!(lines[99], "#6 info  shell line 6");
+        // Error admits the severe rank alone.
+        let (heading, lines) = inspector_log_lines(&entries, Some(0));
+        assert_eq!(heading, "Live logs (21)");
+        assert!(lines.iter().all(|line| line.contains(" error ")));
+        // An empty match says so under a zero heading.
+        let (heading, lines) = inspector_log_lines(&[], None);
+        assert_eq!(heading, "Live logs (0)");
+        assert_eq!(lines, ["(no log entries match)"]);
+        // The severity labels are the egui five, in order.
+        assert_eq!(
+            LOG_SEVERITIES.map(|(label, _)| label),
+            ["All", "Error", "Warn+", "Info+", "Debug+"]
+        );
     }
 
     #[test]

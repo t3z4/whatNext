@@ -162,12 +162,17 @@ and response shapes, id dedupe and mutating-action gate. Its
 (`chats`, `calls`, `status`, `channels`, `communities`,
 `settings`, `theme`, `location`, `media`, `search`,
 `archived`, `starred`, `labels`, `about`, `new-chat`,
-`business`, `connect`, `bug-center`; `updates` also lands on
-status), landed through the same doors a tap uses and
-verified before answering, so a gate that holds the window
-answers an error instead of a screen name. The archived,
-starred and labels pages stand on the search destination and
-the bug center is an overlay. Behind the app lock every
+`business`, `connect`, `bug-center`, `debug`; `updates` also
+lands on status), landed through the same doors a tap uses
+and verified before answering, so a gate that holds the
+window answers an error instead of a screen name. The
+archived, starred and labels pages stand on the search
+destination, the bug center is an overlay, and `debug`
+opens the debug inspector (turning debug mode on with it,
+the egui surface hook): while `--debug` stands on a debug
+or test build the shell paints the debug banner over the
+body, and the inspector names the connection and lists the
+live log ring behind its severity choices. Behind the app lock every
 action refuses. `screenshot` refuses by name in the GPUI
 shell: the pinned GPUI stack documents no live-window
 capture path, and no fixture render stands in for the
