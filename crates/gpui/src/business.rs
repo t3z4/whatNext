@@ -36,10 +36,11 @@
 //! paints only that state, never method or history sections
 //! over empty lists; the native sections paint only when a
 //! caller answers available with its real lists. Order
-//! placement, order status updates and catalog item edits
-//! likewise have no contract command: the cart, the order
-//! detail and the catalog item editor state the reason up
-//! front and offer no enabled control for them until a
+//! placement, order status updates, catalog item edits and
+//! automatic message saves likewise have no contract
+//! command: the cart, the order detail, the catalog item
+//! editor and the away and greeting pages state the reason
+//! up front and offer no enabled control for them until a
 //! caller answers available.
 //!
 //! No fake final data anywhere: every list is caller-supplied
@@ -1202,8 +1203,9 @@ impl Recipients {
     }
 
     /// Whether the choice needs the caller's contact picker
-    /// after the tap; `apply` settles the choice, the caller
-    /// still opens its picker.
+    /// after the tap; `apply` hands such a pick back
+    /// unsettled, so the choice stands only once the picker
+    /// confirms it, the native cancel rule.
     #[must_use]
     pub const fn needs_list(self) -> bool {
         matches!(self, Self::EveryoneExcept | Self::OnlySendTo)
@@ -1241,6 +1243,14 @@ impl AutoMessage {
     #[must_use]
     pub fn can_save(&self) -> bool {
         !self.enabled || !self.message.trim().is_empty()
+    }
+
+    /// Whether the page's Save answers a tap: the save gate
+    /// above, no save already in flight, and a caller that
+    /// answers available for the automatic message save.
+    #[must_use]
+    pub fn save_enabled(&self, saving: bool, availability: &BusinessActionAvailability) -> bool {
+        self.can_save() && !saving && availability.is_available()
     }
 }
 
@@ -1585,11 +1595,11 @@ impl PaymentsAvailability {
 
 /// Where one business action stands. The backend contract
 /// carries catalog and order reads only: no command places
-/// an order from a cart, accepts or declines one, or saves
-/// or deletes a catalog item, so the shell states
-/// `Unavailable` with its reason and the surfaces offer no
-/// enabled control until a contract command exists for a
-/// caller to answer with.
+/// an order from a cart, accepts or declines one, saves or
+/// deletes a catalog item, or saves an automatic message, so
+/// the shell states `Unavailable` with its reason and the
+/// surfaces offer no enabled control until a contract
+/// command exists for a caller to answer with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BusinessActionAvailability {
     /// The contract command exists; the action may run.
@@ -2432,9 +2442,11 @@ impl BusinessState {
     /// caller, which owns the account, the sends and the OS.
     /// Two cases deserve care:
     ///
-    /// * A recipients pick settles the choice but the caller
-    ///   still opens its contact picker when
-    ///   [`Recipients::needs_list`].
+    /// * A recipients pick that [`Recipients::needs_list`]
+    ///   hands back unsettled for the caller's contact
+    ///   picker; the standing choice moves only once the
+    ///   picker confirms, so a cancelled picker (or no
+    ///   picker at all) leaves the page as it stood.
     /// * `AddToCart` needs the product itself, which lives in
     ///   the caller's catalog data; the caller adds it with
     ///   [`Cart::add`] and opens the cart or not, its call.
@@ -2523,7 +2535,7 @@ impl BusinessState {
                 self.away.schedule = schedule;
                 true
             }
-            BusinessAction::SetRecipients { kind, recipients } => {
+            BusinessAction::SetRecipients { kind, recipients } if !recipients.needs_list() => {
                 self.auto_message_mut(kind).recipients = recipients;
                 true
             }
@@ -2612,6 +2624,8 @@ pub struct BusinessProps<'a> {
     pub order_update: &'a BusinessActionAvailability,
     /// Where saving or deleting a catalog item stands.
     pub catalog_edit: &'a BusinessActionAvailability,
+    /// Where saving an away or greeting message stands.
+    pub automatic_messages: &'a BusinessActionAvailability,
     /// The caller's local weekday and minute, for the
     /// open/closed status row; `None` paints no status row
     /// rather than a guessed one.
@@ -6034,6 +6048,13 @@ fn auto_message_body<T: 'static>(
             on_action,
         ));
     }
+    if let Some(reason) = props.automatic_messages.reason() {
+        // No contract command saves this page: the reason
+        // stands up front and Save rests disabled, the
+        // catalog item editor's rule, instead of the page
+        // refusing only at the tap.
+        body = body.child(notice_card(theme, reason.to_owned()));
+    }
     let error = if settings.enabled && settings.message.trim().is_empty() {
         Some(
             text("business.quick_reply_message_required", props.locale, "Enter a message.")
@@ -6051,7 +6072,7 @@ fn auto_message_body<T: 'static>(
             } else {
                 text("common.save", props.locale, "Save").to_owned()
             },
-            settings.can_save() && !props.state.saving,
+            settings.save_enabled(props.state.saving, props.automatic_messages),
             BusinessAction::SaveAutoMessage(kind),
             weak,
             on_action,
@@ -7141,6 +7162,7 @@ mod tests {
                 order_placement: &order_action,
                 order_update: &order_action,
                 catalog_edit: &order_action,
+                automatic_messages: &order_action,
                 now: None,
                 width: WIDTH,
                 locale: Locale::En,
@@ -7594,6 +7616,13 @@ mod tests {
         away.enabled = false;
         away.message.clear();
         assert!(away.can_save());
+        // Save answers only while a caller answers
+        // available and no save stands in flight, so the
+        // page never offers a save it would refuse.
+        let unavailable = BusinessActionAvailability::Unavailable("no contract command".to_owned());
+        assert!(!away.save_enabled(false, &unavailable));
+        assert!(!away.save_enabled(true, &BusinessActionAvailability::Available));
+        assert!(away.save_enabled(false, &BusinessActionAvailability::Available));
         assert!(Recipients::EveryoneExcept.needs_list());
         assert!(!Recipients::Everyone.needs_list());
     }
@@ -7705,9 +7734,22 @@ mod tests {
         assert!(state.away.enabled);
         assert!(state.apply(BusinessAction::SetRecipients {
             kind: AutoKind::Greeting,
+            recipients: Recipients::NotInAddressBook,
+        }));
+        assert_eq!(state.greeting.recipients, Recipients::NotInAddressBook);
+        // A list choice hands back unsettled for the
+        // caller's picker: the standing choice does not
+        // move until the picker confirms it.
+        assert!(!state.apply(BusinessAction::SetRecipients {
+            kind: AutoKind::Greeting,
             recipients: Recipients::OnlySendTo,
         }));
-        assert_eq!(state.greeting.recipients, Recipients::OnlySendTo);
+        assert_eq!(state.greeting.recipients, Recipients::NotInAddressBook);
+        assert!(!state.apply(BusinessAction::SetRecipients {
+            kind: AutoKind::Away,
+            recipients: Recipients::EveryoneExcept,
+        }));
+        assert_eq!(state.away.recipients, Recipients::Everyone);
         // Caller-run actions hand back untouched.
         assert!(!state.apply(BusinessAction::PlaceOrder));
         assert!(!state.apply(BusinessAction::SaveProfile));

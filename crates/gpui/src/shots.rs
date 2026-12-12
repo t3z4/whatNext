@@ -3328,6 +3328,9 @@ mod driver {
                     let catalog_edit = business::BusinessActionAvailability::Unavailable(
                         "Editing the catalog is not available on linked devices yet".to_owned(),
                     );
+                    let automatic_messages = business::BusinessActionAvailability::Unavailable(
+                        "Automatic messages are not available on linked devices yet".to_owned(),
+                    );
                     let props = business::BusinessProps {
                         theme,
                         state: &self.business_state,
@@ -3347,6 +3350,7 @@ mod driver {
                         order_placement: &order_placement,
                         order_update: &order_update,
                         catalog_edit: &catalog_edit,
+                        automatic_messages: &automatic_messages,
                         now: None,
                         width: business::WIDTH,
                         locale: self.locale,

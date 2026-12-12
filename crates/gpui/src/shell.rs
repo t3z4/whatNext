@@ -26268,8 +26268,9 @@ impl Shell {
                 };
                 // The contract carries catalog and order
                 // reads only: placing, accepting and
-                // declining an order and saving or deleting
-                // a catalog item state their reason up front
+                // declining an order, saving or deleting a
+                // catalog item and saving an automatic
+                // message state their reason up front
                 // instead of offering controls that refuse
                 // the tap.
                 let order_placement = business::BusinessActionAvailability::Unavailable(
@@ -26280,6 +26281,9 @@ impl Shell {
                 );
                 let catalog_edit = business::BusinessActionAvailability::Unavailable(
                     i18n::t("business.catalog_edit_unavailable", self.locale).to_owned(),
+                );
+                let automatic_messages = business::BusinessActionAvailability::Unavailable(
+                    i18n::t("business.automatic_messages_unavailable", self.locale).to_owned(),
                 );
                 let props = business::BusinessProps {
                     theme,
@@ -26300,6 +26304,7 @@ impl Shell {
                     order_placement: &order_placement,
                     order_update: &order_update,
                     catalog_edit: &catalog_edit,
+                    automatic_messages: &automatic_messages,
                     now: Some(self.business_now(&profile)),
                     width: business::WIDTH,
                     locale: self.locale,
