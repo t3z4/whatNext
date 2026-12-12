@@ -4630,8 +4630,10 @@ mod tests {
         // surfaces slicing and its 39 lookups, the
         // surfaces module staying in SOURCES as the
         // routing table. 2813 with all six lanes over
-        // the batch 29 count of 2322.
-        assert_eq!(checked, 2813, "statically named lookup keys scanned");
+        // the batch 29 count of 2322; the batch 31
+        // business lane names the order placement and
+        // update reasons in the shell, two more.
+        assert_eq!(checked, 2815, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16873,8 +16875,10 @@ mod tests {
         // 6805 at the batch 30 integration: the batch
         // 29 count of 5768 plus the albumlink,
         // advanced, i18n and proof lane sites, minus
-        // the 39 deleted generic surfaces lookups.
-        assert_eq!(checked, 6805, "key-shaped literal sites scanned");
+        // the 39 deleted generic surfaces lookups. The
+        // batch 31 business lane adds its two shell
+        // reason lookups.
+        assert_eq!(checked, 6807, "key-shaped literal sites scanned");
     }
 
     #[test]

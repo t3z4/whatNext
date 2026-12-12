@@ -2540,13 +2540,12 @@ mod driver {
                     ..business::CatalogData::default()
                 },
                 business_profile: business::ProfileLoad::NotBusiness,
-                business_payments: if kind == ShotKind::BusinessPayments {
-                    business::PaymentsAvailability::Available
-                } else {
-                    business::PaymentsAvailability::Unavailable(
-                        "Payments are not available in this build".to_owned(),
-                    )
-                },
+                // The payments shot paints the state the
+                // shell stands in, not fixture methods and
+                // history no contract command can fetch.
+                business_payments: business::PaymentsAvailability::Unavailable(
+                    "Payments are not available in this build".to_owned(),
+                ),
                 connect_state: {
                     // The auth states batch 28 wired,
                     // seeded the way the wire events seed
@@ -3303,18 +3302,12 @@ mod driver {
                         color: 1,
                         chat_count: 3,
                     }];
-                    let payment_methods = vec![business::PaymentMethod {
-                        id: "shot-method-1".to_owned(),
-                        name: "Bank account".to_owned(),
-                        detail: Some("Shot fixture method".to_owned()),
-                    }];
-                    let payment_history = vec![business::PaymentRecord {
-                        id: "shot-payment-1".to_owned(),
-                        title: "Alya".to_owned(),
-                        subtitle: "Today".to_owned(),
-                        amount_label: "IDR 50,000".to_owned(),
-                        incoming: true,
-                    }];
+                    let order_placement = business::OrderActionAvailability::Unavailable(
+                        "Placing an order is not available on linked devices yet".to_owned(),
+                    );
+                    let order_update = business::OrderActionAvailability::Unavailable(
+                        "Updating an order is not available on linked devices yet".to_owned(),
+                    );
                     let props = business::BusinessProps {
                         theme,
                         state: &self.business_state,
@@ -3327,8 +3320,10 @@ mod driver {
                         quick_replies: &quick_replies,
                         labels: &labels,
                         payments: &self.business_payments,
-                        payment_methods: &payment_methods,
-                        payment_history: &payment_history,
+                        payment_methods: &[],
+                        payment_history: &[],
+                        order_placement: &order_placement,
+                        order_update: &order_update,
                         now: None,
                         width: business::WIDTH,
                     };

@@ -31,7 +31,7 @@ the evidence; this table only summarises it honestly.
 | Settings profile privacy chats notifications appearance help | Coded; some advanced rows persist without a GPUI lever yet |
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
 | Search in chat, global search, starred, labels, blocked | Coded; archive-backed search needs the archive feature |
-| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
+| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
 | Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
 | Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
 | Menu, context menu, popover, dialog, combobox, slider | Coded; menu container role and slider drag still open |
@@ -9595,3 +9595,47 @@ report at `missing_tiles=0` in both. A fourth fix
   paint layout only; native-reference pixel pairs, the
   paint in a real GPU window, live QR pairing, and Windows
   and macOS stand unproven.
+- Batch 31 business lane (`feat/gpui-business31`): payments
+  and order placement audited against the backend contract
+  and left unwired, because there is nothing to wire. The
+  command inventory in `crates/backend/src/contract` carries
+  no payments command at all and exactly one order command,
+  the read `FetchOrderDetails`; payment message kinds only
+  label an unsupported bubble in the translator. The surfaces
+  now state that up front instead of after a tap: payments
+  paints loading rows or the notice card alone while it
+  stands loading or unavailable, with no method or history
+  sections over lists nobody fetched and no disabled add row,
+  and the Business tools payments row carries the reason as
+  its subtitle. The cart states the placement reason where
+  the sent-as-message promise stood and its Place order pill
+  rests disabled; an inquiry order detail states the update
+  reason instead of Accept and Decline controls. The
+  payments and cart shots paint the same unavailable states
+  the shell stands in, fixture payment rows deleted. The
+  contract this needs before either can wire: a payments
+  fetch answering availability with real method and history
+  lists plus its failure, add-method and record-detail
+  commands with their answers; an order placement command
+  naming the business chat, the cart lines by product id and
+  quantity, and the note, answering the placed order id and
+  message or the failure, idempotent per send id; and an
+  order status command naming the chat and order id (the
+  per-order token stays in the backend) with the accepted
+  flag, answering the settled status or the failure. The
+  two shell reason lookups move the i18n pins to 2815
+  statically named keys and 6807 dotted sites. Gate on the
+  lane box (adapting-satyr-96093, fresh clone at the batch
+  30 base plus the lane patch, patch sha256 verified
+  identical local and box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  880 gpui-app tests passed in the default configuration
+  and 912 with `headless-shots` (0 failed in both; 1
+  ignored capture with the feature), and the capture run
+  writing 314 PNG, every report at `missing_tiles=0`, the
+  business cart and payments shots among them painting the
+  unavailable states. Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint, live QR pairing, Windows and
+  macOS, and every payments or order action above until the
+  contract commands exist.
