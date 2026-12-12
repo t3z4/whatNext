@@ -10190,3 +10190,55 @@ report at `missing_tiles=0` in both. A fourth fix
   paint and frame time, the visible bundle, backdrop
   release and empty state live in a real window, live
   QR pairing, Windows and macOS.
+- Batch 33 chat list lane (branch `feat/gpui-chatlist33`
+  over batch 32 `cbb90e0`). The chat list header,
+  search pill, filter chips, archived entry, rows, row
+  menu, kebab, selection bar and new chat door were
+  audited against the egui contracts and the native
+  anatomy. Two gaps stood proven in code. First, a
+  typing contact never showed on the row: the live
+  typing event folded into the subtitle as the English
+  literal `typing...`, no upsert carried it to the
+  shell model, and the row painted the last message
+  preview (or a standing draft) through it, where the
+  egui row state replaces the snippet with the accent
+  typing line ahead of the draft and drops the ticks.
+  Typing now stands as its own fact on the chat, the
+  subtitle keeps the presence line under it, the row
+  and the conversation header paint the localized
+  catalog line, typing and presence events upsert to
+  the shell, and a typing mark past the egui
+  six-second freshness window lifts locally so a lost
+  stop event cannot type forever. The wire event names
+  no participant, so a group row paints the plain
+  typing line, never a guessed name. Second, the
+  Archived entry counted every archived chat while the
+  Archived destination excludes locked chats, so an
+  archived chat in the locked folder inflated the
+  entry count and could stand the entry over an empty
+  destination; both archived counts now read the
+  destination filter itself, the egui roster-count
+  rule. New tests lock the typing precedence over
+  draft and preview, the presence surviving under the
+  typing mark, and the archived count matching the
+  destination as a chat joins and leaves the locked
+  folder; the i18n pins move to 2826 checked and 6826
+  dotted for the typing key sites. Gate on the lane
+  box (folk-chatlist33, fine-tahr-10105, rust large
+  aarch64, https clone of `gpui` reset to the batch 32
+  base, the lane patch sha256
+  8499c40767e215791646839fed220753b63e273196828d9d58bcc4453eb63ba3
+  identical local and box, system link libraries
+  installed on the box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 897 gpui-app tests passed in the
+  default configuration and 930 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the typing line reuses the snippet text paint
+  in the accent ink. Still UNVERIFIED:
+  native-reference pixel pairs for the list, the
+  typing line and its expiry against a live linked
+  account, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.

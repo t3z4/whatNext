@@ -5427,7 +5427,7 @@ impl Shell {
                     chat,
                     &messages,
                     self.model().now_minutes(),
-                    None,
+                    chat.typing.then_some(chat.name.as_str()),
                     self.locale,
                 )
             }
@@ -24211,6 +24211,7 @@ impl Shell {
                 .as_deref()
                 .and_then(crate::avatar::media_source);
         }
+        pane.typing = chat.and_then(|chat| chat.typing.then_some(chat.name.as_str()));
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
         pane.selection = self
             .message_selection
