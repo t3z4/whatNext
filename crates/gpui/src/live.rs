@@ -2581,6 +2581,8 @@ impl LiveBackend {
                         starred: cached.is_some_and(|message| message.starred)
                             && !unstarred.contains(&message_id),
                         pinned: cached.is_some_and(|message| message.pinned),
+                        forwarded: cached.is_some_and(|message| message.forwarded),
+                        forwarding_score: cached.map_or(0, |message| message.forwarding_score),
                         deleted: false,
                         reply_to: None,
                         quoted_sender: None,
@@ -6641,6 +6643,8 @@ impl LiveBackend {
             status: delivery_status(live.delivery, live.from_me),
             starred: live.starred,
             pinned: live.pinned,
+            forwarded: live.forwarded,
+            forwarding_score: live.forwarding_score,
             // The wire upsert carries no deleted flag; a
             // tombstone this session already stands never
             // un-deletes on a re-upsert.
@@ -8753,6 +8757,8 @@ impl LiveBackend {
             status: MessageStatus::Sending,
             starred: false,
             pinned: false,
+            forwarded: false,
+            forwarding_score: 0,
             deleted: false,
             reply_to: None,
             quoted_sender: None,
@@ -9460,6 +9466,8 @@ impl BackendPort for LiveBackend {
             status: MessageStatus::Sending,
             starred: false,
             pinned: false,
+            forwarded: false,
+            forwarding_score: 0,
             deleted: false,
             reply_to: quote.as_ref().map(|(target, _, _, _)| *target),
             quoted_sender: quote.as_ref().map(|(_, sender, _, _)| sender.clone()),
@@ -10699,6 +10707,8 @@ impl BackendPort for LiveBackend {
                         },
                         starred: true,
                         pinned: flags & 16 != 0,
+                        forwarded: live.forwarded,
+                        forwarding_score: live.forwarding_score,
                         deleted: false,
                         reply_to: None,
                         quoted_sender: None,
@@ -19367,6 +19377,22 @@ mod tests {
             file_enc_sha256: vec![3; 32],
             file_length: 10,
         }
+    }
+
+    #[test]
+    fn forwarded_metadata_lands_on_the_message() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut forwarded = LiveMessage::text("f1", DM, None, "pass it on", 1_700_000_400, false);
+        forwarded.forwarded = true;
+        forwarded.forwarding_score = 5;
+        live.apply_wire_event(WireEvent::MessageUpsert(forwarded));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.forwarded);
+        assert_eq!(message.forwarding_score, 5);
+        assert_eq!(
+            message.forwarded_label(crate::i18n::Locale::default()),
+            Some(("Forwarded many times", true))
+        );
     }
 
     #[test]

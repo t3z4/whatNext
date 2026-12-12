@@ -1225,6 +1225,8 @@ mod tests {
             status,
             starred: false,
             pinned: false,
+            forwarded: false,
+            forwarding_score: 0,
             deleted: false,
             reply_to: None,
             quoted_sender: None,

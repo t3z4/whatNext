@@ -10322,3 +10322,94 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs for the tag pills and
   label chip, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 33 conversation lane (branch `feat/gpui-conv33`
+  over batch 32 `cbb90e0`). The conversation surface
+  (text, media, voice, poll, event and system bubbles,
+  album, link preview) was audited against the egui
+  contracts and the native anatomy. The one gap proven
+  in code: a reply quoting a photo or video painted
+  the quote card as text alone, where the egui quote
+  block and the native card paint the quoted media as
+  a thumbnail square as tall as the card at its right
+  edge, a video poster under the play disc. The quote
+  snapshot now carries the loaded original as
+  `QuoteMedia` with the bytes the original itself
+  holds, and the card paints the square cover-cropped,
+  the tile ground standing while no pixels have landed
+  so the geometry never depends on the fetch. A text
+  quote, a deleted or view-once original and an
+  original outside the loaded window carry no square,
+  so sealed or stale pixels never ride the card; the
+  excerpt alone paints until the archive row lands.
+  One new test locks which originals carry the
+  thumbnail. No new UI wording, so the i18n pins
+  stand. Gate on the lane box (folk-conv33,
+  devoted-earwig-77185, rust large aarch64, https
+  clone of `gpui` reset to `cbb90e0` plus the lane
+  patch with sha256
+  1c90c3ac37f2e56de67c5c878ab54a0f71a8f2a9bb9e0aaadf992b5d15cd6827
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 896 gpui-app tests passed in the
+  default configuration and 929 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the thumbnail paint stands on the same image
+  path the media tiles already paint through. Still
+  UNVERIFIED: native-reference pixel pairs for the
+  quote card and its thumbnail square, GPU window
+  paint and frame time, the thumbnail against a live
+  linked account, live QR pairing, Windows and macOS.
+- Batch 33 conversation lane, forwarded line (branch
+  `feat/gpui-conv33` over batch 32 `cbb90e0`, beside
+  the quote thumbnail entry above). The bubble kinds,
+  reply and quote, reactions, ticks, timestamp, date
+  divider, scroll anchor, selection mode, message
+  menu, search in chat and the composer interplay
+  were audited against the egui stream and the core
+  contracts. The gap proven in code: the wire carries
+  `forwarded` and `forwarding_score` on every live
+  message and the egui bubble head paints the
+  forwarded line from them, but the GPUI model dropped
+  both fields at the adapter boundary, so no bubble
+  ever stated that it arrived as a forward. The model
+  now carries the pair whole, the live upsert, the
+  archive search hit and the starred archive row file
+  them, and the bubble head paints the line above the
+  sender name and the quote: the forward glyph in the
+  faintest tone, doubled and overlapping for the
+  many-times variant at the backend threshold of
+  five, then the catalog label in 12 pt oblique in
+  the secondary tone, the egui head line whole. The
+  demo forward joins the chain the same way, marked
+  forwarded with one more hop when the original was
+  itself a forward. Two new tests lock the label at
+  and below the threshold with the demo chain, and
+  the wire metadata landing on the message; the i18n
+  pins move to 2826 checked and 6825 dotted for the
+  two label lookups. The egui 30 minute time chip
+  between distant messages was not ported: the native
+  stream carries date dividers alone. Gate on the
+  lane box (folk-conv33-fwd, caring-chigger-61988,
+  rust large aarch64, https clone of `gpui` at
+  `cbb90e0` plus the lane patch, the quote thumbnail
+  change included, patch sha256
+  25d5b2a2b1f210394d5a009484142364698873d72b79a96102a36380350e2be7
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 898 gpui-app tests passed in the
+  default configuration and 931 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the line paints through the icon and text
+  paths the bubble head already paints through. Still
+  UNVERIFIED: native-reference pixel pairs for the
+  forwarded line, GPU window paint and frame time,
+  the line against a live linked account, live QR
+  pairing, Windows and macOS, and the unread divider
+  the egui stream paints above the first unread
+  message, which this surface still does not carry.
