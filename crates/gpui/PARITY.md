@@ -9850,3 +9850,33 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing against a real archive,
   Windows and macOS.
+- Batch 32 communities lane (branch
+  `feat/gpui-communities32` over batch 31 `755be10`).
+  The community home filed the announcement group as
+  item 1 of the Groups you're in set, then restarted
+  the joined groups at item 1 of a smaller set, so a
+  screen reader announced two first items and a set
+  size that excluded the announcement row standing in
+  it. The joined run now continues the announcement
+  row's numbering and shares its set size; the
+  archived run behind See archive and the joinable
+  section keep their own sets. One test locks the
+  positions across all three runs. Gate on the lane
+  box (quality-racer-39407, rust large aarch64, clone
+  of `gpui` over https checked out at the base plus
+  the lane patch, sha256
+  85e343797e91acc293753bb643ec5235757e7fabe9dcc09ccf9676359446f03c
+  identical local and box, system link libraries
+  plus libdbus-1-dev installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 891 gpui-app tests
+  passed in the default configuration and 923 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: accessible numbering changes
+  no paint. Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, the live
+  community wire path against a real linked account,
+  screen reader announcement in a real window,
+  Windows and macOS.
