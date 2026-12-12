@@ -4924,8 +4924,11 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table.
-        assert_eq!(checked, 3099, "statically named lookup keys scanned");
+        // table. 3130 at batch 39: the bug bundle lane
+        // names the seven area, eight cause and likely
+        // keys the catalog already carried at the bug
+        // entry meta line and its locale key tables.
+        assert_eq!(checked, 3130, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17215,8 +17218,11 @@ mod tests {
         // at batch 38: the same 48 retired emoji.name
         // literal sites leave the scan, and the shell
         // lane privacy count, cross-post and learn more
-        // lookup and test sites land.
-        assert_eq!(checked, 7350, "key-shaped literal sites scanned");
+        // lookup and test sites land. 7366 at batch 39:
+        // the bug bundle lane area, cause and likely key
+        // literal sites land over keys the catalog
+        // already carried.
+        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
     }
 
     #[test]

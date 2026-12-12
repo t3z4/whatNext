@@ -12134,3 +12134,41 @@ report at `missing_tiles=0` in both. A fourth fix
   this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 39 bug bundle lane (session summary and
+  diagnostics against the egui bug center). Two real
+  defects stood. The session summary a report carries
+  read the connection state alone, so linking claimed
+  synced before the catch-up finished and a drop after
+  a finished sync claimed not synced, where the egui
+  summary reads its syncing and synced_once pair. The
+  sync events now cross the port and feed that pair in
+  a tracker: a connect arms the episode only until the
+  first completion latches, progress and an interrupted
+  drain hold it open without latching, app-state star
+  arrivals restamp it, a long quiet ends it without
+  latching, only a real completion latches synced, and
+  the latch clears when the session ends so no account
+  inherits another account's sync. A bare entry's meta
+  line also dropped the derived area and likely cause
+  the egui row names; it now reads area, likely cause
+  and the sighting window in the shell locale, while
+  an origin entry keeps its exact origin and a crash
+  its crash word. Parity tests pin the summary words
+  across connect, progress, interruption, completion,
+  drop, quiet and session end, and the meta line for
+  bare, origin and crash entries in both locales.
+  The i18n pins move to 3130 checked and 7366 dotted
+  over the area, cause and likely key sites, central
+  and GPUI-only counts unchanged. Gate on the lane box
+  (folk-bugbundle39, engaged-griffon-88632, rust large
+  aarch64, https clone of the lane branch, system link
+  libraries, cmake and libdbus installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 952
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests. Still UNVERIFIED: a live catch-up against a real
+  account (the wire sync events feeding the tracker
+  end to end), the chat-read app-state stamp (it has
+  no port event of its own here), native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.
