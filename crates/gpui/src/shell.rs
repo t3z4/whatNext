@@ -18849,22 +18849,34 @@ impl Shell {
                     }
                     item.link_payload().map(|(url, _)| url.to_owned())
                 });
-                if let Some(url) = link {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                    self.toast(
-                        ToastKind::Info,
-                        i18n::t("shell.link_copied", self.locale),
-                        None,
-                        cx,
-                    );
+                match link {
+                    Some(url) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                        self.toast(
+                            ToastKind::Info,
+                            i18n::t("shell.link_copied", self.locale),
+                            None,
+                            cx,
+                        );
+                    }
+                    // The item left or stopped carrying a
+                    // link under the open menu: say so
+                    // instead of copying nothing in
+                    // silence, the gated rows' rule.
+                    None => self.toast_media_unavailable(cx),
                 }
             }
             media::ItemAction::ShowInChat => {
                 let chat =
                     self.media_items().iter().find(|item| item.id == id).and_then(|item| item.chat);
                 match chat {
-                    Some(chat) => self.activate_chat(chat, cx),
-                    None => cx.notify(),
+                    // Show in chat lands on the message
+                    // itself, revealed with the locate
+                    // wash, the egui gallery locate; merely
+                    // opening the chat left the item
+                    // wherever the stream last stood.
+                    Some(chat) => self.jump_to_message(chat, MessageId(id.0), cx),
+                    None => self.toast_media_unavailable(cx),
                 }
             }
             media::ItemAction::Forward => self.open_forward_picker(vec![id], cx),
@@ -41895,6 +41907,60 @@ mod tests {
                 picked.iter().all(|id| !shell.media_items().iter().any(|item| item.id == *id)),
                 "the armed tap deletes the pick"
             );
+        });
+    }
+
+    /// Batch 44 media lane: the gallery item menu's
+    /// Show in chat lands on the message itself with
+    /// the locate wash, the egui gallery locate, not
+    /// merely on its chat; a pick whose item left, or
+    /// whose link went with it, toasts the media
+    /// unavailable line instead of settling in silence.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn gallery_show_in_chat_locates_and_stale_picks_toast() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Surface(Surface::Media);
+            let item = shell
+                .media_items()
+                .into_iter()
+                .find(|item| item.chat.is_some() && !item.in_channel)
+                .expect("demo gallery carries media outside a channel");
+            let chat = item.chat.expect("item carries its chat");
+            shell.on_media_item(item.id, media::ItemAction::ShowInChat, cx);
+            assert_eq!(shell.open_chat, Some(chat), "the item's chat opens");
+            assert_eq!(
+                shell.locate_highlight.map(|(chat_id, message_id, _)| (chat_id, message_id)),
+                Some((chat, MessageId(item.id.0))),
+                "the landing reveals the item's own message"
+            );
+            // A pick after the item left toasts instead
+            // of settling in silence, on both rows.
+            let unavailable = "That media is no longer available";
+            shell.on_media_item(media::MediaId(999_999), media::ItemAction::ShowInChat, cx);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some(unavailable),
+                "a stale Show in chat pick says so"
+            );
+            shell.on_media_item(media::MediaId(999_999), media::ItemAction::CopyLink, cx);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some(unavailable),
+                "a stale Copy link pick says so"
+            );
+            // Copy link on a standing item with no link
+            // payload answers the same way.
+            if let Some(plain) =
+                shell.media_items().into_iter().find(|item| item.link_payload().is_none())
+            {
+                shell.on_media_item(plain.id, media::ItemAction::CopyLink, cx);
+                assert_eq!(
+                    shell.toasts.current().map(|toast| toast.text.as_str()),
+                    Some(unavailable),
+                    "a linkless Copy link pick says so"
+                );
+            }
         });
     }
 

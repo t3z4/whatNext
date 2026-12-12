@@ -13576,3 +13576,43 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 44 media lane (branch `feat/gpui-media44` over
+  batch 43 `724dada`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The status receipt gate,
+  viewer run, channel row and header menus, community
+  join guard and gallery gates stood at parity. One
+  real defect family settled in the gallery item menu
+  picks: Show in chat merely opened the item's chat
+  wherever the stream last stood, where the egui
+  gallery locate scrolls to the message and highlights
+  it, so the pick now lands through the same jump
+  every locate surface uses, revealed with the locate
+  wash, a locked chat still meeting its gate first.
+  A Show in chat or Copy link pick whose item left, or
+  whose link went with it, settled in silence; both
+  now toast the media unavailable line, the gated
+  rows' rule. One new headless test locks the landing
+  on the item's own message and the stale and linkless
+  pick toasts; no i18n string changed, so the pins
+  stand at 3030 checked and 7319 dotted. Gate on the
+  lane box (folk-media44, top-sheepdog-84995, rust
+  large aarch64, https clone reset to `724dada` plus
+  the lane patch with sha256
+  df847b58d0c5b598bfaafd9dccf9c55d40e0c48fdacdc3d108f3f55286a5a203
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught the missing
+  system libraries, the final tree re-gated whole on
+  the same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 986 gpui-app tests
+  passed in the default configuration and 1030 with
+  `headless-shots` (1029 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: no standing shot
+  picks Show in chat from the gallery item menu. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, the landing
+  over a real account's long history, Windows and
+  macOS.
