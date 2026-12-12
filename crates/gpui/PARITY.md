@@ -13758,3 +13758,59 @@ report at `missing_tiles=0` in both. A fourth fix
   (the offered row names it once and the delta
   takes the first id), live QR pairing, Windows
   and macOS.
+- Batch 44 conversation lane (branch
+  `feat/gpui-conv44`, base `724dada`), auditing the
+  conversation header, composer and stream against
+  the egui pane. The safety card and blocked strip
+  stood at parity but for their standing keyboard
+  focus gap; the header did not. The chat list has
+  badged a verified name since batch 43 from the
+  chat record's own standing, and the egui header
+  badges from that same book, but the GPUI header
+  title painted the name alone, so a verified
+  business, channel or the Meta AI bot lost its
+  badge the moment its conversation opened. The
+  badge now stands beside the header title in the
+  egui seat whole: a 16 pt seat 4 pt past the title
+  ink, the WDS verified glyph at 15 pt in the badge
+  fill, gated on the chat record's verified standing
+  alone, so a certified business name never badges
+  and retracting the standing takes it down. The
+  identity column takes the width the actions leave
+  and the title and presence lines truncate into it,
+  the egui ellipsize rule, so a long name never
+  paints through the badge or the action buttons.
+  One test locks the gate across kinds and standings
+  and the demo bot's badge. No i18n lookup site
+  changed, so the pins stand at 3030 checked and
+  7319 dotted, recounted by the pin tests in the
+  gate below. Gate on the lane box (folk-conv44,
+  helped-parakeet-02806, rust large aarch64, https
+  clone reset to `724dada` plus the lane patch with
+  sha256
+  2481d9b26305889aad01e39f2b8dad8510aaec00cfffc2aa21b272cc6c8a0014
+  identical local and box before this entry, system
+  link libraries, cmake, libdbus and libudev
+  installed on the box, paused after; the first runs
+  caught two fmt wraps and the missing libudev, the
+  final tree re-gated whole on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 987 gpui-app tests passed in the
+  default configuration (986 before, 1 new) and 1030
+  with `headless-shots` (1029 before, 1 new; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 314 shots, every report line
+  at `missing_tiles=0`, and the latex-math shot,
+  which opens the demo Meta AI chat, carries the
+  badge in its header: badge-fill pixels
+  (33, 192, 99) at x 270 to 294, y 35 to 60 in the
+  dark desktop PNG at twice logical size, beside
+  the title ink. Still UNVERIFIED: the badge over a
+  live verified business or channel in a real
+  window, keyboard focus on the blocked strip and
+  safety card pills (no focus stop registers for
+  either, the standing gap), native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
