@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1828 keys) and the module tables in
+//! this central catalog (1829 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (227
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 573 keys only
+//! keys resolves in both locales, plus 574 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -3964,7 +3964,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1828, "central catalog key count");
+            assert_eq!(table.len(), 1829, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3998,7 +3998,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2055, "1482 egui keys plus 573 GPUI-only");
+        assert_eq!(seen.len(), 2056, "1482 egui keys plus 574 GPUI-only");
     }
 
     #[test]
@@ -4926,8 +4926,10 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table.
-        assert_eq!(checked, 3099, "statically named lookup keys scanned");
+        // table. 3100 in the batch 39 conversation lane:
+        // the slash quick-reply chooser names its
+        // suggestions key through the catalog.
+        assert_eq!(checked, 3100, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17217,8 +17219,11 @@ mod tests {
         // at batch 38: the same 48 retired emoji.name
         // literal sites leave the scan, and the shell
         // lane privacy count, cross-post and learn more
-        // lookup and test sites land.
-        assert_eq!(checked, 7350, "key-shaped literal sites scanned");
+        // lookup and test sites land. 7353 in the batch
+        // 39 conversation lane: the quick-reply
+        // suggestions key at its lookup site and its
+        // two catalog rows.
+        assert_eq!(checked, 7353, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17832,7 +17837,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 573 GPUI-only keys have no file to lock
+        // keys; the 574 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17856,6 +17861,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xe121_9371_51a6_e7e8, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb0f4_4188_c48d_9041, "a table value changed; see the test note");
     }
 }
