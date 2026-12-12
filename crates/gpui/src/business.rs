@@ -5897,6 +5897,7 @@ mod tests {
         let profile = ProfileLoad::Loading;
         let catalog = CatalogData::default();
         let payments = PaymentsAvailability::Loading;
+        let order_action = OrderActionAvailability::Available;
         let standing = |page, name, chat| {
             let state = BusinessState { page, ..BusinessState::default() };
             let props = BusinessProps {
@@ -5914,6 +5915,8 @@ mod tests {
                 payments: &payments,
                 payment_methods: &[],
                 payment_history: &[],
+                order_placement: &order_action,
+                order_update: &order_action,
                 now: None,
                 width: WIDTH,
             };
