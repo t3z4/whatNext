@@ -1955,6 +1955,20 @@ pub fn header_actions(chat: &Chat) -> Vec<ConversationAction> {
     }
 }
 
+/// Whether the verified badge stands beside the header
+/// title: the chat record's own verified standing whole,
+/// the egui header read. The live adapter stamps it from
+/// the envelope's asserted top tier for a business, the
+/// channel record's server flag, and the bot flag for
+/// Meta AI, so a certified business name alone never
+/// badges and every kind that carries the standing
+/// paints it in the 16 pt seat at 15 pt in the badge
+/// fill, the egui geometry.
+#[must_use]
+pub fn header_badge_stands(chat: &Chat) -> bool {
+    chat.verified
+}
+
 #[allow(clippy::too_many_arguments)]
 fn header<T: 'static>(
     theme: Theme,
@@ -2012,6 +2026,8 @@ fn header<T: 'static>(
         .apply(
             div()
                 .id("conversation-identity")
+                .flex_1()
+                .min_w(px(0.0))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
@@ -2019,17 +2035,46 @@ fn header<T: 'static>(
                 .child(avatar(theme, chat))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
-                                .text_color(colors.text_primary.gpui())
-                                .text_size(px(theme.type_scale.body))
-                                .line_height(px(theme.type_scale.leading_body2))
-                                .child(chat.name.clone()),
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(
+                                    div()
+                                        .min_w(px(0.0))
+                                        .overflow_hidden()
+                                        .truncate()
+                                        .text_color(colors.text_primary.gpui())
+                                        .text_size(px(theme.type_scale.body))
+                                        .line_height(px(theme.type_scale.leading_body2))
+                                        .child(chat.name.clone()),
+                                )
+                                .when(header_badge_stands(chat), |line| {
+                                    line.child(
+                                        div()
+                                            .size(px(16.0))
+                                            .flex_none()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(icons::element(
+                                                Icon::Verified,
+                                                15.0,
+                                                colors.badge_bg,
+                                                true,
+                                            )),
+                                    )
+                                }),
                         )
                         .child(
                             div()
+                                .overflow_hidden()
+                                .truncate()
                                 .text_color(presence_color.gpui())
                                 .text_size(px(PRESENCE_SIZE))
                                 .line_height(px(theme.type_scale.leading_caption))
@@ -2094,8 +2139,17 @@ fn header<T: 'static>(
         .items_center()
         .justify_between()
         .bg(colors.bg_panel.gpui())
-        .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(back).child(identity))
-        .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1))
+                .children(back)
+                .child(identity),
+        )
+        .child(div().flex_none().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
 /// Header avatar through the shared facade: a delivered
@@ -5736,6 +5790,31 @@ mod tests {
                 header_actions(&chat),
                 vec![ConversationAction::Search, ConversationAction::More]
             );
+        }
+    }
+
+    #[test]
+    fn header_badge_stands_from_the_chat_verified_standing() {
+        let model = DemoModel::demo();
+        // The demo bot carries the standing, the egui
+        // convert rule, so its header badges; a plain
+        // direct chat without it does not.
+        let bot = model.chats().iter().find(|chat| chat.meta_ai).expect("demo bot");
+        assert!(bot.verified);
+        assert!(header_badge_stands(bot));
+        let plain = model.chat(ChatId(1)).unwrap();
+        assert!(!plain.verified);
+        assert!(!header_badge_stands(plain));
+        // The standing alone decides, whatever the kind:
+        // a verified business, group or channel badges,
+        // and retracting the standing takes it down.
+        for kind in [ChatKind::Direct, ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            let mut chat = plain.clone();
+            chat.kind = kind;
+            chat.verified = true;
+            assert!(header_badge_stands(&chat), "{kind:?} badges");
+            chat.verified = false;
+            assert!(!header_badge_stands(&chat), "{kind:?} unbadges");
         }
     }
 
