@@ -107,6 +107,16 @@ through the explicit opt-in checkbox in the debug banner's
 export dialog (`--debug`). Nothing is uploaded anywhere;
 attach the file to a GitHub issue yourself.
 
+The GPUI shell (`cargo run -p gpui-app -- --demo
+--state-dump /tmp/whatnext-state.json`, or
+`--diagnostic-bundle`) answers the same two flags on its
+first frame, debug and test builds only and inert in
+release, over the same counts-only schema 1 minus the git
+and target stamps this crate does not mint. Its bundle
+timeline is the in-app log ring and bodies never ride it;
+the debug inspector and the dev protocol below do not
+stand in the GPUI shell yet.
+
 ## Dev protocol (drive the running app)
 
 ```bash

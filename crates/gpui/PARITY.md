@@ -12876,3 +12876,58 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 42 bug bundle lane (branch
+  `feat/gpui-bugbundle42` over batch 41 integration
+  `56e2961`, the diagnostics flags batches 40 and 41
+  left unbuilt audited against the egui debug surface).
+  The smallest real slice stood on the backend already
+  here, so it landed whole: `--state-dump <path>` and
+  `--diagnostic-bundle` now parse at launch and the
+  shell consumes them on its first frame, the egui
+  `consume_pending_dev_actions` rule, debug and test
+  builds only and inert in release like the egui stubs.
+  The dump is schema 1 counts and mode only over the
+  facts this shell holds (screen, theme, layout, live
+  and fake mode, link status by name, chat, unread,
+  selected, loaded-row, notice and log-ring counts,
+  the surface list), owner-only on Unix, with no git
+  or target stamp invented for a crate with no build
+  script minting them. The bundle is the shared
+  `core::debug::build_bundle` zip at the egui path
+  under `debug/`: the daily log files by their
+  appender name prefix (an extension check selects
+  none of them), the in-app log ring as the timeline,
+  the state summary, build info and the latest crash
+  report, written owner-only through a renamed temp
+  file, bodies never included because this shell
+  keeps no body-bearing trace ring to opt in. A dump
+  or bundle failure and a landed bundle toast in the
+  egui wording. Three tests lock the flag spellings,
+  the counts-only dump shape and the bundle members
+  over a daily log, an unrelated file and a crash,
+  owner-only. The i18n dotted pin moves to 7369 for
+  the four filename literal sites in the new module,
+  checked pin and catalog counts unchanged. Gate on
+  the lane box (folk-bugbundle42, shining-gull-96856,
+  rust large aarch64, https clone reset to `56e2961`
+  plus the lane patch with sha256
+  dbd5e89495ab783990ffb6bc537b0494bb64e33809a390d46cfd1cfa23f5f674
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught the module
+  inventory and the dotted filename allowance, the
+  final tree re-gated on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 976 gpui-app tests passed in the
+  default configuration (973 before, 3 new) and 1017
+  with `headless-shots` (1014 before; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: no painted
+  surface stands, the flags answer on the first frame
+  and settle as a toast. Still UNVERIFIED: the flags
+  consumed live in a real window over a real account,
+  the debug inspector and dev protocol (debug and
+  test builds only in egui, no GPUI surface yet),
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
