@@ -2729,7 +2729,12 @@ impl<'a> CallsProps<'a> {
 // ----------------------------------------------------------------
 
 /// A round icon control: hit target, hover wash, one
-/// action, an a11y button node naming the action.
+/// action, an a11y button node naming the action. Icon
+/// controls nest inside pressable rows (the favorite and
+/// picker call discs, the history info and call-back
+/// discs): the tap stops here so the row under it never
+/// also fires, which on a history row would place the
+/// call-back behind a tap meant only to open call info.
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
@@ -2754,6 +2759,7 @@ fn icon_button<T: 'static>(
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
             on_action(this, action.clone(), cx);
         }));
     node.apply(button)
@@ -2916,6 +2922,9 @@ fn search_field<T: 'static>(
             .hover(|style| style.bg(colors.bg_tile.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
+                // The clear disc nests in the focusable
+                // pill: clearing must not also refocus it.
+                cx.stop_propagation();
                 on_action(this, CallsAction::ClearSearch(field), cx);
             }));
         row = row.child(clear_node.apply(clear));
@@ -5135,6 +5144,9 @@ fn link_field<T: 'static>(
             .hover(|style| style.bg(colors.bg_tile.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
+                // The clear disc nests in the focusable
+                // field: clearing must not also refocus it.
+                cx.stop_propagation();
                 on_action(this, CallsAction::ClearSearch(Field::LinkInput), cx);
             }));
         row = row.child(clear_node.apply(clear));
@@ -6376,6 +6388,107 @@ mod tests {
     #[test]
     fn favorite_rows_carry_video_beside_voice() {
         assert_eq!(FAVORITE_CALL_KINDS, [CallKind::Video, CallKind::Voice]);
+    }
+
+    /// Records every action a nested tap fires, over the
+    /// four pressable parents that carry icon controls:
+    /// a history row, a favorite row, the search pill and
+    /// the link field, stacked at panel width.
+    #[cfg(feature = "headless-shots")]
+    struct NestedTapProbe {
+        actions: Vec<CallsAction>,
+        state: CallsState,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_tap(
+        probe: &mut NestedTapProbe,
+        action: CallsAction,
+        _cx: &mut Context<NestedTapProbe>,
+    ) {
+        probe.actions.push(action);
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for NestedTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let theme = Theme::dark();
+            let row = GroupedRow {
+                entry: entry("1", "a", CallKind::Voice, Direction::Incoming, false, 300, 60),
+                count: 1,
+            };
+            let mut favorite = contact("a", "Peer a");
+            favorite.favorite = true;
+            let load = LoadState::Ready;
+            let props = CallsProps {
+                theme,
+                locale: Locale::En,
+                state: &self.state,
+                contacts: &[],
+                history: &[],
+                history_load: &load,
+                portrait: false,
+                live_mode: true,
+                camera_available: true,
+                now_unix: 300,
+                tz_offset_minutes: 0,
+                e2ee_footer: false,
+                width: WIDTH,
+            };
+            div()
+                .w(px(WIDTH))
+                .flex()
+                .flex_col()
+                .child(history_row(theme, Locale::En, 300, 0, &row, None, 1, 1, cx, record_tap))
+                .child(favorite_row(theme, Locale::En, &favorite, 1, 1, cx, record_tap))
+                .child(search_field(
+                    theme,
+                    Locale::En,
+                    "probe-search",
+                    "alya",
+                    "Search",
+                    Field::PanelSearch,
+                    None,
+                    cx,
+                    record_tap,
+                ))
+                .child(link_field(&props, cx, record_tap))
+        }
+    }
+
+    /// A tap on a nested icon control fires that control
+    /// alone: the history info disc opens call info
+    /// without placing the row's call-back, the favorite
+    /// video disc calls without opening the chat, and
+    /// each clear disc clears without refocusing its
+    /// field. Disc centers at panel width: the info and
+    /// video discs sit one disc and one gap left of the
+    /// trailing disc, the clear discs at the field edge.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn nested_icon_taps_never_fire_the_row_under_them() {
+        let mut state = CallsState::new();
+        state.link_input = "https://call.whatsapp.com/video/abc".to_owned();
+        let mut app = gpui::TestApp::new();
+        let mut window =
+            app.open_window(|_window, _cx| NestedTapProbe { actions: Vec::new(), state });
+        for (x, y) in [(352.0, 32.0), (352.0, 96.0), (404.0, 148.0), (408.0, 192.0)] {
+            window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        assert_eq!(
+            actions,
+            [
+                CallsAction::OpenHistoryDetail("a".to_owned()),
+                CallsAction::StartCall { peer_id: "a".to_owned(), kind: CallKind::Video },
+                CallsAction::ClearSearch(Field::PanelSearch),
+                CallsAction::ClearSearch(Field::LinkInput),
+            ]
+        );
     }
 
     #[test]

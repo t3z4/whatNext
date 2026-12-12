@@ -9875,3 +9875,39 @@ report at `missing_tiles=0` in both. A fourth fix
   and the paint layout only; native-reference pixel
   pairs, the paint in a real GPU window, live QR
   pairing, and Windows and macOS stand unproven.
+- Batch 32 calls lane (branch `feat/gpui-calls32` over
+  batch 31 `755be10`). The nested icon controls in calls
+  stop their tap, the rule the batch 31 search lane set
+  for its rows: the shared icon button (favorite and
+  picker call discs, history info and call-back discs)
+  and both clear discs (search pill, link field) call
+  `stop_propagation` before their action, so a tap on
+  the history info disc opens call info without also
+  placing the row's call-back, a favorite video disc
+  calls without also opening the chat, and a clear disc
+  clears without refocusing its field. One headless
+  test drives the four pressable parents at panel width
+  through `TestApp` clicks and asserts each nested tap
+  fires its control alone; with the stops removed on
+  the gate box it fails with the doubled actions
+  (`OpenHistoryDetail` plus the call-back `StartCall`,
+  `StartCall` plus `OpenChat`, each `ClearSearch` plus
+  its `FocusField`). Gate once on the lane box
+  (legible-boa-76400, rust large aarch64, fresh apt
+  deps plus libdbus-1-dev, clone of the remote `gpui`
+  head `910e962` plus the lane patch gzip and base64
+  transferred with sha256 identical local and box, the
+  patch taken from that remote head because the batch
+  31 base is not on the remote yet, so the gated tree
+  is the lane head itself; paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 890 gpui-app tests passed in the
+  default configuration and 923 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: tap routing changes no paint, so the standing
+  shots stand. Still UNVERIFIED: native-reference
+  pixel pairs, GPU window paint and frame time, the
+  nested taps live in a real window, every live call
+  wire, Windows and macOS.
