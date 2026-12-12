@@ -9941,3 +9941,36 @@ report at `missing_tiles=0` in both. A fourth fix
   community wire path against a real linked account,
   screen reader announcement in a real window,
   Windows and macOS.
+- Batch 32 composer lane (branch `feat/gpui-composer32`
+  over batch 31 `755be10`). Multiline, mentions,
+  formatting and the recording gesture audited against
+  the egui composer contract and the message parser.
+  One gap fixed: formatting markers now hug the
+  selection's non-whitespace core. A double-click word
+  selection brings its trailing space, and the old
+  toggle wrapped the whole selection, leaving the
+  closing marker beside whitespace, which the parser
+  refuses to format, so the sent message carried a
+  literal marker and no styling. Edge whitespace
+  (newline included) now stays outside the markers,
+  selecting the wrapped word with its edge spaces
+  unwraps instead of wrapping a second pair, a
+  whitespace-only selection stands unchanged with no
+  undo step, and the toolbar active check shares the
+  same core range so it never disagrees with the
+  toggle. Gate on the lane box (key-cougar-38384, rust
+  large aarch64, clone of gpui at `910e962` plus the
+  patch carrying the tree to this lane, patch sha256
+  verified identical local and box, system link
+  libraries installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 891 gpui-app tests passed in the
+  default configuration and 923 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: IME composition and candidate placement
+  on a real device, the mic press, slide lock and
+  slide cancel on a real microphone, native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.
