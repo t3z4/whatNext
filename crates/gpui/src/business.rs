@@ -57,6 +57,7 @@ use gpui::{
 
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::model::ChatId;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -1827,6 +1828,10 @@ pub struct BusinessState {
     pub labels_scroll: crate::r#virtual::VariableScroll,
     /// Scroll state of the payments list past the line.
     pub payments_scroll: crate::r#virtual::VariableScroll,
+    /// Standing scroll below the virtualization line,
+    /// keyed by page identity so another business or
+    /// page opens at the top at any count.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl BusinessState {
@@ -1976,6 +1981,11 @@ pub struct BusinessProps<'a> {
     /// The business's display name, the retailer line and
     /// catalog header voice.
     pub business_name: &'a str,
+    /// The browsed business's chat, the catalog and cart
+    /// scroll identity; `None` stands for the account's
+    /// own business. The display name never keys scroll:
+    /// two businesses can share one.
+    pub business_chat: Option<ChatId>,
     /// Where the profile fetch stands.
     pub profile: &'a ProfileLoad,
     /// The catalog as loaded so far.
@@ -2897,6 +2907,11 @@ pub fn render<T: 'static>(
         }
         BusinessPage::Payments => payments_body(props, &weak, on_action),
     };
+    // Record the page identity at any count, so a page
+    // that virtualized still breaks the standing key:
+    // coming back below the line to another business or
+    // page opens at the top, never at a stale offset.
+    props.state.standing_scroll.reset_for(standing_identity(props));
     div()
         .w(px(WIDTH))
         .h_full()
@@ -2910,10 +2925,13 @@ pub fn render<T: 'static>(
             // line; no outer scroller nests around it.
             div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s6)).child(body).into_any_element()
         } else {
+            // Below the line the standing paint scrolls
+            // here on the keyed handle above.
             div()
                 .id("business-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
@@ -3120,6 +3138,57 @@ fn product_row<T: 'static>(
     row
 }
 
+/// The catalog list identity the scroll states key on:
+/// own or browsed, the browsed business's chat and the
+/// search query. Never the display name, which two
+/// businesses can share.
+fn catalog_identity(
+    own: bool,
+    business_chat: Option<ChatId>,
+    query: &str,
+) -> (bool, Option<ChatId>, &str) {
+    (own, business_chat, query)
+}
+
+/// The cart list identity, the catalog's without the
+/// query: one cart per browsed business chat.
+fn cart_identity(own: bool, business_chat: Option<ChatId>) -> (bool, Option<ChatId>) {
+    (own, business_chat)
+}
+
+/// The standing page identity below the virtualization
+/// line, mirroring each list page's virtual identity:
+/// catalog and cart key on the business chat (and the
+/// catalog query), orders on their query, the own list
+/// pages on the page alone, and every other page on
+/// itself plus the business chat and the open product
+/// or order, so another page or business opens at the
+/// top and the standing page keeps its position.
+fn standing_identity(props: &BusinessProps<'_>) -> u64 {
+    use crate::r#virtual::key_hash;
+    let state = props.state;
+    match state.page {
+        BusinessPage::Catalog => key_hash(&(
+            state.page,
+            catalog_identity(props.own, props.business_chat, &state.catalog_query),
+        )),
+        BusinessPage::Cart => {
+            key_hash(&(state.page, cart_identity(props.own, props.business_chat)))
+        }
+        BusinessPage::Orders => key_hash(&(state.page, state.orders_query.as_str())),
+        BusinessPage::QuickReplies | BusinessPage::Labels | BusinessPage::Payments => {
+            key_hash(&(state.page,))
+        }
+        page => key_hash(&(
+            page,
+            props.own,
+            props.business_chat,
+            state.open_product_id.as_deref(),
+            state.open_order_id.as_deref(),
+        )),
+    }
+}
+
 /// The catalog: search, then collections as sections when
 /// the business has them, otherwise the flat paged product
 /// list, with the load-more row while the server offers a
@@ -3135,7 +3204,7 @@ fn catalog_body<T: 'static>(
     let query = props.state.catalog_query.trim().to_lowercase();
     // Another browsed business or a new search opens at
     // the top; load flags and product swaps remeasure.
-    let identity = (own, props.business_name, props.state.catalog_query.as_str());
+    let identity = catalog_identity(own, props.business_chat, &props.state.catalog_query);
     let revision = (
         catalog.loading,
         catalog.landed,
@@ -3750,7 +3819,7 @@ fn cart_body<T: 'static>(
             items,
             weak,
             0,
-            (props.own, props.business_name),
+            cart_identity(props.own, props.business_chat),
             cart_revision(props),
         );
     }
@@ -3813,7 +3882,7 @@ fn cart_body<T: 'static>(
         items,
         weak,
         rows,
-        (props.own, props.business_name),
+        cart_identity(props.own, props.business_chat),
         cart_revision(props),
     )
 }
@@ -5719,6 +5788,61 @@ mod tests {
         assert_eq!(BusinessPage::Cart.parent(), Some(BusinessPage::Catalog));
         assert_eq!(BusinessPage::LabelEditor.parent(), Some(BusinessPage::Labels));
         assert_eq!(BusinessPage::Payments.title(), "Payments");
+    }
+
+    #[test]
+    fn catalog_and_cart_scroll_key_on_the_business_chat_not_the_name() {
+        // Two businesses sharing one display name are
+        // different lists; one business renamed is the
+        // same list. The name is not an identity input.
+        assert_ne!(
+            catalog_identity(false, Some(ChatId(1)), ""),
+            catalog_identity(false, Some(ChatId(2)), "")
+        );
+        assert_ne!(cart_identity(false, Some(ChatId(1))), cart_identity(false, Some(ChatId(2))));
+        assert_eq!(cart_identity(true, None), cart_identity(true, None));
+        assert_ne!(cart_identity(true, None), cart_identity(false, Some(ChatId(1))));
+        // The standing identity follows the same rule on
+        // both pages, whatever name paints.
+        let profile = ProfileLoad::Loading;
+        let catalog = CatalogData::default();
+        let payments = PaymentsAvailability::Loading;
+        let standing = |page, name, chat| {
+            let state = BusinessState { page, ..BusinessState::default() };
+            let props = BusinessProps {
+                theme: Theme::for_scheme(Scheme::Dark),
+                state: &state,
+                own: false,
+                business_name: name,
+                business_chat: chat,
+                profile: &profile,
+                catalog: &catalog,
+                orders: &[],
+                order_load: None,
+                quick_replies: &[],
+                labels: &[],
+                payments: &payments,
+                payment_methods: &[],
+                payment_history: &[],
+                now: None,
+                width: WIDTH,
+            };
+            standing_identity(&props)
+        };
+        for page in [BusinessPage::Catalog, BusinessPage::Cart] {
+            assert_eq!(
+                standing(page, "Toko Berkah", Some(ChatId(1))),
+                standing(page, "Berkah Store", Some(ChatId(1)))
+            );
+            assert_ne!(
+                standing(page, "Toko Berkah", Some(ChatId(1))),
+                standing(page, "Toko Berkah", Some(ChatId(2)))
+            );
+        }
+        assert_ne!(
+            standing(BusinessPage::Catalog, "Toko", Some(ChatId(1))),
+            standing(BusinessPage::Cart, "Toko", Some(ChatId(1)))
+        );
     }
 
     #[test]

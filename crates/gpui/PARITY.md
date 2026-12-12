@@ -9595,3 +9595,39 @@ report at `missing_tiles=0` in both. A fourth fix
   paint layout only; native-reference pixel pairs, the
   paint in a real GPU window, live QR pairing, and Windows
   and macOS stand unproven.
+- Batch 31 scroll lane (branch `feat/gpui-scroll31` over batch
+  30 `910e962`, the three bounds the batch 30 proof critique
+  accepted). The mixed chrome bodies below the forty row
+  line no longer scroll on a static element id: the drawer,
+  communities, media gallery and business pages paint into
+  a keyed standing handle (`StandingScroll` in
+  `virtual.rs`), recorded at any count so a list that
+  virtualized still breaks the key, and another drawer
+  chat or sub-page, community home, gallery scope, tab or
+  query, or business page opens at the top below the line
+  exactly as past it, while the standing list keeps its
+  position. The label chats lists in new chat and search
+  key their scroll per label (search on the label and its
+  query), recorded while loading or empty so the first
+  painted rows never inherit the last label's offset. The
+  catalog and cart scroll identities key on the browsed
+  business's chat, threaded through `BusinessProps` from
+  the shell, never the display name two businesses can
+  share; the own business stands as no chat. Four tests
+  lock the standing reset, both label keys, and the
+  chat-not-name catalog and cart identity. Gate on the
+  lane box (tough-mackerel-35651, rust large aarch64,
+  clone at the base plus the lane patch gzip and base64
+  transferred with sha256 identical local and box, system
+  link libraries installed on the box, paused after):
+  fmt `--all` and `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 882 gpui-app tests passed in
+  the default configuration and 914 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both), four more than batch 30
+  in each. No capture run: scroll keying changes no
+  paint, so the 314 shots stand. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the scroll reset live in a real window,
+  live QR pairing, Windows and macOS.

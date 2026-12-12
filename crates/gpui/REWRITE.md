@@ -20,8 +20,12 @@ screenshot pair and a real GPU window per surface):
 3. Virtualization: conversation and chat list virtualize, and
    the fixed height secondary lists and the mixed chrome lists
    (status feed, communities, business pages, media gallery,
-   drawer member root) virtualize past forty rows with scroll
-   reset on list identity change; 10,000 row bench numbers for
+   drawer member root) virtualize past forty rows, and the
+   standing paint below that line keys its scroll on the
+   same list identity (drawer chat and sub-page, community,
+   gallery scope, tab or query, business page and browsed
+   business chat, label), so another list opens at the top
+   at any count; 10,000 row bench numbers for
    both the GPUI and egui sides stand in `PARITY.md` with the
    headless limits named.
 4. Primitives: coded (menu, dialog, combobox, slider, tooltip,

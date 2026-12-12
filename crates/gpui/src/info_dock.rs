@@ -674,6 +674,12 @@ pub struct InfoDockProps<'a> {
     /// into the dock scroller. `None` paints the standing
     /// root at any count (headless fixtures).
     pub root_scroll: Option<&'a crate::r#virtual::VariableScroll>,
+    /// Persistent scroll for the standing drawer body
+    /// below the virtualization line, keyed by chat and
+    /// sub-page so another chat or page opens at the
+    /// top. `None` paints the standing body on the
+    /// element's own scroll state (headless fixtures).
+    pub standing_scroll: Option<&'a crate::r#virtual::StandingScroll>,
 }
 
 /// The business section's caller-resolved data: where the
@@ -714,6 +720,7 @@ impl<'a> InfoDockProps<'a> {
             group: None,
             business: None,
             root_scroll: None,
+            standing_scroll: None,
         }
     }
 }
@@ -824,6 +831,13 @@ pub fn render<T: 'static>(
             (group_reported_body(props, cx, on_action).into_any_element(), false)
         }
     };
+    // Record the drawer identity at any count, so a
+    // root that virtualized still breaks the standing
+    // key: coming back below the line to another chat
+    // or sub-page opens at the top, never stale.
+    if let Some(scroll) = props.standing_scroll {
+        scroll.reset_for((props.chat.id.0, props.subpage));
+    }
     div()
         .w(px(WIDTH))
         .h_full()
@@ -844,15 +858,19 @@ pub fn render<T: 'static>(
                     .child(body)
                     .into_any_element()
             } else {
-                div()
+                // Below the line the standing paint
+                // scrolls here on the keyed handle above.
+                let mut scroller = div()
                     .id("info-dock-scroll")
                     .flex_1()
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .pb(px(theme.spacing.s6))
-                    .child(body)
-                    .into_any_element()
+                    .pb(px(theme.spacing.s6));
+                if let Some(scroll) = props.standing_scroll {
+                    scroller = scroller.track_scroll(scroll.handle());
+                }
+                scroller.child(body).into_any_element()
             },
         ))
 }
