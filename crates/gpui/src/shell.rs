@@ -2812,6 +2812,12 @@ pub struct Shell {
     /// with the account.
     status_downloads: HashSet<StatusId>,
     picker_state: PickerState,
+    /// The recent-emoji book, loaded from and saved to
+    /// `plugin-state/emoji-recents.json`, the file the
+    /// egui shell shares. Live loads it; the demo shell
+    /// starts empty and never writes it, so fixture picks
+    /// cannot pollute the standing list.
+    emoji_recents: Vec<String>,
     attach_state: media::AttachState,
     media_overlay: Option<MediaOverlay>,
     media_focused: Option<media::FieldId>,
@@ -3277,6 +3283,11 @@ impl Shell {
         ];
 
         let own_photo = photo_source(view.settings.own_photo.as_ref());
+        let emoji_recents = if mode == ShellMode::Live {
+            media::load_emoji_recents(&backend_data_dir().join("plugin-state"))
+        } else {
+            Vec::new()
+        };
         // The initially open demo chat gets its unread
         // divider snapshot before the mark-read below
         // clears its badge, like any chat opened later,
@@ -3375,6 +3386,7 @@ impl Shell {
             media_downloads: HashSet::new(),
             status_downloads: HashSet::new(),
             picker_state: PickerState::default(),
+            emoji_recents,
             attach_state: media::AttachState::default(),
             media_overlay: None,
             media_focused: None,
@@ -11536,7 +11548,7 @@ impl Shell {
             self.about_focus_stops.clear();
             return None;
         }
-        let entries = emoji_entries(self.locale);
+        let entries = media::emoji_catalog(&[]);
         let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.locale = self.locale;
@@ -12207,7 +12219,7 @@ impl Shell {
                 return;
             }
             SettingsAction::PickAboutEmoji(index) => {
-                let glyph = emoji_entries(self.locale).get(index).map(|entry| entry.glyph.clone());
+                let glyph = media::emoji_catalog(&[]).get(index).map(|entry| entry.glyph.clone());
                 if let (Some(dialog), Some(glyph)) = (&mut self.profile_editor.about_dialog, glyph)
                 {
                     dialog.emoji = glyph;
@@ -13775,8 +13787,21 @@ impl Shell {
                     share_instagram: record.share_instagram,
                 }
             });
-        let emoji = emoji_entries(self.locale)
+        // Recents first, then the catalog, one cell per
+        // glyph: the flat status grid has no sections to
+        // repeat a recent under.
+        let mut emoji_seen: Vec<String> = Vec::new();
+        let emoji = self
+            .emoji_entries()
             .into_iter()
+            .filter(|entry| {
+                if emoji_seen.contains(&entry.glyph) {
+                    false
+                } else {
+                    emoji_seen.push(entry.glyph.clone());
+                    true
+                }
+            })
             .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
             .collect();
         StatusFrameData { feed, mine, contacts, audience, emoji }
@@ -14264,6 +14289,15 @@ impl Shell {
             self.status_staged = None;
         }
         let status_viewer_was_open = self.status_state.viewer.is_some();
+        // A status emoji pick records itself in the
+        // recent book, the egui status sheet rule, when
+        // the composer it appends to actually stands.
+        if let StatusAction::PickEmoji(glyph) = &action {
+            if self.status_state.composer.is_some() {
+                let glyph = glyph.clone();
+                self.note_emoji_used(&glyph);
+            }
+        }
         let settled = self.status_state.apply(&action, self.locale);
         if matches!(
             action,
@@ -17790,6 +17824,16 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::PickEmoji(glyph) => {
+                // A pick that lands records itself in the
+                // recent book, the egui composer picker
+                // rule; a pick whose composer stopped
+                // painting records nothing.
+                if self.conversation_painted()
+                    && !self.lists_emoji_open
+                    && !self.channels_emoji_open
+                {
+                    self.note_emoji_used(&glyph);
+                }
                 if self.lists_emoji_open {
                     // The egui create page rule: a pick
                     // appends to the list name.
@@ -26837,7 +26881,7 @@ impl Shell {
     fn reaction_picker_glyphs() -> Vec<String> {
         let mut glyphs: Vec<String> =
             QUICK_REACTIONS.iter().map(|emoji| (*emoji).to_owned()).collect();
-        for entry in emoji_entries(Locale::En) {
+        for entry in media::emoji_catalog(&[]) {
             if !glyphs.contains(&entry.glyph) {
                 glyphs.push(entry.glyph);
             }
@@ -26846,7 +26890,7 @@ impl Shell {
     }
 
     /// The full reaction picker: the quick six first,
-    /// then the shell's standing emoji set, one grid on
+    /// then the whole emoji catalog, one scrolling grid on
     /// the popup surface. A pick settles through the
     /// strip's toggle and closes.
     fn reaction_picker_overlay(
@@ -26898,6 +26942,8 @@ impl Shell {
             .role(gpui::Role::Dialog)
             .aria_label(i18n::t("menu.react_more", self.locale))
             .w(px(352.0))
+            .max_h(px(380.0))
+            .overflow_y_scroll()
             .p(px(theme.spacing.s3))
             .flex()
             .flex_wrap()
@@ -27165,11 +27211,31 @@ impl Shell {
             )
     }
 
+    /// The picker catalog for the standing recents: the
+    /// full categorized table, recents first.
+    fn emoji_entries(&self) -> Vec<media::EmojiEntry> {
+        media::emoji_catalog(&self.emoji_recents)
+    }
+
+    /// Record one picked emoji in the recent book and
+    /// persist it, the egui `note_used`. Only a live
+    /// shell writes the shared file; the demo book is
+    /// session-only.
+    fn note_emoji_used(&mut self, glyph: &str) {
+        media::push_emoji_recent(&mut self.emoji_recents, glyph);
+        if self.mode == ShellMode::Live && !cfg!(test) {
+            media::save_emoji_recents(
+                &backend_data_dir().join("plugin-state"),
+                &self.emoji_recents,
+            );
+        }
+    }
+
     fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if self.channels_emoji_open || self.lists_emoji_open {
             // The create name field's picker (channel or
             // list), over its panel.
-            let emojis = emoji_entries(self.locale);
+            let emojis = self.emoji_entries();
             let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
             props.locale = self.locale;
             return Some(
@@ -27187,7 +27253,7 @@ impl Shell {
         if !self.emoji_open || self.open_chat.is_none() {
             return None;
         }
-        let emojis = emoji_entries(self.locale);
+        let emojis = self.emoji_entries();
         // The GIF tab lists only GIFs already on this
         // device, scanned from `plugin-state/gifs` when
         // the picker opens; no remote catalogue exists.
@@ -30421,48 +30487,6 @@ fn focus_entries(
         ));
     }
     entries
-}
-
-/// The emoji the picker offers: the shell's standing set,
-/// filed under Smileys & People and marked recent so the
-/// picker's first category is never empty. Sticker packs
-/// and local GIFs stay empty until a device source exists.
-fn emoji_entries(locale: Locale) -> Vec<media::EmojiEntry> {
-    const EMOJI: &[(&str, &str)] = &[
-        ("\u{1f600}", "emoji.name_grinning_face"),
-        ("\u{1f602}", "emoji.name_face_tears_joy"),
-        ("\u{1f923}", "emoji.name_rolling_laughing"),
-        ("\u{1f60a}", "emoji.name_smiling_eyes"),
-        ("\u{1f60d}", "emoji.name_smiling_heart_eyes"),
-        ("\u{1f618}", "emoji.name_face_blowing_kiss"),
-        ("\u{1f60e}", "emoji.name_smiling_sunglasses"),
-        ("\u{1f914}", "emoji.name_thinking_face"),
-        ("\u{1f622}", "emoji.name_crying_face"),
-        ("\u{1f62d}", "emoji.name_loudly_crying_face"),
-        ("\u{1f621}", "emoji.name_enraged_face"),
-        ("\u{1f64f}", "emoji.name_folded_hands"),
-        ("\u{1f44d}", "emoji.name_thumbs_up"),
-        ("\u{1f44e}", "emoji.name_thumbs_down"),
-        ("\u{1f44f}", "emoji.name_clapping_hands"),
-        ("\u{1f525}", "emoji.name_fire"),
-        ("\u{2764}", "emoji.name_red_heart"),
-        ("\u{1f389}", "emoji.name_party_popper"),
-        ("\u{1f440}", "emoji.name_eyes"),
-        ("\u{1f4af}", "emoji.name_hundred_points"),
-        ("\u{2705}", "emoji.name_check_mark"),
-        ("\u{274c}", "emoji.name_cross_mark"),
-        ("\u{2b50}", "emoji.name_star"),
-        ("\u{1f319}", "emoji.name_crescent_moon"),
-    ];
-    EMOJI
-        .iter()
-        .map(|(glyph, name_key)| media::EmojiEntry {
-            glyph: (*glyph).to_owned(),
-            name: i18n::t(name_key, locale).to_owned(),
-            category: media::EmojiCategory::SmileysPeople,
-            recent: true,
-        })
-        .collect()
 }
 
 /// The chat `delta` steps from `current` in the visible

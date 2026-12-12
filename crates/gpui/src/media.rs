@@ -1812,8 +1812,489 @@ pub fn apply_skin_tone(emoji: &str, tone: SkinTone) -> String {
     format!("{base}{}", tone.modifier())
 }
 
-/// One emoji the caller offers. The table itself is the
-/// caller's (the platform emoji set), never invented here.
+/// The full emoji catalog, the egui picker's table whole:
+/// every category in picker order with its lowercase search
+/// keywords (English and Indonesian, the egui set). The
+/// shell used to offer a standing 24 glyphs all filed under
+/// Smileys & People and all marked recent, so seven
+/// categories painted their empty state and Recent was
+/// invented; this table is the parity source.
+const EMOJI_CATALOG: &[(EmojiCategory, &str, &str)] = &[
+    (EmojiCategory::SmileysPeople, "😀", "grin happy senyum"),
+    (EmojiCategory::SmileysPeople, "😃", "smile happy"),
+    (EmojiCategory::SmileysPeople, "😄", "laugh happy smile"),
+    (EmojiCategory::SmileysPeople, "😁", "beam grin"),
+    (EmojiCategory::SmileysPeople, "😆", "lol laugh haha"),
+    (EmojiCategory::SmileysPeople, "😅", "sweat laugh"),
+    (EmojiCategory::SmileysPeople, "🤣", "rofl laugh"),
+    (EmojiCategory::SmileysPeople, "😂", "joy tears laugh"),
+    (EmojiCategory::SmileysPeople, "🙂", "slight smile"),
+    (EmojiCategory::SmileysPeople, "😉", "wink"),
+    (EmojiCategory::SmileysPeople, "😊", "blush smile"),
+    (EmojiCategory::SmileysPeople, "😇", "angel innocent halo"),
+    (EmojiCategory::SmileysPeople, "🥰", "love hearts"),
+    (EmojiCategory::SmileysPeople, "😍", "heart eyes love"),
+    (EmojiCategory::SmileysPeople, "😘", "kiss"),
+    (EmojiCategory::SmileysPeople, "😗", "kissing"),
+    (EmojiCategory::SmileysPeople, "😎", "cool sunglasses"),
+    (EmojiCategory::SmileysPeople, "🤩", "starstruck wow"),
+    (EmojiCategory::SmileysPeople, "🥳", "party celebrate"),
+    (EmojiCategory::SmileysPeople, "😏", "smirk"),
+    (EmojiCategory::SmileysPeople, "😒", "unamused meh"),
+    (EmojiCategory::SmileysPeople, "😞", "sad down"),
+    (EmojiCategory::SmileysPeople, "😔", "sad sigh"),
+    (EmojiCategory::SmileysPeople, "😟", "worried"),
+    (EmojiCategory::SmileysPeople, "🙁", "frown sad"),
+    (EmojiCategory::SmileysPeople, "😣", "struggle"),
+    (EmojiCategory::SmileysPeople, "😖", "confounded"),
+    (EmojiCategory::SmileysPeople, "😫", "tired weary"),
+    (EmojiCategory::SmileysPeople, "😩", "weary"),
+    (EmojiCategory::SmileysPeople, "🥺", "pleading puppy"),
+    (EmojiCategory::SmileysPeople, "😢", "cry crying"),
+    (EmojiCategory::SmileysPeople, "😭", "sob cry loudly"),
+    (EmojiCategory::SmileysPeople, "😤", "triumph huff angry"),
+    (EmojiCategory::SmileysPeople, "😠", "angry mad"),
+    (EmojiCategory::SmileysPeople, "😡", "rage angry"),
+    (EmojiCategory::SmileysPeople, "🤬", "swear cursing"),
+    (EmojiCategory::SmileysPeople, "🤯", "mindblown explode"),
+    (EmojiCategory::SmileysPeople, "😳", "flushed shy"),
+    (EmojiCategory::SmileysPeople, "🥵", "hot heat"),
+    (EmojiCategory::SmileysPeople, "🥶", "cold freeze"),
+    (EmojiCategory::SmileysPeople, "😱", "scream fear"),
+    (EmojiCategory::SmileysPeople, "😨", "fearful"),
+    (EmojiCategory::SmileysPeople, "🤗", "hug"),
+    (EmojiCategory::SmileysPeople, "🤔", "thinking hmm"),
+    (EmojiCategory::SmileysPeople, "🤫", "shh quiet"),
+    (EmojiCategory::SmileysPeople, "🤥", "lying pinocchio"),
+    (EmojiCategory::SmileysPeople, "😐", "neutral meh"),
+    (EmojiCategory::SmileysPeople, "😑", "expressionless"),
+    (EmojiCategory::SmileysPeople, "😬", "grimace awkward"),
+    (EmojiCategory::SmileysPeople, "🙄", "eyeroll"),
+    (EmojiCategory::SmileysPeople, "😴", "sleep zzz"),
+    (EmojiCategory::SmileysPeople, "🤤", "drool"),
+    (EmojiCategory::SmileysPeople, "😪", "sleepy"),
+    (EmojiCategory::SmileysPeople, "😵", "dizzy knock out"),
+    (EmojiCategory::SmileysPeople, "🤢", "nauseated sick"),
+    (EmojiCategory::SmileysPeople, "🤮", "vomit puke"),
+    (EmojiCategory::SmileysPeople, "🤧", "sneeze"),
+    (EmojiCategory::SmileysPeople, "😷", "mask sick"),
+    (EmojiCategory::SmileysPeople, "🤒", "thermometer sick"),
+    (EmojiCategory::SmileysPeople, "🤕", "bandage hurt"),
+    (EmojiCategory::SmileysPeople, "🤑", "money face"),
+    (EmojiCategory::SmileysPeople, "🤠", "cowboy"),
+    (EmojiCategory::SmileysPeople, "🥸", "disguise"),
+    (EmojiCategory::SmileysPeople, "👍", "thumbs up like ok bagus"),
+    (EmojiCategory::SmileysPeople, "👎", "thumbs down dislike"),
+    (EmojiCategory::SmileysPeople, "👌", "ok perfect"),
+    (EmojiCategory::SmileysPeople, "✌️", "peace victory"),
+    (EmojiCategory::SmileysPeople, "🤞", "fingers crossed luck"),
+    (EmojiCategory::SmileysPeople, "🤟", "love you"),
+    (EmojiCategory::SmileysPeople, "🤘", "rock horns"),
+    (EmojiCategory::SmileysPeople, "👏", "clap applause"),
+    (EmojiCategory::SmileysPeople, "🙌", "raise hands hooray"),
+    (EmojiCategory::SmileysPeople, "🙏", "pray thanks tolong terima kasih"),
+    (EmojiCategory::SmileysPeople, "🤝", "handshake deal"),
+    (EmojiCategory::SmileysPeople, "💪", "muscle strong kuat"),
+    (EmojiCategory::SmileysPeople, "👀", "eyes look"),
+    (EmojiCategory::SmileysPeople, "🧠", "brain smart"),
+    (EmojiCategory::SmileysPeople, "👋", "wave hello hai"),
+    (EmojiCategory::SmileysPeople, "🤙", "call me"),
+    (EmojiCategory::SmileysPeople, "👶", "baby"),
+    (EmojiCategory::SmileysPeople, "🧑", "person"),
+    (EmojiCategory::AnimalsNature, "🐶", "dog puppy anjing"),
+    (EmojiCategory::AnimalsNature, "🐱", "cat kucing"),
+    (EmojiCategory::AnimalsNature, "🐭", "mouse tikus"),
+    (EmojiCategory::AnimalsNature, "🐹", "hamster"),
+    (EmojiCategory::AnimalsNature, "🐰", "rabbit bunny kelinci"),
+    (EmojiCategory::AnimalsNature, "🦊", "fox rubah"),
+    (EmojiCategory::AnimalsNature, "🐻", "bear beruang"),
+    (EmojiCategory::AnimalsNature, "🐼", "panda"),
+    (EmojiCategory::AnimalsNature, "🐨", "koala"),
+    (EmojiCategory::AnimalsNature, "🐯", "tiger harimau"),
+    (EmojiCategory::AnimalsNature, "🦁", "lion singa"),
+    (EmojiCategory::AnimalsNature, "🐮", "cow sapi"),
+    (EmojiCategory::AnimalsNature, "🐷", "pig babi"),
+    (EmojiCategory::AnimalsNature, "🐸", "frog katak"),
+    (EmojiCategory::AnimalsNature, "🐵", "monkey monyet"),
+    (EmojiCategory::AnimalsNature, "🐔", "chicken ayam"),
+    (EmojiCategory::AnimalsNature, "🐧", "penguin"),
+    (EmojiCategory::AnimalsNature, "🐦", "bird burung"),
+    (EmojiCategory::AnimalsNature, "🦆", "duck bebek"),
+    (EmojiCategory::AnimalsNature, "🦅", "eagle elang"),
+    (EmojiCategory::AnimalsNature, "🦉", "owl burung hantu"),
+    (EmojiCategory::AnimalsNature, "🐴", "horse kuda"),
+    (EmojiCategory::AnimalsNature, "🦄", "unicorn"),
+    (EmojiCategory::AnimalsNature, "🐝", "bee lebah"),
+    (EmojiCategory::AnimalsNature, "🐛", "caterpillar ulat"),
+    (EmojiCategory::AnimalsNature, "🦋", "butterfly kupu"),
+    (EmojiCategory::AnimalsNature, "🐌", "snail keong"),
+    (EmojiCategory::AnimalsNature, "🐞", "ladybug"),
+    (EmojiCategory::AnimalsNature, "🐜", "ant semut"),
+    (EmojiCategory::AnimalsNature, "🐢", "turtle kura"),
+    (EmojiCategory::AnimalsNature, "🐍", "snake ular"),
+    (EmojiCategory::AnimalsNature, "🐙", "octopus"),
+    (EmojiCategory::AnimalsNature, "🦀", "crab kepiting"),
+    (EmojiCategory::AnimalsNature, "🐬", "dolphin lumba"),
+    (EmojiCategory::AnimalsNature, "🐟", "fish ikan"),
+    (EmojiCategory::AnimalsNature, "🐳", "whale paus"),
+    (EmojiCategory::AnimalsNature, "🦈", "shark hiu"),
+    (EmojiCategory::FoodDrink, "🍎", "apple apel"),
+    (EmojiCategory::FoodDrink, "🍊", "orange jeruk"),
+    (EmojiCategory::FoodDrink, "🍋", "lemon"),
+    (EmojiCategory::FoodDrink, "🍌", "banana pisang"),
+    (EmojiCategory::FoodDrink, "🍉", "watermelon semangka"),
+    (EmojiCategory::FoodDrink, "🍇", "grapes anggur"),
+    (EmojiCategory::FoodDrink, "🍓", "strawberry"),
+    (EmojiCategory::FoodDrink, "🫐", "blueberry"),
+    (EmojiCategory::FoodDrink, "🍒", "cherry"),
+    (EmojiCategory::FoodDrink, "🍑", "peach persik"),
+    (EmojiCategory::FoodDrink, "🥭", "mango mangga"),
+    (EmojiCategory::FoodDrink, "🍍", "pineapple nanas"),
+    (EmojiCategory::FoodDrink, "🥥", "coconut kelapa"),
+    (EmojiCategory::FoodDrink, "🥝", "kiwi"),
+    (EmojiCategory::FoodDrink, "🍅", "tomato tomat"),
+    (EmojiCategory::FoodDrink, "🥑", "avocado alpukat"),
+    (EmojiCategory::FoodDrink, "🌽", "corn jagung"),
+    (EmojiCategory::FoodDrink, "🥕", "carrot wortel"),
+    (EmojiCategory::FoodDrink, "🍞", "bread roti"),
+    (EmojiCategory::FoodDrink, "🥐", "croissant"),
+    (EmojiCategory::FoodDrink, "🍳", "egg cooking telur"),
+    (EmojiCategory::FoodDrink, "🍚", "rice nasi"),
+    (EmojiCategory::FoodDrink, "🍜", "noodles ramen mie"),
+    (EmojiCategory::FoodDrink, "🍝", "spaghetti pasta"),
+    (EmojiCategory::FoodDrink, "🍣", "sushi"),
+    (EmojiCategory::FoodDrink, "🍱", "bento"),
+    (EmojiCategory::FoodDrink, "🍛", "curry rice kari"),
+    (EmojiCategory::FoodDrink, "🍲", "soup stew sup"),
+    (EmojiCategory::FoodDrink, "🥗", "salad"),
+    (EmojiCategory::FoodDrink, "🍕", "pizza"),
+    (EmojiCategory::FoodDrink, "🍔", "burger"),
+    (EmojiCategory::FoodDrink, "🌮", "taco"),
+    (EmojiCategory::FoodDrink, "🥙", "kebab wrap"),
+    (EmojiCategory::FoodDrink, "🍟", "fries kentang"),
+    (EmojiCategory::FoodDrink, "🍗", "chicken ayam"),
+    (EmojiCategory::FoodDrink, "🍖", "meat daging"),
+    (EmojiCategory::FoodDrink, "🍿", "popcorn"),
+    (EmojiCategory::FoodDrink, "🧁", "cupcake"),
+    (EmojiCategory::FoodDrink, "🍰", "cake kue"),
+    (EmojiCategory::FoodDrink, "🎂", "birthday cake ulang tahun"),
+    (EmojiCategory::FoodDrink, "🍪", "cookie"),
+    (EmojiCategory::FoodDrink, "🍫", "chocolate coklat"),
+    (EmojiCategory::FoodDrink, "🍬", "candy permen"),
+    (EmojiCategory::FoodDrink, "🍭", "lollipop"),
+    (EmojiCategory::FoodDrink, "🍩", "donut"),
+    (EmojiCategory::FoodDrink, "☕", "coffee kopi"),
+    (EmojiCategory::FoodDrink, "🍵", "tea teh"),
+    (EmojiCategory::FoodDrink, "🧋", "boba bubble tea"),
+    (EmojiCategory::FoodDrink, "🥤", "soda drink"),
+    (EmojiCategory::FoodDrink, "🍺", "beer bir"),
+    (EmojiCategory::FoodDrink, "🍷", "wine"),
+    (EmojiCategory::FoodDrink, "🥛", "milk susu"),
+    (EmojiCategory::Activity, "⚽", "soccer football bola"),
+    (EmojiCategory::Activity, "🏀", "basketball basket"),
+    (EmojiCategory::Activity, "🏈", "football amerika"),
+    (EmojiCategory::Activity, "⚾", "baseball"),
+    (EmojiCategory::Activity, "🎾", "tennis"),
+    (EmojiCategory::Activity, "🏐", "volleyball voli"),
+    (EmojiCategory::Activity, "🏓", "ping pong tennis meja"),
+    (EmojiCategory::Activity, "🏸", "badminton"),
+    (EmojiCategory::Activity, "🥊", "boxing tinju"),
+    (EmojiCategory::Activity, "🎯", "dart target"),
+    (EmojiCategory::Activity, "🎲", "dice dadu"),
+    (EmojiCategory::Activity, "🎮", "game controller gaming"),
+    (EmojiCategory::Activity, "🕹️", "joystick arcade"),
+    (EmojiCategory::Activity, "🎧", "headphones musik"),
+    (EmojiCategory::Activity, "🎤", "microphone karaoke mic"),
+    (EmojiCategory::Activity, "🎸", "guitar"),
+    (EmojiCategory::Activity, "🎹", "piano keyboard"),
+    (EmojiCategory::Activity, "🥁", "drum"),
+    (EmojiCategory::Activity, "🎺", "trumpet"),
+    (EmojiCategory::Activity, "🎻", "violin"),
+    (EmojiCategory::Activity, "🎬", "movie film"),
+    (EmojiCategory::Activity, "🎨", "art paint lukis"),
+    (EmojiCategory::Activity, "🏆", "trophy win juara"),
+    (EmojiCategory::Activity, "🥇", "gold medal emas"),
+    (EmojiCategory::Activity, "🎉", "party confetti celebrate"),
+    (EmojiCategory::Activity, "🎊", "sparkler celebration"),
+    (EmojiCategory::Activity, "🎈", "balloon balon"),
+    (EmojiCategory::Activity, "🎁", "gift hadiah"),
+    (EmojiCategory::Activity, "🏃", "run lari"),
+    (EmojiCategory::Activity, "🚴", "bike cycling sepeda"),
+    (EmojiCategory::Activity, "🏋️", "gym weights"),
+    (EmojiCategory::Activity, "🧘", "yoga meditate"),
+    (EmojiCategory::Activity, "🏊", "swim renang"),
+    (EmojiCategory::Activity, "🏄", "surf"),
+    (EmojiCategory::Activity, "⛰️", "mountain gunung"),
+    (EmojiCategory::Activity, "🏕️", "camping tent kemah"),
+    (EmojiCategory::TravelPlaces, "🚗", "car mobil"),
+    (EmojiCategory::TravelPlaces, "🚕", "taxi"),
+    (EmojiCategory::TravelPlaces, "🚌", "bus"),
+    (EmojiCategory::TravelPlaces, "🚎", "trolley bus"),
+    (EmojiCategory::TravelPlaces, "🏎️", "race car"),
+    (EmojiCategory::TravelPlaces, "🚓", "police car"),
+    (EmojiCategory::TravelPlaces, "🚑", "ambulance"),
+    (EmojiCategory::TravelPlaces, "🚒", "fire truck"),
+    (EmojiCategory::TravelPlaces, "🛻", "pickup"),
+    (EmojiCategory::TravelPlaces, "🚚", "truck truk"),
+    (EmojiCategory::TravelPlaces, "🚛", "articulated lorry"),
+    (EmojiCategory::TravelPlaces, "🛵", "scooter"),
+    (EmojiCategory::TravelPlaces, "🏍️", "motorcycle motor"),
+    (EmojiCategory::TravelPlaces, "🚲", "bicycle sepeda"),
+    (EmojiCategory::TravelPlaces, "🛴", "kick scooter"),
+    (EmojiCategory::TravelPlaces, "✈️", "airplane pesawat"),
+    (EmojiCategory::TravelPlaces, "🚁", "helicopter heli"),
+    (EmojiCategory::TravelPlaces, "🚀", "rocket roket"),
+    (EmojiCategory::TravelPlaces, "🛰️", "satellite"),
+    (EmojiCategory::TravelPlaces, "🚂", "train locomotive kereta"),
+    (EmojiCategory::TravelPlaces, "🚆", "train railway"),
+    (EmojiCategory::TravelPlaces, "🚇", "metro subway"),
+    (EmojiCategory::TravelPlaces, "🚢", "ship kapal"),
+    (EmojiCategory::TravelPlaces, "⛵", "sailboat perahu"),
+    (EmojiCategory::TravelPlaces, "🛶", "canoe"),
+    (EmojiCategory::TravelPlaces, "🏝️", "island pulau"),
+    (EmojiCategory::TravelPlaces, "🏖️", "beach pantai"),
+    (EmojiCategory::TravelPlaces, "🏔️", "mountain snow gunung"),
+    (EmojiCategory::TravelPlaces, "🌋", "volcano gunung api"),
+    (EmojiCategory::TravelPlaces, "🗾", "japan map"),
+    (EmojiCategory::TravelPlaces, "🏠", "house home rumah"),
+    (EmojiCategory::TravelPlaces, "🏢", "office building"),
+    (EmojiCategory::TravelPlaces, "🏥", "hospital rumah sakit"),
+    (EmojiCategory::TravelPlaces, "🏫", "school sekolah"),
+    (EmojiCategory::TravelPlaces, "🕌", "mosque masjid"),
+    (EmojiCategory::TravelPlaces, "⛩️", "shrine"),
+    (EmojiCategory::TravelPlaces, "🗺️", "map peta"),
+    (EmojiCategory::TravelPlaces, "🧭", "compass kompas"),
+    (EmojiCategory::Objects, "⌚", "watch jam"),
+    (EmojiCategory::Objects, "📱", "phone hp ponsel"),
+    (EmojiCategory::Objects, "💻", "laptop computer"),
+    (EmojiCategory::Objects, "🖥️", "desktop computer"),
+    (EmojiCategory::Objects, "⌨️", "keyboard"),
+    (EmojiCategory::Objects, "🖨️", "printer"),
+    (EmojiCategory::Objects, "🖱️", "mouse"),
+    (EmojiCategory::Objects, "💾", "floppy save"),
+    (EmojiCategory::Objects, "💿", "cd disc"),
+    (EmojiCategory::Objects, "📷", "camera kamera"),
+    (EmojiCategory::Objects, "📹", "video camera"),
+    (EmojiCategory::Objects, "📺", "tv television"),
+    (EmojiCategory::Objects, "📻", "radio"),
+    (EmojiCategory::Objects, "⏰", "alarm clock jam weker"),
+    (EmojiCategory::Objects, "⏳", "hourglass sand"),
+    (EmojiCategory::Objects, "🔋", "battery baterai"),
+    (EmojiCategory::Objects, "💡", "light bulb idea lampu"),
+    (EmojiCategory::Objects, "🔌", "plug stopkontak"),
+    (EmojiCategory::Objects, "📚", "books buku"),
+    (EmojiCategory::Objects, "📖", "open book"),
+    (EmojiCategory::Objects, "📝", "note memo tulis"),
+    (EmojiCategory::Objects, "✏️", "pencil pensil"),
+    (EmojiCategory::Objects, "🖊️", "pen pulpen"),
+    (EmojiCategory::Objects, "📁", "folder"),
+    (EmojiCategory::Objects, "📅", "calendar kalender"),
+    (EmojiCategory::Objects, "📌", "pin pushpin"),
+    (EmojiCategory::Objects, "📎", "clip paperclip"),
+    (EmojiCategory::Objects, "🔒", "lock kunci"),
+    (EmojiCategory::Objects, "🔑", "key kunci"),
+    (EmojiCategory::Objects, "🔨", "hammer palu"),
+    (EmojiCategory::Objects, "🛠️", "tools"),
+    (EmojiCategory::Objects, "🔧", "wrench kunci inggris"),
+    (EmojiCategory::Objects, "💊", "pill obat"),
+    (EmojiCategory::Objects, "💰", "money bag uang"),
+    (EmojiCategory::Objects, "💳", "credit card kartu"),
+    (EmojiCategory::Objects, "💎", "gem diamond berlian"),
+    (EmojiCategory::Objects, "🛒", "cart shopping belanja"),
+    (EmojiCategory::Objects, "🎒", "backpack tas"),
+    (EmojiCategory::Objects, "👟", "shoe sneaker sepatu"),
+    (EmojiCategory::Objects, "👕", "shirt tshirt baju"),
+    (EmojiCategory::Objects, "👗", "dress"),
+    (EmojiCategory::Objects, "🧢", "cap topi"),
+    (EmojiCategory::Objects, "👓", "glasses kacamata"),
+    (EmojiCategory::Objects, "🌂", "umbrella payung"),
+    (EmojiCategory::Objects, "🛁", "bath mandi"),
+    (EmojiCategory::Objects, "🧴", "lotion"),
+    (EmojiCategory::Symbols, "❤️", "red heart love cinta"),
+    (EmojiCategory::Symbols, "🧡", "orange heart"),
+    (EmojiCategory::Symbols, "💛", "yellow heart"),
+    (EmojiCategory::Symbols, "💚", "green heart"),
+    (EmojiCategory::Symbols, "💙", "blue heart"),
+    (EmojiCategory::Symbols, "💜", "purple heart"),
+    (EmojiCategory::Symbols, "🖤", "black heart"),
+    (EmojiCategory::Symbols, "🤍", "white heart"),
+    (EmojiCategory::Symbols, "💔", "broken heart patah"),
+    (EmojiCategory::Symbols, "❣️", "heart exclamation"),
+    (EmojiCategory::Symbols, "💯", "hundred perfect score"),
+    (EmojiCategory::Symbols, "💥", "boom collision"),
+    (EmojiCategory::Symbols, "💫", "dizzy star"),
+    (EmojiCategory::Symbols, "✨", "sparkles shine"),
+    (EmojiCategory::Symbols, "⭐", "star bintang"),
+    (EmojiCategory::Symbols, "🌟", "glowing star"),
+    (EmojiCategory::Symbols, "🔥", "fire hot api"),
+    (EmojiCategory::Symbols, "🌈", "rainbow pelangi"),
+    (EmojiCategory::Symbols, "☀️", "sun matahari"),
+    (EmojiCategory::Symbols, "🌤️", "cloud sun"),
+    (EmojiCategory::Symbols, "☁️", "cloud awan"),
+    (EmojiCategory::Symbols, "🌧️", "rain hujan"),
+    (EmojiCategory::Symbols, "⛈️", "storm petir"),
+    (EmojiCategory::Symbols, "❄️", "snow salju"),
+    (EmojiCategory::Symbols, "🌊", "wave ocean ombak"),
+    (EmojiCategory::Symbols, "✅", "check yes benar"),
+    (EmojiCategory::Symbols, "❌", "cross no salah"),
+    (EmojiCategory::Symbols, "❓", "question tanya"),
+    (EmojiCategory::Symbols, "❗", "exclamation seru"),
+    (EmojiCategory::Symbols, "⚠️", "warning awas"),
+    (EmojiCategory::Symbols, "🚫", "forbidden no"),
+    (EmojiCategory::Symbols, "♻️", "recycle"),
+    (EmojiCategory::Symbols, "🔔", "bell notif lonceng"),
+    (EmojiCategory::Symbols, "🔕", "bell off"),
+    (EmojiCategory::Symbols, "🎵", "music note musik"),
+    (EmojiCategory::Symbols, "🎶", "music notes"),
+    (EmojiCategory::Symbols, "💤", "zzz sleep"),
+    (EmojiCategory::Symbols, "💬", "speech chat"),
+    (EmojiCategory::Symbols, "👁️‍🗨️", "eye bubble"),
+    (EmojiCategory::Symbols, "🕐", "one oclock clock"),
+    (EmojiCategory::Flags, "🇮🇩", "indonesia flag bendera"),
+    (EmojiCategory::Flags, "🇲🇾", "malaysia flag"),
+    (EmojiCategory::Flags, "🇸🇬", "singapore flag"),
+    (EmojiCategory::Flags, "🇯🇵", "japan flag jepang"),
+    (EmojiCategory::Flags, "🇰🇷", "korea flag"),
+    (EmojiCategory::Flags, "🇨🇳", "china flag"),
+    (EmojiCategory::Flags, "🇺🇸", "usa flag amerika"),
+    (EmojiCategory::Flags, "🇬🇧", "uk flag inggris"),
+    (EmojiCategory::Flags, "🇩🇪", "germany flag jerman"),
+    (EmojiCategory::Flags, "🇫🇷", "france flag prancis"),
+    (EmojiCategory::Flags, "🇳🇱", "netherlands flag belanda"),
+    (EmojiCategory::Flags, "🇸🇦", "saudi flag"),
+    (EmojiCategory::Flags, "🇹🇷", "turkey flag"),
+    (EmojiCategory::Flags, "🇦🇺", "australia flag"),
+    (EmojiCategory::Flags, "🇧🇷", "brazil flag"),
+    (EmojiCategory::Flags, "🇮🇳", "india flag"),
+    (EmojiCategory::Flags, "🏁", "checkered flag finish"),
+    (EmojiCategory::Flags, "🚩", "triangular flag merah"),
+    (EmojiCategory::Flags, "🎌", "crossed flags"),
+];
+
+/// The recent strip holds this many emoji, the egui
+/// `RECENT_CAP`.
+pub const EMOJI_RECENT_CAP: usize = 24;
+
+/// The recent-emoji file inside the feature-state
+/// directory, the egui `RECENT_KEY`: both shells read and
+/// write the same `plugin-state/emoji-recents.json`, so a
+/// pick in one shell is recent in the other.
+pub const EMOJI_RECENTS_FILE: &str = "emoji-recents.json";
+
+/// The picker catalog for the standing recents: the
+/// recents first in their own order (most recent first,
+/// deduped, capped, the egui Recent section), then the
+/// whole categorized table with the recent flag set on
+/// the glyphs the book holds. A recent glyph outside the
+/// table (a skin-toned pick) still stands in Recent
+/// under its own glyph as its search name. Readers that
+/// paint one category dedupe by glyph, so the recent
+/// copy and the catalog copy never paint twice.
+#[must_use]
+pub fn emoji_catalog(recents: &[String]) -> Vec<EmojiEntry> {
+    let mut out = Vec::with_capacity(EMOJI_CATALOG.len() + recents.len().min(EMOJI_RECENT_CAP));
+    let mut seen: Vec<&str> = Vec::new();
+    for glyph in recents {
+        if glyph.is_empty() || seen.contains(&glyph.as_str()) {
+            continue;
+        }
+        if seen.len() == EMOJI_RECENT_CAP {
+            break;
+        }
+        seen.push(glyph.as_str());
+        let name = EMOJI_CATALOG
+            .iter()
+            .find(|(_, catalog_glyph, _)| catalog_glyph == glyph)
+            .map_or_else(|| glyph.clone(), |(_, _, keywords)| (*keywords).to_owned());
+        out.push(EmojiEntry {
+            glyph: glyph.clone(),
+            name,
+            category: EmojiCategory::Recent,
+            recent: true,
+        });
+    }
+    for (category, glyph, keywords) in EMOJI_CATALOG {
+        out.push(EmojiEntry {
+            glyph: (*glyph).to_owned(),
+            name: (*keywords).to_owned(),
+            category: *category,
+            recent: seen.contains(glyph),
+        });
+    }
+    out
+}
+
+/// Pushes `emoji` to the front of the recents, deduped
+/// and capped, the egui `push_recent`. Empty glyphs
+/// record nothing.
+pub fn push_emoji_recent(recents: &mut Vec<String>, emoji: &str) {
+    if emoji.is_empty() {
+        return;
+    }
+    recents.retain(|entry| entry != emoji);
+    recents.insert(0, emoji.to_owned());
+    recents.truncate(EMOJI_RECENT_CAP);
+}
+
+/// Loads the recent-emoji list from the feature-state
+/// directory (empty on first run, on a missing file and
+/// on a file that does not parse, the egui
+/// `load_recents`); duplicates and blanks fold out and
+/// the cap applies on load too, so a hand-edited or
+/// over-long file cannot paint past the strip.
+#[must_use]
+pub fn load_emoji_recents(dir: &std::path::Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(dir.join(EMOJI_RECENTS_FILE)) else {
+        return Vec::new();
+    };
+    let Ok(stored) = serde_json::from_str::<Vec<String>>(&text) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for glyph in stored {
+        if !glyph.is_empty() && !out.contains(&glyph) {
+            out.push(glyph);
+            if out.len() == EMOJI_RECENT_CAP {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Persists the recent-emoji list into the feature-state
+/// directory, tolerating a failed write the way the
+/// egui `save_recents` does: the in-memory book stands
+/// for the session either way. The write is atomic
+/// through a sibling temp file, owner-only on Unix, the
+/// egui `write_file_atomic` shape, so a torn write never
+/// replaces the standing list.
+pub fn save_emoji_recents(dir: &std::path::Path, recents: &[String]) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(dir);
+    let Ok(text) = serde_json::to_string(recents) else {
+        return;
+    };
+    let path = dir.join(EMOJI_RECENTS_FILE);
+    let tmp = path.with_extension("tmp");
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, &path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// One emoji the picker offers, from [`emoji_catalog`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmojiEntry {
     /// The glyph sequence to insert.
@@ -1833,7 +2314,14 @@ impl EmojiEntry {
     pub fn matches(&self, category: EmojiCategory, query: &str) -> bool {
         let query = query.trim().to_lowercase();
         if !query.is_empty() {
-            return self.name.to_lowercase().contains(&query);
+            // The egui `matches`: the glyph itself, or
+            // every query word landing inside some
+            // keyword, so "up thumbs" finds the thumbs
+            // up and "thumbs cat" finds nothing.
+            return self.glyph.contains(&query)
+                || query.split_whitespace().all(|word| {
+                    self.name.split_whitespace().any(|keyword| keyword.contains(word))
+                });
         }
         match category {
             EmojiCategory::Recent => self.recent,
@@ -1960,7 +2448,24 @@ impl PickerState {
     /// Emoji entries visible for the current category/query.
     #[must_use]
     pub fn visible_emoji<'a>(&self, entries: &'a [EmojiEntry]) -> Vec<&'a EmojiEntry> {
-        entries.iter().filter(|entry| entry.matches(self.category, &self.query)).collect()
+        // One cell per glyph: the catalog carries a
+        // recent copy ahead of the categorized copy, and
+        // Recent plus search would otherwise paint both.
+        // First occurrence wins, so Recent keeps the
+        // book's most-recent-first order.
+        let mut seen: Vec<&str> = Vec::new();
+        entries
+            .iter()
+            .filter(|entry| entry.matches(self.category, &self.query))
+            .filter(|entry| {
+                if seen.contains(&entry.glyph.as_str()) {
+                    false
+                } else {
+                    seen.push(entry.glyph.as_str());
+                    true
+                }
+            })
+            .collect()
     }
 
     /// Stickers visible for the open pack or favorites, under
@@ -7716,6 +8221,83 @@ mod tests {
             },
         ];
         assert_eq!(picker.visible_gifs(&gifs)[0].id, 2, "local recents first");
+    }
+
+    #[test]
+    fn emoji_catalog_carries_every_category_whole() {
+        // The egui table whole: 349 glyphs over the eight
+        // categories in picker order, none invented and
+        // none filed under Recent without a book entry.
+        let catalog = emoji_catalog(&[]);
+        assert_eq!(catalog.len(), 349);
+        let counts: Vec<usize> = EmojiCategory::ALL
+            .iter()
+            .map(|category| catalog.iter().filter(|entry| entry.category == *category).count())
+            .collect();
+        assert_eq!(counts, vec![0, 81, 37, 52, 36, 38, 46, 40, 19]);
+        assert!(catalog.iter().all(|entry| !entry.recent && !entry.name.is_empty()));
+        let mut picker = PickerState::default();
+        assert!(picker.visible_emoji(&catalog).is_empty(), "no book, no recents");
+        for category in EmojiCategory::ALL.into_iter().skip(1) {
+            picker.category = category;
+            assert!(!picker.visible_emoji(&catalog).is_empty(), "{category:?} paints");
+        }
+        // Search follows the egui keyword rule across
+        // categories, Indonesian keywords included.
+        picker.query = "up thumbs".to_owned();
+        let hits = picker.visible_emoji(&catalog);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].glyph, "\u{1f44d}");
+        picker.query = "thumbs cat".to_owned();
+        assert!(picker.visible_emoji(&catalog).is_empty(), "every word must land");
+        picker.query = "kucing".to_owned();
+        assert_eq!(picker.visible_emoji(&catalog)[0].glyph, "\u{1f431}");
+        picker.query = "\u{1f431}".to_owned();
+        assert_eq!(picker.visible_emoji(&catalog).len(), 1, "the glyph itself matches");
+    }
+
+    #[test]
+    fn emoji_recents_book_orders_caps_and_persists() {
+        let mut recents: Vec<String> = Vec::new();
+        push_emoji_recent(&mut recents, "\u{1f600}");
+        push_emoji_recent(&mut recents, "\u{1f44d}");
+        push_emoji_recent(&mut recents, "\u{1f600}");
+        push_emoji_recent(&mut recents, "");
+        assert_eq!(recents, vec!["\u{1f600}".to_owned(), "\u{1f44d}".to_owned()]);
+        for index in 0..EMOJI_RECENT_CAP + 5 {
+            push_emoji_recent(&mut recents, &format!("e{index}"));
+        }
+        assert_eq!(recents.len(), EMOJI_RECENT_CAP);
+        // Recent paints in book order, deduped against the
+        // catalog copy, and a skin-toned pick outside the
+        // table still stands.
+        let book = vec![
+            "\u{1f525}".to_owned(),
+            "\u{1f44d}\u{1f3fd}".to_owned(),
+            "\u{1f600}".to_owned(),
+            "\u{1f525}".to_owned(),
+        ];
+        let catalog = emoji_catalog(&book);
+        let picker = PickerState::default();
+        let visible: Vec<&str> =
+            picker.visible_emoji(&catalog).iter().map(|entry| entry.glyph.as_str()).collect();
+        assert_eq!(visible, vec!["\u{1f525}", "\u{1f44d}\u{1f3fd}", "\u{1f600}"]);
+        // The shared file round-trips through a temp
+        // feature-state directory; a corrupt file and a
+        // missing file both load empty, and duplicates,
+        // blanks and overflow fold out on load.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-emoji-recents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(load_emoji_recents(&dir).is_empty(), "missing file loads empty");
+        save_emoji_recents(&dir, &book);
+        assert_eq!(
+            load_emoji_recents(&dir),
+            vec!["\u{1f525}".to_owned(), "\u{1f44d}\u{1f3fd}".to_owned(), "\u{1f600}".to_owned()]
+        );
+        std::fs::write(dir.join(EMOJI_RECENTS_FILE), "not json").expect("corrupt fixture");
+        assert!(load_emoji_recents(&dir).is_empty(), "corrupt file loads empty");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

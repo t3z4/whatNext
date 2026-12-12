@@ -1452,45 +1452,21 @@ mod driver {
         items
     }
 
-    /// The emoji set the shell offers its picker, mirrored
-    /// here because the shell keeps its table private; the
-    /// picker render under test is the public media one.
-    fn emoji_entries(locale: Locale) -> Vec<media::EmojiEntry> {
-        const EMOJI: &[(&str, &str)] = &[
-            ("\u{1f600}", "emoji.name_grinning_face"),
-            ("\u{1f602}", "emoji.name_face_tears_joy"),
-            ("\u{1f923}", "emoji.name_rolling_laughing"),
-            ("\u{1f60a}", "emoji.name_smiling_eyes"),
-            ("\u{1f60d}", "emoji.name_smiling_heart_eyes"),
-            ("\u{1f618}", "emoji.name_face_blowing_kiss"),
-            ("\u{1f60e}", "emoji.name_smiling_sunglasses"),
-            ("\u{1f914}", "emoji.name_thinking_face"),
-            ("\u{1f622}", "emoji.name_crying_face"),
-            ("\u{1f62d}", "emoji.name_loudly_crying_face"),
-            ("\u{1f621}", "emoji.name_enraged_face"),
-            ("\u{1f64f}", "emoji.name_folded_hands"),
-            ("\u{1f44d}", "emoji.name_thumbs_up"),
-            ("\u{1f44e}", "emoji.name_thumbs_down"),
-            ("\u{1f44f}", "emoji.name_clapping_hands"),
-            ("\u{1f525}", "emoji.name_fire"),
-            ("\u{2764}", "emoji.name_red_heart"),
-            ("\u{1f389}", "emoji.name_party_popper"),
-            ("\u{1f440}", "emoji.name_eyes"),
-            ("\u{1f4af}", "emoji.name_hundred_points"),
-            ("\u{2705}", "emoji.name_check_mark"),
-            ("\u{274c}", "emoji.name_cross_mark"),
-            ("\u{2b50}", "emoji.name_star"),
-            ("\u{1f319}", "emoji.name_crescent_moon"),
-        ];
-        EMOJI
-            .iter()
-            .map(|(glyph, name_key)| media::EmojiEntry {
-                glyph: (*glyph).to_owned(),
-                name: crate::i18n::t(name_key, locale).to_owned(),
-                category: media::EmojiCategory::SmileysPeople,
-                recent: true,
-            })
-            .collect()
+    /// The emoji set the shell offers its picker: the
+    /// full categorized catalog behind a fixture recent
+    /// book, so the picker shot paints Recent the way a
+    /// used picker stands.
+    fn emoji_entries(_locale: Locale) -> Vec<media::EmojiEntry> {
+        media::emoji_catalog(&[
+            "\u{1f600}".to_owned(),
+            "\u{1f602}".to_owned(),
+            "\u{1f44d}".to_owned(),
+            "\u{1f525}".to_owned(),
+            "\u{2764}\u{fe0f}".to_owned(),
+            "\u{1f389}".to_owned(),
+            "\u{1f440}".to_owned(),
+            "\u{1f64f}".to_owned(),
+        ])
     }
 
     /// One frame decoded from the video crate's synthetic
@@ -2023,8 +1999,17 @@ mod driver {
                     photo: chat_photo_source(chat),
                 })
                 .collect();
+            let mut status_seen: Vec<String> = Vec::new();
             let status_emoji = emoji_entries(locale)
                 .into_iter()
+                .filter(|entry| {
+                    if status_seen.contains(&entry.glyph) {
+                        false
+                    } else {
+                        status_seen.push(entry.glyph.clone());
+                        true
+                    }
+                })
                 .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
                 .collect();
             let channel_entries: Vec<channels::ChannelEntry> = model

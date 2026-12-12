@@ -11965,3 +11965,42 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, live QR
   pairing, a live catalog and collections fetch
   against a real business, Windows and macOS.
+- Batch 38 conversation lane (branch
+  `feat/gpui-conv38` over the batch 37 head
+  `1719f8c`): the emoji catalog and the recent book
+  audited against the egui picker. Two real defects
+  settled. The shell offered a standing 24 glyphs all
+  filed under Smileys & People and all marked recent,
+  so seven categories painted their empty state and
+  Recent was invented; the picker now carries the
+  egui table whole, 349 glyphs over the eight
+  categories with the egui English and Indonesian
+  search keywords and the egui every-word match rule,
+  and the About dialog, the expanded reaction grid
+  (now scrolling at the egui 380 pt cap) and the
+  status sheet read the same catalog. Recents were
+  session fiction; the book now loads from and saves
+  to `plugin-state/emoji-recents.json`, the file the
+  egui shell shares, capped at 24, deduped,
+  most-recent-first, written atomically owner-only,
+  recorded on composer and status picks only, the
+  egui `note_used` sites. The demo shell starts
+  empty and never writes the shared file. The 24
+  `emoji.name` lookup tables retire with the
+  standing set; the i18n pins settle at 3078 checked
+  and 7338 dotted, 1818 central keys and 573
+  GPUI-only unchanged. Gate on the lane box
+  (folk-conv38, rich-louse-38230, rust large
+  aarch64, https clone reset to `1719f8c` plus the
+  lane patch with sha256
+  6a537fe5ab22a2f7bf22abfc92b7e6683c8dd91d592575d8e1923a35b44969f6
+  identical local and box, system link libraries
+  installed on the box, paused after): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 942 gpui-app tests
+  passed in the default configuration (0 failed, 2
+  ignored doc tests). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, a color emoji font behind the
+  picker cells, live QR pairing, Windows and macOS.
