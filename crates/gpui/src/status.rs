@@ -292,16 +292,6 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 /// the central catalog grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
-    ("privacy.status_close_friends_include", "Include people"),
-    ("privacy.status_cross_post_caption", "Also share my status to"),
-    ("privacy.status_except", "My contacts except"),
-    ("privacy.status_excluded_count", "{count} contacts excluded"),
-    ("privacy.status_excluded_short", "{count} excluded"),
-    ("privacy.status_included_count", "{count} included"),
-    ("privacy.status_share_facebook", "Share to Facebook"),
-    ("privacy.status_share_instagram", "Share to Instagram"),
-    ("privacy.status_share_with", "Only share with"),
-    ("privacy.status_shared_count", "Only share with {count} contacts"),
     ("updates.age_today", "Today at {time}"),
     ("updates.age_yesterday", "Yesterday at {time}"),
     ("updates.background_color", "Background color"),
@@ -370,16 +360,6 @@ pub const EN: &[(&str, &str)] = &[
 /// Indonesian copies from `crates/app/locales/id/`, the
 /// same keys in the same order as [`EN`].
 pub const ID: &[(&str, &str)] = &[
-    ("privacy.status_close_friends_include", "Sertakan orang"),
-    ("privacy.status_cross_post_caption", "Bagikan juga status saya ke"),
-    ("privacy.status_except", "Kontak saya kecuali"),
-    ("privacy.status_excluded_count", "{count} kontak dikecualikan"),
-    ("privacy.status_excluded_short", "{count} dikecualikan"),
-    ("privacy.status_included_count", "{count} disertakan"),
-    ("privacy.status_share_facebook", "Bagikan ke Facebook"),
-    ("privacy.status_share_instagram", "Bagikan ke Instagram"),
-    ("privacy.status_share_with", "Hanya bagikan kepada"),
-    ("privacy.status_shared_count", "Hanya bagikan kepada {count} kontak"),
     ("updates.age_today", "Hari Ini Pukul {time}"),
     ("updates.age_yesterday", "Kemarin Pukul {time}"),
     ("updates.background_color", "Warna latar"),

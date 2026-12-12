@@ -11870,3 +11870,48 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 38 shell lane (branch `feat/gpui-shell38` over
+  the batch 37 head `1719f8c`): the settings Privacy
+  page and the Account security rows audited against
+  the egui privacy page. The security rows stood at
+  parity: security notifications state their reason
+  with no switch, and two-step, change number, request
+  account info and delete account answer with their
+  specific unavailable lines. Three real defects
+  settled. The online audience never folded
+  `match_last_seen`, because the fold parsed the record
+  through the audience vocabulary first and dropped the
+  value whole, so the last seen page painted Everyone
+  over a same-as-last-seen account. The Calls picker
+  missed the egui calladd set's known contacts
+  audience, and a fetched `known` folded into my
+  contacts, so the row claimed a narrower audience
+  than the account holds and no pick could write
+  `known` back. The Privacy status row read the plain
+  audience name where the egui row reads the list size
+  ("7 contacts excluded", "Only share with 3
+  contacts", "2 included"), and its picker missed the
+  egui sublines and the Facebook and Instagram
+  cross-post switches writing the standing record.
+  The audience wire spellings now live on the audience
+  vocabulary itself, the status count line is one
+  shared wording, a standing exception audience reads
+  its list size under the radios, the link previews
+  row carries the egui Learn more door to the Help
+  Center, and the ten `privacy.status_*` keys moved
+  from the status module table into the central
+  catalog (1828 central keys, 573 GPUI-only, the i18n
+  pins at 3147 checked and 7398 dotted). Gate on the
+  lane box (folk-shell38, vast-sole-88012, rust large
+  aarch64, https clone reset to `1719f8c` plus the
+  lane patch with sha256
+  71c829b8c5855cd17d3c47970a7abe77d15da0c2d1a51f028b8f8e2e1d9174ec
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 941
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, a live privacy write against a real
+  account, Windows and macOS.
