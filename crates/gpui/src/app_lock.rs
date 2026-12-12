@@ -547,6 +547,7 @@ pub fn render_password_field<T: 'static>(
     theme: Theme,
     gate: &GateState,
     width: f32,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> AnyElement {
@@ -570,7 +571,11 @@ pub fn render_password_field<T: 'static>(
                 .overflow_hidden()
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
-                .child(if shown.is_empty() { "Password".to_owned() } else { shown }),
+                .child(if shown.is_empty() {
+                    i18n::t("app_lock.password", locale).to_owned()
+                } else {
+                    shown
+                }),
         )
         .child(
             div()
@@ -582,7 +587,11 @@ pub fn render_password_field<T: 'static>(
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                .child(if gate.reveal { "Hide" } else { "Show" })
+                .child(if gate.reveal {
+                    i18n::t("locked.hide_code", locale)
+                } else {
+                    i18n::t("locked.show_code", locale)
+                })
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, LockAction::ToggleReveal, cx);
                 })),
@@ -590,26 +599,58 @@ pub fn render_password_field<T: 'static>(
         .into_any_element()
 }
 
+/// The gate title and prompt in `locale`, the egui lock
+/// surfaces' catalog rows: the app gate names the entry
+/// kind, the folder gate speaks its one prompt line in
+/// either mode. English literals stand only where the
+/// catalog has no row yet.
+fn gate_copy(
+    purpose: GatePurpose,
+    password_mode: bool,
+    locale: Locale,
+) -> (&'static str, &'static str) {
+    let row =
+        |key: &'static str, fallback: &'static str| i18n::try_t(key, locale).unwrap_or(fallback);
+    match (purpose, password_mode) {
+        (GatePurpose::App, false) => (
+            row("app_lock.title", "App lock"),
+            row("app_lock.enter_pin", "Enter your PIN to open whatNext"),
+        ),
+        (GatePurpose::App, true) => (
+            row("app_lock.title", "App lock"),
+            row("app_lock.enter_password", "Enter your password to open whatNext"),
+        ),
+        (GatePurpose::Folder, _) => (
+            row("nav.locked", "Locked chats"),
+            row("locked.prompt_body", "Enter your lock code to open locked chats."),
+        ),
+    }
+}
+
+/// One catalog row as a static label, English literal
+/// only where the catalog has no row yet.
+fn gate_label(key: &'static str, fallback: &'static str, locale: Locale) -> &'static str {
+    i18n::try_t(key, locale).unwrap_or(fallback)
+}
+
 /// The full-window unlock screen for the standing gate.
 /// The app gate paints no cancel and no biometric row:
 /// no OS authentication backend stands in this build,
-/// and a dead fingerprint row would promise one.
+/// and a dead fingerprint row would promise one. Every
+/// line speaks `locale`, the egui gate's rule; the dial
+/// digits and clear control take it too.
 pub fn render_gate<T: 'static>(
     theme: Theme,
     gate: &GateState,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> Div {
     let colors = theme.colors;
     let column_w = 312.0;
-    let (title, prompt) = match (gate.purpose, gate.password_mode) {
-        (GatePurpose::App, false) => ("App lock", "Enter your PIN to open whatNext"),
-        (GatePurpose::App, true) => ("App lock", "Enter your password to open whatNext"),
-        (GatePurpose::Folder, false) => ("Locked chats", "Enter your PIN to open locked chats"),
-        (GatePurpose::Folder, true) => ("Locked chats", "Enter your password to open locked chats"),
-    };
+    let (title, prompt) = gate_copy(gate.purpose, gate.password_mode, locale);
     let error_line = if gate.error {
-        format!("That code does not match. Failed attempts: {}.", gate.attempts)
+        i18n::tf("app_lock.wrong", locale, &[("count", &gate.attempts.to_string())])
     } else {
         String::new()
     };
@@ -657,24 +698,35 @@ pub fn render_gate<T: 'static>(
                     .justify_center()
                     .child(icons::element_resting(Icon::Lock, icons::SIZE_LARGE, colors.accent)),
             )
-            .child(render_password_field(theme, gate, column_w, cx, on_action.clone()));
+            .child(render_password_field(theme, gate, column_w, locale, cx, on_action.clone()));
     } else {
         column = column.child(render_dial(
             theme,
             gate.entry_len(),
             column_w,
-            Locale::En,
+            locale,
             None,
             cx,
             on_action.clone(),
         ));
     }
     column = column
-        .child(render_primary(theme, "Unlock", gate.ready(), column_w, cx, on_action.clone()))
+        .child(render_primary(
+            theme,
+            gate_label("locked.unlock", "Unlock", locale),
+            gate.ready(),
+            column_w,
+            cx,
+            on_action.clone(),
+        ))
         .child(render_quiet(
             theme,
             "app-lock-mode-toggle",
-            if gate.password_mode { "Use PIN instead" } else { "Use password instead" },
+            if gate.password_mode {
+                gate_label("app_lock.use_pin", "Use PIN instead", locale)
+            } else {
+                gate_label("app_lock.use_password", "Use password instead", locale)
+            },
             cx,
             LockAction::TogglePassword,
             on_action.clone(),
@@ -683,7 +735,7 @@ pub fn render_gate<T: 'static>(
         column = column.child(render_quiet(
             theme,
             "app-lock-cancel",
-            "Cancel",
+            gate_label("common.cancel", "Cancel", locale),
             cx,
             LockAction::Cancel,
             on_action.clone(),
@@ -694,11 +746,13 @@ pub fn render_gate<T: 'static>(
             .w(px(column_w))
             .text_color(colors.text_secondary.gpui())
             .text_size(px(theme.type_scale.caption))
-            .child(
+            .child(gate_label(
+                "app_lock.body",
                 "This code only gates this window on this device. It does not \
                  encrypt your chats. Forgot it? Log out from your phone's \
                  linked devices to remove it.",
-            ),
+                locale,
+            )),
     );
     div()
         .size_full()
@@ -737,6 +791,33 @@ mod tests {
         assert_eq!(pin_arc_seats(3), MIN_CODE_LEN);
         assert_eq!(pin_arc_seats(4), 4);
         assert_eq!(pin_arc_seats(7), 7);
+    }
+
+    #[test]
+    fn gate_copy_speaks_the_standing_locale() {
+        // The egui gate reads every line from the catalog;
+        // the GPUI gate hardcoded English, so an Indonesian
+        // shell met an English lock screen. Title, prompt
+        // and the action labels resolve in the locale, and
+        // English keeps its standing words.
+        assert_eq!(
+            gate_copy(GatePurpose::App, false, Locale::En),
+            ("App lock", "Enter your PIN to open whatNext")
+        );
+        assert_eq!(
+            gate_copy(GatePurpose::App, false, Locale::Id),
+            ("Kunci aplikasi", "Masukkan PIN untuk membuka whatNext")
+        );
+        assert_eq!(
+            gate_copy(GatePurpose::App, true, Locale::Id).1,
+            "Masukkan kata sandi untuk membuka whatNext"
+        );
+        assert_eq!(
+            gate_copy(GatePurpose::Folder, true, Locale::Id),
+            ("Chat terkunci", "Masukkan kode kunci Anda untuk membuka chat terkunci.")
+        );
+        assert_eq!(gate_label("locked.unlock", "Unlock", Locale::Id), "Buka kunci");
+        assert_eq!(gate_label("common.cancel", "Cancel", Locale::Id), "Batal");
     }
 
     #[test]

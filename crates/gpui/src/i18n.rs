@@ -4878,13 +4878,16 @@ mod tests {
         // name their catalog keys, and the media lane
         // document card names its sub-line and download
         // chip keys and the status save settlement names
-        // its saved-to notice. 3107 at batch 36: the
+        // its saved-to notice. 3122 at batch 36: the
         // labels lane names every business page string
         // through the catalog, the GPUI-only business
-        // keys included, and the conversation lane order
+        // keys included, the conversation lane order
         // card names business.order at its title and
-        // button label.
-        assert_eq!(checked, 3107, "statically named lookup keys scanned");
+        // button label, and the shell lane lock gate
+        // names its catalog rows at the title, prompt,
+        // error, action and field sites over keys the
+        // catalog already carried.
+        assert_eq!(checked, 3122, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17161,11 +17164,13 @@ mod tests {
         // already carried, the conversation lane contact
         // card action rows and unsupported system row
         // keys, and the media lane document card and
-        // status save settlement sites. 7354 at batch 36:
+        // status save settlement sites. 7371 at batch 36:
         // the labels lane business catalog rows and their
-        // lookup sites, and the order card business.order
-        // sites.
-        assert_eq!(checked, 7354, "key-shaped literal sites scanned");
+        // lookup sites, the order card business.order
+        // sites, and the shell lane lock gate lookup
+        // sites and their test literals over keys the
+        // catalog already carried.
+        assert_eq!(checked, 7371, "key-shaped literal sites scanned");
     }
 
     #[test]

@@ -1365,6 +1365,9 @@ pub fn account_focus_stops(
     if view.app_lock_enabled {
         focus_stop(&mut stops, group, "account-lock-now", strings.lock_now, ConnectAction::LockNow);
     }
+    // Exit demo and Log out stand independently, the
+    // egui menu rule: its height counts both rows, so
+    // neither hides the other when both stand.
     if view.demo_active {
         focus_stop(
             &mut stops,
@@ -1373,7 +1376,8 @@ pub fn account_focus_stops(
             strings.exit_demo,
             ConnectAction::ExitDemo,
         );
-    } else if view.can_log_out {
+    }
+    if view.can_log_out {
         focus_stop(&mut stops, group, "account-log-out", strings.log_out, ConnectAction::LogOut);
     }
     focus_stop(&mut stops, group, "account-quit", strings.quit, ConnectAction::Quit);
@@ -1446,7 +1450,8 @@ pub struct AccountSwitcherView<'a> {
     pub others: &'a [AccountSlotView],
     /// A linked session stands, so log out is offered.
     pub can_log_out: bool,
-    /// The demo session stands; exit demo replaces log out.
+    /// The demo session stands; exit demo stands beside
+    /// log out when both apply, the egui menu rule.
     pub demo_active: bool,
     /// App lock is enabled; the lock-now row stands.
     pub app_lock_enabled: bool,
@@ -3112,7 +3117,8 @@ pub fn account_switcher<T: 'static>(
             cx,
             on_action,
         ));
-    } else if view.can_log_out {
+    }
+    if view.can_log_out {
         rows = rows.child(account_row(
             theme,
             "account-log-out",
@@ -3618,7 +3624,15 @@ fn update_dialog_body<T: 'static>(
                 .child(failure.message.clone()),
             _ => body_text(String::new()),
         },
-        UpdatePresentation::UpToDate => body_text(strings.update_up_to_date.to_owned()),
+        // The egui up-to-date body names the standing
+        // version under its line, so the answer is
+        // checkable instead of a bare claim.
+        UpdatePresentation::UpToDate => div()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .child(body_text(strings.update_up_to_date.to_owned()))
+            .child(version_row(theme, strings.update_current_version, view.current_version)),
         UpdatePresentation::Hidden => div(),
     }
 }
@@ -4742,6 +4756,21 @@ mod tests {
                 "account-my-profile",
                 "account-manage",
                 "account-add",
+                "account-log-out",
+                "account-quit",
+            ]
+        );
+        // Exit demo and Log out stand together when both
+        // apply, the egui menu rule its height counts.
+        let both = AccountSwitcherView { demo_active: true, ..switcher.clone() };
+        assert_eq!(
+            ids(&account_focus_stops(&both, &strings)),
+            [
+                "account-switch-gpui-2",
+                "account-my-profile",
+                "account-manage",
+                "account-add",
+                "account-exit-demo",
                 "account-log-out",
                 "account-quit",
             ]

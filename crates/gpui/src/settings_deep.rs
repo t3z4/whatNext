@@ -3107,6 +3107,14 @@ fn root_entry_matches(entry: &RootEntry, query: &str, locale: Locale) -> bool {
     query.split_whitespace().all(|token| haystack.contains(&token.to_lowercase()))
 }
 
+/// Whether the root search is filtering: a query of
+/// spaces alone filters nothing, the egui panel rule
+/// (it trims before deciding), so the profile block
+/// stands and every row shows exactly as with no query.
+fn root_search_active(query: &str) -> bool {
+    !query.trim().is_empty()
+}
+
 fn root_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -3115,7 +3123,7 @@ fn root_body<T: 'static>(
     let theme = props.theme;
     let query = props.search_query;
     let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
-    if query.is_empty() {
+    if !root_search_active(query) {
         children.push(profile_block(props, cx, on_action).into_any_element());
         children.push(divider(theme).into_any_element());
     }
@@ -8186,6 +8194,12 @@ mod tests {
         assert!(!root_entry_matches(privacy, "renderer", Locale::En));
         assert!(root_entry_matches(&ROOT_WHATNEXT[0], "renderer", Locale::En));
         assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
+        // Spaces alone filter nothing: the profile block
+        // stands, the egui trim rule.
+        assert!(!root_search_active(""));
+        assert!(!root_search_active("   "));
+        assert!(root_search_active(" privacy "));
+        assert!(root_entry_matches(privacy, "   ", Locale::En));
     }
 
     #[test]
