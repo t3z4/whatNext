@@ -817,9 +817,34 @@ fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
 /// byte length (the dotted capital I folds to two chars)
 /// still maps back onto the original text. A blank query
 /// matches nothing rather than everything, the same contract
-/// as the backend's global search.
+/// as the backend's global search. A multi-word query marks
+/// every word in whichever order the words appear, the egui
+/// chat-list highlight rule: the search that surfaced the
+/// row matched word by word, so the mark does too.
 #[must_use]
 pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for token in query.split_whitespace() {
+        ranges.extend(phrase_ranges(text, token));
+    }
+    ranges.sort_by_key(|range| range.start);
+    // Overlapping and adjacent word matches form one marked
+    // run, so a query whose words share letters paints as a
+    // single highlight, the egui span rule.
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        if let Some(last) = merged.last_mut().filter(|last| range.start <= last.end) {
+            last.end = last.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
+    merged
+}
+
+/// Byte ranges of every non-overlapping match of one query
+/// word in `text`, case-folded per character.
+fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     let needle: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
     if needle.is_empty() {
         return Vec::new();
@@ -858,13 +883,16 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     ranges
 }
 
-/// Whether `text` contains `query`, case-folded. The page
-/// filters (starred, labels, blocked, archived) narrow their
-/// caller rows with this, so every search in the module
-/// folds the same way.
+/// Whether `text` contains every word of `query`,
+/// case-folded, in any order: the egui chat-list search
+/// rule, so a two-word query narrows instead of widening.
+/// The page filters (starred, labels, blocked, archived)
+/// narrow their caller rows with this, so every search in
+/// the module folds the same way. A blank query contains
+/// everything, the resting list.
 #[must_use]
 pub fn contains_folded(text: &str, query: &str) -> bool {
-    query.trim().is_empty() || !match_ranges(text, query).is_empty()
+    query.split_whitespace().all(|token| !phrase_ranges(text, token).is_empty())
 }
 
 /// `text` split into `(segment, is_match)` runs for
@@ -1433,8 +1461,9 @@ impl SearchState {
     /// (backend steps, focus, exits, scrolling). State is
     /// never half-moved on a refused action, except the
     /// documented pairs: confirming closes the dialog while
-    /// the caller runs the step, and stepping moves the
-    /// index while the caller scrolls.
+    /// the caller runs the step, stepping moves the index
+    /// while the caller scrolls, and opening a global
+    /// result remembers its term in recent searches.
     pub fn apply(&mut self, action: &SearchAction) -> bool {
         match action {
             SearchAction::Back if self.date_picker_open => {
@@ -1523,7 +1552,18 @@ impl SearchState {
                 self.confirm = Some(Confirm::ClearRecent);
                 true
             }
-            SearchAction::OpenChat(_) | SearchAction::OpenMessage { .. } => false,
+            SearchAction::OpenChat(_) | SearchAction::OpenMessage { .. } => {
+                // Opening a global result is the search
+                // submitted, the native recent rule: the
+                // term is remembered even when Enter never
+                // stood. The caller still opens the chat,
+                // the documented refused pair.
+                if self.page == SearchPage::Global {
+                    let query = self.global_query.clone();
+                    self.push_recent(&query);
+                }
+                false
+            }
             SearchAction::Unstar { .. } => false,
             SearchAction::NewLabel | SearchAction::EditLabel(_) => false,
             SearchAction::AskDeleteLabel { id, name } => {
@@ -4370,6 +4410,39 @@ mod tests {
         assert!(contains_folded("Keluarga", "KELU"));
         assert!(!contains_folded("Keluarga", "studio"));
         assert!(contains_folded("Keluarga", ""));
+    }
+
+    #[test]
+    fn match_ranges_mark_every_query_word_in_text_order() {
+        // The egui highlight rule: words mark in text order
+        // whichever order the query typed them, and words
+        // sharing letters merge into one run.
+        assert_eq!(match_ranges("Mike Johnson", "johnson mike"), vec![0..4, 5..12]);
+        assert_eq!(match_ranges("Emma", "em mma"), vec![0..4]);
+        // Narrowing stays conjunctive: one word standing
+        // alone does not contain the two-word query.
+        assert!(contains_folded("Mike Johnson", "johnson mike"));
+        assert!(!contains_folded("Mike", "johnson mike"));
+    }
+
+    #[test]
+    fn opening_a_global_result_remembers_the_search() {
+        let mut state = SearchState::new();
+        state.global_query = "studio".to_owned();
+        assert!(!state.apply(&SearchAction::OpenChat(ChatId(1))), "caller opens");
+        assert_eq!(state.recent, vec!["studio".to_owned()]);
+        state.global_query = "rail".to_owned();
+        assert!(!state.apply(&SearchAction::OpenMessage {
+            chat_id: ChatId(1),
+            message_id: MessageId(2),
+        }));
+        assert_eq!(state.recent[0], "rail");
+        // A destination page opening a chat is not a
+        // global search and remembers nothing.
+        state.page = SearchPage::Archived;
+        state.global_query = "ghost".to_owned();
+        assert!(!state.apply(&SearchAction::OpenChat(ChatId(1))));
+        assert!(!state.recent.iter().any(|term| term == "ghost"));
     }
 
     #[test]
