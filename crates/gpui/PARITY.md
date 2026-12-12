@@ -13576,3 +13576,74 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 44 chat list lane (branch
+  `feat/gpui-chatlist44` over batch 43 `724dada`),
+  the self chat row audited against the egui chat
+  list. The row painted the self chat as an ordinary
+  contact: the stored title alone and a person
+  initial in a tint pair, where the egui row paints
+  the own name with the localized "(You)" suffix
+  and the silhouette in the neutral gray pair, and
+  an archived channel row likewise wore a person
+  initial instead of the channel glyph. `Chat` now
+  carries `own` from the egui address rule whole:
+  the live adapter stamps a direct chat addressed
+  to the account itself under either form, phone
+  JID or LID with the device part ignored, at
+  roster upsert, at the message seat and at the
+  message-yourself filing, and restamps every filed
+  row when the own-profile read-back lands, so a
+  roster filed before it gains the standing and an
+  account change retracts it. Nothing is guessed
+  from a display name before the read-back, so a
+  contact saved under the account's own name never
+  becomes the self chat. The row title is the known
+  profile name plus the suffix, the stored title
+  plus the suffix when no name stands, and the
+  settings placeholder "You" never doubles into
+  "You (You)"; the stored chat is never renamed.
+  The avatar dispatch now reads the egui order
+  whole in the row and in `AvatarKind::for_chat`:
+  Meta AI, group, channel, own, person, a delivered
+  photo still winning over every default form, so
+  the conversation header avatar follows the same
+  dispatch while its title stays that lane's. The
+  community composite glyph center the owner
+  ordered on 12 Dec 2026 is untouched. Two new
+  tests lock the stamp end to end (no read-back no
+  guess, phone and LID forms restamp, same-name
+  contact stays a contact, device seat stamps,
+  account change retracts) and the row title in
+  both locales over the profile name, placeholder
+  and number bases; the avatar dispatch test grows
+  the channel and own kinds. The i18n pins move to
+  3031 checked and 7320 dotted for the suffix title
+  site, no catalog row added. Gate on the lane box
+  (folk-chatlist44, helpful-mako-00131, rust large
+  aarch64, https clone reset to `724dada` plus the
+  lane patch with sha256
+  e6700481f5cbf1b5e5bc99bd7097bf7969bb63921ffcd3191f58318f7284cd5e
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first test run failed to
+  link on the missing xcb and xkbcommon-x11
+  libraries, installed before the rerun): fmt
+  `--all --check` clean after its two diffs landed,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 988
+  gpui-app tests passed in the default
+  configuration (986 before, 2 new) and 1031 with
+  `headless-shots` (1029 before, 2 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The capture run
+  painted 314 shots, every report line at
+  `missing_tiles=0`. Still
+  UNVERIFIED: the self row painted live in a real
+  window over a real account, the row before the
+  own-profile read-back lands (the egui name-match
+  fallback has no honest GPUI input yet, the
+  profile name standing as a placeholder until the
+  read-back), the conversation header and dock
+  "(You)" title above, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.

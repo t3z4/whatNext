@@ -79,15 +79,20 @@ impl AvatarKind {
     /// The kind a chat row or header paints, from the
     /// chat's own facts in the egui dispatch order
     /// (`paint_chat_avatar_photo_as`): the Meta AI flag
-    /// first, then group, then the direct person form. A
-    /// delivered photo still wins over every default form
-    /// in [`seeded`], the flower included.
+    /// first, then group, then channel, then the own
+    /// account's neutral form, then the direct person
+    /// form. A delivered photo still wins over every
+    /// default form in [`seeded`], the flower included.
     #[must_use]
     pub fn for_chat(chat: &crate::model::Chat) -> Self {
         if chat.meta_ai {
             Self::MetaAi
         } else if chat.is_group() {
             Self::Group
+        } else if chat.is_channel() {
+            Self::Channel
+        } else if chat.own {
+            Self::Own
         } else {
             Self::Person
         }
@@ -511,6 +516,15 @@ mod tests {
         assert_eq!(kind_of(8), AvatarKind::MetaAi);
         assert_eq!(kind_of(2), AvatarKind::Group);
         assert_eq!(kind_of(1), AvatarKind::Person);
+        // The rest of the egui dispatch: a channel wears
+        // the channel glyph and the self chat the neutral
+        // own form, never a person initial in a tint pair.
+        let mut channel = model.chat(crate::model::ChatId(1)).unwrap().clone();
+        channel.kind = crate::model::ChatKind::Channel;
+        assert_eq!(AvatarKind::for_chat(&channel), AvatarKind::Channel);
+        let mut own = model.chat(crate::model::ChatId(1)).unwrap().clone();
+        own.own = true;
+        assert_eq!(AvatarKind::for_chat(&own), AvatarKind::Own);
     }
 
     #[test]
