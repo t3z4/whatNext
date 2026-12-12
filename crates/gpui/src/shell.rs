@@ -20793,10 +20793,7 @@ impl Shell {
     fn bug_session_summary(&self) -> core::error_report::SessionSummary {
         self.bug_sync.summary(
             self.mode == ShellMode::Demo,
-            matches!(
-                self.connection,
-                ConnectionState::Online | ConnectionState::Syncing { .. }
-            ),
+            matches!(self.connection, ConnectionState::Online | ConnectionState::Syncing { .. }),
             Instant::now(),
         )
     }
