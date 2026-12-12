@@ -13187,3 +13187,75 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 43 chat list lane (branch `feat/gpui-chatlist43`
+  over batch 42 `d0f15b3`), the verified badge row and
+  the community composite glyph audited against the egui
+  chat list. The row painted no verified badge at all:
+  the port model carried no verified fact and the live
+  adapter dropped the envelope's asserted tier, where
+  the egui row badges a direct chat only on the top
+  tier, a channel on its server flag, and the Meta AI
+  bot from its address. `Chat` now carries `verified`
+  from those sources whole: the adapter files the
+  certified name and asserted tier from each message
+  envelope into the egui books (a name alone never
+  badges, a later lower tier retracts, the tier folds
+  across the saved-contact address forms with the lower
+  tier winning a disagreement), a channel record badges
+  its archived row, and the row paints the 14 pt WDS
+  check disc in the badge fill 6 pt past the title ink,
+  the title truncating into the width left, the egui
+  row geometry. The demo Meta AI fixture badges through
+  the same flag. The other recorded candidates stand
+  blocked or settled: named group typing has no
+  participant in the `TypingReceived` contract, so the
+  name cannot be stated honestly, and the media preview
+  label is text in the egui row, not a glyph, so no
+  glyph stands owed. The community composite glyph
+  stood offset up and left to clear the group circle,
+  the egui construction; the owner overrode that offset
+  on 12 Dec 2026, so the glyph now stands centered in
+  its square exactly, origin `(side - glyph) / 2` on
+  both axes at 0.46 of the side, whatever the circle
+  overlaps. Pixel proof at the same 2880 by 1800 shell
+  framing: before, the square stood at x183-275,
+  y550-642 (center 229, 596) and the visible blue glyph
+  at x192-230, y569-591 (center 211, 580, offset -18,
+  -16 px); after, the square stands at the same bbox
+  and the centered glyph is mostly covered by the
+  circle, only a blue sliver at x208-214, y591-606
+  showing, so the center stands proven by the geometry
+  test (origin plus half the glyph size is half the
+  side), not by the visible bbox the overlap cuts.
+  Two new tests lock the tier rule end to end (name
+  alone, low tier, top tier across a roster refresh,
+  retraction, bot, archived channel, group member
+  assertion badging only the direct row) and the glyph
+  center; the row snapshot test locks the demo badge
+  to the bot row. No i18n string changed, so the pins
+  stand at 3079 checked and 7368 dotted. Gate on the
+  lane box (folk-chatlist43, leading-feline-45753, rust
+  large aarch64, https clone reset to `d0f15b3` plus
+  the lane patch with sha256
+  c4040c497610449c1959a2999de34b7b6c65642a8edba905f07a224753bed100
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 983 gpui-app tests
+  passed in the default configuration (981 before, 2
+  new) and 1024 with `headless-shots` (1022 before, 2
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both; the first full
+  run caught the new tier test reading the channel row
+  from the All filter that excludes channels, fixed to
+  the Archived destination and re-proven targeted).
+  The capture run painted 314 shots, every report line
+  at `missing_tiles=0`. Still UNVERIFIED: the badge
+  painted live in a real window over a real verified
+  business, an assertion arriving under an address form
+  the saved-contact book does not know, the
+  conversation header badge (the model fact now stands
+  for that lane), named group typing above,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

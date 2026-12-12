@@ -275,15 +275,31 @@ pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
     (side, circle, offset)
 }
 
+/// The composite square's photo-less glyph seat: its size
+/// (0.46 of the side) and its left and top origin inside
+/// the square. The glyph stands centered in the square
+/// exactly, origin `(side - glyph) / 2` on both axes,
+/// whatever the group circle overlaps: the egui
+/// composite offsets it up and left to clear the circle,
+/// and the owner overrode that offset on 12 Dec 2026
+/// (the glyph stays in the middle, overlap or not).
+#[must_use]
+pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
+    let glyph = side * 0.46;
+    ((side - glyph) / 2.0, glyph)
+}
+
 /// The chat list parent-line avatar: the community's own
 /// avatar as a large rounded square behind, the group's own
 /// avatar as a smaller circle overlapping it at the bottom
 /// right with a ring in the row's surface, the native
 /// construction the egui composite paints. The square's
-/// photo-less glyph stands offset up and left at 0.46 of
-/// the side so its body clears the group circle; the
-/// circle's glyph spans 0.58 of its diameter. A delivered
-/// photo paints as itself in either element.
+/// photo-less glyph stands centered in the square at
+/// 0.46 of the side, the group circle overlapping it as
+/// it falls (the owner override recorded on
+/// [`composite_glyph_geometry`]); the circle's glyph
+/// spans 0.58 of its diameter. A delivered photo paints
+/// as itself in either element.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn community_composite(
@@ -309,19 +325,18 @@ pub fn community_composite(
         ),
         None => {
             let pair = pair_for(theme, AvatarKind::Community, community_seed);
+            let (glyph_origin, glyph_size) = composite_glyph_geometry(side);
             div()
                 .size(px(side))
                 .flex_none()
                 .rounded(px(AvatarKind::Community.radius(side)))
                 .bg(pair.disc.gpui())
                 .relative()
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(side * 0.5 - side * 0.17 - side * 0.23))
-                        .top(px(side * 0.5 - side * 0.17 - side * 0.23))
-                        .child(glyph(Icon::Group, side * 0.46, pair)),
-                )
+                .child(div().absolute().left(px(glyph_origin)).top(px(glyph_origin)).child(glyph(
+                    Icon::Group,
+                    glyph_size,
+                    pair,
+                )))
                 .into_any_element()
         }
     };
@@ -437,6 +452,22 @@ mod tests {
         assert!((circle - side * 0.68).abs() < 0.001);
         assert!((offset + circle - ((49.0 - side) / 2.0 + side)).abs() < 0.001);
         assert!(offset > 0.0 && offset + circle < 49.0);
+    }
+
+    #[test]
+    fn composite_glyph_stands_centered_in_the_square() {
+        // Owner rule, 12 Dec 2026: the community glyph
+        // stays in the middle of its square no matter
+        // what the group circle overlaps. Origin plus
+        // half the glyph size is half the side, both
+        // axes, at the list seat and off it.
+        for size in [49.0_f32, 40.0, 64.0] {
+            let (side, _, _) = composite_geometry(size);
+            let (origin, glyph) = composite_glyph_geometry(side);
+            assert!((glyph - side * 0.46).abs() < 0.001);
+            assert!((origin + glyph / 2.0 - side / 2.0).abs() < 0.001);
+            assert!((origin - (side - glyph) / 2.0).abs() < 0.001);
+        }
     }
 
     #[test]
