@@ -427,7 +427,7 @@ fn is_tray_stop(stop: &str) -> bool {
 /// conversation strands a ring on any of them alike,
 /// not only on a tray stop.
 fn is_conversation_stop(stop: &str) -> bool {
-    is_tray_stop(stop) || stop == "composer" || stop == "conversation"
+    is_tray_stop(stop) || stop == "composer" || stop == "conversation" || stop == "shell-back"
 }
 
 /// The caption edit after Tab lands on `landing`: only
@@ -1670,6 +1670,15 @@ fn bottom_items() -> Vec<NavItem> {
         NAV_ITEMS.iter().filter(|item| item.bottom.is_some()).copied().collect();
     items.sort_by_key(|item| item.bottom);
     items
+}
+
+/// The hover tooltip a rail stop answers with: the plain
+/// label alone, never the badge wording the accessible name
+/// carries (the egui `rail_button` rule, whose hover text is
+/// the label while its widget info names the count or dot).
+/// The bottom bar paints its labels, so it needs no tooltip.
+fn rail_tooltip(item: NavItem, locale: Locale) -> &'static str {
+    item.label(locale)
 }
 
 /// The marker a nav stop paints at its icon's top right:
@@ -6443,8 +6452,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// The narrow back exit (Escape or the back
-    /// rail) to the chat list: the conversation
+    /// The narrow back exit (Escape or the header
+    /// chevron) to the chat list: the conversation
     /// stays open behind the panel, but the tray
     /// unpaints, so the caption edit ends and its
     /// ring lands on the chat list instead of
@@ -9330,6 +9339,15 @@ impl Shell {
             }
         }
         match action {
+            ConversationAction::Back => {
+                // The header chevron paints only in the
+                // single-pane modes; beside the two-pane
+                // list it answers nothing.
+                if self.platform.mode.is_single_pane() {
+                    self.back_to_chat_list();
+                    cx.notify();
+                }
+            }
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
             ConversationAction::VideoCall => self.start_open_chat_call(true, cx),
             ConversationAction::VoiceCall => self.start_open_chat_call(false, cx),
@@ -22436,6 +22454,21 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing nav or
+        // header-back stop, the same action its click
+        // fires: Tab walks the rail, bottom bar and
+        // chevron, so their ring must not be dead. Only
+        // with no layer over them and no field edit
+        // standing, the staged tray rule above.
+        if matches!(key, "enter" | "space")
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && self.activate_nav_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // Enter and Space activate the standing focus
         // stop on the connect, account and crash
         // surfaces, the same action its click fires.
@@ -23285,6 +23318,8 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .tooltip(primitives::tooltip_view(theme, self.label("nav.account", "Account")))
+                    .tooltip_show_delay(primitives::TOOLTIP_DELAY)
                     .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
                     .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
                         disc.border_2().border_color(colors.focus_ring.gpui())
@@ -23359,6 +23394,8 @@ impl Shell {
             .when(active, |button| button.bg(disc.gpui()))
             .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
+            .tooltip(primitives::tooltip_view(theme, rail_tooltip(item, self.locale)))
+            .tooltip_show_delay(primitives::TOOLTIP_DELAY)
             .hover(move |style| style.bg(hover.gpui()))
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
@@ -24159,6 +24196,7 @@ impl Shell {
             .as_ref()
             .filter(|selection| Some(selection.chat_id) == self.open_chat);
         pane.focused_stop = self.focus_stop.as_deref();
+        pane.show_back = self.platform.mode.is_single_pane();
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
@@ -24240,8 +24278,8 @@ impl Shell {
     /// The width the conversation column actually paints at,
     /// so the stream margin follows the pane instead of a
     /// desktop constant: the zone beside the panel minus a
-    /// push drawer in two-pane mode, the page minus rail and
-    /// back rail in single-pane, the full page in portrait.
+    /// push drawer in two-pane mode, the page minus the
+    /// rail in single-pane, the full page in portrait.
     fn conversation_pane_width(&self) -> f32 {
         let window = self.platform.window.width;
         match self.platform.mode {
@@ -24257,7 +24295,7 @@ impl Shell {
                     _ => zone,
                 }
             }
-            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH - 48.0).max(0.0),
+            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH).max(0.0),
             LayoutMode::Portrait => window.max(0.0),
         }
     }
@@ -24505,8 +24543,8 @@ impl Shell {
         }
     }
 
-    /// The single-pane page: drawer, conversation (with a back
-    /// rail the conversation module does not paint), or panel.
+    /// The single-pane page: drawer, conversation (its
+    /// header paints the back chevron), or panel.
     fn single_pane_page(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         if self.platform.drawer_open && self.open_chat.is_some() {
             if let Some(dock) = self.drawer(theme, cx) {
@@ -24519,43 +24557,7 @@ impl Shell {
             }
         }
         if self.mobile_page == MobilePage::Conversation && self.open_chat.is_some() {
-            let colors = theme.colors;
-            return div()
-                .flex_1()
-                .h_full()
-                .flex()
-                .child(
-                    div()
-                        .w(px(48.0))
-                        .h_full()
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .pt(px(theme.spacing.s3))
-                        .bg(colors.bg_panel.gpui())
-                        .child(
-                            div()
-                                .id("shell-back")
-                                .role(gpui::Role::Button)
-                                .aria_label(self.label("settings.back_chats", "Back to chats"))
-                                .size(px(40.0))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_color(colors.text_secondary.gpui())
-                                .text_size(px(theme.type_scale.heading))
-                                .cursor_pointer()
-                                .hover(move |style| style.bg(colors.bg_search.gpui()))
-                                .child("\u{2039}")
-                                .on_click(cx.listener(|shell, _event, _window, cx| {
-                                    shell.back_to_chat_list();
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(self.conversation_column(theme, cx));
+            return div().flex_1().h_full().flex().child(self.conversation_column(theme, cx));
         }
         div().flex_1().min_w(px(0.0)).h_full().flex().child(self.panel(theme, None, cx))
     }
@@ -26088,6 +26090,42 @@ impl Shell {
             return false;
         };
         self.on_media_action(action, cx);
+        true
+    }
+
+    /// Fires the standing nav stop's click action on
+    /// Enter and Space: a rail or bottom-bar entry, the
+    /// profile avatar, or the single-pane header back
+    /// chevron. Returns whether a stop claimed the key.
+    /// The click guards still decide: `pick_nav` answers
+    /// only where its bar paints, and the chevron only
+    /// on the painted single-pane conversation page.
+    fn activate_nav_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        if stop == "shell-back" {
+            if self.platform.mode.is_single_pane() && self.conversation_painted() {
+                self.back_to_chat_list();
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        if stop == "nav-profile" {
+            if self.account_open {
+                self.close_account_switcher();
+            } else {
+                self.end_settings_field_edit();
+                self.open_account_switcher();
+            }
+            cx.notify();
+            return true;
+        }
+        let Some(item) =
+            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).find(|item| item.id == stop).copied()
+        else {
+            return false;
+        };
+        self.pick_nav(item.target, cx);
         true
     }
 
@@ -28514,6 +28552,17 @@ fn focus_entries(
     let conversation_painted =
         conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
     if conversation_painted {
+        // The header back chevron tabs before the
+        // conversation it leaves, in painted order,
+        // only in the single-pane modes that paint it.
+        if mode.is_single_pane() {
+            entries.push(FocusEntry::new(
+                "shell-back",
+                i18n::t("common.back", locale),
+                FocusGroup::Conversation,
+                -1,
+            ));
+        }
         entries.push(FocusEntry::new(
             "conversation",
             i18n::t("shell.focus_conversation", locale),
@@ -30210,7 +30259,7 @@ mod tests {
                 MobilePage::Conversation,
                 true,
                 false,
-            ) == ["conversation", "composer"],
+            ) == ["shell-back", "conversation", "composer"],
         ));
         faces.push((
             "portrait drawer ids",
@@ -30349,7 +30398,7 @@ mod tests {
                 MobilePage::Conversation,
                 true,
                 false,
-            ) == ["conversation", "composer"],
+            ) == ["shell-back", "conversation", "composer"],
         ));
         let single = entries(
             Destination::Surface(Surface::Status),
@@ -37654,6 +37703,76 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn single_pane_back_chevron_registers_before_the_conversation() {
+        let ids = |mode: LayoutMode, page: MobilePage| -> Vec<String> {
+            focus_entries(
+                Destination::Chats,
+                mode,
+                page,
+                true,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                None,
+            )
+            .iter()
+            .map(|entry| entry.id.clone())
+            .collect()
+        };
+        // The header chevron is a Tab stop in both
+        // single-pane modes, ahead of the conversation
+        // stop it leaves; the panel page and the
+        // two-pane list paint no chevron and register
+        // none.
+        for mode in [LayoutMode::SinglePane, LayoutMode::Portrait] {
+            let page = ids(mode, MobilePage::Conversation);
+            let back = page.iter().position(|id| id == "shell-back").expect("back stop");
+            let conversation =
+                page.iter().position(|id| id == "conversation").expect("conversation stop");
+            assert!(back < conversation, "{mode:?}: {page:?}");
+            assert!(!ids(mode, MobilePage::Panel).iter().any(|id| id == "shell-back"));
+        }
+        assert!(!ids(LayoutMode::TwoPane, MobilePage::Conversation)
+            .iter()
+            .any(|id| id == "shell-back"));
+        assert!(is_conversation_stop("shell-back"));
+    }
+
+    #[test]
+    fn rail_stops_answer_hover_with_the_plain_label() {
+        // Every icon-only rail stop, top and lower set alike,
+        // names itself on hover with the plain label, never
+        // the badge wording; the profile avatar beside them
+        // resolves its account label in both locales.
+        let tips: Vec<&str> = NAV_ITEMS
+            .iter()
+            .chain(RAIL_LOWER)
+            .map(|item| rail_tooltip(*item, Locale::En))
+            .collect();
+        assert_eq!(
+            tips,
+            [
+                "Chats",
+                "Calls",
+                "Updates",
+                "Channels",
+                "Communities",
+                "Meta AI",
+                "Update",
+                "Bug center",
+            ]
+        );
+        for item in NAV_ITEMS.iter().chain(RAIL_LOWER) {
+            assert!(!rail_tooltip(*item, Locale::Id).is_empty(), "{}", item.id);
+        }
+        assert_eq!(primitives::TOOLTIP_DELAY, Duration::from_millis(500));
     }
 
     #[test]

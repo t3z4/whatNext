@@ -10134,3 +10134,43 @@ report at `missing_tiles=0` in both. A fourth fix
   it re-proven by this gate, which proves the seams
   only; native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and macOS.
+- Batch 33 shell lane (branch `feat/gpui-shell33` over
+  batch 32 `cbb90e0`). The single-pane conversation page
+  no longer paints an invented 48 pt side back rail with
+  a text chevron: the way back is the egui header
+  anatomy, a 32 pt ChevronLeft icon button before the
+  avatar in the conversation header, painted only in
+  the single-pane modes (portrait included) and never
+  beside the two-pane list, so the conversation keeps
+  the full page width and the pane-width math no longer
+  subtracts the rail. The chevron registers as the
+  `shell-back` focus stop ahead of the conversation
+  stop, paints its ring, and leaves with the
+  conversation stops on every exit. Enter and Space now
+  dispatch the standing nav stop (rail, bottom bar and
+  profile avatar) and the header chevron, the same
+  actions their clicks fire, only with no deferred
+  layer over them and no field edit standing; the rail
+  ring was dead before. Rail stops and the profile
+  avatar answer hover with the plain label tooltip at
+  the shared delay through the primitives tooltip view.
+  The i18n pins move to 2826 checked and 6825 dotted
+  for the two `common.back` sites. Rail order and
+  filled or outline icons, drawer push wrap, portrait
+  9:16 bottom bar, Escape peel, shortcut painted-surface
+  guards and the centered toast audited against egui
+  with no further gap found. Gate on the lane box
+  (folk-shell33, rust large aarch64, clone of the gpui
+  branch at the base plus the lane patch with sha256
+  3fcb69aaa38a700c1f205d670f2b8cf133ab21ba463d7e360bc7cde2deb589a1
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 897 gpui-app tests passed in the
+  default configuration and 930 with `headless-shots`
+  (0 failed in both). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the header chevron, tooltip and keyboard
+  dispatch live in a real window, live QR pairing,
+  Windows and macOS.
