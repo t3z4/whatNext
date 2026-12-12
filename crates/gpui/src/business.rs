@@ -456,6 +456,66 @@ impl CatalogData {
             .filter(|c| c.products.iter().any(|p| own || !p.hidden))
             .collect()
     }
+
+    /// Which legs the catalog retry re-asks, as (catalog
+    /// page, collections), the egui retry rule: a failed
+    /// collections leg is re-asked even when the flat page
+    /// landed empty, so the failed view's retry is never a
+    /// dead button over a collections failure alone, and a
+    /// failure recorded over landed content re-asks the
+    /// catalog page when neither leg is otherwise owed.
+    #[must_use]
+    pub fn retry_plan(&self) -> (bool, bool) {
+        let collections = !self.collections_loading
+            && (self.collections.is_none() || self.collections_failed.is_some());
+        let catalog_owed = !self.landed || (self.failed.is_some() && self.products.is_empty());
+        let catalog = !self.loading && (catalog_owed || !collections);
+        (catalog, collections)
+    }
+
+    /// Flat products a search still owes below the
+    /// collection sections: matches the sections do not
+    /// already paint. Collections replace the flat list
+    /// while browsing, but a search that only read the
+    /// sections would call a flat-only match no results.
+    /// `query` stands trimmed and lowercased; an empty
+    /// query owes no tail, the sections are the page.
+    #[must_use]
+    pub fn search_tail(&self, own: bool, query: &str) -> Vec<&Product> {
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let collections = self.visible_collections(own);
+        if collections.is_empty() {
+            return Vec::new();
+        }
+        let painted: Vec<&str> = collections
+            .iter()
+            .flat_map(|collection| collection.products.iter())
+            .filter(|product| (own || !product.hidden) && matches_catalog_query(product, query))
+            .map(|product| product.id.as_str())
+            .collect();
+        let mut tail: Vec<&Product> = Vec::new();
+        for product in self.products.iter().filter(|product| {
+            (own || !product.hidden)
+                && matches_catalog_query(product, query)
+                && !painted.contains(&product.id.as_str())
+        }) {
+            if !tail.iter().any(|seen| seen.id == product.id) {
+                tail.push(product);
+            }
+        }
+        tail
+    }
+}
+
+/// Whether one product answers a catalog search: the name
+/// or the description carries the query. `query` stands
+/// trimmed and lowercased, the caller's normalization.
+fn matches_catalog_query(product: &Product, query: &str) -> bool {
+    query.is_empty()
+        || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(query))
+        || product.description.as_deref().is_some_and(|text| text.to_lowercase().contains(query))
 }
 
 // ----------------------------------------------------------------
@@ -3234,20 +3294,26 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
     if own && product.hidden {
         notes.push(text("business.catalog_hidden", locale, "Hidden"));
     }
+    // The separator stands between segments only: an
+    // unpriced product's stock or hidden note opens the
+    // line, the egui segment rule.
+    let mut started = product.sale_amount_1000.is_some() || product.price_amount_1000.is_some();
     for note in notes {
-        line = line
-            .child(
+        if started {
+            line = line.child(
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_faint.gpui())
                     .child("\u{00b7}"),
-            )
-            .child(
-                div()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(colors.text_secondary.gpui())
-                    .child(note),
             );
+        }
+        started = true;
+        line = line.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(note),
+        );
     }
     line
 }
@@ -3747,6 +3813,40 @@ fn catalog_identity(
     (own, business_chat, query)
 }
 
+/// The catalog content revision the scroll remeasures on:
+/// every leg that can change a painted height, the
+/// collections included. Sections landing over a flat
+/// list of the same item count still remeasure, so a
+/// section header never inherits a product row's cached
+/// height.
+fn catalog_revision(catalog: &CatalogData, business_name: &str) -> u64 {
+    fn product(product: &Product) -> (&str, Option<&str>, Option<usize>) {
+        (product.id.as_str(), product.name.as_deref(), product.description.as_deref().map(str::len))
+    }
+    crate::r#virtual::key_hash(&(
+        catalog.loading,
+        catalog.collections_loading,
+        catalog.landed,
+        catalog.collections_failed.is_some(),
+        catalog.failed.is_some(),
+        catalog.offers_next_page(),
+        business_name,
+        catalog.products.iter().map(product).collect::<Vec<_>>(),
+        catalog.collections.as_ref().map(|collections| {
+            collections
+                .iter()
+                .map(|collection| {
+                    (
+                        collection.id.as_deref(),
+                        collection.name.as_deref(),
+                        collection.products.iter().map(product).collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }),
+    ))
+}
+
 /// The cart list identity, the catalog's without the
 /// query: one cart per browsed business chat.
 fn cart_identity(own: bool, business_chat: Option<ChatId>) -> (bool, Option<ChatId>) {
@@ -3803,32 +3903,8 @@ fn catalog_body<T: 'static>(
     // Another browsed business or a new search opens at
     // the top; load flags and product swaps remeasure.
     let identity = catalog_identity(own, props.business_chat, &props.state.catalog_query);
-    let revision = (
-        catalog.loading,
-        catalog.landed,
-        catalog.collections_failed.is_some(),
-        catalog.failed.is_some(),
-        catalog.offers_next_page(),
-        catalog
-            .products
-            .iter()
-            .map(|product| {
-                (
-                    product.id.as_str(),
-                    product.name.as_deref().map(str::len),
-                    product.description.as_deref().map(str::len),
-                )
-            })
-            .collect::<Vec<_>>(),
-    );
-    let matches = |product: &Product| {
-        query.is_empty()
-            || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(&query))
-            || product
-                .description
-                .as_deref()
-                .is_some_and(|text| text.to_lowercase().contains(&query))
-    };
+    let revision = catalog_revision(catalog, props.business_name);
+    let matches = |product: &Product| matches_catalog_query(product, &query);
     let mut items: Items<T> = Vec::new();
     if !props.business_name.trim().is_empty() {
         let name = props.business_name.trim().to_owned();
@@ -3867,10 +3943,11 @@ fn catalog_body<T: 'static>(
             .into_any_element()
         }));
     }
-    match catalog.view_kind(own) {
+    let view = catalog.view_kind(own);
+    match view {
         CatalogView::Loading => {
             items.push(item(move |_weak| loading_rows(theme, 4).into_any_element()));
-            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
         }
         CatalogView::Failed => {
             items.push(item(move |weak| {
@@ -3885,7 +3962,7 @@ fn catalog_body<T: 'static>(
                 )
                 .into_any_element()
             }));
-            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision.clone());
+            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
         }
         CatalogView::Empty => {
             items.push(item(move |_weak| {
@@ -3910,14 +3987,7 @@ fn catalog_body<T: 'static>(
                 .into_any_element()
             }));
             if !catalog.offers_next_page() {
-                return finish(
-                    &props.state.catalog_scroll,
-                    items,
-                    weak,
-                    0,
-                    identity,
-                    revision.clone(),
-                );
+                return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
             }
         }
         CatalogView::Content => {
@@ -4016,6 +4086,19 @@ fn catalog_body<T: 'static>(
                 index += 1;
             }
         }
+        // A search still owes the flat matches no section
+        // painted, or a flat-only item reads as no results
+        // while it stands in the catalog.
+        for product in catalog.search_tail(own, &query) {
+            any_visible = true;
+            let product = product.clone();
+            let row_index = index;
+            items.push(item(move |weak| {
+                product_row(theme, locale, own, row_index, &product, weak, on_action)
+                    .into_any_element()
+            }));
+            index += 1;
+        }
     } else {
         for product in catalog.products.iter().filter(|p| (own || !p.hidden) && matches(p)) {
             any_visible = true;
@@ -4028,7 +4111,10 @@ fn catalog_body<T: 'static>(
             index += 1;
         }
     }
-    if !any_visible && !query.is_empty() {
+    // No results is a content view's answer to a search;
+    // an empty catalog already stated itself above and
+    // never stacks a second empty state under it.
+    if view == CatalogView::Content && !any_visible && !query.is_empty() {
         items.push(item(move |_weak| {
             empty_state(
                 theme,
@@ -4039,7 +4125,11 @@ fn catalog_body<T: 'static>(
             .into_any_element()
         }));
     }
-    if catalog.loading && catalog.landed {
+    // Either leg still in flight over standing content
+    // says so at the foot, the egui loading rows: content
+    // from one leg never dresses the other leg's wait as
+    // the whole catalog.
+    if catalog.loading || catalog.collections_loading {
         items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
     } else if catalog.offers_next_page() {
         let label = if catalog.failed.is_some() {
@@ -7024,6 +7114,98 @@ mod tests {
         // Failure with nothing landed reads failed.
         catalog.products.clear();
         assert_eq!(catalog.view_kind(false), CatalogView::Failed);
+    }
+
+    #[test]
+    fn catalog_retry_reasks_the_failed_collections_leg() {
+        // A collections failure over a landed empty page
+        // reads failed, and its retry owes the collections
+        // alone: re-asking the landed page would latch in
+        // the adapter and leave the failure standing.
+        let mut catalog = CatalogData {
+            landed: true,
+            collections_failed: Some("boom".to_owned()),
+            ..CatalogData::default()
+        };
+        assert_eq!(catalog.view_kind(false), CatalogView::Failed);
+        assert_eq!(catalog.retry_plan(), (false, true));
+        // Both legs failed with nothing landed: both retry.
+        catalog.landed = false;
+        catalog.failed = Some("boom".to_owned());
+        assert_eq!(catalog.retry_plan(), (true, true));
+        // A page failure over landed content with the
+        // collections answered re-asks the page, never a
+        // dead button.
+        catalog.landed = true;
+        catalog.collections = Some(Vec::new());
+        catalog.collections_failed = None;
+        catalog.products = vec![product("1", Some(1000))];
+        assert_eq!(catalog.retry_plan(), (true, false));
+        // A leg already in flight is never re-asked.
+        catalog.loading = true;
+        catalog.collections_loading = true;
+        catalog.collections_failed = Some("boom".to_owned());
+        assert_eq!(catalog.retry_plan(), (false, false));
+    }
+
+    #[test]
+    fn catalog_search_owes_flat_matches_below_the_sections() {
+        let mut flat_only = product("2", Some(1000));
+        flat_only.name = Some("Beans".to_owned());
+        let mut hidden = product("3", Some(1000));
+        hidden.name = Some("Beans hidden".to_owned());
+        hidden.hidden = true;
+        let catalog = CatalogData {
+            products: vec![product("1", Some(1000)), flat_only, hidden],
+            collections: Some(vec![Collection {
+                id: Some("c1".to_owned()),
+                name: Some("Kits".to_owned()),
+                products: vec![product("1", Some(1000))],
+            }]),
+            landed: true,
+            ..CatalogData::default()
+        };
+        // The section paints item 1; the flat-only match
+        // still stands below it, and the hidden match
+        // stays out of the browsing catalog.
+        let tail = catalog.search_tail(false, "beans");
+        assert_eq!(tail.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["2"]);
+        // The merchant sees the hidden match too.
+        let tail = catalog.search_tail(true, "beans");
+        assert_eq!(tail.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["2", "3"]);
+        // No query, no tail: the sections are the page.
+        assert!(catalog.search_tail(false, "").is_empty());
+        // A match the section already paints owes no tail.
+        assert!(catalog.search_tail(false, "item 1").is_empty());
+    }
+
+    #[test]
+    fn catalog_revision_remeasures_when_collections_land() {
+        let flat = CatalogData {
+            products: vec![product("1", Some(1000))],
+            landed: true,
+            ..CatalogData::default()
+        };
+        let mut sectioned = flat.clone();
+        sectioned.collections = Some(vec![Collection {
+            id: Some("c1".to_owned()),
+            name: Some("Kits".to_owned()),
+            products: vec![product("1", Some(1000))],
+        }]);
+        // Same flat list, same item count once the header
+        // stands: the revision still moves, so the header
+        // never inherits a product row's cached height.
+        assert_ne!(catalog_revision(&flat, "Toko"), catalog_revision(&sectioned, "Toko"));
+        assert_eq!(catalog_revision(&sectioned, "Toko"), catalog_revision(&sectioned, "Toko"));
+        // The collections wait and the header name are
+        // painted heights too.
+        let mut waiting = sectioned.clone();
+        waiting.collections_loading = true;
+        assert_ne!(catalog_revision(&sectioned, "Toko"), catalog_revision(&waiting, "Toko"));
+        assert_ne!(
+            catalog_revision(&sectioned, "Toko"),
+            catalog_revision(&sectioned, "Toko Berkah")
+        );
     }
 
     #[test]
