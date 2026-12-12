@@ -3945,6 +3945,7 @@ dependencies = [
  "syn 2.0.119",
  "toml 0.8.23",
  "tracing",
+ "tracing-appender",
  "tracing-subscriber",
  "tray-icon",
  "tz-rs",

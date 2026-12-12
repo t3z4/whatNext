@@ -3504,6 +3504,50 @@ pub fn export_bug_bundle(
     Ok(path)
 }
 
+/// Debug log files kept under the data dir's `debug/`
+/// folder: the egui `init_debug_tracing` prune keeps the
+/// seven most recent daily files, so a long-lived install
+/// cannot grow the folder without bound.
+pub const DEBUG_LOG_KEEP: usize = 7;
+
+/// Whether debug logging runs this launch: the egui
+/// launch rule, where `--debug` on the command line or
+/// the persisted Advanced debug choice each turn it on
+/// alone. The switch applies on restart, as its caption
+/// says; the flag is the one-launch spelling.
+#[must_use]
+pub const fn debug_logging_enabled(flag: bool, persisted: bool) -> bool {
+    flag || persisted
+}
+
+/// Prunes the debug log folder to the [`DEBUG_LOG_KEEP`]
+/// most recent daily log files, the egui startup prune
+/// with its selection corrected: the rolling appender
+/// names each file `whatNext-debug.log.<date>`, so the
+/// date is the extension and an extension check for
+/// `log` selects nothing. The name prefix selects the
+/// logs, daily names sort oldest first, and everything
+/// ahead of the newest seven goes. Other files in the
+/// folder (the exported bundle zip) are never touched.
+/// Best effort: an unreadable folder prunes nothing.
+pub fn prune_debug_logs(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<std::path::PathBuf> = read
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("whatNext-debug.log"))
+        })
+        .collect();
+    files.sort();
+    while files.len() > DEBUG_LOG_KEEP {
+        let _ = std::fs::remove_file(files.remove(0));
+    }
+}
+
 /// Writes `bytes` to `path`, owner-only from creation on
 /// Unix (0600 open mode, asserted again after the write
 /// for a file that already existed at the path): a bug
@@ -4812,6 +4856,44 @@ mod tests {
         );
         assert!(empty.contains("0 issue(s), 0 critical"), "{empty}");
         assert!(!empty.contains("## "), "{empty}");
+    }
+
+    #[test]
+    fn debug_logging_follows_the_flag_or_the_persisted_choice_and_prunes_old_logs() {
+        // The egui launch rule: either spelling alone
+        // turns debug logging on, neither leaves it off.
+        assert!(debug_logging_enabled(true, false));
+        assert!(debug_logging_enabled(false, true));
+        assert!(debug_logging_enabled(true, true));
+        assert!(!debug_logging_enabled(false, false));
+        // The startup prune keeps the seven newest daily
+        // logs and never touches the bundle zip beside
+        // them.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-debug-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The rolling appender names each daily file
+        // with the date as the extension.
+        for day in 1..=10 {
+            std::fs::write(dir.join(format!("whatNext-debug.log.2026-12-{day:02}")), "x").unwrap();
+        }
+        std::fs::write(dir.join("whatNext-debug-bundle.zip"), "x").unwrap();
+        prune_debug_logs(&dir);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left.len(), DEBUG_LOG_KEEP + 1, "{left:?}");
+        assert!(left.iter().any(|name| name == "whatNext-debug-bundle.zip"));
+        assert!(!left.iter().any(|name| name.contains("2026-12-03")), "{left:?}");
+        assert!(left.iter().any(|name| name.contains("2026-12-04")), "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+        // An unreadable folder prunes nothing and never
+        // fails the launch.
+        prune_debug_logs(&dir);
     }
 
     #[test]

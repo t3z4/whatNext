@@ -152,10 +152,13 @@ notify-rust = "4"
 # platform.rs decides what may reach it.
 open = "5"
 # Debug logging (Advanced): the tracing subscriber the
-# egui shell installs, same versions; the filter reads
-# WHATNEXT_LOG, else the persisted advanced_debug choice.
+# egui shell installs, same versions; --debug or the
+# persisted advanced_debug choice writes scrubbed daily
+# log files under the data dir's debug/ folder, and the
+# filter reads WHATNEXT_LOG first.
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
+tracing-appender = "0.2"
 # Unicode general categories for the rich text marker
 # boundary class (whitespace, punctuation and symbols
 # bound a WhatsApp format marker; marks and format
