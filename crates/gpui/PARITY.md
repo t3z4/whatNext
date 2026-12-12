@@ -11826,3 +11826,47 @@ report at `missing_tiles=0` in both. A fourth fix
   tests). Still UNVERIFIED: native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 37 integration (the six lanes above merged
+  one by one into the shell15 worktree in bug bundle,
+  chat list, labels, conversation, media and shell
+  order, the lane entries unioned in that order, no
+  cherry-pick). The seam review found no real defect
+  to settle. The conversation mention roster fetch on
+  chat open and the chat list New community door land
+  on separate surfaces, the picker route closing to
+  the Communities create page while the roster ask
+  rides the group chat open. The media channel post
+  tile stating its duration and document name and
+  the shell channel and community row photo read the
+  same roster from different rows, the tile off the
+  post record and the row picture off the linked
+  chat, neither shadowing the other. The bug bundle
+  session summary the shell names from its mode and
+  connection state stands apart from the labels
+  business action availability in the same file, and
+  the live adapter seams stay separate, the
+  conversation mention send set beside the media
+  channel post kinds. The i18n pins settle at 3126
+  checked and 7386 dotted, 1818 central keys and 573
+  GPUI-only, the sum of the lane deltas over the
+  batch 36 pins. Gate once on the integration box
+  (folk-integration37, chief-swan-71626, rust large
+  aarch64, https clone reset to the remote `gpui`
+  head `ed15310` plus the integration patch, patch
+  sha256
+  ff48b0d0779e3eec5c86cc4f982699e19c335ff1e673bffd19d7d2fb004cdca4
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 940 gpui-app tests
+  passed in the default configuration and 978 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 314 shots, every
+  report line at `missing_tiles=0`. Still
+  UNVERIFIED: everything the lane entries above
+  name, none of it re-proven by this gate, which
+  proves the seams only; native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
