@@ -119,6 +119,13 @@ pub struct Chat {
     /// set so the flower row and header paint through the
     /// same path a live bot chat takes.
     pub meta_ai: bool,
+    /// The verified badge beside the name: the envelope's
+    /// asserted top tier for a business identity, the
+    /// channel record's server flag for a channel, and the
+    /// bot flag for Meta AI, the egui `chat.verified`
+    /// sources whole. A certified business name alone
+    /// never sets it.
+    pub verified: bool,
     pub unread_count: u32,
     /// Unread messages in the tail that mention the
     /// account, the core model's `mentions`: the row
@@ -158,6 +165,7 @@ impl Chat {
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
             photo: None,
             meta_ai: false,
+            verified: false,
             unread_count: 0,
             mention_count: 0,
             pinned: false,
@@ -1886,6 +1894,9 @@ impl DemoModel {
         // conversation.
         let mut meta_ai = Chat::new(8, "Meta AI", ChatKind::Direct, "", at(3, 18, 41));
         meta_ai.meta_ai = true;
+        // The bot carries the verified badge in the
+        // reference client, the egui convert rule.
+        meta_ai.verified = true;
 
         let chats = vec![alya, studio, meta_ai, bimo, citra, family, dimas, sinta];
 

@@ -765,6 +765,10 @@ struct RowData {
     /// live data, the labelled demo fixture in demo data),
     /// never the display name.
     meta_ai: bool,
+    /// The verified badge stands beside the title: the
+    /// chat's fact (asserted top tier, channel server
+    /// flag, or the bot), snapshotted with the row.
+    verified: bool,
     /// Encoded profile photo bytes and the avatar tint
     /// seed, snapshotted with the row so the facade paints
     /// the delivered picture and a photo-less identity
@@ -904,6 +908,7 @@ impl RowData {
             group: chat.is_group(),
             channel: chat.is_channel(),
             meta_ai: chat.meta_ai,
+            verified: chat.verified,
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
             parent: parent_of(model, chat),
@@ -1359,12 +1364,16 @@ fn parent_line(theme: Theme, row: &RowData, parent: &ParentData) -> Div {
         .child(time_cluster(theme, row))
 }
 
-/// Name, then the timestamp and the muted bell at the right
-/// edge. The name keeps one weight read or unread; unread is
-/// carried by the timestamp color and the badge (native rule).
-/// On a parent-line row the timestamp stands on the parent
-/// line instead and the badge stack takes this line's right
-/// edge.
+/// Name with its verified badge, then the timestamp and
+/// the muted bell at the right edge. The name keeps one
+/// weight read or unread; unread is carried by the
+/// timestamp color and the badge (native rule). The
+/// verified badge is the 14 pt WDS check disc in the
+/// badge fill, 6 pt past the title ink, and the title
+/// truncates into the width the badge and the trailing
+/// cluster leave, the egui row geometry. On a parent-line
+/// row the timestamp stands on the parent line instead
+/// and the badge stack takes this line's right edge.
 fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
     div()
         .flex()
@@ -1374,12 +1383,27 @@ fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body))
-                .line_height(px(theme.type_scale.leading_body))
-                .font_weight(FontWeight::MEDIUM)
-                .child(highlighted_text(theme, &row.name, query)),
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .line_height(px(theme.type_scale.leading_body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(highlighted_text(theme, &row.name, query)),
+                )
+                .when(row.verified, |line| {
+                    line.child(div().flex_none().child(icons::element(
+                        Icon::Verified,
+                        14.0,
+                        theme.colors.badge_bg,
+                        true,
+                    )))
+                }),
         )
         .child(if row.parent.is_some() {
             badge_stack(theme, row)
@@ -2152,6 +2176,11 @@ mod tests {
         // the flag, so only its row wears the flower.
         let bots: Vec<u32> = rows.iter().filter(|row| row.meta_ai).map(|row| row.id.0).collect();
         assert_eq!(bots, vec![8]);
+        // The bot row alone wears the verified badge in
+        // the demo roster, the egui convert rule; no
+        // direct or group row invents one.
+        let badged: Vec<u32> = rows.iter().filter(|row| row.verified).map(|row| row.id.0).collect();
+        assert_eq!(badged, vec![8]);
     }
 
     #[test]

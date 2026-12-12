@@ -1091,6 +1091,20 @@ fn avatar_seed(jid: &str) -> u8 {
     (hash % 251) as u8
 }
 
+/// The wire kind one address states by its server alone,
+/// for a chat filed before its roster row lands.
+fn live_kind_of(jid: &str) -> LiveChatKind {
+    if jid.ends_with("@g.us") {
+        LiveChatKind::Group
+    } else if jid.ends_with("@newsletter") {
+        LiveChatKind::Channel
+    } else if jid.ends_with("@broadcast") {
+        LiveChatKind::Broadcast
+    } else {
+        LiveChatKind::Dm
+    }
+}
+
 struct ChatEntry {
     chat: Chat,
     /// Last-message preview text from the roster row. The port
@@ -1994,6 +2008,11 @@ pub struct LiveBackend {
     /// Certified names by JID (`None` is the answered
     /// no-name), and the identities already asked.
     verified_names: BTreeMap<String, Option<String>>,
+    /// The envelope-asserted verification tier by sender
+    /// JID, the egui `verified_levels` book: only the top
+    /// tier badges a chat row, and a later lower assertion
+    /// retracts it.
+    verified_levels: BTreeMap<String, String>,
     verified_asked: HashSet<String>,
     own_verified_pending: bool,
     statuses: BTreeMap<String, StatusEntry>,
@@ -2313,6 +2332,7 @@ impl LiveBackend {
             orders: BTreeMap::new(),
             order_loads: BTreeMap::new(),
             verified_names: BTreeMap::new(),
+            verified_levels: BTreeMap::new(),
             verified_asked: HashSet::new(),
             own_verified_pending: false,
             statuses: BTreeMap::new(),
@@ -6937,6 +6957,93 @@ impl LiveBackend {
         (muted, mute_until)
     }
 
+    /// The asserted verification tier for one identity,
+    /// folded across every address form the session knows
+    /// for the person (the saved-contact alt forms): an
+    /// assertion is recorded under the form the envelope
+    /// carried, which need not be the form the chat is
+    /// keyed by, and entries that disagree resolve to the
+    /// lower tier, so the badge stands only on an
+    /// unambiguous top-tier assertion and a downgrade
+    /// under either form withholds it, the egui
+    /// `verified_level_resolve` rule.
+    fn verified_level(&self, jid: &str) -> Option<&str> {
+        let canonical = self.contact_alt_forms.get(jid).map_or(jid, String::as_str);
+        let mut found: Option<&str> = None;
+        for (form, level) in &self.verified_levels {
+            let form_canonical =
+                self.contact_alt_forms.get(form).map_or(form.as_str(), String::as_str);
+            if form != jid && form_canonical != canonical {
+                continue;
+            }
+            match found {
+                None => found = Some(level.as_str()),
+                Some(prev) if prev != level.as_str() && prev == "high" => {
+                    found = Some(level.as_str());
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// Whether one chat row wears the verified badge, from
+    /// the egui sources whole: the bot flag for Meta AI,
+    /// the channel record's server flag for a channel, and
+    /// the envelope-asserted top tier for a direct chat.
+    /// Groups and broadcast lists never badge, and a
+    /// certified name alone never does.
+    fn chat_verified(&self, jid: &str, kind: LiveChatKind) -> bool {
+        if is_meta_ai_jid(jid) {
+            return true;
+        }
+        match kind {
+            LiveChatKind::Channel => {
+                self.channels.get(jid).is_some_and(|entry| entry.channel.verified)
+            }
+            LiveChatKind::Dm => self.verified_level(jid) == Some("high"),
+            LiveChatKind::Group | LiveChatKind::Broadcast => false,
+        }
+    }
+
+    /// Files one message envelope's verified assertion:
+    /// the certified name into the name book (and the
+    /// fetch-once mark, so the row is not re-asked) and
+    /// the asserted tier into the level book, then brings
+    /// the sender's direct chat row in line, retracting
+    /// the badge on a lower tier, the egui upsert rule.
+    fn record_verified_assertion(&mut self, live: &LiveMessage) {
+        let Some(sender_jid) = &live.sender_jid else { return };
+        if let Some(name) = &live.sender_verified_name {
+            self.verified_names.insert(sender_jid.clone(), Some(name.clone()));
+            self.verified_asked.insert(sender_jid.clone());
+        }
+        let Some(level) = &live.sender_verified_level else { return };
+        self.verified_levels.insert(sender_jid.clone(), level.clone());
+        // The direct chat may stand under the sender form
+        // or, in a direct conversation, under the chat
+        // form the roster keyed it by; refresh both seats
+        // the assertion can name.
+        let mut seats = vec![sender_jid.clone()];
+        if live.chat_jid != *sender_jid
+            && !live.chat_jid.ends_with("@g.us")
+            && !live.chat_jid.ends_with("@newsletter")
+            && !live.chat_jid.ends_with("@broadcast")
+        {
+            seats.push(live.chat_jid.clone());
+        }
+        for seat in seats {
+            let verified = self.chat_verified(&seat, LiveChatKind::Dm);
+            if let Some(entry) = self.chats.get_mut(&seat) {
+                if entry.chat.kind == ChatKind::Direct && entry.chat.verified != verified {
+                    entry.chat.verified = verified;
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
+        }
+    }
+
     fn upsert_chat(&mut self, live: LiveChat) {
         // The status address is never a chat row. A
         // broadcast list is one, under its own kind, the
@@ -6995,6 +7102,7 @@ impl LiveBackend {
                 // alone (bot server or classic assistant
                 // number), never the display name.
                 meta_ai: is_meta_ai_jid(&live.jid),
+                verified: self.chat_verified(&live.jid, live.kind),
                 unread_count: live.unread,
                 mention_count,
                 pinned: live.pinned,
@@ -7041,6 +7149,7 @@ impl LiveBackend {
         if live.chat_jid == STATUS_BROADCAST_JID {
             return;
         }
+        self.record_verified_assertion(&live);
         let chat_id = self.ids().chat(&live.chat_jid);
         if !self.chats.contains_key(&live.chat_jid) {
             // A message can land before its roster row (history
@@ -7069,6 +7178,7 @@ impl LiveBackend {
                     avatar_seed: avatar_seed(&live.chat_jid),
                     photo: None,
                     meta_ai: is_meta_ai_jid(&live.chat_jid),
+                    verified: self.chat_verified(&live.chat_jid, live_kind_of(&live.chat_jid)),
                     unread_count: 0,
                     mention_count: 0,
                     pinned: false,
@@ -8369,6 +8479,16 @@ impl LiveBackend {
             info: previous.and_then(|entry| entry.info.clone()),
         };
         self.channels.insert(live.jid.clone(), entry);
+        // The channel's server flag badges its archived
+        // chat row too, the egui channel row rule.
+        let verified = self.chat_verified(&live.jid, LiveChatKind::Channel);
+        if let Some(chat_entry) = self.chats.get_mut(&live.jid) {
+            if chat_entry.chat.verified != verified {
+                chat_entry.chat.verified = verified;
+                let snapshot = chat_entry.chat.clone();
+                self.pending.push(PortEvent::ChatUpserted(snapshot));
+            }
+        }
         if let Some(snapshot) = self.channel_snapshot(&live.jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
@@ -14609,6 +14729,7 @@ impl BackendPort for LiveBackend {
                     avatar_seed: avatar_seed(&jid),
                     photo: self.settings.own_photo.clone(),
                     meta_ai: false,
+                    verified: false,
                     unread_count: 0,
                     mention_count: 0,
                     pinned: false,
@@ -14730,6 +14851,103 @@ mod tests {
         let id = live.communities()[0].id;
         live.drain_events();
         (live, cmd_rx, id)
+    }
+
+    #[test]
+    fn verified_badge_follows_the_asserted_tier() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        assert!(!live.chat(chat_id).unwrap().verified);
+        let envelope = |id: &str, name: Option<&str>, level: Option<&str>| {
+            let mut message = LiveMessage::text(
+                id,
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "halo",
+                1_700_000_400,
+                false,
+            );
+            message.sender_jid = Some(DM.to_owned());
+            message.sender_verified_name = name.map(str::to_owned);
+            message.sender_verified_level = level.map(str::to_owned);
+            WireEvent::MessageUpsert(message)
+        };
+        // A certified name alone never badges: every
+        // business account holds one.
+        live.apply_wire_event(envelope("v1", Some("Sarah Studio"), None));
+        assert!(!live.chat(chat_id).unwrap().verified);
+        assert_eq!(live.verified_name(Some(chat_id)).as_deref(), Some("Sarah Studio"));
+        // A lower tier is not the badge either.
+        live.apply_wire_event(envelope("v2", None, Some("low")));
+        assert!(!live.chat(chat_id).unwrap().verified);
+        // The top tier badges, and a roster refresh keeps
+        // it from the book.
+        live.apply_wire_event(envelope("v3", None, Some("high")));
+        assert!(live.chat(chat_id).unwrap().verified);
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        assert!(live.chat(chat_id).unwrap().verified);
+        // A later lower assertion retracts it.
+        live.apply_wire_event(envelope("v4", None, Some("unknown")));
+        assert!(!live.chat(chat_id).unwrap().verified);
+        // The bot badges from its address alone, and a
+        // verified channel badges its archived row.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "13135550002@s.whatsapp.net",
+            "Meta AI",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        let mut channel_chat =
+            live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_600);
+        channel_chat.archived = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(channel_chat));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: true,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let rows = live.chats(ChatFilter::All, "");
+        let bot = rows.iter().find(|chat| chat.meta_ai).expect("bot row");
+        assert!(bot.verified);
+        let archived = live.chats(ChatFilter::Archived, "");
+        let channel = archived.iter().find(|chat| chat.is_channel()).expect("channel row");
+        assert!(channel.verified);
+        // A group never badges from a member assertion,
+        // but the assertion still badges the member's own
+        // direct row.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_700,
+        )));
+        let mut group_message = LiveMessage::text(
+            "v5",
+            GROUP,
+            Some("Sarah Miller".to_owned()),
+            "halo grup",
+            1_700_000_700,
+            false,
+        );
+        group_message.sender_jid = Some(DM.to_owned());
+        group_message.sender_verified_level = Some("high".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(group_message));
+        let rows = live.chats(ChatFilter::All, "");
+        assert!(!rows.iter().find(|chat| chat.is_group()).unwrap().verified);
+        assert!(live.chat(chat_id).unwrap().verified);
     }
 
     #[test]
