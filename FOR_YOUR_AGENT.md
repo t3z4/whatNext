@@ -107,6 +107,16 @@ through the explicit opt-in checkbox in the debug banner's
 export dialog (`--debug`). Nothing is uploaded anywhere;
 attach the file to a GitHub issue yourself.
 
+The GPUI shell (`cargo run -p gpui-app -- --demo
+--state-dump /tmp/whatnext-state.json`, or
+`--diagnostic-bundle`) answers the same two flags on its
+first frame, debug and test builds only and inert in
+release, over the same counts-only schema 1 minus the git
+and target stamps this crate does not mint. Its bundle
+timeline is the in-app log ring and bodies never ride it.
+It also answers `--dev-protocol` below on the same terms;
+the debug inspector does not stand in the GPUI shell yet.
+
 ## Dev protocol (drive the running app)
 
 ```bash
@@ -143,6 +153,30 @@ an agent can assert without parsing the whole dump. The
 channel is
 a local file in the owner-only data directory; it exists only
 while `--dev-protocol` is passed.
+
+The GPUI shell polls the same channel at the same cadence
+(`cargo run -p gpui-app -- --demo --dev-protocol`), debug and
+test builds only and inert in release, with the same request
+and response shapes, id dedupe and mutating-action gate. Its
+`navigate` names are the ones its `surfaces` action returns
+(`chats`, `calls`, `status`, `channels`, `communities`,
+`settings`, `theme`, `location`, `media`, `search`,
+`archived`, `starred`, `labels`, `about`, `new-chat`,
+`business`, `connect`, `bug-center`, `debug`; `updates` also
+lands on status), landed through the same doors a tap uses
+and verified before answering, so a gate that holds the
+window answers an error instead of a screen name. The
+archived, starred and labels pages stand on the search
+destination, the bug center is an overlay, and `debug`
+opens the debug inspector (turning debug mode on with it,
+the egui surface hook): while `--debug` stands on a debug
+or test build the shell paints the debug banner over the
+body, and the inspector names the connection and lists the
+live log ring behind its severity choices. Behind the app lock every
+action refuses. `screenshot` refuses by name in the GPUI
+shell: the pinned GPUI stack documents no live-window
+capture path, and no fixture render stands in for the
+window.
 
 ## Live test (owner present, opt-in)
 

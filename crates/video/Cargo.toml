@@ -1,0 +1,29 @@
+[package]
+name = "video"
+version.workspace = true
+publish = false
+description = "Received-video playback for whatNext: an in-house MP4 demuxer, OpenH264 decode, AAC decode, and the worker-thread player both shells present."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The audio output stream for a video's sound track, the
+# same crate and major line both shells carry for voice.
+cpal = "0.18"
+# H.264 decode for received videos: builds its bundled
+# OpenH264 sources, so no platform needs a system codec
+# package. Paired with the in-house MP4 demuxer.
+openh264 = "0.9"
+# AAC decode for received videos' sound tracks: the codec
+# half of Symphonia, fed by the in-house MP4 demuxer. Pure
+# Rust, so no platform needs a system codec package.
+symphonia-core = "0.5"
+symphonia-codec-aac = "0.5"
+# The audio output stream error log, as in the shells.
+tracing = "0.1"

@@ -1,0 +1,20 @@
+[package]
+name = "spell"
+version.workspace = true
+publish = false
+description = "Composer spell checking for whatNext: a pure-Rust Hunspell engine over bundled English and Indonesian dictionaries, shared by both shells."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Pure-Rust Hunspell engine for the composer's spell checker,
+# the same crate and version the egui app carried before the
+# extraction.
+spellbook = "0.4.2"
+tracing = "0.1"

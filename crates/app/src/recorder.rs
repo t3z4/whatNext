@@ -683,7 +683,7 @@ fn recorded_secs(samples: usize) -> u32 {
 /// read (not an MP4, or damaged) honestly probes as 0: the send
 /// then states no duration rather than an invented one.
 pub(crate) fn probe_video_seconds(bytes: &[u8]) -> u32 {
-    crate::video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
+    video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
 }
 
 /// Compresses the recording's level taps into the 28-bar waveform

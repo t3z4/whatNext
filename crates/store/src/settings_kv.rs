@@ -34,6 +34,31 @@ impl Store {
         self.set_meta_raw(BLOCKED_CHATS_KEY, &meta_json(ids)?)
     }
 
+    /// The persisted blocked-JID set, empty when no
+    /// set has ever been stored. See
+    /// [`BLOCKED_JIDS_KEY`] for why the addresses live
+    /// in the encrypted archive.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a stored
+    /// value that is not the JSON array
+    /// [`Store::set_blocked_jids`] wrote.
+    pub fn blocked_jids(&self) -> Result<Vec<String>, StoreError> {
+        self.meta_string_set(BLOCKED_JIDS_KEY)
+    }
+
+    /// Replaces the persisted blocked-JID set. Called
+    /// whenever the set changes locally and whenever
+    /// the server's blocklist is adopted, so the
+    /// stored copy always mirrors the last known
+    /// truth.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    pub fn set_blocked_jids(&self, jids: &[String]) -> Result<(), StoreError> {
+        self.set_meta_string_set(BLOCKED_JIDS_KEY, jids)
+    }
+
     /// Reads one raw `store_meta` value: the string under
     /// `key`, or `None` when the key was never written.
     fn meta_raw(&self, key: &str) -> Result<Option<String>, StoreError> {

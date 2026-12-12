@@ -276,6 +276,15 @@ const VIEW_ONCE_CAPTIONS_SCRUBBED_KEY: &str = "view_once_captions_scrubbed";
 /// fetch lands.
 const BLOCKED_CHATS_KEY: &str = "blocked_chats";
 
+/// The `store_meta` key of the blocked-JID set: the
+/// full addresses, as a JSON array of strings, for
+/// shells whose blocked page lists and unblocks
+/// contacts with no roster row. It lives in the
+/// encrypted archive for the same reason
+/// [`BLOCKED_CHATS_KEY`] does, only more so: these
+/// are the phone numbers themselves.
+const BLOCKED_JIDS_KEY: &str = "blocked_jids";
+
 /// The `store_meta` key of the synced sticker favorites set:
 /// the filehashes the account's app-state sync marks as
 /// favorite stickers, as a JSON array of strings. The set

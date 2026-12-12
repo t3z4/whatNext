@@ -26,11 +26,11 @@ use egui::{Painter, Rect, Vec2};
 
 /// The dark scheme's tile, as served by WhatsApp Web
 /// (`/img/bg-chat-tile-dark_a4be512e7195b6b733d9110b408f075d.png`).
-const DOODLE_DARK_PNG: &[u8] = include_bytes!("../assets/doodle-dark.png");
+const DOODLE_DARK_PNG: &[u8] = ui_kit::doodle::DOODLE_DARK_PNG;
 
 /// The light scheme's tile, as served by WhatsApp Web
 /// (`/img/bg-chat-tile_9e8a2898faedb7db9bf5638405cf81ae.png`).
-const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../assets/doodle-light.png");
+const DOODLE_LIGHT_PNG: &[u8] = ui_kit::doodle::DOODLE_LIGHT_PNG;
 
 /// The WDS chat foreground wallpaper ink for the dark
 /// scheme: white, displayed at 10% alpha.

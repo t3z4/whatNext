@@ -1,0 +1,238 @@
+[package]
+name = "gpui-app"
+version.workspace = true
+publish = false
+description = "whatNext GPUI application: the native WhatsApp interface rewritten on GPUI, surface by surface, behind the same backend and store contracts as the egui app."
+edition.workspace = true
+# The GPUI crate floor is 1.89, above the workspace 1.85: the
+# surface code uses integer `is_multiple_of` (stable 1.87) and the
+# GPUI dependency tree tracks a current stable toolchain.
+rust-version = "1.89"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+# The GPUI binary keeps its own name until parity is proven and it
+# takes over the product binary name from the egui app crate.
+# Target discovery stays off: the one binary below is the
+# whole target set, so a stray file under src/bin, examples,
+# tests or benches never compiles unscanned by the i18n
+# lookup guards, which enumerate the declared modules.
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "whatNext-gpui"
+path = "src/main.rs"
+
+# The workspace lint table denies oversize functions at the ratchet
+# thresholds in clippy.toml (1596 lines, cognitive complexity 278).
+# This crate restates that table instead of inheriting it, and the
+# giant-function lints now deny at the same thresholds: every
+# function stands under them except `live::apply_wire_event`,
+# which carries the one measured allowance (2650 lines, cognitive
+# complexity 307 at the batch 30 ratchet) until it splits.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+
+[features]
+default = []
+# The encrypted chat archive. Off by default for one measured
+# reason: the store crate depends on the backend crate with its
+# default features, and the backend default is the whatsapp
+# feature, so depending on the store unconditionally would pull
+# the whole whatsapp-rust protocol stack into every GPUI surface
+# build and gate. That stack is exactly what a shipping live
+# binary wants, so it stays one explicit feature away instead of
+# taxing the default build. The live adapter takes its archive
+# search as an injected closure (see src/live.rs), so the
+# default build still compiles and tests the full adapter; this
+# feature only adds the closure constructor that binds it to a
+# real store::Store, which src/main.rs opens on the gpui
+# account slot and attaches to the live adapter at launch.
+archive = ["dep:store"]
+# Headless parity screenshots: gpui test-support exposes
+# HeadlessAppContext, and the wgpu crate supplies the real
+# CosmicTextSystem the Linux platform paints text with. The
+# CPU renderer in src/shots.rs needs neither, so the default
+# build stays free of test-support.
+headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
+# The real WhatsApp session behind the live entry path
+# (the default launch in src/main.rs; demo is `--demo`).
+# Off by default for the same reason as the archive
+# feature: the protocol stack stays out of surface builds
+# and gates. Without it, the live shell runs the
+# deterministic FakeBackend through the same live adapter
+# and says so in the log; it never pretends to be a linked
+# account. A real session always carries its archive, so
+# this feature turns `archive` on with it: the shipping
+# live binary gets store-backed global search and the real
+# database key, never the zero placeholder.
+whatsapp = ["backend/whatsapp", "archive"]
+
+[dependencies]
+gpui = { package = "gpui-ce", version = "0.2" }
+gpui_platform = { package = "gpui_ce_platform", version = "0.1" }
+# The headless parity renderer returns the image type the
+# PlatformHeadlessRenderer trait names; already in the tree
+# through gpui-ce, pinned to the same major line.
+image = "0.25"
+# Placed-text rasterization in the photo editor composite,
+# the same crate and major line the egui app carries.
+ab_glyph = "0.2"
+# The presentation model and pure logic the egui app renders.
+# Default features only: the keyring credential backend stays
+# off until the GPUI binary owns account startup.
+core = { path = "../core" }
+# Camera capture for the attach Camera row: the one crate
+# holding the unsafe device surface (V4L2, Media
+# Foundation, AVFoundation) behind a safe API, the same
+# crate the egui dialog and the call camera open.
+camera = { path = "../camera" }
+# Received-video playback and the raw call-video decoder
+# session: the shared MP4 demuxer, OpenH264 decode and
+# worker player both shells present, extracted from the
+# egui app in batch 23.
+video = { path = "../video" }
+# The passkey link ceremony, shared with the egui shell:
+# request parsing, the Linux authenticator engine and
+# assertion assembly (extracted in batch 28).
+passkey = { path = "../passkey" }
+# Composer spell checking: the shared Hunspell engine and
+# bundled English and Indonesian dictionaries, extracted
+# from the egui app in batch 28.
+spell = { path = "../spell" }
+# The protocol boundary: BackendCommand, BackendEvent, the
+# LiveChat/LiveMessage/LiveStatus/LiveChannel payloads, the
+# Backend trait, spawn_backend, and the deterministic
+# FakeBackend. Default features are off on purpose: the default
+# is the whatsapp feature (whatsapp-rust plus diesel, tokio, and
+# friends), and the adapter only needs the contract and the
+# fake. A host that spawns the real session enables
+# backend/whatsapp itself; feature unification then turns the
+# real implementation on for this crate too.
+backend = { path = "../backend", default-features = false }
+# The chat archive (see the archive feature above for why this
+# is optional). Search is the one archive read the port needs.
+store = { path = "../store", optional = true }
+# The local UTC offset for displayed times (message and
+# chat times are local, like every other client): the
+# system zone name resolved against the compiled-in
+# IANA database, the same pair and versions the egui app
+# crate carries. tz-rs supplies the zone type tzdb's
+# lookups return; tzdb does not re-export it.
+tzdb = "0.6"
+tz-rs = "0.6"
+# The location picker's place search, the same pair the
+# egui app carries for its Nominatim query: ureq with
+# only the rustls stack, serde_json for the answer.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = "1"
+# Voice notes, the same audio stack and versions the egui
+# app carries: cpal for the microphone and speaker streams,
+# ogg and opus for the Ogg/Opus note container and codec.
+# OS notification popups, the same crate and major line
+# the egui app carries: its poster is the one that can
+# honor the notification sound switch and the Linux
+# themed icon, which the GPUI system-notification value
+# cannot express.
+notify-rust = "4"
+# The system opener for a sender-stated link the user
+# tapped (an event join link), the same crate and major
+# line the egui app carries; the scheme allowlist in
+# platform.rs decides what may reach it.
+open = "5"
+# Debug logging (Advanced): the tracing subscriber the
+# egui shell installs, same versions; --debug or the
+# persisted advanced_debug choice writes scrubbed daily
+# log files under the data dir's debug/ folder, and the
+# filter reads WHATNEXT_LOG first.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
+tracing-appender = "0.2"
+# Unicode general categories for the rich text marker
+# boundary class (whitespace, punctuation and symbols
+# bound a WhatsApp format marker; marks and format
+# characters bind it), already in the tree through
+# gpui-ce, pinned to the same major line.
+unicode-general-category = "1"
+# Typeset math for Meta AI answers (see src/latex.rs): pure
+# Rust TeX box model, STIX Two Math embedded, PNG rasterizer,
+# the same crate and version the egui app carries.
+latex-rust = { version = "2.1", features = ["png"] }
+cpal = "0.18"
+ogg = "0.9"
+opus = "0.4.0"
+# Bundled libopus: the voice-note codec builds its own C
+# sources so no platform needs a system opus package.
+opusic-sys = { version = "0.7", features = ["bundled"] }
+
+# The i18n lookup guards parse every GPUI source with syn
+# and enumerate statically named lookup keys against the
+# catalog tables. Test-only: the shipped binary carries
+# no parser.
+[dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = "1"
+# The manifest pin parses Cargo.toml as TOML, so a spaced
+# [[ bin ]] or a quoted "build" key cannot slip a target
+# or a build script past the lookup guards. Already in
+# the workspace lockfile; test-only like syn.
+toml = "0.8"
+# The lookup guard stores syn bodies as token text so
+# it can walk in parallel; quote renders them.
+# Already in the workspace lockfile; test-only.
+quote = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
+# System tray residence (StatusNotifierItem): a pure-Rust
+# D-Bus implementation, the same crate and major line the
+# egui app carries, so no native appindicator library is
+# needed. Linux only: the tray hosts this speaks to are
+# the Linux desktops'. Windows and macOS carry tray-icon
+# below (see src/desktop.rs).
+ksni = "0.2"
+# The session-bus client ksni rides on, used directly for
+# the tray-watcher host check.
+zbus = "4"
+
+# Per-user directory lookup for the autostart entry paths
+# (the XDG config dir on Linux, the home dir on macOS),
+# the same crate and major line the egui app carries.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+directories = "6"
+
+# System tray residence (notification area): the tauri-apps
+# tray crate over Shell_NotifyIcon, with its re-exported
+# muda menus, the same crate and major line the egui app
+# carries. Windows only here: Linux keeps ksni over D-Bus,
+# and macOS carries its own tray-icon section below.
+# The registry writes: autostart (the per-user Run key)
+# and protocol self-registration (the Classes keys for
+# the link scheme), the same crate and major line the
+# egui app carries. gpui-ce's own register_url_scheme is
+# unimplemented on Windows in the pinned 0.2.2, so the
+# registry write is ours, as in egui.
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.27"
+winreg = "0.55"
+
+# System tray residence (NSStatusItem via AppKit): the
+# same tray-icon and muda menu the Windows section
+# carries, created on the main thread where the shell
+# runs. macOS only: Linux keeps ksni over D-Bus.
+# default-features = false keeps tray-icon's Linux GTK
+# backend out; the macOS backend needs no extra features,
+# the egui app's exact declaration.
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "0.27", default-features = false }

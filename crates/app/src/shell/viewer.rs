@@ -7,6 +7,53 @@ use crate::theme::rgb;
 use crate::tokens;
 use eframe::egui::{self};
 
+/// The localized sentence for one typed video failure: the
+/// shared crate states what failed, this shell owns the
+/// wording, key for key the lines the player used to build
+/// itself.
+fn video_error_text(error: &video::VideoError) -> String {
+    use video::{AudioCodecName, VideoError};
+    match error {
+        VideoError::NotPlayable => crate::i18n::t("video.not_playable"),
+        VideoError::NoTrack => crate::i18n::t("video.no_track"),
+        VideoError::CodecUnsupported { name } => {
+            crate::i18n::tf("video.codec_unsupported", "name", name)
+        }
+        VideoError::DecoderStartFailed => crate::i18n::t("video.decoder_start_failed"),
+        VideoError::DecodeFailed => crate::i18n::t("video.decode_failed"),
+        VideoError::AudioDecodeFailed => crate::i18n::t("video.audio_decode_failed"),
+        VideoError::AudioTooLong => crate::i18n::t("video.audio_too_long"),
+        VideoError::AudioReadFailed => crate::i18n::t("video.audio_read_failed"),
+        VideoError::FileReadFailed => crate::i18n::t("video.file_read_failed"),
+        VideoError::AudioCodecUnsupported { codec } => {
+            let codec = match codec {
+                AudioCodecName::Named(name) => name.clone(),
+                AudioCodecName::Mpeg4AudioType(kind) => {
+                    crate::i18n::tf("video.audio_codec_type", "type", &format!("0x{kind:02X}"))
+                }
+            };
+            crate::i18n::tf("video.audio_codec_unsupported", "codec", &codec)
+        }
+        VideoError::PlaybackStartFailed { error } => {
+            crate::i18n::tf("viewer.playback_start_failed", "error", error)
+        }
+        VideoError::PlaybackStopped => crate::i18n::t("viewer.playback_stopped"),
+        VideoError::NoAudioOutput => crate::i18n::t("viewer.no_audio_output"),
+        VideoError::AudioOutputUnavailable { error } => {
+            crate::i18n::tf("viewer.audio_output_unavailable", "error", error)
+        }
+        VideoError::AudioFormatUnsupported { format } => {
+            crate::i18n::tf("viewer.audio_format_unsupported", "format", format)
+        }
+        VideoError::AudioOutputStartFailed { error } => {
+            crate::i18n::tf("viewer.audio_output_start_failed", "error", error)
+        }
+        VideoError::AudioOutputOpenFailed { error } => {
+            crate::i18n::tf("viewer.audio_output_open_failed", "error", error)
+        }
+    }
+}
+
 impl App {
     /// Full-screen photo viewer. Regular photos open freely; a
     /// view-once photo consumes its allowance on close, and only
@@ -567,8 +614,8 @@ impl App {
             muted = player.has_audio().then(|| player.is_muted());
             position = player.position();
             duration = player.info.duration_secs;
-            player_failed = player.failed.clone();
-            audio_note = player.audio_note.clone();
+            player_failed = player.failed.as_ref().map(video_error_text);
+            audio_note = player.audio_note.as_ref().map(video_error_text);
             if player.current.is_some() && view_once {
                 self.media.video_presented = Some(id);
             }

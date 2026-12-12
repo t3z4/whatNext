@@ -141,44 +141,16 @@ pub(crate) fn is_formatted_phone(text: &str) -> bool {
 
 /// Maps a backend error string to a human sentence for the
 /// notice banner. The caller (the BackendEvent::Error arm) has
-/// already scrubbed the text for display; this function only
-/// rewrites the known patterns to fixed sentences and passes the
-/// rest through, trimmed, because a specific honest message beats
-/// a generic one.
+/// already scrubbed the text for display; the shared table in
+/// `core::error_text` names the fixed sentence for the known
+/// patterns and the rest passes through, trimmed, because a
+/// specific honest message beats a generic one. The GPUI
+/// shell translates the same key, so the two notices cannot
+/// drift.
 pub(crate) fn human_error(message: &str) -> String {
-    let m = message.to_lowercase();
-    if m.contains("invalid chat address") || m.contains("invalid jid") {
-        crate::i18n::t("error.chat_address_refused")
-    } else if m.contains("no incoming call") {
-        crate::i18n::t("error.no_call_waiting")
-    } else if m.contains("already in progress") {
-        crate::i18n::t("call.already_in_progress")
-    } else if m.contains("secret") && m.contains("poll") {
-        crate::i18n::t("error.poll_unavailable")
-    } else if m.contains("timed out") || m.contains("timeout") || m.contains("network") {
-        crate::i18n::t("error.connection_problem")
-    } else if m.contains("connection closed")
-        || m.contains("connection reset")
-        || m.contains("broken pipe")
-        || m.contains("stream closed")
-    {
-        crate::i18n::t("error.connection_dropped")
-    } else if m.contains("not authorized")
-        || m.contains("forbidden")
-        || m.contains("401")
-        || m.contains("403")
-    {
-        crate::i18n::t("error.action_refused")
-    } else if m.contains("rate") && m.contains("limit") {
-        crate::i18n::t("error.rate_limited")
-    } else if m.contains("no call is in progress") || m.contains("no incoming call") {
-        crate::i18n::t("error.no_call_in_progress")
-    } else if m.contains("not a group admin") || m.contains("admin") && m.contains("required") {
-        crate::i18n::t("error.group_admin_needed")
-    } else if m.contains("item-not-found") || m.contains("not found") && m.contains("group") {
-        crate::i18n::t("error.group_not_found")
-    } else {
-        message.trim().to_owned()
+    match core::error_text::human_error_key(message) {
+        Some(key) => crate::i18n::t(key),
+        None => message.trim().to_owned(),
     }
 }
 
