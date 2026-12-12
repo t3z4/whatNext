@@ -4637,7 +4637,9 @@ mod tests {
         // business lane shell reasons add two, and the
         // search lane blocked rows name common.unblock
         // in their accessible labels at four sites.
-        assert_eq!(checked, 2823, "statically named lookup keys scanned");
+        // 2824 at batch 32: the connect lane bug center
+        // disabled reason names its catalog key.
+        assert_eq!(checked, 2824, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16885,8 +16887,10 @@ mod tests {
         // channels lane directory unavailable key and
         // its lookups add nine, the business lane shell
         // reasons add two, and the search lane
-        // common.unblock sites add four.
-        assert_eq!(checked, 6821, "key-shaped literal sites scanned");
+        // common.unblock sites add four. 6823 at batch
+        // 32: the connect lane bug center disabled
+        // reason lookup and its catalog mapping row.
+        assert_eq!(checked, 6823, "key-shaped literal sites scanned");
     }
 
     #[test]
