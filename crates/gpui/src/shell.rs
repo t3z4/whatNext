@@ -15660,7 +15660,12 @@ impl Shell {
                             } else {
                                 member.label.clone()
                             },
-                            detail: None,
+                            // The number line under a
+                            // resolved name, the egui
+                            // member_detail rule; a masked
+                            // or phone-shaped label gains
+                            // no number beneath it.
+                            detail: communities::member_detail(&member.address, &member.label),
                             admin: member.admin,
                             member_label: member.member_label.clone(),
                             photo: None,

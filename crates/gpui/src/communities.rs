@@ -659,6 +659,68 @@ pub fn same_account(a: &str, b: &str) -> bool {
     !local(a).is_empty() && local(a) == local(b)
 }
 
+/// The detail line under a community member's name: the
+/// phone number, only under a resolved name and only for
+/// a number-addressed participant, the egui
+/// `member_detail` rule. A phone-shaped or masked label
+/// is not a name, so it never gains the full number
+/// beneath it, and a LID-addressed row shows no number.
+#[must_use]
+pub fn member_detail(address: &str, label: &str) -> Option<String> {
+    let label = label.trim();
+    let user = address.strip_suffix("@s.whatsapp.net")?;
+    let plausible = (7..=15).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
+    let digits = label.chars().filter(char::is_ascii_digit).count();
+    let phone_shaped = digits >= 7
+        && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'));
+    if label.is_empty() || label.starts_with('\u{2026}') || phone_shaped || !plausible {
+        return None;
+    }
+    Some(format!("+{user}"))
+}
+
+/// One member row's painted lines: the name (You for the
+/// self row), the member's own label beside it, and the
+/// detail line under it. The label and the detail are
+/// separate facts and both paint, the egui member row;
+/// neither replaces the other.
+fn member_lines(
+    member: &MemberRow,
+    is_self: bool,
+    locale: Locale,
+) -> (String, Option<String>, Option<String>) {
+    let name = if is_self { s("profile.you", locale).to_owned() } else { member.label.clone() };
+    let clean = |text: &Option<String>| {
+        text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+    };
+    (name, clean(&member.member_label), clean(&member.detail))
+}
+
+/// The member row's accessible name: everything it
+/// paints, in paint order.
+fn member_a11y_label(member: &MemberRow, is_self: bool, locale: Locale) -> String {
+    let (name, label, detail) = member_lines(member, is_self, locale);
+    let mut parts = vec![name];
+    if let Some(label) = label {
+        parts.push(label);
+    }
+    if let Some(detail) = detail {
+        parts.push(detail);
+    }
+    if member.admin {
+        parts.push(s("profile.group_admin", locale).to_owned());
+    }
+    parts.join(", ")
+}
+
+/// The managed group row's kebab identity. It keys off
+/// the row identity, never the a11y position: archived
+/// rows restart their positions at one, so a
+/// position-keyed kebab collides with an active row's.
+fn group_kebab_id(id: (&'static str, usize)) -> (&'static str, usize) {
+    ("communities-group-kebab", id.1)
+}
+
 /// The joinable row's member line: the reported count,
 /// or nothing. Never guessed from free text.
 #[must_use]
@@ -1687,7 +1749,6 @@ fn group_row<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(leading)
         .child(text);
@@ -1761,28 +1822,36 @@ fn group_row<T: 'static>(
         }
         GroupTrailing::LinkPill => {
             // A quiet tinted outline pill, never a filled
-            // button sitting inside a list row.
-            row = row.child(
-                div()
-                    .flex_none()
-                    .min_h(px(28.0))
-                    .px(px(theme.spacing.s3))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(colors.accent.gpui())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.body2))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.accent.gpui())
-                    .child(s("community.link", locale).to_owned()),
-            );
+            // button sitting inside a list row. The pill
+            // is the only way to link, the egui row: the
+            // row itself takes no tap, so a stray click
+            // on the candidate never links it.
+            let pill_label = format!("{}: {}", s("community.link", locale), group.title);
+            let node = a11y::button(pill_label);
+            let pill = div()
+                .id(("communities-link-pill", id.1))
+                .flex_none()
+                .min_h(px(40.0))
+                .px(px(theme.spacing.s3))
+                .rounded_full()
+                .border_1()
+                .border_color(colors.accent.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.chip_active.gpui()))
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.accent.gpui())
+                .child(s("community.link", locale).to_owned())
+                .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), true));
+            row = row.child(node.apply(pill));
         }
         GroupTrailing::Kebab => {
             row = row.child(icon_button(
                 theme,
-                ("communities-group-kebab", position),
+                group_kebab_id(id),
                 Icon::MoreVert,
                 format!("{}: {}", s("conversation.more_options", locale), group.title),
                 colors.text_secondary,
@@ -1793,13 +1862,22 @@ fn group_row<T: 'static>(
         }
         GroupTrailing::None => {}
     }
-    let row = row.on_click(crate::r#virtual::dispatch(weak, on_action, action, false));
+    // Link candidates answer only on their pill (above);
+    // every other row is itself the tap target.
+    let row = if trailing == GroupTrailing::LinkPill {
+        row
+    } else {
+        row.cursor_pointer().on_click(crate::r#virtual::dispatch(weak, on_action, action, false))
+    };
     div().child(node.apply(row))
 }
 
-/// One member row: avatar, name (You for the self row),
-/// detail line, the Group admin tag, and for admins the
-/// kebab menu against everyone but themselves.
+/// One member row: avatar, name (You for the self row)
+/// with the member's own label beside it, the detail
+/// line under the name, the Group admin tag trailing,
+/// and for admins the kebab menu against everyone but
+/// themselves. Label and detail both paint, the egui
+/// member row.
 #[allow(clippy::too_many_arguments)]
 fn member_row<T: 'static>(
     theme: Theme,
@@ -1813,8 +1891,34 @@ fn member_row<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let name = if is_self { s("profile.you", locale).to_owned() } else { member.label.clone() };
-    let node = a11y::list_item(name.clone(), false, position, total);
+    let (name, member_label, detail) = member_lines(member, is_self, locale);
+    let node = a11y::list_item(member_a11y_label(member, is_self, locale), false, position, total);
+    let mut name_line = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(name),
+    );
+    if let Some(label) = member_label {
+        // The member's own words beside the name, capped
+        // so a long label truncates instead of driving
+        // the name out of the row, the egui budget rule.
+        name_line = name_line.child(
+            div()
+                .flex_none()
+                .max_w(px(140.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.accent.gpui())
+                .child(label),
+        );
+    }
     let mut text = div()
         .flex_1()
         .min_w(px(0.0))
@@ -1822,40 +1926,8 @@ fn member_row<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.half))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.text_primary.gpui())
-                        .child(name),
-                )
-                .when(member.admin, |line| {
-                    line.child(
-                        div()
-                            .flex_none()
-                            .px(px(theme.spacing.s1_5))
-                            .py(px(theme.spacing.half))
-                            .rounded(px(theme.radius.tiny))
-                            .bg(colors.chip_active.gpui())
-                            .text_size(px(theme.type_scale.caption))
-                            .text_color(colors.accent.gpui())
-                            .child(s("profile.group_admin", locale).to_owned()),
-                    )
-                }),
-        );
-    let detail = member
-        .member_label
-        .clone()
-        .filter(|label| !label.trim().is_empty())
-        .or_else(|| member.detail.clone());
-    if let Some(line) = detail.filter(|line| !line.is_empty()) {
+        .child(name_line);
+    if let Some(line) = detail {
         text = text.child(
             div()
                 .overflow_hidden()
@@ -1875,6 +1947,19 @@ fn member_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .child(avatar(theme, &member.label, member.photo.as_ref(), AVATAR))
         .child(text);
+    if member.admin {
+        row = row.child(
+            div()
+                .flex_none()
+                .px(px(theme.spacing.s1_5))
+                .py(px(theme.spacing.half))
+                .rounded(px(theme.radius.tiny))
+                .bg(colors.chip_active.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.accent.gpui())
+                .child(s("profile.group_admin", locale).to_owned()),
+        );
+    }
     if own_admin && !is_self {
         row = row.child(icon_button(
             theme,
@@ -2659,8 +2744,6 @@ fn home_item<T: 'static>(
                         div()
                             .px(px(theme.spacing.s4))
                             .pb(px(theme.spacing.s2))
-                            .overflow_hidden()
-                            .truncate()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_faint.gpui())
                             .child(link.clone()),
@@ -4104,6 +4187,168 @@ mod tests {
             positions,
             [("ann", 1, 4), ("g1", 2, 4), ("g2", 3, 4), ("g3", 4, 4), ("g4", 1, 1), ("g5", 1, 1),]
         );
+    }
+
+    #[test]
+    fn member_detail_only_under_a_resolved_name() {
+        // Named, number-addressed: the number line.
+        assert_eq!(
+            member_detail("628123456789@s.whatsapp.net", "Alya").as_deref(),
+            Some("+628123456789")
+        );
+        // A phone-shaped or masked label is not a name:
+        // no full number beneath it.
+        assert_eq!(member_detail("628123456789@s.whatsapp.net", "+628123456789"), None);
+        assert_eq!(member_detail("628123456789@s.whatsapp.net", "\u{2026}6789"), None);
+        assert_eq!(member_detail("628123456789@s.whatsapp.net", ""), None);
+        // LID rows and implausible system addresses show
+        // no number.
+        assert_eq!(member_detail("123456789@lid", "Alya"), None);
+        assert_eq!(member_detail("0@s.whatsapp.net", "WhatsApp"), None);
+    }
+
+    #[test]
+    fn member_label_and_detail_both_paint() {
+        let member = MemberRow {
+            address: "628123456789@s.whatsapp.net".to_owned(),
+            label: "Alya".to_owned(),
+            detail: Some("+628123456789".to_owned()),
+            admin: true,
+            member_label: Some("Ketua".to_owned()),
+            photo: None,
+        };
+        // The label rides beside the name and the detail
+        // under it; neither replaces the other.
+        assert_eq!(
+            member_lines(&member, false, Locale::En),
+            ("Alya".to_owned(), Some("Ketua".to_owned()), Some("+628123456789".to_owned()))
+        );
+        assert_eq!(
+            member_a11y_label(&member, false, Locale::En),
+            "Alya, Ketua, +628123456789, Group admin"
+        );
+        assert_eq!(member_lines(&member, true, Locale::En).0, "You");
+    }
+
+    #[test]
+    fn admin_home_items_gate_management_and_kebab_identity() {
+        let mut admin = community();
+        admin.own_admin = true;
+        admin.invite_link = Some("https://chat.whatsapp.com/x".to_owned());
+        admin.members = vec![MemberRow {
+            address: "628123456789@s.whatsapp.net".to_owned(),
+            label: "Alya".to_owned(),
+            detail: None,
+            admin: false,
+            member_label: None,
+            photo: None,
+        }];
+        admin.link_candidates = vec![group("cand", false)];
+        let state = CommunitiesState {
+            archive_open_for: Some(admin.id.clone()),
+            add_group_open_for: Some(admin.id.clone()),
+            link_picker_open: true,
+            ..CommunitiesState::default()
+        };
+        let load = LoadState::Ready;
+        let props = CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: std::slice::from_ref(&admin),
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let items = home_items(&props, &admin);
+        let kinds: Vec<&str> = items
+            .iter()
+            .map(|item| match item {
+                HomeItem::Description { .. } => "description",
+                HomeItem::Section(_) => "section",
+                HomeItem::Caption(_) => "caption",
+                HomeItem::Group { trailing, .. } => match trailing {
+                    GroupTrailing::Chat => "group-chat",
+                    GroupTrailing::LinkPill => "group-link-pill",
+                    GroupTrailing::Kebab => "group-kebab",
+                    GroupTrailing::None => "group-joinable",
+                },
+                HomeItem::ArchiveToggle { .. } => "archive",
+                HomeItem::Member { own_admin, .. } => {
+                    if *own_admin {
+                        "member-admin-view"
+                    } else {
+                        "member"
+                    }
+                }
+                HomeItem::AndMore(_) => "and-more",
+                HomeItem::Exit => "exit",
+                HomeItem::Invite { .. } => "invite",
+                HomeItem::ManageHead => "manage",
+                HomeItem::NoCandidates => "no-candidates",
+                HomeItem::SubgroupForm { .. } => "subgroup-form",
+                HomeItem::Danger => "danger",
+            })
+            .collect();
+        // Admin order, the egui home: joined groups with
+        // kebabs (archived included), members, invite,
+        // manage with the link candidate, subgroup form,
+        // danger, then the joinable groups. No exit-only
+        // row stands in for management.
+        assert_eq!(
+            kinds,
+            [
+                "section",
+                "caption",
+                "group-chat",
+                "group-kebab",
+                "group-kebab",
+                "group-kebab",
+                "archive",
+                "group-kebab",
+                "section",
+                "member-admin-view",
+                "invite",
+                "manage",
+                "group-link-pill",
+                "subgroup-form",
+                "danger",
+                "section",
+                "group-joinable",
+            ]
+        );
+        // Archived kebabs never collide with active ones,
+        // even though their a11y positions restart.
+        let kebab_ids: Vec<usize> = items
+            .iter()
+            .filter_map(|item| match item {
+                HomeItem::Group { id, trailing: GroupTrailing::Kebab, .. } => {
+                    Some(group_kebab_id(*id).1)
+                }
+                _ => None,
+            })
+            .collect();
+        let mut unique = kebab_ids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(kebab_ids.len(), unique.len());
+
+        // A plain member gets no invite, manage or danger
+        // section; the exit row stands instead.
+        let member = community();
+        let props = CommunitiesProps { communities: std::slice::from_ref(&member), ..props };
+        let kinds: Vec<&str> = home_items(&props, &member)
+            .iter()
+            .filter_map(|item| match item {
+                HomeItem::Invite { .. } => Some("invite"),
+                HomeItem::ManageHead => Some("manage"),
+                HomeItem::Danger => Some("danger"),
+                HomeItem::Exit => Some("exit"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kinds, ["exit"]);
     }
 
     #[test]
