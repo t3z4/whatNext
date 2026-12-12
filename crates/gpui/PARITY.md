@@ -7,7 +7,8 @@ Main and staging are never touched. PR #624 stays draft.
 
 ## Verdict table
 
-Verdicts at batch 29, refreshed by the batch 30 ratchet lane.
+Verdicts at batch 29, refreshed by the batch 30 ratchet lane
+and the batch 31 picker audit lane.
 "Coded" means the deep module paints the surface and the
 worker-box gate (fmt, clippy, unit tests, headless capture)
 covers it; it is not a 1:1 verdict. No surface below stands
@@ -20,9 +21,9 @@ the evidence; this table only summarises it honestly.
 | --- | --- |
 | Shell rail 64, chat list 440, drawer push, mobile 9:16 | Coded, headless-proven; GPU paint UNVERIFIED |
 | Chat list search, filters, archive, row menu, kebab, new chat | Coded, headless-proven; live rows UNVERIFIED |
-| Conversation bubbles text media voice poll event system | Coded; album grouping and link preview cards still open |
+| Conversation bubbles text media voice poll event system | Coded, headless-proven; album grouping and link preview cards coded, live rows UNVERIFIED |
 | Composer multiline IME emoji mentions formatting recording | Coded; device IME and microphone UNVERIFIED |
-| Attach menu, emoji sticker gif picker, doc preview, location | Coded; some picker sheets still source-locale |
+| Attach menu, emoji sticker gif picker, doc preview, location | Coded, headless-proven; picker sheets localized EN and ID, live picker wire UNVERIFIED |
 | Contact group channel community info dock and subpages | Coded, headless-proven; live data UNVERIFIED |
 | Status list, viewer, text status, status composer sheets | Coded; live status wire UNVERIFIED |
 | Channels followed owned, directory, channel admin | Coded; directory fetch and report flow have no backend call yet |
@@ -34,9 +35,9 @@ the evidence; this table only summarises it honestly.
 | Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
 | Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
 | Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
-| Menu, context menu, popover, dialog, combobox, slider | Coded; menu container role and slider drag still open |
+| Menu, context menu, popover, dialog, combobox, slider | Coded, headless-proven; menu containers stamp their role, slider drags |
 | Toast, tooltip, switch, checkbox, radio, text field | Coded, headless-proven |
-| Virtual list variable height, scroll anchor, overscan | Conversation and chat list only; secondary lists paint every row, 10k fixture still owed |
+| Virtual list variable height, scroll anchor, overscan | Conversation and chat list, secondary lists past forty rows; 10,000 row bench in the log, GPU scroll UNVERIFIED |
 
 ## Proof per surface
 
@@ -9595,3 +9596,46 @@ report at `missing_tiles=0` in both. A fourth fix
   paint layout only; native-reference pixel pairs, the
   paint in a real GPU window, live QR pairing, and Windows
   and macOS stand unproven.
+- Batch 31 picker audit lane (branch `feat/gpui-picker31`
+  over batch 30 `910e962`): the attach menu, emoji, sticker
+  and GIF picker, staged tray, camera, location, contact,
+  forward, poll and event sheets in `media.rs` paint no
+  source-locale literal; every label, hint, empty state and
+  validation line resolves through the central catalog in
+  English and Indonesian, and the shell threads its locale
+  into every sheet. The audit found two source-locale
+  leftovers in the proof shots, not the shell: the
+  standalone emoji, sticker and GIF picker shots painted
+  the default locale, and the camera picker shot named its
+  unavailable error as an English literal. Both now take
+  the shot locale, the camera error through
+  `attach.camera_capture_failed`. A new test pins the
+  picker label vocabulary (attach rows, picker tabs and
+  search hints, emoji categories, skin tones, staged kinds)
+  resolving in both locales with no raw-key fallback, 29 of
+  34 labels translated and the rest the shared cognates
+  (Audio, Emoji, Video, GIF), plus the staged send label
+  in Indonesian. What stays unlocalized by design, stated
+  plainly: caller data the sheets paint verbatim (emoji,
+  sticker and GIF names, pack names, place names and
+  addresses, contact and chat names, file names and size
+  labels) and caller-supplied error text on the camera and
+  location sheets, which no catalog key can translate
+  after the fact. The i18n pins recount with the one new
+  lookup: the central catalog stays 1712 keys, 1948 in
+  total, 466 of them GPUI-only, statically named lookup
+  keys 2814 and the dotted inventory 6806. Gate once on
+  the lane box (awake-chipmunk-65102, fresh clone at the
+  base plus the lane patch, patch sha256 identical local
+  and box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 879 gpui-app tests
+  passed in the default configuration and 911 with
+  `headless-shots` (0 failed in both; 1 ignored capture
+  with the feature, 2 ignored doc tests in both), and the
+  capture run writing 314 PNG, every report at
+  `missing_tiles=0`, the Indonesian picker and camera
+  shots now painting their catalog words. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, the live picker wire on a real
+  account, live QR pairing, and Windows and macOS.

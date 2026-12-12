@@ -6921,6 +6921,64 @@ mod tests {
     }
 
     #[test]
+    fn picker_labels_resolve_in_both_locales() {
+        // The attach menu, emoji sticker gif picker and
+        // staged tray paint no source-locale literal: every
+        // label vocabulary resolves through the catalog in
+        // English and Indonesian, never falling back to the
+        // dotted key, and the Indonesian set is a real
+        // translation of the English one.
+        let mut en = Vec::new();
+        let mut id = Vec::new();
+        for kind in AttachKind::ALL {
+            en.push(kind.label(Locale::En));
+            id.push(kind.label(Locale::Id));
+        }
+        for tab in PickerTab::ALL {
+            en.push(tab.label(Locale::En));
+            en.push(tab.search_hint(Locale::En));
+            id.push(tab.label(Locale::Id));
+            id.push(tab.search_hint(Locale::Id));
+        }
+        for category in EmojiCategory::ALL {
+            en.push(category.label(Locale::En));
+            id.push(category.label(Locale::Id));
+        }
+        for tone in SkinTone::ALL {
+            en.push(tone.label(Locale::En));
+            id.push(tone.label(Locale::Id));
+        }
+        for kind in [
+            StagedKind::Photo,
+            StagedKind::Video,
+            StagedKind::Gif,
+            StagedKind::Document,
+            StagedKind::Audio,
+        ] {
+            en.push(kind.label(Locale::En));
+            id.push(kind.label(Locale::Id));
+        }
+        assert_eq!(en.len(), id.len());
+        for label in en.iter().chain(&id) {
+            assert!(!label.is_empty(), "empty picker label");
+            assert!(
+                !label.contains('.') || label.contains(' '),
+                "picker label fell back to its catalog key: {label}"
+            );
+        }
+        // Recounted against the catalog: 29 of the 34
+        // labels differ, the rest are the cognates both
+        // locales share (Audio twice, Emoji, Video, GIF).
+        let translated = en.iter().zip(&id).filter(|(en, id)| en != id).count();
+        assert_eq!((translated, en.len()), (29, 34));
+        assert_eq!(AttachKind::PhotoVideo.label(Locale::Id), "Foto & video");
+        assert_eq!(EmojiCategory::Recent.label(Locale::Id), "Terbaru");
+        assert_eq!(PickerTab::Stickers.label(Locale::Id), "Stiker");
+        assert_eq!(staged_send_label(2, false, Locale::Id), "Kirim 2");
+        assert_eq!(staged_send_label(1, true, Locale::Id), "Mengirim…");
+    }
+
+    #[test]
     fn forward_picker_caps_at_five_and_filters_by_name() {
         let mut state = ForwardState::new(vec![MediaId(1), MediaId(2)]);
         assert!(!state.can_send());
