@@ -12876,3 +12876,56 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 42 conversation lane (branch
+  `feat/gpui-conv42`, base `56e2961`), auditing the
+  conversation chrome against the egui pane. The
+  drop surface stood half built: dropping files on
+  the open chat staged them, but nothing painted
+  while files hovered, and a channel the account
+  cannot post to staged drops the egui
+  `handle_drop` refuses. The overlay now stands in
+  the egui anatomy whole over the conversation
+  column: the accent wash at alpha 36, the accent
+  border inset 12 pt at the small radius, and the
+  centred drop hint at 20 pt in the primary ink,
+  painted through the root group drag-over style
+  so the trigger is files hovering anywhere in the
+  window, the egui frame-input read, and at rest
+  every rung is transparent. The gate is the egui
+  `channel_composer_blocked` rule read from the
+  channel record filed under the open chat: a
+  follower, guest or not-yet-landed channel paints
+  no overlay and takes no drop, an admin or owner
+  channel and every other kind keep both. The
+  unknown-business safety card from the same audit
+  still waits: it reads the saved-contact forms
+  the GPUI port does not carry yet, so painting it
+  now would guess the saved standing. One test
+  locks the gate across kinds and roles and the
+  wash alpha, and the i18n pins move to 3075
+  checked and 7366 dotted for the hint site. Gate
+  on the lane box (folk-conv42, large-turtle-73827,
+  rust large aarch64, https clone reset to
+  `56e2961` plus the lane patch with sha256
+  9f12c1a1af6839fa0c742b721fbcc748c827a648695ccef5d6f73f4d6aa20f73
+  identical local and box before this entry,
+  system link libraries, cmake and libdbus
+  installed on the box, paused after): fmt
+  `--all --check` clean on the final patch,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 974
+  gpui-app tests passed in the default
+  configuration (973 before, 1 new) and 1015 with
+  `headless-shots` (1014 before, 1 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: no
+  standing shot hovers files over the window.
+  Still UNVERIFIED: the overlay painted live
+  under a real OS file drag, the overlay under an
+  overlay drawer (the egui wash covers the drawer
+  zone, the column wash stops at the drawer), a
+  live drop into a real account, the
+  unknown-business safety card above,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.

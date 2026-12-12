@@ -4964,7 +4964,10 @@ mod tests {
         // updates group and project rows at six more
         // sites than the flat page they replace, over
         // the retired terms and unofficial note lookups.
-        assert_eq!(checked, 3074, "statically named lookup keys scanned");
+        // 3075 at batch 42: the conversation lane drop
+        // overlay names the drop hint key the catalog
+        // already carried at its one lookup site.
+        assert_eq!(checked, 3075, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17284,7 +17287,10 @@ mod tests {
         // and the shell lane Help sub-pages name the
         // about fact and project key literal sites over
         // the retired terms and unofficial note sites.
-        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
+        // 7366 at batch 42: the conversation lane drop
+        // overlay hint literal site lands over the key
+        // the catalog already carried.
+        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
     }
 
     #[test]
