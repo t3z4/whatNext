@@ -8,9 +8,9 @@
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
 //! this central catalog (1712 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (236
+//! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 466 keys only
+//! keys resolves in both locales, plus 467 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -3740,7 +3740,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (466), with no key in two tables: a duplicate would
+        // (467), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3760,7 +3760,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1948, "1482 egui keys plus 466 GPUI-only");
+        assert_eq!(seen.len(), 1949, "1482 egui keys plus 467 GPUI-only");
     }
 
     #[test]
@@ -4630,8 +4630,9 @@ mod tests {
         // surfaces slicing and its 39 lookups, the
         // surfaces module staying in SOURCES as the
         // routing table. 2813 with all six lanes over
-        // the batch 29 count of 2322.
-        assert_eq!(checked, 2813, "statically named lookup keys scanned");
+        // the batch 29 count of 2322; 2816 with the
+        // channels lane directory unavailable lookups.
+        assert_eq!(checked, 2816, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16874,7 +16875,9 @@ mod tests {
         // 29 count of 5768 plus the albumlink,
         // advanced, i18n and proof lane sites, minus
         // the 39 deleted generic surfaces lookups.
-        assert_eq!(checked, 6805, "key-shaped literal sites scanned");
+        // 6814 with the channels lane directory
+        // unavailable key and its lookups.
+        assert_eq!(checked, 6814, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17488,7 +17491,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 466 GPUI-only keys have no file to lock
+        // keys; the 467 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17512,6 +17515,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x7aca_90db_16bc_976e, "a table value changed; see the test note");
+        assert_eq!(hash, 0x8635_5554_e3ec_d601, "a table value changed; see the test note");
     }
 }

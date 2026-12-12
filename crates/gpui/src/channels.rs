@@ -67,6 +67,11 @@
 //! [`ChannelsProps::report_available`]: while it is not,
 //! the page paints the honest notice instead of a submit
 //! that could only refuse or misreport. The directory
+//! stands the same way while its load state is
+//! [`LoadState::Unavailable`], the state the shell passes
+//! until a directory fetch exists: the honest notice
+//! alone, never an empty list that reads as a fetch that
+//! answered with nothing. The directory
 //! entry row under the followed list is the same native
 //! door the Updates surface carries; the egui panel's
 //! rows-only shape is otherwise kept. New directory and
@@ -210,6 +215,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.find_caption", "Browse channels to follow"),
     ("channels.find_empty", "No channels to discover yet"),
     ("channels.find_empty_caption", "Channels you can follow will show up here."),
+    ("channels.find_unavailable", "Finding channels is not available in this client yet."),
     ("channels.follow", "Follow"),
     ("channels.follower_mute", "Mute follower activity"),
     ("channels.following", "Following"),
@@ -282,6 +288,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.find_caption", "Jelajahi saluran untuk diikuti"),
     ("channels.find_empty", "Belum ada saluran untuk ditemukan"),
     ("channels.find_empty_caption", "Saluran yang dapat Anda ikuti akan muncul di sini."),
+    ("channels.find_unavailable", "Menemukan saluran belum tersedia di klien ini."),
     ("channels.follow", "Ikuti"),
     ("channels.follower_mute", "Bisukan aktivitas pengikut"),
     ("channels.following", "Mengikuti"),
@@ -411,6 +418,14 @@ pub enum LoadState {
     /// Content stands and a refresh or next page failed
     /// over it: the rows stay, the retry rides below them.
     PartialFailed(Option<String>),
+    /// No fetch stands behind the surface at all: the
+    /// backend contract carries no call for it, so nothing
+    /// was asked and nothing can be retried. Distinct from
+    /// [`Self::Ready`] with an empty list (a fetch answered
+    /// with nothing) and from [`Self::Failed`] (a fetch was
+    /// sent and refused). The directory stands here until a
+    /// directory fetch exists in the contract.
+    Unavailable,
 }
 
 impl LoadState {
@@ -424,6 +439,59 @@ impl LoadState {
     #[must_use]
     pub const fn is_failed(&self) -> bool {
         matches!(self, Self::Failed(_))
+    }
+
+    /// Whether no fetch stands behind the surface.
+    #[must_use]
+    pub const fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable)
+    }
+}
+
+/// What the Find channels body paints for one frame, the
+/// directory state machine in one place so the render and
+/// its tests read the same transitions. `Unavailable`
+/// wins over every other input: with no directory fetch in
+/// the contract, caller rows could only be invented, so
+/// they never paint. A loading or failed fetch replaces
+/// the body only while nothing stands yet; once rows
+/// stand, a refresh failure rides below them instead
+/// ([`LoadState::PartialFailed`], painted by the caller).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryBody {
+    /// No directory fetch exists; the honest notice.
+    Unavailable,
+    /// The first fetch is in flight; loading rows.
+    Loading,
+    /// The first fetch failed; the failure and its retry.
+    Failed,
+    /// The fetch answered and the query leaves no rows.
+    Empty {
+        /// A query or category is narrowing the answer, so
+        /// the empty words are the no-results words.
+        searching: bool,
+    },
+    /// Directory rows stand.
+    Rows,
+}
+
+/// Classifies one directory frame from where its fetch
+/// stands, how many entries the caller holds, how many
+/// rows the query leaves, and whether a query or category
+/// narrows them.
+#[must_use]
+pub const fn directory_body_state(
+    load: &LoadState,
+    entries: usize,
+    visible_rows: usize,
+    searching: bool,
+) -> DirectoryBody {
+    match load {
+        LoadState::Unavailable => DirectoryBody::Unavailable,
+        LoadState::Loading if entries == 0 => DirectoryBody::Loading,
+        LoadState::Failed(_) if entries == 0 => DirectoryBody::Failed,
+        _ if visible_rows == 0 => DirectoryBody::Empty { searching },
+        _ => DirectoryBody::Rows,
     }
 }
 
@@ -3313,7 +3381,12 @@ fn category_chip<T: 'static>(
 /// the directory rows. No directory answer is invented:
 /// an empty fetch is the empty state, a failed one says
 /// so with its retry, and the load-more row stands only
-/// while the caller has more.
+/// while the caller has more. While no directory fetch
+/// exists in the backend contract the body is the honest
+/// notice alone, with no search pill over nothing and no
+/// retry that could only pretend to ask again, the same
+/// shape the report page paints while no channel report
+/// can be sent.
 fn directory_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
@@ -3322,6 +3395,43 @@ fn directory_body<T: 'static>(
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
+    let rows = filter_directory(
+        props.directory,
+        &state.directory_query,
+        state.directory_category.as_deref(),
+    );
+    let searching = !state.directory_query.trim().is_empty() || state.directory_category.is_some();
+    let surface =
+        directory_body_state(props.directory_load, props.directory.len(), rows.len(), searching);
+    if surface == DirectoryBody::Unavailable {
+        let colors = theme.colors;
+        return div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .mx(px(theme.spacing.s4))
+                    .my(px(theme.spacing.s3))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.panel))
+                    .bg(colors.notice_system.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .text_color(colors.notice_system_text.gpui())
+                    .child(s("channels.find_unavailable", locale).to_owned()),
+            )
+            .child(div().flex().justify_center().pt(px(theme.spacing.s3)).child(pill_button(
+                theme,
+                "channels-directory-close",
+                s("common.close", locale).to_owned(),
+                true,
+                false,
+                ChannelsAction::Back,
+                cx,
+                on_action,
+            )));
+    }
     let mut body = div().flex().flex_col().child(search_field(
         theme,
         locale,
@@ -3371,11 +3481,11 @@ fn directory_body<T: 'static>(
                 .children(chips),
         );
     }
-    match props.directory_load {
-        LoadState::Loading if props.directory.is_empty() => {
+    match surface {
+        DirectoryBody::Loading => {
             return body.child(loading_rows(theme, 6));
         }
-        LoadState::Failed(_) if props.directory.is_empty() => {
+        DirectoryBody::Failed => {
             return body.child(failed_state(
                 theme,
                 locale,
@@ -3385,16 +3495,11 @@ fn directory_body<T: 'static>(
                 on_action,
             ));
         }
-        _ => {}
+        // Unavailable returned above; Empty and Rows paint
+        // below.
+        DirectoryBody::Unavailable | DirectoryBody::Empty { .. } | DirectoryBody::Rows => {}
     }
-    let rows = filter_directory(
-        props.directory,
-        &state.directory_query,
-        state.directory_category.as_deref(),
-    );
     if rows.is_empty() {
-        let searching =
-            !state.directory_query.trim().is_empty() || state.directory_category.is_some();
         body = body.child(empty_state(
             theme,
             Icon::Channel,
@@ -5835,6 +5940,55 @@ mod tests {
         state.note_report_sent();
         assert_eq!(state.page, ChannelsPage::Info);
         assert_eq!(state.report.reason, None);
+    }
+
+    #[test]
+    fn directory_body_states_stay_honest() {
+        // No fetch in the contract: unavailable wins over
+        // every other input, so rows a caller should not
+        // hold never paint and no retry is offered.
+        assert_eq!(
+            directory_body_state(&LoadState::Unavailable, 0, 0, false),
+            DirectoryBody::Unavailable
+        );
+        assert_eq!(
+            directory_body_state(&LoadState::Unavailable, 3, 3, false),
+            DirectoryBody::Unavailable
+        );
+        assert!(LoadState::Unavailable.is_unavailable());
+        assert!(!LoadState::Unavailable.is_loading());
+        assert!(!LoadState::Unavailable.is_failed());
+        // A fetch in flight or refused replaces the body
+        // only while nothing stands yet.
+        assert_eq!(directory_body_state(&LoadState::Loading, 0, 0, false), DirectoryBody::Loading);
+        assert_eq!(
+            directory_body_state(&LoadState::Failed(None), 0, 0, false),
+            DirectoryBody::Failed
+        );
+        assert_eq!(directory_body_state(&LoadState::Loading, 2, 2, false), DirectoryBody::Rows);
+        // An answered fetch is the empty state, narrowed
+        // or not, and never the unavailable notice.
+        assert_eq!(
+            directory_body_state(&LoadState::Ready, 0, 0, false),
+            DirectoryBody::Empty { searching: false }
+        );
+        assert_eq!(
+            directory_body_state(&LoadState::Ready, 2, 0, true),
+            DirectoryBody::Empty { searching: true }
+        );
+        assert_eq!(directory_body_state(&LoadState::Ready, 2, 1, true), DirectoryBody::Rows);
+        // Content standing over a failed refresh keeps its
+        // rows; the retry rides below them.
+        assert_eq!(
+            directory_body_state(&LoadState::PartialFailed(None), 2, 2, false),
+            DirectoryBody::Rows
+        );
+        // The unavailable words stand in both locales and
+        // differ from the answered-empty words.
+        for locale in [Locale::En, Locale::Id] {
+            assert_ne!(s("channels.find_unavailable", locale), "channels.find_unavailable");
+            assert_ne!(s("channels.find_unavailable", locale), s("channels.find_empty", locale));
+        }
     }
 
     #[test]
