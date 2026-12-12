@@ -7619,13 +7619,51 @@ impl Shell {
         undo: Option<Undo>,
         cx: &mut Context<Self>,
     ) {
+        self.raise_toast(kind, text, undo, true, cx);
+    }
+
+    /// An error toast whose raising site knew its exact
+    /// origin and source detail, the egui
+    /// `Notice::error_detailed`: the bug center entry
+    /// records the origin, and the toast raises over it
+    /// without recording a second bare entry for the
+    /// same failure.
+    fn toast_error_detailed(
+        &mut self,
+        text: impl Into<String>,
+        origin: core::error_report::ErrorOrigin,
+        detail: String,
+        cx: &mut Context<Self>,
+    ) {
+        let text = text.into();
+        let severity = platform::derive_error_severity(&text);
+        self.platform.bugs.log_error_detailed(
+            &text,
+            severity,
+            self.snapshot_now_unix(),
+            origin,
+            detail,
+        );
+        self.raise_toast(ToastKind::Error, text, None, false, cx);
+    }
+
+    fn raise_toast(
+        &mut self,
+        kind: ToastKind,
+        text: impl Into<String>,
+        undo: Option<Undo>,
+        record: bool,
+        cx: &mut Context<Self>,
+    ) {
         let text = text.into();
         // Every error toast lands in the bug center as
         // its entry, the egui banner pass recording each
         // Error notice once: the toast dismisses itself
         // at its TTL, the entry is the failure's home.
-        // Info and busy toasts record nothing.
-        if kind == ToastKind::Error {
+        // Info and busy toasts record nothing, and a
+        // detailed error toast already recorded its
+        // entry with its origin.
+        if record && kind == ToastKind::Error {
             let severity = platform::derive_error_severity(&text);
             self.platform.bugs.log_error(&text, severity, self.snapshot_now_unix());
         }
@@ -21276,11 +21314,23 @@ impl Shell {
                         );
                     }
                     Err(error) => {
-                        eprintln!("whatNext-gpui: bug bundle export failed: {error}");
-                        self.toast(
-                            ToastKind::Error,
-                            i18n::t("shell.bug_bundle_export_failed", self.locale),
-                            None,
+                        // The one failure whose raising site
+                        // knows its exact origin in both
+                        // shells: the entry records it with
+                        // the write error as its chain and
+                        // source detail, the egui
+                        // `error_detailed` notice, under the
+                        // egui message key so both shells
+                        // name the same issue.
+                        self.toast_error_detailed(
+                            i18n::t("bug_center.export_failed", self.locale),
+                            core::error_report::ErrorOrigin::new(
+                                "bug_center",
+                                "export_bundle",
+                                "write failed",
+                                vec![error.to_string()],
+                            ),
+                            error.to_string(),
                             cx,
                         );
                     }

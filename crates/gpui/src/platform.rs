@@ -2541,6 +2541,15 @@ pub struct BugEntry {
     pub last_unix: i64,
     /// The version the issue was fixed in, when fixed.
     pub fixed_in: Option<String>,
+    /// Exact origin when the raising site knew it, the
+    /// egui entry field: subsystem, operation, kind and
+    /// cause chain. None for a bare error notice and for
+    /// a crash entry.
+    pub origin: Option<core::error_report::ErrorOrigin>,
+    /// Underlying source detail for the report, the egui
+    /// entry field. None when the raising site supplied
+    /// none.
+    pub detail: Option<String>,
     /// The crash report behind a previous run's crash
     /// entry, for its Copy and Report actions and the
     /// dismissal recorded on disk. None for error entries
@@ -2633,12 +2642,29 @@ impl BugLog {
         severity: Severity,
         now_unix: i64,
         crash: Option<core::crash::CrashReport>,
+        origin_detail: Option<(core::error_report::ErrorOrigin, String)>,
     ) {
-        if let Some(pos) = self.entries.iter().position(|e| e.kind == kind && e.message == message)
-        {
+        let (origin, detail) = match origin_detail {
+            Some((origin, detail)) => (Some(origin), Some(detail)),
+            None => (None, None),
+        };
+        // Dedupe on the egui identity: same kind, message
+        // and origin identity is the same issue, so the
+        // same sentence raised bare and raised with an
+        // exact origin stands as two entries, never one
+        // entry that silently gains or loses its origin.
+        let key = origin.as_ref().map(core::error_report::ErrorOrigin::dedupe_key);
+        if let Some(pos) = self.entries.iter().position(|e| {
+            e.kind == kind
+                && e.message == message
+                && e.origin.as_ref().map(core::error_report::ErrorOrigin::dedupe_key) == key
+        }) {
             let mut entry = self.entries.remove(pos);
             entry.count += 1;
             entry.last_unix = now_unix;
+            if entry.detail.is_none() {
+                entry.detail = detail;
+            }
             if entry.crash.is_none() {
                 entry.crash = crash;
             }
@@ -2668,6 +2694,8 @@ impl BugLog {
                 first_unix: now_unix,
                 last_unix: now_unix,
                 fixed_in: None,
+                origin,
+                detail,
                 crash,
             };
             // Management state from a previous run stands
@@ -2694,7 +2722,24 @@ impl BugLog {
 
     /// Records an error the user saw.
     pub fn log_error(&mut self, message: &str, severity: Severity, now_unix: i64) {
-        self.record(BugKind::Error, message, severity, now_unix, None);
+        self.record(BugKind::Error, message, severity, now_unix, None, None);
+    }
+
+    /// Records an error whose raising site knew its exact
+    /// origin and source detail, the egui
+    /// `Notice::error_detailed` entry: the origin rides
+    /// the entry into its group, search haystack,
+    /// fingerprint, developer detail and report, never a
+    /// guessed area standing in for it.
+    pub fn log_error_detailed(
+        &mut self,
+        message: &str,
+        severity: Severity,
+        now_unix: i64,
+        origin: core::error_report::ErrorOrigin,
+        detail: String,
+    ) {
+        self.record(BugKind::Error, message, severity, now_unix, None, Some((origin, detail)));
     }
 
     /// Records a worker crash under the crash kind, so
@@ -2705,7 +2750,7 @@ impl BugLog {
     /// happens to carry the same message is never the
     /// one dismissed.
     pub fn log_crash(&mut self, message: &str, now_unix: i64) -> String {
-        self.record(BugKind::Crash, message, Severity::Critical, now_unix, None);
+        self.record(BugKind::Crash, message, Severity::Critical, now_unix, None, None);
         // `record` moves the entry to the front, fresh
         // or deduplicated, so the front entry is it.
         self.entries.first().map_or_else(String::new, BugEntry::fingerprint)
@@ -2738,7 +2783,7 @@ impl BugLog {
         if let Some(report) = report {
             let message = report.summary();
             let at_unix = report.timestamp_unix;
-            self.record(BugKind::Crash, &message, Severity::Critical, at_unix, Some(report));
+            self.record(BugKind::Crash, &message, Severity::Critical, at_unix, Some(report), None);
         }
     }
 
@@ -2852,10 +2897,10 @@ impl BugLog {
     /// area (`media`, `messagesend`) or a cause
     /// (`storage`, `ratelimited`) finds the entries the
     /// egui search finds even when the message itself
-    /// names none of those words. The origin slot of the
-    /// egui haystack stands empty: this log records no
-    /// origin. An empty query hides nothing the filter
-    /// shows.
+    /// names none of those words. A recorded origin
+    /// stands in its egui haystack slot, so its
+    /// subsystem and operation words filter too. An
+    /// empty query hides nothing the filter shows.
     #[must_use]
     pub fn visible_indices_matching(&self, filter: IssueFilter, query: &str) -> Vec<usize> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -2865,8 +2910,13 @@ impl BugLog {
                 words.is_empty()
                     || self.entries.get(*index).is_some_and(|entry| {
                         let haystack = format!(
-                            "{} {} {:?} {:?} {} {}",
+                            "{} {} {} {:?} {:?} {} {}",
                             entry.message,
+                            entry
+                                .origin
+                                .as_ref()
+                                .map(core::error_report::ErrorOrigin::dedupe_key)
+                                .unwrap_or_default(),
                             entry.group_key(),
                             entry.area(),
                             entry.cause(),
@@ -2973,11 +3023,16 @@ impl BugLog {
 /// `core::error_report`, but the heading and table
 /// fields come from the raw notice, so every field is
 /// scrubbed again here: the exported bundle must not
-/// carry an identifier the report body removed. This
-/// log records no origin, so the origin row names the
-/// group key, the egui row for a bare entry.
+/// carry an identifier the report body removed. The
+/// origin row names the recorded origin, or the group
+/// key for a bare entry, the egui row either way.
 fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
     let scrub = core::crash::scrub_for_display;
+    let origin = entry
+        .origin
+        .as_ref()
+        .map(|o| format!("{}/{} ({})", o.subsystem, o.operation, o.kind))
+        .unwrap_or_else(|| entry.group_key());
     format!(
         "## {}\n\n\
          | Field | Value |\n\
@@ -2992,7 +3047,7 @@ fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
         scrub(&entry.message),
         entry.fingerprint(),
         scrub(&entry.group_key()),
-        scrub(&entry.group_key()),
+        scrub(&origin),
         entry.severity.as_str(),
         entry.state.as_str(),
         entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
@@ -3041,13 +3096,16 @@ impl BugEntry {
         }
     }
 
-    /// Grouping key: crashes under their own group, every
-    /// other entry under its derived area, the egui
-    /// `group_key` for a bare entry with no origin.
+    /// Grouping key: crashes under their own group, an
+    /// entry with a recorded origin under its exact
+    /// subsystem, every other entry under its derived
+    /// area, the egui `group_key`.
     #[must_use]
     pub fn group_key(&self) -> String {
         if self.kind == BugKind::Crash {
             "crash".to_owned()
+        } else if let Some(origin) = &self.origin {
+            origin.subsystem.clone()
         } else {
             format!("{:?}", self.area()).to_lowercase()
         }
@@ -3060,9 +3118,10 @@ impl BugEntry {
     /// full text, every other entry the auditable core
     /// report with the derived area as its context, the
     /// dedupe count and sighting window, the version and
-    /// the session summary. This log records no source
-    /// detail or origin, so those fields stand at the
-    /// egui bare-entry values, never invented.
+    /// the session summary. A recorded origin and source
+    /// detail ride the report as the egui entry carries
+    /// them; a bare entry stands at the egui bare-entry
+    /// values, never invented.
     #[must_use]
     pub fn report_text(
         &self,
@@ -3073,9 +3132,9 @@ impl BugEntry {
             Some(report) => report.full_text(),
             None => core::error_report::ErrorReport::capture_detailed(
                 &self.message,
-                None,
+                self.detail.as_deref(),
                 self.area().label(),
-                None,
+                self.origin.clone(),
                 self.count,
                 Some(self.first_unix),
                 Some(self.last_unix),
@@ -3099,9 +3158,9 @@ impl BugEntry {
             Some(report) => core::crash::crash_issue_url(report),
             None => core::error_report::ErrorReport::capture_detailed(
                 &self.message,
-                None,
+                self.detail.as_deref(),
                 self.area().label(),
-                None,
+                self.origin.clone(),
                 self.count,
                 Some(self.first_unix),
                 Some(self.last_unix),
@@ -3113,14 +3172,22 @@ impl BugEntry {
     }
 
     /// Stable identity of one issue: FNV-1a over the
-    /// dedupe identity (kind, message and the origin
-    /// field this log leaves empty), hex, the egui
+    /// dedupe identity (kind, message and origin
+    /// identity, empty for a bare entry), hex, the egui
     /// fingerprint byte for byte, so both shells key the
     /// same issue in the shared store. Carries no
     /// identifier itself.
     #[must_use]
     pub fn fingerprint(&self) -> String {
-        let identity = format!("{:?}|{}|", self.kind, self.message);
+        let identity = format!(
+            "{:?}|{}|{}",
+            self.kind,
+            self.message,
+            self.origin
+                .as_ref()
+                .map(core::error_report::ErrorOrigin::dedupe_key)
+                .unwrap_or_default()
+        );
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for byte in identity.bytes() {
             hash ^= u64::from(byte);
@@ -4902,6 +4969,80 @@ mod tests {
         // The kind word is not in the egui haystack: an
         // entry whose message lacks it does not match.
         assert!(log.visible_indices_matching(IssueFilter::All, "error").is_empty());
+    }
+
+    #[test]
+    fn bug_origin_recording_matches_egui() {
+        // PARITY: a failure raised with an exact origin,
+        // the egui `Notice::error_detailed` entry, against
+        // the same sentence raised bare. The one egui
+        // production site is the bug bundle export
+        // failure, so its origin stands here verbatim.
+        let session = core::error_report::SessionSummary::new("live", true, "synced");
+        let origin = || {
+            core::error_report::ErrorOrigin::new(
+                "bug_center",
+                "export_bundle",
+                "write failed",
+                vec!["Permission denied (os error 13)".to_owned()],
+            )
+        };
+        let mut log = BugLog::new();
+        log.log_error("Could not export the bug bundle.", Severity::Low, 10);
+        log.log_error_detailed(
+            "Could not export the bug bundle.",
+            Severity::Low,
+            20,
+            origin(),
+            "Permission denied (os error 13)".to_owned(),
+        );
+        // Same message, different origin identity: two
+        // entries, the detailed one newest, never folded
+        // into the bare one.
+        assert_eq!(log.entries().len(), 2);
+        let detailed = &log.entries()[0];
+        assert_eq!(detailed.origin.as_ref().map(|o| o.subsystem.as_str()), Some("bug_center"));
+        assert_eq!(detailed.detail.as_deref(), Some("Permission denied (os error 13)"));
+        assert_eq!(detailed.group_key(), "bug_center");
+        assert_eq!(log.entries()[1].group_key(), "export");
+        assert_ne!(detailed.fingerprint(), log.entries()[1].fingerprint());
+        // A repeat of the detailed failure folds into its
+        // entry with a count and a fresh last sighting.
+        log.log_error_detailed(
+            "Could not export the bug bundle.",
+            Severity::Low,
+            30,
+            origin(),
+            "Permission denied (os error 13)".to_owned(),
+        );
+        assert_eq!(log.entries().len(), 2);
+        assert_eq!(log.entries()[0].count, 2);
+        assert_eq!(log.entries()[0].last_unix, 30);
+        // Search reaches the origin words the message
+        // never names, and only the detailed entry.
+        assert_eq!(
+            log.visible_indices_matching(IssueFilter::All, "bug_center export_bundle"),
+            vec![0]
+        );
+        // The bundle table and the fenced report carry
+        // the origin, its cause chain and the source
+        // detail; the bare entry keeps its group key in
+        // the origin row and no origin line in its report.
+        let bundle = log.bundle_markdown("0.2.0", &[0, 1], &session);
+        assert!(bundle.contains("| Group | bug_center |"), "{bundle}");
+        assert!(
+            bundle.contains("| Origin | bug_center/export_bundle (write failed) |"),
+            "{bundle}"
+        );
+        assert!(bundle.contains("Origin: bug_center/export_bundle (write failed)"), "{bundle}");
+        assert!(bundle.contains("Cause chain:"), "{bundle}");
+        assert!(bundle.contains("  1. Permission denied (os error 13)"), "{bundle}");
+        assert!(bundle.contains("Details: Permission denied (os error 13)"), "{bundle}");
+        assert!(bundle.contains("| Origin | export |"), "{bundle}");
+        assert_eq!(bundle.matches("Origin: bug_center").count(), 1, "{bundle}");
+        // The issue URL body carries the same origin.
+        let url = log.entries()[0].issue_url("0.2.0", &session);
+        assert!(url.contains("Origin%3A%20bug_center%2Fexport_bundle"), "{url}");
     }
 
     // -- Connect -------------------------------------------------------------
