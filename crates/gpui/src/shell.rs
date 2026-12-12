@@ -12401,16 +12401,12 @@ impl Shell {
                 cx.open_url(PRIVACY_POLICY_URL);
                 return;
             }
-            SettingsAction::OpenTerms => {
-                cx.open_url(TERMS_URL);
+            SettingsAction::OpenRepository => {
+                cx.open_url(&format!("https://github.com/{}", core::crash::GITHUB_REPO));
                 return;
             }
             SettingsAction::OpenReleases => {
                 cx.open_url(&releases_url());
-                return;
-            }
-            SettingsAction::ContactUs => {
-                cx.open_url(&core::crash::bug_issue_url());
                 return;
             }
             SettingsAction::EditProfile => {

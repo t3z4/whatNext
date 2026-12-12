@@ -4949,7 +4949,7 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme. 3068 at batch 41: the bug bundle
+        // custom theme. 3074 at batch 41: the bug bundle
         // lane group header names the area keys the
         // catalog already carried at its label site, the
         // enumeration folding the locale key table the
@@ -4959,8 +4959,12 @@ mod tests {
         // and the media lane gallery selection delete
         // names the conversation delete confirmation at
         // its armed bar and the media unavailable line
-        // at its one toast helper.
-        assert_eq!(checked, 3068, "statically named lookup keys scanned");
+        // at its one toast helper, and the shell lane
+        // Help index and sub-pages name the about facts,
+        // updates group and project rows at six more
+        // sites than the flat page they replace, over
+        // the retired terms and unofficial note lookups.
+        assert_eq!(checked, 3074, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17269,15 +17273,18 @@ mod tests {
         // replace, and the shell lane chats slice
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
-        // test and the custom theme wallpaper row. 7359
+        // test and the custom theme wallpaper row. 7365
         // at batch 41: the labels lane editor validation
         // test names its three refusal keys once more,
         // and the conversation lane blocked strip note
         // and unblock literal sites land over keys the
         // catalog already carried, and the media lane
         // gallery selection delete confirmation and
-        // media unavailable toast literal sites land.
-        assert_eq!(checked, 7359, "key-shaped literal sites scanned");
+        // media unavailable toast literal sites land,
+        // and the shell lane Help sub-pages name the
+        // about fact and project key literal sites over
+        // the retired terms and unofficial note sites.
+        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
     }
 
     #[test]
