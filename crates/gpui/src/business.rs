@@ -1852,13 +1852,17 @@ impl ProfileDraft {
     /// The egui editor's refusals, in its wording: the name
     /// cannot empty, a stated email must be one plain
     /// address, a stated website must be one plain address.
+    /// The editor rules are stricter than the link-opener
+    /// rules below: a remote profile's stated site still
+    /// opens, but the own editor never saves a host with
+    /// no dot or a domain with a doubled or edge dot.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
             return Some("business.own_name_empty");
         }
         let email = self.email.trim();
-        if !email.is_empty() && email_target(email).is_none() {
+        if !email.is_empty() && !valid_email(email) {
             return Some("business.own_email_invalid");
         }
         if self
@@ -1866,12 +1870,68 @@ impl ProfileDraft {
             .iter()
             .map(|site| site.trim())
             .filter(|site| !site.is_empty())
-            .any(|site| website_target(site).is_none())
+            .any(|site| !valid_website(site))
         {
             return Some("business.own_website_invalid");
         }
         None
     }
+}
+
+/// Whether an email draft is one plain address, the egui
+/// own business editor's rule (`valid_email` in the egui
+/// state): no parameters, no second recipient, no
+/// whitespace or control characters, and a dotted domain
+/// with no doubled or edge dot. Stricter than
+/// [`email_target`], which only decides whether a remote
+/// profile's stated address may open.
+fn valid_email(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    let plain = |part: &str, extra: &[char]| {
+        !part.is_empty()
+            && part.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '-' | '_' | '+' | '%')
+                    || extra.contains(&c)
+            })
+    };
+    plain(local, &['\''])
+        && plain(domain, &[])
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+}
+
+/// Whether a website draft is one plain web address, the
+/// egui own business editor's rule (`valid_website` in
+/// the egui state): http or https when a scheme is
+/// stated, a dotted host of plain labels, and no
+/// whitespace or control characters anywhere. Stricter
+/// than [`website_target`], which only decides whether a
+/// remote profile's stated site may open.
+fn valid_website(site: &str) -> bool {
+    if site.is_empty() || site.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let rest = match site.split_once("://") {
+        Some((scheme, rest)) => {
+            if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+                return false;
+            }
+            rest
+        }
+        None => site,
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    host.contains('.')
+        && host.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+        })
 }
 
 /// The OS target for one business website value, or `None`
@@ -1985,7 +2045,7 @@ impl ProductDraft {
             return Some("business.item_price_invalid");
         }
         let link = self.link.trim();
-        if !link.is_empty() && website_target(link).is_none() {
+        if !link.is_empty() && !valid_website(link) {
             return Some("business.item_link_invalid");
         }
         None
@@ -7287,6 +7347,8 @@ mod tests {
         // A stated link must be one plain address.
         draft.link = "file:///etc/passwd".to_owned();
         assert_eq!(draft.validation_error(), Some("business.item_link_invalid"));
+        draft.link = "localhost".to_owned();
+        assert_eq!(draft.validation_error(), Some("business.item_link_invalid"));
         draft.link = "example.com/item".to_owned();
         assert_eq!(draft.validation_error(), None);
         assert_eq!(
@@ -7400,9 +7462,22 @@ mod tests {
         assert!(!draft.add_website_box());
         draft.email = "shop@example.com?subject=hi".to_owned();
         assert!(draft.validation_error().is_some());
+        // The editor rule refuses a domain the link opener
+        // would still open: a doubled or edge dot.
+        for bad in ["shop@.example.com", "shop@example..com", "shop@example.com."] {
+            draft.email = bad.to_owned();
+            assert_eq!(draft.validation_error(), Some("business.own_email_invalid"), "{bad}");
+        }
         draft.email = "shop@example.com".to_owned();
         draft.websites[0] = "file:///etc/passwd".to_owned();
         assert!(draft.validation_error().is_some());
+        // The editor rule refuses a site the link opener
+        // would still open: no dotted host, an empty host
+        // behind a stated scheme, a doubled host dot.
+        for bad in ["localhost", "https://", "example..com"] {
+            draft.websites[0] = bad.to_owned();
+            assert_eq!(draft.validation_error(), Some("business.own_website_invalid"), "{bad}");
+        }
         draft.websites[0] = "example.com".to_owned();
         assert_eq!(draft.validation_error(), None);
         draft.name = "  ".to_owned();

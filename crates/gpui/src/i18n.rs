@@ -17263,8 +17263,10 @@ mod tests {
         // replace, and the shell lane chats slice
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
-        // test and the custom theme wallpaper row.
-        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
+        // test and the custom theme wallpaper row. 7355
+        // at batch 41: the labels lane editor validation
+        // test names its three refusal keys once more.
+        assert_eq!(checked, 7355, "key-shaped literal sites scanned");
     }
 
     #[test]
