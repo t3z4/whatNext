@@ -9974,3 +9974,40 @@ report at `missing_tiles=0` in both. A fourth fix
   slide cancel on a real microphone, native-reference
   pixel pairs, GPU window paint and frame time, live
   QR pairing, Windows and macOS.
+- Batch 32 status lane (branch `feat/gpui-status32` over
+  batch 31 `755be10`): the portrait Add status card was a
+  dead tap. It toggled the shared create-menu state, but
+  only the panel render painted that menu, and portrait
+  Updates paints the card section over the channels panel
+  with no panel header, so the tap flipped state nothing
+  showed (and the open menu could surface later on the
+  panel). The egui card opens the shared create menu
+  anchored to itself. The menu construction is now one
+  helper both doors paint: the panel header plus as
+  before, and the portrait section over its cards at the
+  left edge while the state stands open. Picks settle as
+  they did: Photos and videos closes the menu and hands
+  the file pick to the caller, Text closes it and opens
+  the composer, a second card tap dismisses. One new
+  test pins those transitions from the card's toggle.
+  No new wording: both rows already resolve in English
+  and Indonesian. Gate once on the lane box
+  (folk-status32, first-catfish-63187, rust large, fresh
+  https clone of the remote `gpui` head `910e962` plus
+  the lane patch, patch sha256 identical local and box,
+  paused after; `status.rs` is byte-identical between
+  `910e962` and the lane base, the PARITY hunk excluded
+  on the box, docs only): fmt `--all` and `--all --check`
+  clean with no reformatting, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 879 gpui-app tests passed in the
+  default configuration and 911 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both), the new portrait test
+  among them in both. No capture run: the proof set has
+  no portrait status shot and the panel menu paint is
+  unchanged. Still UNVERIFIED: the portrait menu paint
+  in a real window (position and overlap over the cards
+  and the channels section below), native-reference
+  pixel pairs, GPU window paint and frame time, live QR
+  pairing, and Windows and macOS.
