@@ -8341,18 +8341,12 @@ mod tests {
         // drills from Custom theme, its egui home.
         assert_eq!(SettingsPage::Chats.title(), "Chat");
         assert_eq!(SettingsPage::Chats.title_key(), "chats_page.title");
-        assert_eq!(
-            ThemeChoice::ALL,
-            [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]
-        );
+        assert_eq!(ThemeChoice::ALL, [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]);
         assert_eq!(SettingsPage::ThemePicker.parent(), Some(SettingsPage::Chats));
         assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
         let src = include_str!(concat!("settings_deep", ".rs"));
         let start = src.find("fn chats_body").expect("chats body");
-        let end = start
-            + src[start..]
-                .find("fn spell_personal_editor")
-                .expect("spell editor");
+        let end = start + src[start..].find("fn spell_personal_editor").expect("spell editor");
         let body = &src[start..end];
         let order = [
             "settings-chats-theme",
