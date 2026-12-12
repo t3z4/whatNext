@@ -43,6 +43,10 @@
 //! through the shared avatar facade (a delivered photo as
 //! itself, otherwise the native default form, the Meta AI
 //! gradient flower included),
+//! a standing search query marks its matches in the accent
+//! ink on the title and the preview alone, the egui
+//! `paint_highlighted` rule (typing and draft lines and the
+//! community parent line stay unmarked),
 //! hover and selected washes are derived from the theme rungs by
 //! [`row_washes`] because the theme table carries no dedicated
 //! row-wash tokens (UNVERIFIED against a native capture), and
@@ -53,7 +57,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui::{canvas, div, list, prelude::*, px, Context, Div, FontWeight, Stateful, WeakEntity};
+use gpui::{
+    canvas, div, list, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Stateful,
+    StyledText, WeakEntity,
+};
 
 use crate::a11y;
 use crate::business::label_tag_pill;
@@ -342,7 +349,15 @@ pub fn render_localized<T: 'static>(
     if rows.is_empty() {
         panel.child(empty_state(theme, model, locale, cx, on_action))
     } else {
-        panel.child(row_list(theme, rows, state, locale, cx, on_action))
+        panel.child(row_list(
+            theme,
+            rows,
+            state,
+            locale,
+            Rc::from(model.search_query()),
+            cx,
+            on_action,
+        ))
     }
 }
 
@@ -977,11 +992,13 @@ fn picked_wash(theme: Theme, selected: bool) -> Color {
     colors.accent.mix(under, 0.89)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn row_list<T: 'static>(
     theme: Theme,
     rows: Rc<[RowData]>,
     state: &ChatListState,
     locale: Locale,
+    query: Rc<str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -1024,8 +1041,18 @@ fn row_list<T: 'static>(
         )
         .child(
             list(state.scroll.state(), move |index, _window, _app| {
-                chat_row(theme, &rows[index], index, count, locale, &weak, &row_bottoms, on_action)
-                    .into_any_element()
+                chat_row(
+                    theme,
+                    &rows[index],
+                    index,
+                    count,
+                    locale,
+                    &query,
+                    &weak,
+                    &row_bottoms,
+                    on_action,
+                )
+                .into_any_element()
             })
             .size_full(),
         )
@@ -1038,6 +1065,7 @@ fn chat_row<T: 'static>(
     index: usize,
     count: usize,
     locale: Locale,
+    query: &str,
     weak: &WeakEntity<T>,
     row_bottoms: &Rc<RefCell<BTreeMap<ChatId, f32>>>,
     on_action: ChatListHandler<T>,
@@ -1156,8 +1184,8 @@ fn chat_row<T: 'static>(
                     .when_some(row.parent.clone(), |column, parent| {
                         column.child(parent_line(theme, row, &parent))
                     })
-                    .child(title_line(theme, row))
-                    .child(snippet_line(theme, row, surface, locale, weak, on_action)),
+                    .child(title_line(theme, row, query))
+                    .child(snippet_line(theme, row, surface, locale, query, weak, on_action)),
             ),
     )
     .on_hover({
@@ -1337,7 +1365,7 @@ fn parent_line(theme: Theme, row: &RowData, parent: &ParentData) -> Div {
 /// On a parent-line row the timestamp stands on the parent
 /// line instead and the badge stack takes this line's right
 /// edge.
-fn title_line(theme: Theme, row: &RowData) -> Div {
+fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
     div()
         .flex()
         .items_center()
@@ -1351,7 +1379,7 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::MEDIUM)
-                .child(row.name.clone()),
+                .child(highlighted_text(theme, &row.name, query)),
         )
         .child(if row.parent.is_some() {
             badge_stack(theme, row)
@@ -1362,11 +1390,13 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
 
 /// Ticks or draft prefix, the preview, then pin, mention circle
 /// and unread badge at the right edge, pin stepped left of the stack.
+#[allow(clippy::too_many_arguments)]
 fn snippet_line<T: 'static>(
     theme: Theme,
     row: &RowData,
     surface: Color,
     locale: Locale,
+    query: &str,
     weak: &WeakEntity<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -1376,7 +1406,7 @@ fn snippet_line<T: 'static>(
     let mut line = div().relative().flex().items_center().gap(px(theme.spacing.s1_5));
     if row.typing {
         line = line.child(
-            preview_text(theme, i18n::t("chats.typing", locale).to_owned())
+            preview_text(theme, i18n::t("chats.typing", locale).to_owned(), "")
                 .text_color(colors.accent.gpui()),
         );
     } else if let Some(draft) = &row.draft {
@@ -1389,7 +1419,7 @@ fn snippet_line<T: 'static>(
                     .text_color(colors.accent.gpui())
                     .child(i18n::t("chats.draft", locale)),
             )
-            .child(preview_text(theme, draft.clone()));
+            .child(preview_text(theme, draft.clone(), ""));
     } else {
         if let Some((icon, read)) = row.ticks {
             let ink = if read { colors.tick_read } else { colors.text_faint };
@@ -1404,7 +1434,7 @@ fn snippet_line<T: 'static>(
                 line = line.child(label_tag_pill(theme, name, *color_index));
             }
         }
-        line = line.child(preview_text(theme, row.preview.clone()));
+        line = line.child(preview_text(theme, row.preview.clone(), query));
     }
     if row.shows_chevron() {
         // The hover chevron absolute at the snippet
@@ -1499,7 +1529,7 @@ fn snippet_line<T: 'static>(
     line
 }
 
-fn preview_text(theme: Theme, text: String) -> Div {
+fn preview_text(theme: Theme, text: String, query: &str) -> Div {
     div()
         .flex_1()
         .min_w(px(0.0))
@@ -1508,7 +1538,36 @@ fn preview_text(theme: Theme, text: String) -> Div {
         .text_size(px(theme.type_scale.body2))
         .line_height(px(theme.type_scale.leading_body2))
         .text_color(theme.colors.text_secondary.gpui())
-        .child(text)
+        .child(highlighted_text(theme, &text, query))
+}
+
+/// One row text run with the standing search query's
+/// matches in the accent ink and the rest in the line's
+/// own ink, the egui `paint_highlighted` construction:
+/// case-folded, every query word marked in text order,
+/// through the shared search match rule. No wash and no
+/// weight step, unlike the global search page. The
+/// parent div truncates the styled run as one line, so a
+/// match cut off by the ellipsis simply does not paint,
+/// the egui painted-text rule.
+fn highlighted_text(theme: Theme, text: &str, query: &str) -> StyledText {
+    let ranges = highlight_ranges(text, query);
+    if ranges.is_empty() {
+        return StyledText::new(text.to_owned());
+    }
+    let highlight = HighlightStyle {
+        color: Some(gpui::rgb_to_hsla(theme.colors.accent.gpui())),
+        ..Default::default()
+    };
+    StyledText::new(text.to_owned())
+        .with_highlights(ranges.into_iter().map(|range| (range, highlight)))
+}
+
+/// The byte ranges of `text` the standing query marks:
+/// the shared search match rule, named here so the row
+/// paint and its test read one rule.
+fn highlight_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    crate::search::match_ranges(text, query)
 }
 
 /// The mention circle beside the count pill: the badge
@@ -2114,6 +2173,28 @@ mod tests {
             assert_eq!(row.height(), want, "row {} height", row.id.0);
         }
         assert_eq!(PARENT_ROW_H, ROW_H + 17.0);
+    }
+
+    #[test]
+    fn search_query_marks_title_and_preview_matches() {
+        // The egui row highlight: case-folded, every
+        // query word marked in text order on the title
+        // and on the preview, nothing marked at rest.
+        assert_eq!(highlight_ranges("Studio Slicing", "slicing studio"), vec![0..6, 7..14]);
+        assert_eq!(highlight_ranges("Citra: Virtual list holds.", "VIRTUAL"), vec![7..14]);
+        assert!(highlight_ranges("Studio Slicing", "").is_empty());
+        assert!(highlight_ranges("Studio Slicing", "  ").is_empty());
+        assert!(highlight_ranges("Studio Slicing", "zzz").is_empty());
+        // A query that surfaces a demo row by its
+        // preview marks that preview, the row the
+        // search pill narrowed to.
+        let mut model = DemoModel::demo();
+        model.set_search_query("virtual");
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, ChatId(2));
+        assert_eq!(highlight_ranges(&rows[0].preview, model.search_query()), vec![7..14]);
+        assert!(highlight_ranges(&rows[0].name, model.search_query()).is_empty());
     }
 
     #[test]
