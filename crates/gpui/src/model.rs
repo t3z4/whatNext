@@ -291,6 +291,11 @@ pub enum MessageKind {
     /// An event invitation; the standing rides
     /// [`Message::event`].
     Event,
+    /// An order placed with a business; the standing
+    /// rides [`Message::order`], the core `Order` kind
+    /// whole. The card opens the order details, the
+    /// egui order bubble.
+    Order,
     /// A message whose content this client cannot
     /// render (a live location share above all): one
     /// quiet centered system line carrying the
@@ -463,6 +468,26 @@ impl EventMessage {
     pub fn shows_guests(&self) -> bool {
         self.extra_guests && self.my_rsvp == Some(EventRsvp::Going) && !self.canceled
     }
+}
+
+/// An order message's standing, the wire
+/// `LiveMessageKind::Order` whole minus its token: the
+/// token is the details fetch's capability and stays in
+/// the live adapter's orders table, never on the model
+/// surfaces paint. The body carries the order summary
+/// text the payload stated, for previews and search.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OrderMessage {
+    /// Order id from the payload.
+    pub order_id: String,
+    /// Number of items the payload states.
+    pub item_count: u32,
+    /// Total in thousandths of the currency unit.
+    pub total_amount_1000: i64,
+    /// ISO 4217 currency code of the total.
+    pub currency: String,
+    /// Order status, wire spelling; empty when unstated.
+    pub status: String,
 }
 
 /// One resolved mention standing in a display body: the
@@ -642,6 +667,9 @@ pub struct Message {
     /// [`MessageKind::Event`], whose body carries the
     /// name for previews, quotes and search.
     pub event: Option<EventMessage>,
+    /// The order standing; `Some` exactly for
+    /// [`MessageKind::Order`].
+    pub order: Option<OrderMessage>,
     /// The link preview the sender attached, when
     /// the wire carried one; `None` paints the body
     /// alone and nothing is fetched to fill it.
@@ -690,6 +718,7 @@ impl Message {
             poll: None,
             contact: None,
             event: None,
+            order: None,
             link_preview: None,
             notice: None,
         }
@@ -773,6 +802,7 @@ impl Message {
                 | MessageKind::Unsupported
                 | MessageKind::Poll
                 | MessageKind::Event
+                | MessageKind::Order
                 | MessageKind::Notice => label("view_once.label").to_owned(),
             };
         }
@@ -806,6 +836,7 @@ impl Message {
             | MessageKind::Unsupported
             | MessageKind::Poll
             | MessageKind::Event
+            | MessageKind::Order
             | MessageKind::Notice => painted,
         }
     }

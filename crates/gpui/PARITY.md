@@ -11229,3 +11229,42 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 36 conversation lane: the attach menu now
+  disables Location, Contact and Event in a channel
+  (the egui channel rule; media, documents, camera,
+  audio and polls stay), wired through the menu
+  paint, keyboard navigation, opening highlight and
+  the pick guard, where the shell previously passed
+  no disabled rows at all. Order messages paint as
+  the egui order card (receipt disc, title, items,
+  total and named status summary) instead of plain
+  text: the model carries the order standing minus
+  its token, the live upsert files it, and tapping
+  the card asks the details fetch and opens the
+  order details page. The event card audited whole
+  against egui (when line, location, description,
+  join link, tally, canceled state, RSVP row and
+  guest stepper all stand with their actions), and
+  payment messages stay the backend's parity-excluded
+  typed placeholder, which the conversation paints
+  as the unsupported system row, so neither needed a
+  change. The i18n pins settle at 3000 checked and
+  7043 dotted, the order card naming business.order
+  at its title and button label. Gate on the lane
+  box (folk-conv36, cunning-dolphin-33521, rust
+  large aarch64, https clone reset to the batch 35
+  head `a0425c0` plus the lane patch with sha256
+  70e90a548c0a5d8bf9e164159fe7d62c952b3c2ff9f0f441ab3121ce3d5ee272
+  identical local and box, system link libraries
+  installed on the box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, the full gpui-app test run
+  passed 922 with the two i18n pin assertions
+  failing on the new order card sites, and the
+  targeted rerun after the pin update passed all
+  19 i18n, channel attach and order tests. Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, the order card and
+  channel attach menu live in a real window, live
+  QR pairing, Windows and macOS.

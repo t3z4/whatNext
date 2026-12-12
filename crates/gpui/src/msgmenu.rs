@@ -298,6 +298,7 @@ mod tests {
             document_size_bytes: 0,
             document_page_count: None,
             event: None,
+            order: None,
             link_preview: None,
             notice: None,
         }
