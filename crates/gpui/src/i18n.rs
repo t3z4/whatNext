@@ -4682,8 +4682,11 @@ mod tests {
         // name their catalog keys, and the media lane
         // document card names its sub-line and download
         // chip keys and the status save settlement names
-        // its saved-to notice.
-        assert_eq!(checked, 2998, "statically named lookup keys scanned");
+        // its saved-to notice. 3013 at batch 36: the
+        // shell lane lock gate names its catalog rows at
+        // the title, prompt, error, action and field
+        // sites over keys the catalog already carried.
+        assert_eq!(checked, 3013, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16960,8 +16963,11 @@ mod tests {
         // already carried, the conversation lane contact
         // card action rows and unsupported system row
         // keys, and the media lane document card and
-        // status save settlement sites.
-        assert_eq!(checked, 7041, "key-shaped literal sites scanned");
+        // status save settlement sites. 7058 at batch
+        // 36: the shell lane lock gate lookup sites and
+        // their test literals over keys the catalog
+        // already carried.
+        assert_eq!(checked, 7058, "key-shaped literal sites scanned");
     }
 
     #[test]

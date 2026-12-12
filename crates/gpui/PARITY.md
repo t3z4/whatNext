@@ -11229,3 +11229,48 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 36 shell lane (branch `feat/gpui-shell36` over
+  batch 35 `a0425c0`), auditing the settings drill and
+  search, the account switcher, the lock screen and
+  the update dialog against egui and core. Four real
+  gaps closed. The lock gate hardcoded English while
+  the egui gate reads the catalog, so an Indonesian
+  shell met an English lock screen: title, prompt,
+  error line, Unlock, the mode toggle, Cancel, the
+  password field and its show and hide control, the
+  foot note and the dial now speak the standing
+  locale over catalog rows that already stood, the
+  folder gate taking the egui prompt line in either
+  mode. The account switcher hid Log out behind Exit
+  demo while the egui menu paints both rows and its
+  height counts both; the paint and the focus stops
+  now stand independently. A settings root query of
+  spaces alone hid the profile block while filtering
+  nothing; the egui trim rule stands, so the block
+  and every row show as with no query. The update
+  dialog up-to-date body was a bare claim; it names
+  the standing version under its line, the egui
+  body whole. The drill parents, search filtering,
+  switch decision, gate entry rules and update
+  presentation audited with no further gap found.
+  One new test locks the gate copy in both locales;
+  the account focus test now locks both session rows
+  together and the root search test locks the trim
+  rule. The i18n pins move to 3013 checked and 7058
+  dotted over the lock gate lookup sites. Gate on
+  the lane box (folk-shell36, flexible-leopard-62704,
+  rust large aarch64, https clone reset to the batch
+  35 head `a0425c0` plus the lane patch with sha256
+  67f76625bcd56d307895c65ad01f9d5a8854b6bb72327f0236d761abda9cbafd
+  identical local and box before this entry, system
+  link libraries installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 924 gpui-app tests
+  passed in the default configuration and 960 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, the lock
+  gate and update dialog live in a real window, live
+  QR pairing, Windows and macOS.

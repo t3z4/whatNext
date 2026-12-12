@@ -28002,6 +28002,7 @@ impl Render for Shell {
             div().size_full().child(crate::app_lock::render_gate(
                 theme,
                 gate,
+                self.locale,
                 cx,
                 Self::on_lock_action,
             ))

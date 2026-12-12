@@ -3478,7 +3478,13 @@ mod driver {
                         .items_center()
                         .justify_center()
                         .bg(theme.colors.bg_panel.gpui())
-                        .child(crate::app_lock::render_gate(theme, &gate, cx, ignore_lock))
+                        .child(crate::app_lock::render_gate(
+                            theme,
+                            &gate,
+                            self.locale,
+                            cx,
+                            ignore_lock,
+                        ))
                         .into_any_element()
                 }
                 ShotKind::StagedTray => {
