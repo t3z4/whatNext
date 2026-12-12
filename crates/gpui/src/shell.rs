@@ -14475,6 +14475,7 @@ impl Shell {
                     kind: match post.kind {
                         ChannelPostKind::Text => channels::PostKind::Text,
                         ChannelPostKind::Image => channels::PostKind::Image,
+                        ChannelPostKind::Video => channels::PostKind::Video,
                         ChannelPostKind::Voice => channels::PostKind::Voice,
                         ChannelPostKind::Document => channels::PostKind::Document,
                         ChannelPostKind::Poll => channels::PostKind::Poll,
@@ -14487,8 +14488,9 @@ impl Shell {
                         .media_bytes
                         .as_ref()
                         .and_then(|bytes| crate::avatar::media_source(bytes)),
-                    media_label: None,
-                    duration_label: None,
+                    media_label: post.document_name,
+                    duration_label: (post.duration_secs > 0)
+                        .then(|| crate::model::voice_duration_label(post.duration_secs)),
                     reactions,
                     my_reaction,
                     poll: post.poll.map(|poll| channels::Poll {
