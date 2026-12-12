@@ -12529,3 +12529,51 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, live QR pairing, a live community
   admin session against a real account, Windows and
   macOS.
+- Batch 40 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). The shell lane carried no lane
+  entry, so theirs stands here. Shell: the chats
+  settings page slices to the egui chat panel, titled
+  Chat on its own catalog row, theme radios in the
+  egui light, dark and system default order under
+  their header, and the wallpaper, font size, backup
+  and history rows with their pages retired, the
+  wallpaper picker drilling under custom theme
+  instead and one anatomy test locking the page.
+  Seam review settled no real defect: the chat list
+  archive paging files rows under the open chat
+  while the conversation draft persistence resolves
+  restored drafts by document key beside it, the
+  labels business hours timezone reading and the
+  media community member detail name different
+  records, the bug bundle debug log file stands
+  apart from the settings document the drafts merge
+  over, and the shell chats slice retires settings
+  pages the archive paging never opens. The i18n
+  pins settle at 3049 checked and 7352 dotted, 1829
+  central keys and 574 GPUI-only, the sum of the
+  lane deltas over the batch 39 pins, the shell lane
+  retiring far more statically named lookups than
+  the media lane member lines add. Gate once on the
+  integration box (folk-integration40,
+  artistic-locust-96071, rust large aarch64, https
+  clone reset to the remote `gpui` head `8d49932`
+  plus the integration patch with sha256
+  392e3ef8711654339985dbded88f622103317a2e74e885f5ed2935f77c697e86
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after; the first clippy invocation missed the
+  argument separator and re-ran on the same box):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 968 gpui-app tests passed in the
+  default configuration and 1007 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 314 shots, every
+  report line at `missing_tiles=0`. Still
+  UNVERIFIED: everything the lane entries above
+  name, none of it re-proven by this gate, which
+  proves the seams only; native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
