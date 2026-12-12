@@ -4650,8 +4650,11 @@ mod tests {
         // The media lane document fallback names
         // message.document at two sites.
         // The shell lane header back chevron and its
-        // focus stop name common.back.
-        assert_eq!(checked, 2847, "statically named lookup keys scanned");
+        // focus stop name common.back. 2851 at batch
+        // 34: the media lane viewer overflow sheet
+        // names its two row keys and the more-options
+        // key at the button and sheet sites.
+        assert_eq!(checked, 2851, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16912,7 +16915,10 @@ mod tests {
         // lookups add two.
         // The media lane document fallback sites add two.
         // The shell lane common.back sites add two.
-        assert_eq!(checked, 6862, "key-shaped literal sites scanned");
+        // 6866 at batch 34: the media lane viewer
+        // overflow row keys and its two more-options
+        // sites add four.
+        assert_eq!(checked, 6866, "key-shaped literal sites scanned");
     }
 
     #[test]

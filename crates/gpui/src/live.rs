@@ -5529,9 +5529,10 @@ impl LiveBackend {
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.pending.push(PortEvent::VoiceFetchFailed { message_id: id, message });
             }
-            WireEvent::MediaDownloadFailed { message, .. } => {
+            WireEvent::MediaDownloadFailed { chat_jid, message_id, message } => {
                 self.last_error = Some(message.clone());
-                self.pending.push(PortEvent::ActionFailed(message));
+                let id = self.ids().message(&chat_jid, &message_id);
+                self.pending.push(PortEvent::MediaDownloadFailed { message_id: id, message });
             }
             WireEvent::BusinessProfileFetched { chat_jid, profile } => {
                 self.business_profile_fetching.remove(&chat_jid);
@@ -16339,10 +16340,14 @@ mod tests {
             message_id: "m1".to_owned(),
             message: "gone".to_owned(),
         });
-        assert!(live
-            .drain_events()
-            .iter()
-            .any(|event| matches!(event, PortEvent::ActionFailed(message) if message == "gone")));
+        // The failure names its message, so the shell
+        // retires that download's in-flight mark alone
+        // instead of reading a bare action failure.
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::MediaDownloadFailed { message_id, message }
+                if *message_id == seeded_id && message == "gone"
+        )));
     }
 
     #[test]

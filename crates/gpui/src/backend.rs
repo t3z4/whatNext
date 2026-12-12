@@ -50,7 +50,7 @@
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts; received polls and events carry their standing on the model, vote / RSVP / edit dispatch first with whole rollback on their failure events |
 //! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
-//! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` |
+//! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` / `MediaDownloadFailed` |
 //! | voice note send / recording state / played / fetch | wire `SendMedia` voice kind, `SetRecording`, `MarkAsPlayed`, `FetchVoice` answered by `VoiceBytes` |
 //! | message edit | wire `EditMessage` (channel posts `EditChannelUpdate`), optimistic with `EditMessageFailed` rollback |
 //! | message menu | reply rides `SendText` with a `QuotedRef` resolved at send time; pin `PinMessage` and revoke `RevokeMessage` (channel posts `RevokeChannelUpdate`) optimistic with `PinFailed` / `RevokeMessageFailed` rollback; delete-for-me `DeleteMessageForMe` with `DeleteForMeFailed` restore; report `ReportSpam` naming the message; reactions tally per actor over `ReactionUpdate` |
@@ -438,10 +438,15 @@ pub enum BackendEvent {
     ActionFailed(String),
     /// A media download landed on disk (the wire
     /// `MediaSaved`); the path is the shell's notice.
-    /// A failed download answers
-    /// [`BackendEvent::ActionFailed`] with the wire's
-    /// words instead.
     MediaSaved { message_id: MessageId, path: String },
+    /// A media download failed (the wire
+    /// `MediaDownloadFailed`), named by message so
+    /// the shell retires exactly that download's
+    /// in-flight mark and shows the wire's words. It
+    /// is not an [`BackendEvent::ActionFailed`]: a
+    /// refused save must not retire a call start or a
+    /// business editor standing beside it.
+    MediaDownloadFailed { message_id: MessageId, message: String },
     /// A message's body was edited, by this shell's
     /// write confirmed back from the wire
     /// (`MessageEdited`) or by the sender on another
@@ -2224,7 +2229,8 @@ pub trait BackendPort {
     /// folder. The live adapter sends the wire
     /// `DownloadMedia`; the answer lands as
     /// [`BackendEvent::MediaSaved`] or
-    /// [`BackendEvent::ActionFailed`]. View-once media
+    /// [`BackendEvent::MediaDownloadFailed`], named by
+    /// message either way. View-once media
     /// refuses before any dispatch. The demo backend
     /// holds no media files and refuses in the egui
     /// session wording. The default refuses.
@@ -2699,8 +2705,8 @@ pub trait BackendPort {
     /// Downloads one photo or video status update to the
     /// downloads folder: wire `DownloadMedia` addressed
     /// to the broadcast, answered by
-    /// [`BackendEvent::MediaSaved`] or an
-    /// [`BackendEvent::ActionFailed`] notice in the
+    /// [`BackendEvent::MediaSaved`] or a
+    /// [`BackendEvent::MediaDownloadFailed`] notice in the
     /// backend's words (a history-synced status the
     /// session cache never held fails there, since the
     /// download contract carries no photo or video
