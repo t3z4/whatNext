@@ -4639,7 +4639,10 @@ mod tests {
         // in their accessible labels at four sites.
         // 2824 at batch 32: the connect lane bug center
         // disabled reason names its catalog key.
-        assert_eq!(checked, 2824, "statically named lookup keys scanned");
+        // 2829 at batch 33: the labels lane names its
+        // validation keys and the row tag description
+        // through the catalog.
+        assert_eq!(checked, 2829, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16890,7 +16893,10 @@ mod tests {
         // common.unblock sites add four. 6823 at batch
         // 32: the connect lane bug center disabled
         // reason lookup and its catalog mapping row.
-        assert_eq!(checked, 6823, "key-shaped literal sites scanned");
+        // 6834 at batch 33: the labels lane validation
+        // keys, their literal resolutions and tests, and
+        // the row tag description key.
+        assert_eq!(checked, 6834, "key-shaped literal sites scanned");
     }
 
     #[test]

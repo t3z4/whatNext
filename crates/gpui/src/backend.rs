@@ -4018,8 +4018,9 @@ pub(crate) fn validate_label_name(
     if name.is_empty() {
         return Err(BackendError::Invalid("Choose a name for your label."));
     }
+    let folded = name.to_lowercase();
     let taken = labels.iter().any(|label| {
-        Some(label.id.as_str()) != draft_id && label.name.trim().eq_ignore_ascii_case(name)
+        Some(label.id.as_str()) != draft_id && label.name.trim().to_lowercase() == folded
     });
     if taken {
         return Err(BackendError::Invalid("This name is in use. Choose a different name."));

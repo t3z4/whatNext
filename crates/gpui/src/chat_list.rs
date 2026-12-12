@@ -53,6 +53,7 @@ use gpui::{
 };
 
 use crate::a11y;
+use crate::business::{label_color, label_tag_ink};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
@@ -210,6 +211,9 @@ pub enum ChatListAction {
     OpenChat(ChatId),
     /// Pick a filter chip, or return from Archived with `All`.
     SelectFilter(ChatFilter),
+    /// Press the standing label chip: the label filter
+    /// clears back to All, the egui chip rule.
+    ClearLabelFilter,
     /// Enter the Archived destination from the entry row.
     OpenArchived,
     /// The green new-chat disc.
@@ -514,7 +518,7 @@ fn filter_chips<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, &(filter, key))| {
-            let selected = model.filter() == filter;
+            let selected = model.filter() == filter && model.label_filter().is_none();
             let count = chip_count(model, filter);
             let name = i18n::t(key, locale);
             let label = if filter != ChatFilter::All && count > 0 {
@@ -556,6 +560,41 @@ fn filter_chips<T: 'static>(
                 }))
         })
         .collect();
+    let mut chips = chips;
+    // The active label rides in the same chip row, the
+    // native Lists construction: pressing it clears the
+    // label filter back to All. A label deleted under the
+    // filter paints no chip; the shell clears the stale id.
+    if let Some(label) = model.label_filter_label() {
+        let name = label.name.clone();
+        chips.push(
+            a11y::toggle_button(name.clone(), true)
+                .apply(
+                    div()
+                        .id("chat-list-label-chip")
+                        .h(px(CHIP_H))
+                        .flex_none()
+                        .px(px(theme.spacing.s3))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .bg(colors.chip_active.gpui())
+                        .border_1()
+                        .border_color(ring.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.accent.gpui())
+                        .cursor_pointer()
+                        .hover(|style| {
+                            style.bg(colors.chip_active.mix(colors.text_primary, 0.06).gpui())
+                        })
+                        .child(name),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, ChatListAction::ClearLabelFilter, cx);
+                })),
+        );
+    }
     div()
         .pt(px(theme.spacing.s1_5))
         .flex()
@@ -569,6 +608,7 @@ fn filter_chips<T: 'static>(
 /// while archived chats exist (egui `archived_entry_shown`).
 fn show_archived_entry(model: &DemoModel) -> bool {
     model.filter() == ChatFilter::All
+        && model.label_filter().is_none()
         && model.search_query().is_empty()
         && model.archived_count() > 0
 }
@@ -657,6 +697,9 @@ struct RowData {
     photo: Option<crate::model::PhotoBytes>,
     avatar_seed: u8,
     preview: String,
+    /// Up to two label tags (name, palette index) leading
+    /// the snippet line, in label-name order.
+    tags: Vec<(String, i32)>,
     /// Delivery ticks for an outgoing last message: icon plus
     /// whether it wears the read blue. A failed send wears the
     /// cancel icon instead of ticks.
@@ -737,6 +780,11 @@ impl RowData {
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
             preview,
+            tags: model
+                .chat_tags(chat.id)
+                .into_iter()
+                .map(|label| (label.name.clone(), label.color))
+                .collect(),
             ticks,
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
             time: time_label(chat.last_activity, model.now_minutes(), locale),
@@ -863,7 +911,15 @@ fn chat_row<T: 'static>(
     let pickable = row.pickable();
     let channel = row.channel;
     let selected = row.selected;
-    let description = row.draft.as_deref().unwrap_or(&row.preview);
+    let description_owned;
+    let description = if row.draft.is_none() && !row.tags.is_empty() {
+        let names: Vec<&str> = row.tags.iter().map(|(name, _)| name.as_str()).collect();
+        description_owned =
+            format!("{}: {}. {}", i18n::t("labels.title", locale), names.join(", "), row.preview);
+        description_owned.as_str()
+    } else {
+        row.draft.as_deref().unwrap_or(&row.preview)
+    };
     // While Select chats stands the row is a checkable
     // pick, not an opener: its node carries the picked
     // state the check disc paints.
@@ -1067,6 +1123,15 @@ fn snippet_line<T: 'static>(
             let ink = if read { colors.tick_read } else { colors.text_faint };
             line = line.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
         }
+        // Label tags lead the snippet line (up to two, in
+        // name order), ahead of the preview, which
+        // truncates into what is left; Select chats stands
+        // no tags, the egui row rule.
+        if !row.selecting {
+            for (name, color_index) in &row.tags {
+                line = line.child(label_tag(theme, name, *color_index));
+            }
+        }
         line = line.child(preview_text(theme, row.preview.clone()));
     }
     if row.shows_chevron() {
@@ -1151,6 +1216,39 @@ fn snippet_line<T: 'static>(
         line = line.child(unread_badge(theme, row));
     }
     line
+}
+
+/// One label tag chip on the snippet line: a 20 pt pill
+/// in the label's tinted fill with its identity dot and
+/// name in the contrast-stepped ink, the egui
+/// `paint_label_tag` geometry. The name truncates inside
+/// a capped width so a long label never pushes the
+/// preview and badge off the row.
+fn label_tag(theme: Theme, name: &str, color_index: i32) -> Div {
+    let colors = theme.colors;
+    let color = label_color(color_index);
+    let fill = colors.bg_panel.mix(color, 0.22);
+    let ink = label_tag_ink(color, colors.bg_panel, colors.text_primary);
+    div()
+        .h(px(20.0))
+        .flex_none()
+        .max_w(px(120.0))
+        .px(px(8.0))
+        .rounded_full()
+        .bg(fill.gpui())
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(div().size(px(8.0)).flex_none().rounded_full().bg(ink.gpui()))
+        .child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(12.0))
+                .text_color(ink.gpui())
+                .child(name.to_owned()),
+        )
 }
 
 fn preview_text(theme: Theme, text: String) -> Div {
@@ -1341,6 +1439,8 @@ enum EmptyKind {
     Search(String),
     /// A named filter matched nothing.
     Filter(ChatFilter),
+    /// A label filter matched nothing; the label's name.
+    Label(String),
     /// The Archived destination is empty.
     Archived,
 }
@@ -1350,6 +1450,8 @@ fn empty_kind(model: &DemoModel) -> EmptyKind {
         EmptyKind::Archived
     } else if !model.search_query().is_empty() {
         EmptyKind::Search(model.search_query().to_owned())
+    } else if let Some(label) = model.label_filter_label() {
+        EmptyKind::Label(label.name.clone())
     } else if model.chats().is_empty() {
         EmptyKind::Roster
     } else {
@@ -1411,6 +1513,15 @@ fn empty_state<T: 'static>(
                 )),
             )
         }
+        EmptyKind::Label(name) => (
+            Icon::Label,
+            i18n::tf("chats.no_chats_in_filter", locale, &[("filter", &name)]),
+            None,
+            Some((
+                i18n::t("chats.view_all_chats", locale).to_owned(),
+                ChatListAction::ClearLabelFilter,
+            )),
+        ),
         EmptyKind::Archived => {
             (Icon::Archive, i18n::t("chats.archived_empty", locale).to_owned(), None, None)
         }

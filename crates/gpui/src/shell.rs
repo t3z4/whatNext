@@ -2422,6 +2422,10 @@ pub struct Shell {
     /// Chat list filter chip; shell-local until the port
     /// grows filter vocabulary.
     filter: ChatFilter,
+    /// The label narrowing the chat list, shell-local
+    /// beside the filter chip: the two never narrow at
+    /// once, picking either clears the other.
+    label_filter: Option<String>,
     /// Trimmed chat search query the list filters by.
     search_query: String,
     /// Live event poll cadence while the window idles.
@@ -3103,6 +3107,7 @@ impl Shell {
             view,
             own_photo,
             filter: ChatFilter::All,
+            label_filter: None,
             search_query: String::new(),
             poll_timer: None,
             last_frame_at: None,
@@ -3609,7 +3614,16 @@ impl Shell {
     /// reactions are port data and ride the snapshot itself.
     fn refresh_view(&mut self) {
         let mut view = self.backend.snapshot();
+        // A label deleted under the standing filter
+        // clears it, the egui delete settlement, instead
+        // of stranding the list on a gone label.
+        if let Some(id) = &self.label_filter {
+            if !view.labels().iter().any(|label| &label.id == id) {
+                self.label_filter = None;
+            }
+        }
         view.set_filter(self.filter);
+        view.set_label_filter(self.label_filter.clone());
         view.set_search_query(&self.search_query);
         // Selection only: the read transition runs through
         // the port when a chat opens or a message lands in
@@ -3849,6 +3863,7 @@ impl Shell {
         self.update_dialog_open = false;
         self.own_photo = None;
         self.filter = ChatFilter::All;
+        self.label_filter = None;
         self.search_query.clear();
         self.search_text.clear();
         self.deep_link_queue.clear();
@@ -9023,8 +9038,20 @@ impl Shell {
                 self.activate_chat(id, cx);
             }
             ChatListAction::SelectFilter(filter) => {
+                // Picking a built-in chip leaves the label
+                // filter: the two never narrow at once.
                 self.filter = filter;
+                self.label_filter = None;
                 self.view.set_filter(filter);
+                self.view.set_label_filter(None);
+                self.prune_selection();
+                cx.notify();
+            }
+            ChatListAction::ClearLabelFilter => {
+                self.label_filter = None;
+                self.filter = ChatFilter::All;
+                self.view.set_label_filter(None);
+                self.view.set_filter(ChatFilter::All);
                 self.prune_selection();
                 cx.notify();
             }
@@ -11786,7 +11813,10 @@ impl Shell {
             business::FieldId::QuickReplyMessage => edit(&mut state.quick_reply_draft.message),
             business::FieldId::QuickReplyShortcut => edit(&mut state.quick_reply_draft.shortcut),
             business::FieldId::QuickReplyKeywords => edit(&mut state.quick_reply_draft.keywords),
-            business::FieldId::LabelName => edit(&mut state.label_draft.name),
+            business::FieldId::LabelName => {
+                edit(&mut state.label_draft.name);
+                business::cap_label_name(&mut state.label_draft.name);
+            }
             business::FieldId::Profile(profile_field) => {
                 let draft = &mut state.profile_draft;
                 match profile_field {
@@ -12192,10 +12222,17 @@ impl Shell {
                 return;
             }
             BusinessAction::FilterByLabel(id) => {
-                // The label's chats paint on the search
-                // family's label page, the standing label
-                // chat surface.
-                self.open_search_page(search::SearchPage::LabelChats(id.clone()), cx);
+                // A labels row filters the chat list by
+                // that label over the All base, the egui
+                // labels panel contract; its chip stands
+                // in the filter row until pressed clear.
+                self.label_filter = Some(id.clone());
+                self.filter = ChatFilter::All;
+                self.view.set_label_filter(Some(id.clone()));
+                self.view.set_filter(ChatFilter::All);
+                self.prune_selection();
+                self.go(Destination::Chats, cx);
+                cx.notify();
                 return;
             }
             BusinessAction::OpenOrder(order_id) => {
@@ -12435,7 +12472,8 @@ impl Shell {
                 let draft = self.business_state.label_draft.clone();
                 let standing = self.label_props();
                 if let Some(error) = draft.validation_error(&standing) {
-                    self.business_state.save_failed = Some(error.to_owned());
+                    self.business_state.save_failed =
+                        Some(business::label_error_text(error, self.locale).to_owned());
                     cx.notify();
                     return;
                 }
@@ -15002,7 +15040,12 @@ impl Shell {
             NewChatAction::SaveLabel => {
                 let draft = self.new_chat_state.label_draft.clone();
                 if let Some(error) = draft.validation_error(&self.label_props()) {
-                    self.toast(ToastKind::Info, error, None, cx);
+                    self.toast(
+                        ToastKind::Info,
+                        business::label_error_text(error, self.locale),
+                        None,
+                        cx,
+                    );
                 } else {
                     match self.backend.save_label(draft.id.as_deref(), &draft.name, draft.color) {
                         Ok(_) => {

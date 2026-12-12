@@ -1422,6 +1422,7 @@ impl NewChatState {
     /// Feeds the label editor's name as typed.
     pub fn set_label_name(&mut self, value: impl Into<String>) {
         self.label_draft.name = value.into();
+        crate::business::cap_label_name(&mut self.label_draft.name);
     }
 
     /// Seeds the contact form from a number the picker
@@ -3889,7 +3890,11 @@ fn label_editor_body<T: 'static>(
             on_action,
         ));
     if let Some(error) = draft.validation_error(&props.labels) {
-        col = col.child(notice_line(theme, error.to_owned(), false));
+        col = col.child(notice_line(
+            theme,
+            crate::business::label_error_text(error, locale).to_owned(),
+            false,
+        ));
     }
     col = col.child(section_header(theme, strings.labels_color.to_owned()));
     let mut swatches = div()
@@ -3930,7 +3935,6 @@ fn label_editor_body<T: 'static>(
             }),
         );
     }
-    let _ = locale;
     div().flex_1().flex().flex_col().child(col.child(swatches))
 }
 
