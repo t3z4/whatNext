@@ -2595,6 +2595,34 @@ impl BugLog {
         self.opened = true;
     }
 
+    /// The center was closed: every New entry becomes
+    /// Seen, the egui close rule, so the summary and the
+    /// New filter describe the next opening honestly
+    /// instead of recounting what the user just read.
+    /// Other states stand.
+    pub fn mark_seen(&mut self) {
+        self.opened = true;
+        for entry in &mut self.entries {
+            if entry.state == IssueState::New {
+                entry.state = IssueState::Seen;
+            }
+        }
+    }
+
+    /// Cycles one entry's severity one step, wrapping
+    /// Critical back to Low: the egui severity chip and
+    /// its developer-detail action.
+    pub fn cycle_severity(&mut self, index: usize) {
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.severity = match entry.severity {
+                Severity::Low => Severity::Medium,
+                Severity::Medium => Severity::High,
+                Severity::High => Severity::Critical,
+                Severity::Critical => Severity::Low,
+            };
+        }
+    }
+
     /// Moves one entry to a new state. Fixing records the
     /// version; any other state clears it.
     pub fn set_state(&mut self, index: usize, state: IssueState, fixed_in: Option<String>) {
@@ -2629,6 +2657,40 @@ impl BugLog {
             .collect()
     }
 
+    /// Indices of the entries a filter and a search query
+    /// show, newest first: the set the bug center paints
+    /// and the set its bundle actions carry, the egui
+    /// visible set. Every query word must match, in any
+    /// order, against the entry message, kind, state and
+    /// severity, case-insensitively, the egui haystack
+    /// over the fields this log records; an empty query
+    /// hides nothing the filter shows.
+    #[must_use]
+    pub fn visible_indices_matching(&self, filter: IssueFilter, query: &str) -> Vec<usize> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        self.visible_indices(filter)
+            .into_iter()
+            .filter(|index| {
+                words.is_empty()
+                    || self.entries.get(*index).is_some_and(|entry| {
+                        let kind = match entry.kind {
+                            BugKind::Error => "error",
+                            BugKind::Crash => "crash",
+                        };
+                        let haystack = format!(
+                            "{} {} {} {}",
+                            entry.message,
+                            kind,
+                            entry.state.as_str(),
+                            entry.severity.as_str(),
+                        )
+                        .to_lowercase();
+                        words.iter().all(|word| haystack.contains(word))
+                    })
+            })
+            .collect()
+    }
+
     /// Counts for the summary line: total, new, critical.
     #[must_use]
     pub fn summary_counts(&self) -> (usize, usize, usize) {
@@ -2637,63 +2699,104 @@ impl BugLog {
         (self.entries.len(), new, critical)
     }
 
-    /// The GitHub-ready markdown bundle for the whole
-    /// log, the egui `bundle_markdown` class: one header
-    /// with counts, then each issue as a heading, a field
-    /// table and the report in a code fence. Every field
-    /// the raw notice supplied is scrubbed here, so the
-    /// copied or exported bundle carries no phone number,
-    /// chat identifier or secret the entry message held.
-    /// This log records no origin, area or cause, so the
-    /// table states only what it knows: fingerprint,
-    /// kind, severity, state, occurrences and the
-    /// sighting window, never an invented subsystem.
+    /// The GitHub-ready markdown bundle for the visible
+    /// entries `visible` names, and only those, the egui
+    /// `bundle_markdown` over its visible set: report-all,
+    /// copy-bundle and export-bundle all carry what the
+    /// filter and query show, never the entries they hide,
+    /// while clear-all alone answers for the whole log.
+    /// One header with the visible counts, then each issue
+    /// as a heading, a field table and the report in a code
+    /// fence. Every field the raw notice supplied is
+    /// scrubbed here, so the copied or exported bundle
+    /// carries no phone number, chat identifier or secret
+    /// the entry message held. This log records no origin,
+    /// area or cause, so the table states only what it
+    /// knows: fingerprint, kind, severity, state,
+    /// occurrences and the sighting window, never an
+    /// invented subsystem. An index naming no entry is
+    /// skipped, as the egui bundle skips it.
     #[must_use]
-    pub fn bundle_markdown(&self, version: &str) -> String {
+    pub fn bundle_markdown(&self, version: &str, visible: &[usize]) -> String {
         let scrub = core::crash::scrub_for_display;
-        let critical = self.entries.iter().filter(|e| e.severity == Severity::Critical).count();
+        let entries: Vec<&BugEntry> =
+            visible.iter().filter_map(|index| self.entries.get(*index)).collect();
+        let critical = entries.iter().filter(|e| e.severity == Severity::Critical).count();
         let mut out = format!(
             "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
              reports contain no phone numbers, chat identifiers, message contents, or \
              contact names. Please check once more before submitting.\n\nwhatNext {}.\n\n",
-            self.entries.len(),
+            entries.len(),
             critical,
             scrub(version),
         );
-        if self.entries.is_empty() {
+        if entries.is_empty() {
             out.push_str("No errors recorded.\n");
         }
-        for entry in &self.entries {
-            let kind = match entry.kind {
-                BugKind::Error => "error",
-                BugKind::Crash => "crash",
-            };
-            out.push_str(&format!(
-                "## {}\n\n\
-                 | Field | Value |\n\
-                 |---|---|\n\
-                 | Fingerprint | `{}` |\n\
-                 | Kind | {} |\n\
-                 | Severity | {} |\n\
-                 | State | {}{} |\n\
-                 | Occurrences | {} |\n\
-                 | First seen (unix) | {} |\n\
-                 | Last seen (unix) | {} |\n\n\
-                 ```text\n{}\n```\n\n",
-                scrub(&entry.message),
-                entry.fingerprint(),
-                kind,
-                entry.severity.as_str(),
-                entry.state.as_str(),
-                entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
-                entry.count,
-                entry.first_unix,
-                entry.last_unix,
-                scrub(entry.message.trim_end()),
-            ));
+        for entry in entries {
+            out.push_str(&issue_markdown(entry));
+            out.push('\n');
         }
         out
     }
+
+    /// GitHub-ready markdown for the one entry `index`
+    /// names, the egui copy-markdown row action: the same
+    /// scrubbed heading, field table and report fence the
+    /// bundle carries per issue, without the bundle
+    /// header. An index naming no entry answers `None`.
+    #[must_use]
+    pub fn issue_markdown(&self, index: usize) -> Option<String> {
+        self.entries.get(index).map(issue_markdown)
+    }
+}
+
+/// One issue's markdown section, shared by the bundle and
+/// the single-issue copy so the two can never drift.
+fn issue_markdown(entry: &BugEntry) -> String {
+    let scrub = core::crash::scrub_for_display;
+    let kind = match entry.kind {
+        BugKind::Error => "error",
+        BugKind::Crash => "crash",
+    };
+    format!(
+        "## {}
+
+\
+         | Field | Value |
+\
+         |---|---|
+\
+         | Fingerprint | `{}` |
+\
+         | Kind | {} |
+\
+         | Severity | {} |
+\
+         | State | {}{} |
+\
+         | Occurrences | {} |
+\
+         | First seen (unix) | {} |
+\
+         | Last seen (unix) | {} |
+
+\
+         ```text
+{}
+```
+",
+        scrub(&entry.message),
+        entry.fingerprint(),
+        kind,
+        entry.severity.as_str(),
+        entry.state.as_str(),
+        entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
+        entry.count,
+        entry.first_unix,
+        entry.last_unix,
+        scrub(entry.message.trim_end()),
+    )
 }
 
 impl BugEntry {
@@ -3971,7 +4074,7 @@ mod tests {
             10,
         );
         log.load_crash_once(Some(("panic in sync", 5)));
-        let bundle = log.bundle_markdown("0.2.0");
+        let bundle = log.bundle_markdown("0.2.0", &[0, 1]);
         assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
         assert!(bundle.contains("2 issue(s), 1 critical"), "{bundle}");
         assert!(bundle.contains("| Fingerprint |"), "{bundle}");
@@ -4006,7 +4109,97 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
         // An empty log still bundles honestly.
-        assert!(BugLog::new().bundle_markdown("0.2.0").contains("No errors recorded."));
+        assert!(BugLog::new().bundle_markdown("0.2.0", &[]).contains("No errors recorded."));
+    }
+
+    #[test]
+    fn bug_bundle_carries_only_the_visible_entries() {
+        // Three entries stand, newest first: gamma, beta,
+        // alpha. A filter or a query hiding part of the log
+        // hides it from the bundle too, the egui visible
+        // set rule; only clear-all answers for the whole
+        // log.
+        let mut log = BugLog::new();
+        log.log_error("alpha send failed", Severity::Medium, 10);
+        log.log_error("beta sync failed", Severity::Critical, 20);
+        log.log_error("gamma send failed", Severity::High, 30);
+        // The Fixed filter shows one of the three.
+        log.set_state(1, IssueState::Fixed, Some("0.3.0".to_owned()));
+        let visible = log.visible_indices_matching(IssueFilter::Fixed, "");
+        assert_eq!(visible, vec![1]);
+        let bundle = log.bundle_markdown("0.2.0", &visible);
+        assert!(bundle.contains("1 issue(s), 1 critical"), "{bundle}");
+        assert!(bundle.contains("beta sync failed"), "{bundle}");
+        assert!(!bundle.contains("alpha send failed"), "hidden entry bundled: {bundle}");
+        assert!(!bundle.contains("gamma send failed"), "hidden entry bundled: {bundle}");
+        // The query shows two of the three, trimmed and
+        // case-insensitively, and the header counts those
+        // two alone.
+        let visible = log.visible_indices_matching(IssueFilter::All, " SEND ");
+        assert_eq!(visible, vec![0, 2]);
+        let bundle = log.bundle_markdown("0.2.0", &visible);
+        assert!(bundle.contains("2 issue(s), 0 critical"), "{bundle}");
+        assert!(bundle.contains("alpha send failed"), "{bundle}");
+        assert!(bundle.contains("gamma send failed"), "{bundle}");
+        assert!(!bundle.contains("beta sync failed"), "hidden entry bundled: {bundle}");
+        // Filter and query compose: the fixed entry does
+        // not match the query, so nothing stands visible
+        // and the bundle stands empty rather than falling
+        // back to the whole log.
+        let visible = log.visible_indices_matching(IssueFilter::Fixed, "send");
+        assert!(visible.is_empty());
+        let bundle = log.bundle_markdown("0.2.0", &visible);
+        assert!(bundle.contains("0 issue(s), 0 critical"), "{bundle}");
+        assert!(bundle.contains("No errors recorded."), "{bundle}");
+        // An index naming no entry is skipped, never a
+        // panic and never a stand-in entry.
+        assert_eq!(log.bundle_markdown("0.2.0", &[1, 99]), log.bundle_markdown("0.2.0", &[1]));
+        // Clear-all still empties the whole log, hidden
+        // entries included.
+        log.clear();
+        assert!(log.entries().is_empty());
+    }
+
+    #[test]
+    fn bug_close_marks_new_seen_and_severity_cycles() {
+        let mut log = BugLog::new();
+        log.log_error("alpha send failed", Severity::Low, 10);
+        log.log_error("beta sync failed", Severity::Critical, 20);
+        log.set_state(0, IssueState::Reported, None);
+        // Closing settles only the New entries, the egui
+        // rule; a reported issue keeps its state.
+        log.mark_seen();
+        assert_eq!(log.entries()[0].state, IssueState::Reported);
+        assert_eq!(log.entries()[1].state, IssueState::Seen);
+        assert_eq!(log.summary_counts(), (2, 0, 1));
+        assert_eq!(log.unseen_count(), 0);
+        // The severity chip cycles and wraps.
+        log.cycle_severity(1);
+        assert_eq!(log.entries()[1].severity, Severity::Medium);
+        log.cycle_severity(0);
+        assert_eq!(log.entries()[0].severity, Severity::Low, "critical wraps to low");
+        log.cycle_severity(99);
+    }
+
+    #[test]
+    fn bug_search_matches_words_state_and_severity() {
+        let mut log = BugLog::new();
+        log.log_error("alpha send failed", Severity::Medium, 10);
+        log.load_crash_once(Some(("panic in sync", 5)));
+        // Words match in any order, and the state,
+        // severity and kind words the egui haystack
+        // carries match too.
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "failed alpha"), vec![1]);
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "critical crash"), vec![0]);
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "new medium"), vec![1]);
+        assert!(log.visible_indices_matching(IssueFilter::All, "alpha critical").is_empty());
+        // The single-issue markdown is the bundle section
+        // without the bundle header, scrubbed the same.
+        let markdown = log.issue_markdown(1).expect("the entry stands");
+        assert!(markdown.starts_with("## alpha send failed"), "{markdown}");
+        assert!(markdown.contains("| Severity | medium |"), "{markdown}");
+        assert!(!markdown.contains("# whatNext bug report bundle"), "{markdown}");
+        assert_eq!(log.issue_markdown(99), None);
     }
 
     // -- Connect -------------------------------------------------------------

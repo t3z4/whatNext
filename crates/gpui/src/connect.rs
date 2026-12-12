@@ -523,6 +523,26 @@ pub struct ConnectStrings {
     pub bug_severity_high: &'static str,
     /// Bug severity label: critical.
     pub bug_severity_critical: &'static str,
+    /// Bug center summary template, counts filled (the
+    /// catalog `bug_center.summary`).
+    pub bug_summary: &'static str,
+    /// Empty bug center report action.
+    pub bug_report_bug: &'static str,
+    /// No-matches recovery action.
+    pub bug_show_all: &'static str,
+    /// No-matches caption.
+    pub bug_no_match_caption: &'static str,
+    /// Bug search clear accessible name.
+    pub bug_search_clear: &'static str,
+    /// Bug row copy-markdown action.
+    pub bug_copy_markdown: &'static str,
+    /// Bug detail fingerprint label.
+    pub bug_fingerprint: &'static str,
+    /// Bug severity chip accessible description.
+    pub bug_change_severity: &'static str,
+    /// Bug detail severity action template, `{level}`
+    /// filled (the catalog `bug_center.severity_action`).
+    pub bug_severity_action: &'static str,
     /// Pairing-code request with no number typed.
     pub enter_number_first: &'static str,
     /// The standing pairing code expired unscanned.
@@ -679,6 +699,15 @@ impl ConnectStrings {
             bug_severity_medium: i18n::t("bug_center.severity_medium", locale),
             bug_severity_high: i18n::t("bug_center.severity_high", locale),
             bug_severity_critical: i18n::t("bug_center.severity_critical", locale),
+            bug_summary: i18n::t("bug_center.summary", locale),
+            bug_report_bug: i18n::t("bug_center.report_bug", locale),
+            bug_show_all: i18n::t("bug_center.show_all", locale),
+            bug_no_match_caption: i18n::t("chats.no_match_caption", locale),
+            bug_search_clear: i18n::t("search.clear", locale),
+            bug_copy_markdown: i18n::t("bug_center.copy_markdown", locale),
+            bug_fingerprint: i18n::t("bug_center.fingerprint", locale),
+            bug_change_severity: i18n::t("bug_center.change_severity", locale),
+            bug_severity_action: i18n::t("bug_center.severity_action", locale),
             enter_number_first: i18n::t("connect.enter_number_first", locale),
             code_expired: i18n::t("connect.code_expired", locale),
             account_not_stored: pick(
@@ -815,6 +844,14 @@ pub enum ConnectAction {
     SetBugState(usize, IssueState),
     /// Bug row: dismiss the entry.
     DismissBug(usize),
+    /// Bug center empty state: report a new bug.
+    ReportNewBug,
+    /// Bug center no-matches state: clear query and filter.
+    ClearBugFilters,
+    /// Bug row: copy the entry as GitHub markdown.
+    CopyBugMarkdown(usize),
+    /// Bug row: cycle the entry severity.
+    CycleBugSeverity(usize),
 }
 
 /// Callback into the caller entity, a plain function pointer
@@ -1582,6 +1619,11 @@ pub struct BugCenterView<'a> {
     pub visible: &'a [usize],
     /// The expanded entry, when its details stand open.
     pub expanded: Option<usize>,
+    /// Now, unix seconds on the caller's wall grid, for
+    /// the entries' relative day lines.
+    pub now_unix: i64,
+    /// Locale for those day lines.
+    pub locale: Locale,
     /// Panel width in points.
     pub width: f32,
     /// Panel height in points; the entry list scrolls inside.
@@ -3868,11 +3910,14 @@ fn text_action<T: 'static>(
     }
 }
 
-/// The bug center panel: header with the summary, search
-/// pill, state filter chips, bundle actions, the privacy
-/// note, then the entries scrolling inside the height the
-/// caller gives it. The pending crash report stands here as
-/// a critical entry; this is its sole surface.
+/// The bug center panel, the egui popup anatomy: header
+/// with the summary, then either the empty state with its
+/// Report a bug action (no search, filter or bundle
+/// controls over an empty log) or the search pill, state
+/// filter chips, bundle actions and privacy note over the
+/// entries scrolling inside the height the caller gives
+/// it. The pending crash report stands here as a critical
+/// entry; this is its sole surface.
 pub fn bug_center<T: 'static>(
     theme: Theme,
     view: &BugCenterView<'_>,
@@ -3884,6 +3929,27 @@ pub fn bug_center<T: 'static>(
     let (total, new, critical) = view.log.summary_counts();
     let bundle = bug_bundle_actions(total, view.visible.len());
     let bundle_reason = (!bundle.report_all).then_some(strings.bug_nothing_to_report);
+    let mut title = div().flex_1().flex().flex_col().child(
+        div()
+            .text_color(colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.heading))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(strings.bug_center),
+    );
+    if total > 0 {
+        title = title.child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(
+                    strings
+                        .bug_summary
+                        .replace("{total}", &total.to_string())
+                        .replace("{new}", &new.to_string())
+                        .replace("{critical}", &critical.to_string()),
+                ),
+        );
+    }
     let header = div()
         .flex()
         .items_center()
@@ -3896,30 +3962,10 @@ pub fn bug_center<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(colors.danger.mix(colors.bg_panel, 0.85).gpui())
-                .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.danger)),
+                .bg(colors.chip_active.gpui())
+                .child(icons::element_resting(Icon::BugReport, icons::SIZE_MENU, colors.accent)),
         )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_color(colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(strings.bug_center),
-                )
-                .child(
-                    div()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!(
-                            "{total} issues \u{b7} {new} new \u{b7} {critical} critical"
-                        )),
-                ),
-        )
+        .child(title)
         .child(
             pressable(
                 "bug-close",
@@ -3950,7 +3996,43 @@ pub fn bug_center<T: 'static>(
         .gap(px(theme.spacing.s3))
         .bg(colors.bg_panel.gpui())
         .text_color(colors.text_primary.gpui())
-        .child(header)
+        .child(header);
+    if view.log.entries().is_empty() {
+        let pal = ConnectPalette::for_theme(theme);
+        return panel.child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element_resting(Icon::BugReport, icons::SIZE_MENU, colors.text_faint))
+                .child(
+                    div()
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(strings.bug_empty),
+                )
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .child(strings.bug_empty_caption),
+                )
+                .child(primary_pill(
+                    pal,
+                    "bug-report-new",
+                    strings.bug_report_bug,
+                    true,
+                    ConnectAction::ReportNewBug,
+                    cx,
+                    on_action,
+                )),
+        );
+    }
+    panel = panel
         .child(bug_search(theme, view, strings, cx, on_action))
         .child(bug_filter_chips(theme, view, strings, cx, on_action))
         .child(
@@ -4009,7 +4091,7 @@ pub fn bug_center<T: 'static>(
                 .line_height(px(theme.type_scale.leading_caption))
                 .child(strings.bug_privacy_note),
         );
-    if view.log.entries().is_empty() {
+    if view.visible.is_empty() {
         panel = panel.child(
             div()
                 .flex_1()
@@ -4023,25 +4105,25 @@ pub fn bug_center<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(strings.bug_empty),
+                        .child(strings.bug_no_matches),
                 )
                 .child(
                     div()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.body2))
-                        .child(strings.bug_empty_caption),
-                ),
-        );
-    } else if view.visible.is_empty() {
-        panel = panel.child(
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .child(strings.bug_no_matches),
+                        .child(strings.bug_no_match_caption),
+                )
+                .child(text_action(
+                    theme,
+                    "bug-show-all",
+                    strings.bug_show_all,
+                    true,
+                    true,
+                    None,
+                    ConnectAction::ClearBugFilters,
+                    cx,
+                    on_action,
+                )),
         );
     } else {
         let mut list = div()
@@ -4058,6 +4140,8 @@ pub fn bug_center<T: 'static>(
                     entry,
                     index,
                     view.expanded == Some(index),
+                    view.now_unix,
+                    view.locale,
                     strings,
                     cx,
                     on_action,
@@ -4113,7 +4197,7 @@ fn bug_search<T: 'static>(
         pill = pill.child(
             pressable(
                 "bug-search-clear",
-                a11y::button(strings.close),
+                a11y::button(strings.bug_search_clear),
                 ConnectAction::ClearBugSearch,
                 cx,
                 on_action,
@@ -4182,11 +4266,14 @@ fn bug_filter_chips<T: 'static>(
 /// One bug entry card: severity pill, state and count, the
 /// scrubbed message, the meta line, and the row actions.
 /// Expanded, the details and state moves stand under it.
+#[allow(clippy::too_many_arguments)]
 fn bug_entry_row<T: 'static>(
     theme: Theme,
     entry: &crate::platform::BugEntry,
     index: usize,
     expanded: bool,
+    now_unix: i64,
+    locale: Locale,
     strings: &ConnectStrings,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
@@ -4210,10 +4297,27 @@ fn bug_entry_row<T: 'static>(
         (IssueState::Reported, _) => strings.bug_filter_reported.to_owned(),
         (IssueState::Fixed, None) => strings.bug_filter_fixed.to_owned(),
     };
-    let meta = if entry.kind == BugKind::Crash {
-        format!("{} \u{b7} {} {}", strings.bug_crash, strings.bug_last, entry.last_unix)
+    // The egui meta line: the day and clock in the
+    // reader's words, never raw unix seconds. The
+    // caller's timestamps ride its wall grid, so the
+    // calls day grid reads them at offset zero, the
+    // same grid the shell stamps them on.
+    let when = |unix: i64| {
+        format!(
+            "{}, {}",
+            crate::calls::relative_day(unix, now_unix, 0, locale),
+            crate::calls::time_label(unix, 0)
+        )
+    };
+    let seen = if entry.count > 1 {
+        format!("{} \u{b7} {} {}", when(entry.first_unix), strings.bug_last, when(entry.last_unix))
     } else {
-        format!("{} {}", strings.bug_last, entry.last_unix)
+        when(entry.first_unix)
+    };
+    let meta = if entry.kind == BugKind::Crash {
+        format!("{} \u{b7} {}", when(entry.first_unix), strings.bug_crash)
+    } else {
+        seen
     };
     let mut card = div()
         .p(px(theme.spacing.s3))
@@ -4228,17 +4332,26 @@ fn bug_entry_row<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .child(
-                    div()
-                        .h(px(20.0))
-                        .px(px(theme.spacing.s2))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(severity_ink.mix(colors.bg_panel_alt, 0.82).gpui())
-                        .text_color(severity_ink.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(severity_label),
+                    a11y::button(severity_label)
+                        .with_description(strings.bug_change_severity.to_owned())
+                        .apply(
+                            div()
+                                .id(("bug-severity", index))
+                                .h(px(20.0))
+                                .px(px(theme.spacing.s2))
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(severity_ink.mix(colors.bg_panel_alt, 0.82).gpui())
+                                .text_color(severity_ink.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .font_weight(FontWeight::MEDIUM)
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, ConnectAction::CycleBugSeverity(index), cx);
+                                }))
+                                .child(severity_label),
+                        ),
                 )
                 .child(
                     div()
@@ -4283,7 +4396,7 @@ fn bug_entry_row<T: 'static>(
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .child(entry.message.clone()),
+                .child(core::crash::scrub_for_display(&entry.message)),
         )
         .child(
             div()
@@ -4319,6 +4432,16 @@ fn bug_entry_row<T: 'static>(
                     theme,
                     index,
                     2,
+                    strings.bug_copy_markdown,
+                    false,
+                    ConnectAction::CopyBugMarkdown(index),
+                    cx,
+                    on_action,
+                ))
+                .child(bug_row_action(
+                    theme,
+                    index,
+                    3,
                     if expanded { strings.bug_hide_details } else { strings.bug_details },
                     false,
                     ConnectAction::ToggleBugDetails(index),
@@ -4327,36 +4450,63 @@ fn bug_entry_row<T: 'static>(
                 )),
         );
     if expanded {
-        let next_state = match entry.state {
-            IssueState::New => (strings.bug_mark_seen, IssueState::Seen),
-            IssueState::Seen => (strings.bug_mark_reported, IssueState::Reported),
-            IssueState::Reported => (strings.bug_mark_fixed, IssueState::Fixed),
-            IssueState::Fixed => (strings.bug_reopen, IssueState::New),
+        let (fixed_label, fixed_state) = if entry.state == IssueState::Fixed {
+            (strings.bug_reopen, IssueState::New)
+        } else {
+            (strings.bug_mark_fixed, IssueState::Fixed)
         };
-        card = card.child(
-            div()
-                .flex()
-                .gap(px(theme.spacing.s4))
-                .child(bug_row_action(
-                    theme,
-                    index,
-                    3,
-                    next_state.0,
-                    false,
-                    ConnectAction::SetBugState(index, next_state.1),
-                    cx,
-                    on_action,
-                ))
-                .child(
-                    div()
-                        .text_color(colors.text_faint.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!(
-                            "first {} \u{b7} last {}",
-                            entry.first_unix, entry.last_unix
-                        )),
-                ),
-        );
+        card = card
+            .child(
+                div()
+                    .text_color(colors.text_faint.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child(format!("{}: {}", strings.bug_fingerprint, entry.fingerprint())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(theme.spacing.s4))
+                    .child(bug_row_action(
+                        theme,
+                        index,
+                        4,
+                        strings.bug_mark_seen,
+                        false,
+                        ConnectAction::SetBugState(index, IssueState::Seen),
+                        cx,
+                        on_action,
+                    ))
+                    .child(bug_row_action(
+                        theme,
+                        index,
+                        5,
+                        strings.bug_mark_reported,
+                        false,
+                        ConnectAction::SetBugState(index, IssueState::Reported),
+                        cx,
+                        on_action,
+                    ))
+                    .child(bug_row_action(
+                        theme,
+                        index,
+                        6,
+                        fixed_label,
+                        false,
+                        ConnectAction::SetBugState(index, fixed_state),
+                        cx,
+                        on_action,
+                    ))
+                    .child(bug_row_action(
+                        theme,
+                        index,
+                        7,
+                        &strings.bug_severity_action.replace("{level}", severity_label),
+                        false,
+                        ConnectAction::CycleBugSeverity(index),
+                        cx,
+                        on_action,
+                    )),
+            );
     }
     card
 }
@@ -5260,6 +5410,35 @@ mod tests {
                 en.bug_severity_critical,
                 id.bug_severity_critical,
             ),
+            ("bug_summary", "bug_center.summary", en.bug_summary, id.bug_summary),
+            ("bug_report_bug", "bug_center.report_bug", en.bug_report_bug, id.bug_report_bug),
+            ("bug_show_all", "bug_center.show_all", en.bug_show_all, id.bug_show_all),
+            (
+                "bug_no_match_caption",
+                "chats.no_match_caption",
+                en.bug_no_match_caption,
+                id.bug_no_match_caption,
+            ),
+            ("bug_search_clear", "search.clear", en.bug_search_clear, id.bug_search_clear),
+            (
+                "bug_copy_markdown",
+                "bug_center.copy_markdown",
+                en.bug_copy_markdown,
+                id.bug_copy_markdown,
+            ),
+            ("bug_fingerprint", "bug_center.fingerprint", en.bug_fingerprint, id.bug_fingerprint),
+            (
+                "bug_change_severity",
+                "bug_center.change_severity",
+                en.bug_change_severity,
+                id.bug_change_severity,
+            ),
+            (
+                "bug_severity_action",
+                "bug_center.severity_action",
+                en.bug_severity_action,
+                id.bug_severity_action,
+            ),
             (
                 "enter_number_first",
                 "connect.enter_number_first",
@@ -5291,6 +5470,6 @@ mod tests {
         // The count is pinned so a catalog field added to
         // the struct without a mapping row fails here
         // instead of standing outside the guard.
-        assert_eq!(checked, 125, "catalog field mapping rows");
+        assert_eq!(checked, 134, "catalog field mapping rows");
     }
 }

@@ -2977,6 +2977,8 @@ mod driver {
                 query: "",
                 visible: &[],
                 expanded: None,
+                now_unix: 0,
+                locale: self.locale,
                 width: 560.0,
                 height: 520.0,
             };
