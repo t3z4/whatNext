@@ -12441,3 +12441,44 @@ report at `missing_tiles=0` in both. A fourth fix
   real account, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 40 conversation lane (branch
+  `feat/gpui-conv40`, base `8d49932`): the conversation
+  draft persistence across restart the batch 39 lanes
+  left now stands in the live adapter. Parked composer
+  drafts persist in the slot settings document under
+  the egui `drafts` key, keyed by the egui chat id
+  (FNV-1a over the chat JID, pinned against the egui
+  derivation in the test), so a document either shell
+  wrote reads whole in the other. Every draft change
+  rewrites the key merged over the standing document,
+  so the local preferences, a newer build's keys and
+  the `draft_comment_targets` beside them survive;
+  whitespace-only drafts persist nothing and
+  whitespace or malformed entries load as no draft,
+  the egui writer and load rules. A restored draft
+  whose chat the roster has not named yet stands in
+  the document untouched by typing elsewhere and
+  resolves into the port and the snapshot preview the
+  moment its chat is interned. Sending and chat
+  deletion take the draft out of the persisted set
+  with them, restored copy included, and the relink
+  teardown clears the ended account's drafts and
+  comment targets while the device preferences stand.
+  The i18n dotted pin moves to 7372 for the draft
+  write's temporary document file site. Gate on the
+  lane box (folk-conv40, native-koi-85143, rust large
+  aarch64, https clone of the pushed branch at
+  `4e79870`, system link libraries, cmake and libdbus
+  installed on the box, paused after): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 959
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests), the new restart round-trip test among them.
+  Still UNVERIFIED: a live restart against a real
+  linked account (no QR scan in this lane), the demo
+  backend's drafts (no settings document stands
+  behind the demo), channel comment targets in the
+  GPUI composer (the persisted key survives the merge
+  and clears on relink, but no GPUI surface arms
+  one), native-reference pixel pairs, GPU window
+  paint and frame time, Windows and macOS.

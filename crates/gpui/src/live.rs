@@ -55,9 +55,15 @@
 //!   saves and association toggles apply optimistically
 //!   with snapshot rollback on `LabelActionFailed`, and a
 //!   delete applies only on `LabelDeleted`, the egui
-//!   settlement rules whole. Contact lookup sends the
-//!   wire `LookupContact` / `LookupUsername` and answers
-//!   through port events; a resolved person already in
+//!   settlement rules whole. Parked composer drafts
+//!   persist in the slot settings document under the
+//!   egui `drafts` key, keyed by the egui chat id, and
+//!   restore when the roster names their chat, so a
+//!   draft survives a restart and a document either
+//!   shell wrote reads whole in the other. Contact
+//!   lookup sends the wire `LookupContact` /
+//!   `LookupUsername` and answers through port events;
+//!   a resolved person already in
 //!   the roster under either address form opens as that
 //!   chat, never a second row.
 //! * Business data rides its typed Fetched/Failed answers:
@@ -762,13 +768,30 @@ fn wallpaper_photo_path(settings_file: &std::path::Path) -> std::path::PathBuf {
     settings_file.with_file_name("wallpaper.jpg")
 }
 
+/// The settings document key of one chat's draft: the
+/// egui chat id, FNV-1a over the chat JID, written as a
+/// decimal string because JSON object keys are strings.
+/// The same derivation the egui `jid_id` uses, so a
+/// document either shell wrote reads back whole in the
+/// other.
+fn draft_document_key(chat_jid: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in chat_jid.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 /// Clears the ended account's persisted state from the
 /// slot settings document before a relink respawn reads
 /// it back: the lock code verifier and its app-lock
 /// switch (logging out is the documented recovery for a
 /// forgotten code, and a fresh link starts without one,
-/// the egui teardown) and the About emoji standing (the
-/// ended account's own-profile state). Device-local
+/// the egui teardown), the About emoji standing (the
+/// ended account's own-profile state) and the parked
+/// composer drafts with their comment targets (the
+/// ended account's unsent words, never the next
+/// account's to inherit). Device-local
 /// preferences in the same document (theme, wallpaper,
 /// notification switches, the update stamp) stand, the
 /// way the egui settings survive a logout. A missing or
@@ -790,6 +813,8 @@ pub fn clear_persisted_account_state(settings_file: &std::path::Path) {
     object.remove("my_about_expiry_secs");
     object.remove("blocked_jids");
     object.remove("sticker_favorites");
+    object.remove("drafts");
+    object.remove("draft_comment_targets");
     // `local_sticker_favorites` stands: pack favorites
     // are a device preference, not the ended account's
     // state, and survive a relink like the theme does.
@@ -1888,8 +1913,20 @@ pub struct LiveBackend {
     /// no wire command; they live in the adapter cache so
     /// the port, not the shell, owns them, and a snapshot
     /// paints the native draft preview from the same map
-    /// the composer writes through.
+    /// the composer writes through. They persist in the
+    /// slot settings document under the egui `drafts`
+    /// key, so a draft typed here survives a restart.
     drafts: BTreeMap<String, String>,
+    /// Drafts restored from the settings document whose
+    /// chat this session has not named yet, keyed by the
+    /// document's own key: the egui chat id, the FNV-1a
+    /// hash of the chat JID, which cannot be inverted
+    /// back to a JID. A restored draft resolves the
+    /// moment its chat is interned (the roster names it)
+    /// and stands in the document until then, so typing
+    /// in another chat never wipes a draft whose chat
+    /// has not loaded yet.
+    restored_drafts: BTreeMap<u64, String>,
     /// Label definitions by opaque id, filed from sync
     /// reports and optimistic saves.
     labels: BTreeMap<String, LabelEntry>,
@@ -2251,6 +2288,7 @@ impl LiveBackend {
             pending_channel_votes: BTreeMap::new(),
             pending_channel_actions: Vec::new(),
             drafts: BTreeMap::new(),
+            restored_drafts: BTreeMap::new(),
             labels: BTreeMap::new(),
             chat_labels: BTreeMap::new(),
             message_labels: BTreeMap::new(),
@@ -2538,6 +2576,23 @@ impl LiveBackend {
                     .as_array()
                     .map(|rows| rows.iter().filter_map(serde_json::Value::as_u64).collect())
                     .unwrap_or_default();
+                // The parked composer drafts, under the
+                // egui document key and keyed the egui
+                // way, so a draft typed before the restart
+                // restores into its chat when the roster
+                // names it. Whitespace-only entries carry
+                // no draft and are skipped, the egui load
+                // rule; a malformed key or value is
+                // skipped the same way, never an error.
+                if let Some(drafts) = doc["drafts"].as_object() {
+                    for (key, text) in drafts {
+                        if let (Ok(key), Some(text)) = (key.parse::<u64>(), text.as_str()) {
+                            if !text.trim().is_empty() {
+                                self.restored_drafts.insert(key, text.to_owned());
+                            }
+                        }
+                    }
+                }
             }
         }
         if self.settings.chat_wallpaper == "photo" {
@@ -2606,6 +2661,66 @@ impl LiveBackend {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, doc.to_string())?;
         std::fs::rename(&tmp, path)
+    }
+
+    /// The standing draft of one chat: the parked map
+    /// first, then a restored draft whose document key
+    /// names this chat, so a draft from before the
+    /// restart reads whole the moment its chat is known.
+    fn standing_draft(&self, chat_jid: &str) -> Option<&str> {
+        self.drafts
+            .get(chat_jid)
+            .or_else(|| self.restored_drafts.get(&draft_document_key(chat_jid)))
+            .map(String::as_str)
+    }
+
+    /// Writes the parked drafts back to the attached
+    /// document under the egui `drafts` key, merging
+    /// over whatever keys already stand so the local
+    /// preferences, a newer build's keys and the comment
+    /// targets beside them survive. Whitespace-only
+    /// drafts carry nothing worth restoring and are left
+    /// out, the egui writer rule; a restored draft whose
+    /// chat has not loaded yet stands as written, so it
+    /// cannot be wiped by typing elsewhere. Best effort
+    /// like the egui persist on every composer change: a
+    /// failed write leaves the in-session draft whole
+    /// and only the restart copy stale. No attached
+    /// document (demo, tests) writes nothing.
+    fn persist_drafts(&self) {
+        let Some(path) = &self.settings_file else { return };
+        let mut doc = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .filter(serde_json::Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}));
+        let mut drafts = serde_json::Map::new();
+        for (key, text) in &self.restored_drafts {
+            drafts.insert(key.to_string(), serde_json::Value::String(text.clone()));
+        }
+        for (chat_jid, text) in &self.drafts {
+            if text.trim().is_empty() {
+                // A whitespace parked draft supersedes a
+                // restored copy of the same chat: neither
+                // stands in the document.
+                drafts.remove(&draft_document_key(chat_jid).to_string());
+            } else {
+                drafts.insert(
+                    draft_document_key(chat_jid).to_string(),
+                    serde_json::Value::String(text.clone()),
+                );
+            }
+        }
+        doc["drafts"] = serde_json::Value::Object(drafts);
+        let written = (|| -> std::io::Result<()> {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, doc.to_string())?;
+            std::fs::rename(&tmp, path)
+        })();
+        let _ = written;
     }
 
     /// Writes the blocked and sticker-favorite sets
@@ -3399,7 +3514,16 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatDeleted { chat_jid } => {
-                self.drafts.remove(&chat_jid);
+                // The deleted chat's draft leaves the
+                // persisted set with the chat, restored
+                // copy included, or a restart would
+                // resurrect it, the egui rule.
+                let parked = self.drafts.remove(&chat_jid).is_some();
+                let restored =
+                    self.restored_drafts.remove(&draft_document_key(&chat_jid)).is_some();
+                if parked || restored {
+                    self.persist_drafts();
+                }
                 self.pending_leave.remove(&chat_jid);
                 self.chats.remove(&chat_jid);
                 // The chat's messages leave the mirror
@@ -10255,7 +10379,13 @@ impl BackendPort for LiveBackend {
             },
         );
         self.messages.insert(key, message);
-        if self.drafts.remove(&jid).is_some() {
+        // The sent draft leaves the persisted set with
+        // the send, restored copy included, or a restart
+        // would resurrect it, the egui rule.
+        let parked = self.drafts.remove(&jid).is_some();
+        let restored = self.restored_drafts.remove(&draft_document_key(&jid)).is_some();
+        if parked || restored {
+            self.persist_drafts();
             self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
@@ -11315,29 +11445,44 @@ impl BackendPort for LiveBackend {
 
     fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
         let jid = self.chat_jid(chat_id)?;
-        Ok(self.drafts.get(&jid).cloned().unwrap_or_default())
+        Ok(self.standing_draft(&jid).unwrap_or_default().to_owned())
     }
 
     fn drafts(&self) -> BTreeMap<ChatId, String> {
-        self.drafts
+        let ids = self.ids();
+        let mut drafts: BTreeMap<ChatId, String> = self
+            .drafts
             .iter()
-            .filter_map(|(jid, draft)| {
-                self.ids().chats.get(jid).map(|chat_id| (*chat_id, draft.clone()))
-            })
-            .collect()
+            .filter_map(|(jid, draft)| ids.chats.get(jid).map(|chat_id| (*chat_id, draft.clone())))
+            .collect();
+        // A restored draft joins the snapshot the moment
+        // its chat is named, so the chat list previews it
+        // after a restart before the chat is ever opened.
+        for (jid, chat_id) in &ids.chats {
+            if let Some(draft) = self.restored_drafts.get(&draft_document_key(jid)) {
+                drafts.entry(*chat_id).or_insert_with(|| draft.clone());
+            }
+        }
+        drafts
     }
 
     fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
-        if self.drafts.get(&jid).map_or("", String::as_str) == draft {
+        if self.standing_draft(&jid).unwrap_or_default() == draft {
             return Ok(());
         }
+        // The edit supersedes any restored copy: from
+        // here the parked map is the whole standing
+        // draft, and the document rewrite below carries
+        // it (or drops it, when cleared or whitespace).
+        self.restored_drafts.remove(&draft_document_key(&jid));
         if draft.is_empty() {
             self.drafts.remove(&jid);
         } else {
             self.drafts.insert(jid, draft.to_owned());
         }
+        self.persist_drafts();
         self.pending.push(PortEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
@@ -16865,6 +17010,120 @@ mod tests {
             .contains(&PortEvent::DraftChanged { chat_id, draft: String::new() }));
         assert_eq!(live.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
         assert_eq!(live.set_draft(ChatId(99), "ghost"), Err(BackendError::UnknownChat(ChatId(99))));
+    }
+
+    #[test]
+    fn drafts_persist_across_restart_through_the_settings_document() {
+        // The document key is the egui chat id itself, so
+        // a document either shell wrote reads whole in
+        // the other.
+        assert_eq!(draft_document_key(DM), 1_850_788_331_805_432_543);
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-drafts-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doc");
+        let dm_key = draft_document_key(DM).to_string();
+        let group_key = draft_document_key(GROUP).to_string();
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"theme\":\"Light\",\"future_key\":7,\"drafts\":{{\"{dm_key}\":\"restored words\",\"{group_key}\":\"group words\",\"42\":\"   \",\"ghost\":\"boo\"}},\"draft_comment_targets\":{{\"{dm_key}\":[7,\"Sarah\",\"excerpt\"]}}}}"
+            ),
+        )
+        .unwrap();
+        let read_doc = |path: &std::path::Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+
+        // A fresh adapter over the document restores the
+        // draft the moment the roster names its chat, and
+        // the snapshot previews it before any open.
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        live.drain_events();
+        assert_eq!(live.draft(chat_id).unwrap(), "restored words");
+        assert_eq!(live.snapshot().draft_preview(chat_id), Some("restored words"));
+        assert_eq!(live.drafts().get(&chat_id).map(String::as_str), Some("restored words"));
+
+        // Typing rewrites the document: the edited draft
+        // stands under its egui key, the group draft
+        // whose chat has not loaded yet stands untouched,
+        // the whitespace and malformed entries the load
+        // skipped are gone, and every other key survives
+        // the merge, comment targets included.
+        live.set_draft(chat_id, "edited words").unwrap();
+        let doc = read_doc(&path);
+        assert_eq!(doc["drafts"][&dm_key], "edited words");
+        assert_eq!(doc["drafts"][&group_key], "group words");
+        assert!(doc["drafts"].get("42").is_none());
+        assert!(doc["drafts"].get("ghost").is_none());
+        assert_eq!(doc["draft_comment_targets"][&dm_key][1], "Sarah");
+        assert_eq!(doc["theme"], "Light");
+        assert_eq!(doc["future_key"], 7);
+
+        // The restart round trip: a fresh adapter reads
+        // both drafts back as their chats are named.
+        let (fresh, _fresh_rx) = manual();
+        let mut fresh = fresh.with_settings_file(path.clone());
+        fresh.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "General",
+            LiveChatKind::Group,
+            1_700_000_200,
+        )));
+        fresh.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let rows = fresh.chats(ChatFilter::All, "");
+        let group_id = rows.iter().find(|chat| chat.name == "General").unwrap().id;
+        let dm_id = rows.iter().find(|chat| chat.name == "Sarah Miller").unwrap().id;
+        assert_eq!(fresh.draft(group_id).unwrap(), "group words");
+        assert_eq!(fresh.draft(dm_id).unwrap(), "edited words");
+
+        // A whitespace-only draft persists nothing, the
+        // egui writer rule.
+        fresh.set_draft(dm_id, "   ").unwrap();
+        let doc = read_doc(&path);
+        assert!(doc["drafts"].get(&dm_key).is_none());
+        assert_eq!(doc["drafts"][&group_key], "group words");
+
+        // Sending clears the persisted draft with the
+        // send, and deleting the chat takes its draft
+        // out of the document with it.
+        fresh.set_draft(dm_id, "send me").unwrap();
+        assert_eq!(read_doc(&path)["drafts"][&dm_key], "send me");
+        fresh.send_message(dm_id, "send me", None, &[]).unwrap();
+        assert!(read_doc(&path)["drafts"].get(&dm_key).is_none());
+        fresh.apply_wire_event(WireEvent::ChatDeleted { chat_jid: GROUP.to_owned() });
+        assert_eq!(read_doc(&path)["drafts"], serde_json::json!({}));
+
+        // The relink teardown clears the ended account's
+        // drafts and comment targets and keeps the
+        // device preferences standing.
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"theme\":\"Light\",\"drafts\":{{\"{dm_key}\":\"unsent\"}},\"draft_comment_targets\":{{\"{dm_key}\":[7,\"Sarah\",\"excerpt\"]}}}}"
+            ),
+        )
+        .unwrap();
+        clear_persisted_account_state(&path);
+        let doc = read_doc(&path);
+        assert!(doc.get("drafts").is_none());
+        assert!(doc.get("draft_comment_targets").is_none());
+        assert_eq!(doc["theme"], "Light");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

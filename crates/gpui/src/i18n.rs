@@ -17074,7 +17074,7 @@ mod tests {
             ("live.rs", "archive.db", 1),
             ("live.rs", "emma.wilson", 2),
             ("live.rs", "jpg.tmp", 1),
-            ("live.rs", "json.tmp", 4),
+            ("live.rs", "json.tmp", 5),
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 1),
@@ -17242,7 +17242,10 @@ mod tests {
         // lane channel info creation label sites land,
         // and the shell lane retired master and section
         // label sites leave over the on and off sites.
-        assert_eq!(checked, 7371, "key-shaped literal sites scanned");
+        // 7372 at batch 40: the conversation lane draft
+        // persistence write names its temporary document
+        // file once more in live.rs.
+        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
     }
 
     #[test]
