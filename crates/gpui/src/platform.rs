@@ -2375,6 +2375,58 @@ pub enum BugKind {
     Crash,
 }
 
+/// Where the failure happened, derived from the error
+/// message text (see [`error_area`]), the egui `BugArea`:
+/// the area is a classification of what the message names,
+/// not a recorded call site, so a bare entry derives it
+/// the same way in both shells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BugArea {
+    Export,
+    MessageSend,
+    Media,
+    Calls,
+    Sync,
+    Groups,
+    App,
+}
+
+impl BugArea {
+    /// The English catalog label (`bug_center.area_*`),
+    /// the context an egui report names in its `Where:`
+    /// line in the English locale. The bundle and issue
+    /// body are fixed English in both shells, so the
+    /// label stands in English here too.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Export => "Export",
+            Self::MessageSend => "Sending a message",
+            Self::Media => "Media",
+            Self::Calls => "Calls",
+            Self::Sync => "Sync",
+            Self::Groups => "Groups",
+            Self::App => "App",
+        }
+    }
+}
+
+/// The likely cause, derived from the error message text
+/// (see [`likely_cause`]), the egui `LikelyCause`: a
+/// best-effort label for what the message points at,
+/// never a certainty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LikelyCause {
+    Storage,
+    Network,
+    Timeout,
+    Permission,
+    Missing,
+    RateLimited,
+    Send,
+    Unknown,
+}
+
 /// Where an issue stands in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IssueState {
@@ -2793,10 +2845,17 @@ impl BugLog {
     /// show, newest first: the set the bug center paints
     /// and the set its bundle actions carry, the egui
     /// visible set. Every query word must match, in any
-    /// order, against the entry message, kind, state and
-    /// severity, case-insensitively, the egui haystack
-    /// over the fields this log records; an empty query
-    /// hides nothing the filter shows.
+    /// order, case-insensitively, against the egui
+    /// haystack: the message, the group key, the derived
+    /// area and likely cause, the state and the severity,
+    /// so filtering by a severity word (`critical`), an
+    /// area (`media`, `messagesend`) or a cause
+    /// (`storage`, `ratelimited`) finds the entries the
+    /// egui search finds even when the message itself
+    /// names none of those words. The origin slot of the
+    /// egui haystack stands empty: this log records no
+    /// origin. An empty query hides nothing the filter
+    /// shows.
     #[must_use]
     pub fn visible_indices_matching(&self, filter: IssueFilter, query: &str) -> Vec<usize> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -2805,14 +2864,12 @@ impl BugLog {
             .filter(|index| {
                 words.is_empty()
                     || self.entries.get(*index).is_some_and(|entry| {
-                        let kind = match entry.kind {
-                            BugKind::Error => "error",
-                            BugKind::Crash => "crash",
-                        };
                         let haystack = format!(
-                            "{} {} {} {}",
+                            "{} {} {:?} {:?} {} {}",
                             entry.message,
-                            kind,
+                            entry.group_key(),
+                            entry.area(),
+                            entry.cause(),
                             entry.state.as_str(),
                             entry.severity.as_str(),
                         )
@@ -2832,41 +2889,59 @@ impl BugLog {
     }
 
     /// The GitHub-ready markdown bundle for the visible
-    /// entries `visible` names, and only those, the egui
-    /// `bundle_markdown` over its visible set: report-all,
-    /// copy-bundle and export-bundle all carry what the
-    /// filter and query show, never the entries they hide,
-    /// while clear-all alone answers for the whole log.
-    /// One header with the visible counts, then each issue
-    /// as a heading, a field table and the report in a code
-    /// fence. Every field the raw notice supplied is
-    /// scrubbed here, so the copied or exported bundle
-    /// carries no phone number, chat identifier or secret
-    /// the entry message held. This log records no origin,
-    /// area or cause, so the table states only what it
-    /// knows: fingerprint, kind, severity, state,
-    /// occurrences and the sighting window, never an
-    /// invented subsystem. An index naming no entry is
-    /// skipped, as the egui bundle skips it.
+    /// entries `visible` names, and only those, in the
+    /// egui `bundle_markdown` format over its visible
+    /// set: report-all, copy-bundle and export-bundle
+    /// all carry what the filter and query show, never
+    /// the entries they hide, while clear-all alone
+    /// answers for the whole log. The sections stand
+    /// grouped by group key in first-appearance order,
+    /// newest first inside a group, because the egui
+    /// visible set flattens its groups in that order;
+    /// a flat newest-first bundle would interleave the
+    /// groups the egui export keeps together. One header
+    /// with the visible counts, then each issue as a
+    /// heading, the egui field table and the entry's
+    /// full report in a code fence. Every field the raw
+    /// notice supplied is scrubbed here, so the copied
+    /// or exported bundle carries no phone number, chat
+    /// identifier or secret the entry message held. An
+    /// index naming no entry is skipped, as the egui
+    /// bundle skips it, and an empty visible set bundles
+    /// as the header alone, the egui empty bundle; the
+    /// actions over it stand disabled in both shells.
     #[must_use]
-    pub fn bundle_markdown(&self, version: &str, visible: &[usize]) -> String {
-        let scrub = core::crash::scrub_for_display;
-        let entries: Vec<&BugEntry> =
+    pub fn bundle_markdown(
+        &self,
+        version: &str,
+        visible: &[usize],
+        session: &core::error_report::SessionSummary,
+    ) -> String {
+        let mut entries: Vec<&BugEntry> =
             visible.iter().filter_map(|index| self.entries.get(*index)).collect();
+        // Grouped order, stable inside a group: the
+        // first entry of each group fixes the group's
+        // place, the egui `visible_groups` flattening.
+        let mut group_order: Vec<String> = Vec::new();
+        for entry in &entries {
+            let key = entry.group_key();
+            if !group_order.contains(&key) {
+                group_order.push(key);
+            }
+        }
+        entries.sort_by_key(|entry| {
+            group_order.iter().position(|key| *key == entry.group_key()).unwrap_or(usize::MAX)
+        });
         let critical = entries.iter().filter(|e| e.severity == Severity::Critical).count();
         let mut out = format!(
             "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
              reports contain no phone numbers, chat identifiers, message contents, or \
-             contact names. Please check once more before submitting.\n\nwhatNext {}.\n\n",
+             contact names. Please check once more before submitting.\n\n",
             entries.len(),
             critical,
-            scrub(version),
         );
-        if entries.is_empty() {
-            out.push_str("No errors recorded.\n");
-        }
         for entry in entries {
-            out.push_str(&issue_markdown(entry));
+            out.push_str(&issue_markdown(entry, &entry.report_text(version, session)));
             out.push('\n');
         }
         out
@@ -2878,62 +2953,51 @@ impl BugLog {
     /// bundle carries per issue, without the bundle
     /// header. An index naming no entry answers `None`.
     #[must_use]
-    pub fn issue_markdown(&self, index: usize) -> Option<String> {
-        self.entries.get(index).map(issue_markdown)
+    pub fn issue_markdown(
+        &self,
+        index: usize,
+        version: &str,
+        session: &core::error_report::SessionSummary,
+    ) -> Option<String> {
+        self.entries
+            .get(index)
+            .map(|entry| issue_markdown(entry, &entry.report_text(version, session)))
     }
 }
 
 /// One issue's markdown section, shared by the bundle and
-/// the single-issue copy so the two can never drift.
-fn issue_markdown(entry: &BugEntry) -> String {
+/// the single-issue copy so the two can never drift, in
+/// the egui `issue_markdown` format: heading, field
+/// table, then the full report in a code fence. The
+/// report text arrives already scrubbed by
+/// `core::error_report`, but the heading and table
+/// fields come from the raw notice, so every field is
+/// scrubbed again here: the exported bundle must not
+/// carry an identifier the report body removed. This
+/// log records no origin, so the origin row names the
+/// group key, the egui row for a bare entry.
+fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
     let scrub = core::crash::scrub_for_display;
-    let kind = match entry.kind {
-        BugKind::Error => "error",
-        BugKind::Crash => "crash",
-    };
     format!(
-        "## {}
-
-\
-         | Field | Value |
-\
-         |---|---|
-\
-         | Fingerprint | `{}` |
-\
-         | Kind | {} |
-\
-         | Severity | {} |
-\
-         | State | {}{} |
-\
-         | Occurrences | {} |
-\
-         | First seen (unix) | {} |
-\
-         | Last seen (unix) | {} |
-
-\
-         ```text
-{}
-```
-",
+        "## {}\n\n\
+         | Field | Value |\n\
+         |---|---|\n\
+         | Fingerprint | `{}` |\n\
+         | Group | {} |\n\
+         | Origin | {} |\n\
+         | Severity | {} |\n\
+         | State | {}{} |\n\
+         | Occurrences | {} |\n\n\
+         ```text\n{}\n```\n",
         scrub(&entry.message),
         entry.fingerprint(),
-        kind,
+        scrub(&entry.group_key()),
+        scrub(&entry.group_key()),
         entry.severity.as_str(),
         entry.state.as_str(),
         entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
         entry.count,
-        entry.first_unix,
-        entry.last_unix,
-        // A previous run's crash entry fences its full
-        // report text, the egui bundle; every other
-        // entry fences its scrubbed message.
-        entry.crash.as_ref().map_or_else(
-            || scrub(entry.message.trim_end()),
-            |report| scrub(report.full_text().trim_end()),
-        ),
+        scrub(report_text.trim_end()),
     )
 }
 
@@ -2953,6 +3017,101 @@ pub fn bug_expanded_after_removal(expanded: Option<usize>, removed: usize) -> Op
 }
 
 impl BugEntry {
+    /// The derived area: a crash entry stands under the
+    /// app area, the egui crash entry, and every other
+    /// entry derives its area from its message text.
+    #[must_use]
+    pub fn area(&self) -> BugArea {
+        if self.kind == BugKind::Crash {
+            BugArea::App
+        } else {
+            error_area(&self.message)
+        }
+    }
+
+    /// The derived likely cause: unknown for a crash
+    /// entry, the egui crash entry, and derived from the
+    /// message text for every other entry.
+    #[must_use]
+    pub fn cause(&self) -> LikelyCause {
+        if self.kind == BugKind::Crash {
+            LikelyCause::Unknown
+        } else {
+            likely_cause(&self.message)
+        }
+    }
+
+    /// Grouping key: crashes under their own group, every
+    /// other entry under its derived area, the egui
+    /// `group_key` for a bare entry with no origin.
+    #[must_use]
+    pub fn group_key(&self) -> String {
+        if self.kind == BugKind::Crash {
+            "crash".to_owned()
+        } else {
+            format!("{:?}", self.area()).to_lowercase()
+        }
+    }
+
+    /// One entry's full report text, shared by its Copy,
+    /// Report, copy-markdown and bundle actions so they
+    /// never drift, the egui `entry_report_text`: a
+    /// previous run's crash entry carries its report's
+    /// full text, every other entry the auditable core
+    /// report with the derived area as its context, the
+    /// dedupe count and sighting window, the version and
+    /// the session summary. This log records no source
+    /// detail or origin, so those fields stand at the
+    /// egui bare-entry values, never invented.
+    #[must_use]
+    pub fn report_text(
+        &self,
+        version: &str,
+        session: &core::error_report::SessionSummary,
+    ) -> String {
+        match &self.crash {
+            Some(report) => report.full_text(),
+            None => core::error_report::ErrorReport::capture_detailed(
+                &self.message,
+                None,
+                self.area().label(),
+                None,
+                self.count,
+                Some(self.first_unix),
+                Some(self.last_unix),
+                version,
+                session.clone(),
+            )
+            .to_text(),
+        }
+    }
+
+    /// The prefilled GitHub new-issue URL for this entry,
+    /// the egui Report action: a previous run's crash
+    /// reports through its own templated issue, every
+    /// other entry through the core report's issue URL,
+    /// whose title and body parameters carry the same
+    /// report text Copy puts on the clipboard. Opening
+    /// it sends nothing.
+    #[must_use]
+    pub fn issue_url(&self, version: &str, session: &core::error_report::SessionSummary) -> String {
+        match &self.crash {
+            Some(report) => core::crash::crash_issue_url(report),
+            None => core::error_report::ErrorReport::capture_detailed(
+                &self.message,
+                None,
+                self.area().label(),
+                None,
+                self.count,
+                Some(self.first_unix),
+                Some(self.last_unix),
+                version,
+                session.clone(),
+            )
+            .issue_url(),
+        }
+    }
+
     /// Stable identity of one issue: FNV-1a over the
     /// dedupe identity (kind, message and the origin
     /// field this log leaves empty), hex, the egui
@@ -2971,52 +3130,62 @@ impl BugEntry {
     }
 }
 
-/// Severity at capture for a bare error message, the
-/// egui `derive_severity` over its derived area and
-/// likely cause: failures that block the user's own
-/// action (send, sync, calls) are high, a refused,
-/// rate-limited or storage failure is medium, the rest
-/// low. The area and cause classifications keep the
-/// egui check order, most specific noun first, so the
-/// same message ranks the same in both shells.
+/// Where the failure happened, classified from the
+/// message text, the egui `error_area`: the human error
+/// sentences name the operation, so the area follows the
+/// most specific noun the text carries. The order is
+/// most-specific first: an export of an image is an
+/// export, a group admin failure is a group failure
+/// even when the sentence also says "message".
 #[must_use]
-pub fn derive_error_severity(message: &str) -> Severity {
+pub fn error_area(message: &str) -> BugArea {
     let m = message.to_lowercase();
-    // The egui area order as one predicate: export
-    // first, then call and sync, then the group and
-    // media nouns ahead of the send words.
-    let group_or_media = m.contains("group")
-        || m.contains("channel")
-        || m.contains("community")
-        || m.contains("image")
+    if m.contains("export") {
+        BugArea::Export
+    } else if m.contains("call") {
+        BugArea::Calls
+    } else if m.contains("sync") {
+        BugArea::Sync
+    } else if m.contains("group") || m.contains("channel") || m.contains("community") {
+        BugArea::Groups
+    } else if m.contains("image")
         || m.contains("photo")
         || m.contains("video")
         || m.contains("media")
         || m.contains("sticker")
         || m.contains("file")
         || m.contains("download")
-        || m.contains("save");
-    let area_high = !m.contains("export")
-        && (m.contains("call")
-            || m.contains("sync")
-            || (!group_or_media
-                && (m.contains("send") || m.contains("sent") || m.contains("message"))));
-    if area_high {
-        return Severity::High;
-    }
-    let cause_medium = if m.contains("disk full") || m.contains("no space") || m.contains("storage")
+        || m.contains("save")
     {
-        true
+        BugArea::Media
+    } else if m.contains("send") || m.contains("sent") || m.contains("message") {
+        BugArea::MessageSend
+    } else {
+        BugArea::App
+    }
+}
+
+/// The likely cause, classified from the message text,
+/// the egui `likely_cause`. The check order is the same
+/// one the human-error sentences are written in: a
+/// storage sentence names its cause before any other
+/// noun, a connection sentence before a timeout, and a
+/// send sentence last, so "The message was not sent"
+/// reads Send only when no sharper cause fired first.
+#[must_use]
+pub fn likely_cause(message: &str) -> LikelyCause {
+    let m = message.to_lowercase();
+    if m.contains("disk full") || m.contains("no space") || m.contains("storage") {
+        LikelyCause::Storage
     } else if m.contains("connection")
         || m.contains("internet")
         || m.contains("offline")
         || m.contains("network")
         || m.contains("dropped")
-        || m.contains("timed out")
-        || m.contains("timeout")
-        || m.contains("took too long")
     {
-        false
+        LikelyCause::Network
+    } else if m.contains("timed out") || m.contains("timeout") || m.contains("took too long") {
+        LikelyCause::Timeout
     } else if m.contains("permission")
         || m.contains("denied")
         || m.contains("refused")
@@ -3024,13 +3193,34 @@ pub fn derive_error_severity(message: &str) -> Severity {
         || m.contains("forbidden")
         || m.contains("admin")
     {
-        true
+        LikelyCause::Permission
     } else if m.contains("not found") || m.contains("missing") || m.contains("no such") {
-        false
+        LikelyCause::Missing
+    } else if m.contains("rate limit") {
+        LikelyCause::RateLimited
+    } else if m.contains("not sent") || m.contains("failed to send") || m.contains("could not send")
+    {
+        LikelyCause::Send
     } else {
-        m.contains("rate limit")
-    };
-    if cause_medium {
+        LikelyCause::Unknown
+    }
+}
+
+/// Severity at capture for a bare error message, the
+/// egui `derive_severity` over its derived area and
+/// likely cause at the first sighting: failures that
+/// block the user's own action (send, sync, calls) are
+/// high, a refused, rate-limited or storage failure is
+/// medium, the rest low. The fifth sighting bumps one
+/// step in the log's dedupe, both shells.
+#[must_use]
+pub fn derive_error_severity(message: &str) -> Severity {
+    if matches!(error_area(message), BugArea::MessageSend | BugArea::Sync | BugArea::Calls) {
+        Severity::High
+    } else if matches!(
+        likely_cause(message),
+        LikelyCause::Permission | LikelyCause::RateLimited | LikelyCause::Storage
+    ) {
         Severity::Medium
     } else {
         Severity::Low
@@ -4378,7 +4568,8 @@ mod tests {
             10,
         );
         log.load_crash_once(Some(crash_report("panic in sync", 5)));
-        let bundle = log.bundle_markdown("0.2.0", &[0, 1]);
+        let bundle =
+            log.bundle_markdown("0.2.0", &[0, 1], &core::error_report::SessionSummary::demo());
         assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
         assert!(bundle.contains("2 issue(s), 1 critical"), "{bundle}");
         assert!(bundle.contains("| Fingerprint |"), "{bundle}");
@@ -4416,8 +4607,16 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600, "the bundle file is owner-only");
         }
         let _ = std::fs::remove_dir_all(&dir);
-        // An empty log still bundles honestly.
-        assert!(BugLog::new().bundle_markdown("0.2.0", &[]).contains("No errors recorded."));
+        // An empty log bundles as the header alone, the
+        // egui empty bundle; the actions over it stand
+        // disabled in both shells.
+        let empty = BugLog::new().bundle_markdown(
+            "0.2.0",
+            &[],
+            &core::error_report::SessionSummary::demo(),
+        );
+        assert!(empty.contains("0 issue(s), 0 critical"), "{empty}");
+        assert!(!empty.contains("## "), "{empty}");
     }
 
     #[test]
@@ -4459,7 +4658,8 @@ mod tests {
         log.set_state(1, IssueState::Fixed, Some("0.3.0".to_owned()));
         let visible = log.visible_indices_matching(IssueFilter::Fixed, "");
         assert_eq!(visible, vec![1]);
-        let bundle = log.bundle_markdown("0.2.0", &visible);
+        let bundle =
+            log.bundle_markdown("0.2.0", &visible, &core::error_report::SessionSummary::demo());
         assert!(bundle.contains("1 issue(s), 1 critical"), "{bundle}");
         assert!(bundle.contains("beta sync failed"), "{bundle}");
         assert!(!bundle.contains("alpha send failed"), "hidden entry bundled: {bundle}");
@@ -4469,7 +4669,8 @@ mod tests {
         // two alone.
         let visible = log.visible_indices_matching(IssueFilter::All, " SEND ");
         assert_eq!(visible, vec![0, 2]);
-        let bundle = log.bundle_markdown("0.2.0", &visible);
+        let bundle =
+            log.bundle_markdown("0.2.0", &visible, &core::error_report::SessionSummary::demo());
         assert!(bundle.contains("2 issue(s), 0 critical"), "{bundle}");
         assert!(bundle.contains("alpha send failed"), "{bundle}");
         assert!(bundle.contains("gamma send failed"), "{bundle}");
@@ -4480,12 +4681,16 @@ mod tests {
         // back to the whole log.
         let visible = log.visible_indices_matching(IssueFilter::Fixed, "send");
         assert!(visible.is_empty());
-        let bundle = log.bundle_markdown("0.2.0", &visible);
+        let bundle =
+            log.bundle_markdown("0.2.0", &visible, &core::error_report::SessionSummary::demo());
         assert!(bundle.contains("0 issue(s), 0 critical"), "{bundle}");
-        assert!(bundle.contains("No errors recorded."), "{bundle}");
+        assert!(!bundle.contains("## "), "empty bundle carries a section: {bundle}");
         // An index naming no entry is skipped, never a
         // panic and never a stand-in entry.
-        assert_eq!(log.bundle_markdown("0.2.0", &[1, 99]), log.bundle_markdown("0.2.0", &[1]));
+        let bundle =
+            log.bundle_markdown("0.2.0", &[1, 99], &core::error_report::SessionSummary::demo());
+        assert!(bundle.contains("1 issue(s), 1 critical"), "{bundle}");
+        assert!(bundle.contains("beta sync failed"), "{bundle}");
         // Clear-all still empties the whole log, hidden
         // entries included.
         log.clear();
@@ -4596,11 +4801,107 @@ mod tests {
         assert!(log.visible_indices_matching(IssueFilter::All, "alpha critical").is_empty());
         // The single-issue markdown is the bundle section
         // without the bundle header, scrubbed the same.
-        let markdown = log.issue_markdown(1).expect("the entry stands");
+        let markdown = log
+            .issue_markdown(1, "0.2.0", &core::error_report::SessionSummary::demo())
+            .expect("the entry stands");
         assert!(markdown.starts_with("## alpha send failed"), "{markdown}");
         assert!(markdown.contains("| Severity | medium |"), "{markdown}");
         assert!(!markdown.contains("# whatNext bug report bundle"), "{markdown}");
-        assert_eq!(log.issue_markdown(99), None);
+        assert_eq!(
+            log.issue_markdown(99, "0.2.0", &core::error_report::SessionSummary::demo()),
+            None
+        );
+    }
+
+    #[test]
+    fn bug_export_issue_url_and_severity_filter_match_egui() {
+        // PARITY: the export format, the issue URL
+        // parameters and the search filter against the
+        // egui bug center. Three entries stand newest
+        // first, areas interleaved: export, sync, export.
+        let session = core::error_report::SessionSummary::new("live", true, "synced");
+        let mut log = BugLog::new();
+        log.log_error("Export of the oldest chat failed.", Severity::Low, 10);
+        log.log_error("Sync failed.", Severity::High, 20);
+        log.log_error("Export of the newest chat failed.", Severity::Medium, 30);
+        // A repeat dedupes with its sighting window.
+        log.log_error("Export of the newest chat failed.", Severity::Medium, 40);
+        assert_eq!(log.entries()[0].count, 2);
+        // Export: the egui header alone (no version line
+        // of its own), sections grouped by area in
+        // first-appearance order, so the two export
+        // sections stand together ahead of sync, and each
+        // section carries the egui field table with the
+        // full core report fenced under it.
+        let bundle = log.bundle_markdown("0.2.0", &[0, 1, 2], &session);
+        assert!(
+            bundle.starts_with(
+                "# whatNext bug report bundle\n\n3 issue(s), 0 critical. Generated locally; \
+                 reports contain no phone numbers, chat identifiers, message contents, or \
+                 contact names. Please check once more before submitting.\n\n## "
+            ),
+            "{bundle}"
+        );
+        let newest = bundle.find("## Export of the newest").unwrap();
+        let oldest = bundle.find("## Export of the oldest").unwrap();
+        let sync = bundle.find("## Sync failed.").unwrap();
+        assert!(newest < oldest && oldest < sync, "grouped order: {bundle}");
+        assert!(bundle.contains("| Group | export |"), "{bundle}");
+        assert!(bundle.contains("| Origin | export |"), "{bundle}");
+        assert!(bundle.contains("| Group | sync |"), "{bundle}");
+        assert!(!bundle.contains("| Kind |"), "{bundle}");
+        assert!(!bundle.contains("First seen (unix)"), "{bundle}");
+        // The fence is the auditable report: area context,
+        // occurrences with the sighting window, version,
+        // session and the privacy note.
+        assert!(bundle.contains("whatNext error report"), "{bundle}");
+        assert!(bundle.contains("Where: Export"), "{bundle}");
+        assert!(bundle.contains("Details: none"), "{bundle}");
+        assert!(bundle.contains("Occurrences: 2 (first unix 30, last unix 40)"), "{bundle}");
+        assert!(bundle.contains("App version: 0.2.0"), "{bundle}");
+        assert!(bundle.contains("Session: mode=live, connected=yes, sync=synced"), "{bundle}");
+        // Issue URL: the core report URL, title and body
+        // parameters only, no template parameter, the
+        // title the egui `Error:` shape and the body the
+        // same report text the fence carries.
+        let url = log.entries()[0].issue_url("0.2.0", &session);
+        assert!(
+            url.starts_with(
+                "https://github.com/t3z4/whatNext/issues/new?title=Error%3A%20Export%20of%20the%20newest%20chat%20failed.&body="
+            ),
+            "{url}"
+        );
+        assert!(!url.contains("template="), "{url}");
+        assert!(url.contains("whatNext%20error%20report"), "{url}");
+        assert!(url.contains("Where%3A%20Export"), "{url}");
+        assert!(url.contains("Occurrences%3A%202"), "{url}");
+        // A long message truncates in the title at the
+        // core cap instead of riding whole.
+        let mut long = BugLog::new();
+        long.log_error(&"x".repeat(200), Severity::Low, 10);
+        let url = long.entries()[0].issue_url("0.2.0", &session);
+        assert!(url.contains(&format!("title=Error%3A%20{}...", "x".repeat(120))), "{url}");
+        // A crash entry keeps its templated issue URL.
+        let mut crashed = BugLog::new();
+        crashed.load_crash_once(Some(crash_report("panic in sync", 5)));
+        let url = crashed.entries()[0].issue_url("0.2.0", &session);
+        assert!(url.contains("template=crash-report.md"), "{url}");
+        assert!(url.contains("title=Crash%3A%20"), "{url}");
+        // Severity, area and cause filter words: the
+        // egui haystack carries the derived area and
+        // cause beside state and severity, so a word the
+        // message never names still filters, composing
+        // with the state filter.
+        let mut log = BugLog::new();
+        log.log_error("Could not save the pasted image: disk full", Severity::Medium, 10);
+        log.log_error("The message was not sent.", Severity::High, 20);
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "media storage"), vec![1]);
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "messagesend send"), vec![0]);
+        assert_eq!(log.visible_indices_matching(IssueFilter::All, "high new"), vec![0]);
+        assert!(log.visible_indices_matching(IssueFilter::Fixed, "high").is_empty());
+        // The kind word is not in the egui haystack: an
+        // entry whose message lacks it does not match.
+        assert!(log.visible_indices_matching(IssueFilter::All, "error").is_empty());
     }
 
     // -- Connect -------------------------------------------------------------

@@ -11552,3 +11552,70 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 37 bug bundle lane (branch
+  `feat/gpui-bugbundle37` over batch 36 integration
+  `ed15310`, the bug center export format, issue URL
+  parameters and severity filter audited against the
+  egui popup; the origin and source detail limit from
+  batch 33 stands, the derived area and cause now
+  stand). The exported and copied bundle was a thinner
+  dialect of the egui bundle: a version line of its
+  own, a kind row and raw first and last unix rows in
+  the table, the scrubbed message alone in the fence,
+  sections in flat newest-first order, and a
+  no-errors line over an empty set. It now carries
+  the egui format whole: the header alone over an
+  empty set, sections grouped by group key in
+  first-appearance order with newest first inside a
+  group, the fingerprint, group, origin, severity,
+  state and occurrences table, and the auditable core
+  report fenced under it with the derived area as its
+  context, the dedupe count and sighting window, the
+  version and the session summary the shell names
+  from its mode and connection state. The area and
+  likely cause derive from the message text under the
+  egui classifiers and check order, the same
+  derivation the severity ranking already used, so
+  nothing is invented and the origin row names the
+  group key as it does for a bare egui entry. The
+  single-issue Report opened a hand-rolled URL, a
+  Bug report title over a version, OS and count body;
+  it now opens the core report issue URL, title and
+  body parameters only with no template, the title
+  truncated at the core cap and the body the same
+  report text Copy carries, while a previous run's
+  crash keeps its templated issue and a worker crash
+  body is the auditable report over its summary
+  instead of the thinner hand-rolled text. The search
+  filter matched the kind word the egui haystack
+  never carries and missed the derived area and cause
+  words it does, so filtering by media or storage
+  found nothing when the message named neither; the
+  haystack now stands as the egui one, message, group
+  key, area, cause, state and severity, composing
+  with the state filter as before. One new test locks
+  the grouped export format with its fenced report,
+  the issue URL parameters with the title cap and the
+  crash template, and the severity, area and cause
+  filter words. No new UI wording, so the i18n pins
+  stand. Gate on the lane box (folk-bugbundle37,
+  honest-salmon-40851, rust large aarch64, https
+  clone reset to the batch 36 head `ed15310` plus the
+  lane patch with sha256
+  e4651536cf17bd48c032bb1785a6d02fe577bc6e76d22c42bf2c0a4a0b690b0f
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 932 gpui-app tests passed in the
+  default configuration (931 before, 1 new) and 969
+  with `headless-shots` (968 before; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: no new surface
+  stands, the bug card is the batch 34 anatomy. Still
+  UNVERIFIED: the exported bundle file and the
+  prefilled issue opening live in a real window and
+  browser, the group headers and developer origin
+  chain the log records no origin to paint,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
