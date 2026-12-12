@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1716 keys) and the module tables in
+//! this central catalog (1720 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 471 keys only
+//! keys resolves in both locales, plus 475 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -1711,6 +1711,8 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.channel_save_failed", "Saving channel changes failed"),
     ("shell.chat_archived", "Chat archived"),
     ("shell.chat_unarchived", "Chat unarchived"),
+    ("shell.chats_archived", "{count} chats archived"),
+    ("shell.chats_unarchived", "{count} chats unarchived"),
     ("shell.clear_all", "Clear all"),
     ("shell.clear_downloads_body", "Media you saved from chats is deleted from this device, including media saved from other accounts here. The messages stay in their chats."),
     ("shell.clear_downloads_title", "Clear downloads?"),
@@ -1823,6 +1825,8 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.tray_quit", "Quit"),
     ("shell.turn_on_app_lock", "Turn on app lock in Settings first"),
     ("shell.unavailable_action", "{what} is not available in this build yet"),
+    ("shell.unblock_body", "This contact will be able to call and message you again."),
+    ("shell.unblock_title", "Unblock {name}?"),
     ("shell.update_in_progress", "Update already in progress"),
     ("shell.view_once_opens_chat", "View-once media opens in its chat"),
     ("shell.view_once_voice", "View once voice message. For your privacy, it opens only on your phone."),
@@ -3445,6 +3449,8 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.channel_save_failed", "Gagal menyimpan perubahan saluran"),
     ("shell.chat_archived", "Chat diarsipkan"),
     ("shell.chat_unarchived", "Arsip chat dibatalkan"),
+    ("shell.chats_archived", "{count} chat diarsipkan"),
+    ("shell.chats_unarchived", "Arsip {count} chat dibatalkan"),
     ("shell.clear_all", "Bersihkan semua"),
     ("shell.clear_downloads_body", "Media yang Anda simpan dari chat dihapus dari perangkat ini, termasuk media yang disimpan dari akun lain di sini. Pesan tetap ada di chatnya."),
     ("shell.clear_downloads_title", "Bersihkan unduhan?"),
@@ -3557,6 +3563,8 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.tray_quit", "Keluar"),
     ("shell.turn_on_app_lock", "Aktifkan kunci aplikasi di Pengaturan terlebih dahulu"),
     ("shell.unavailable_action", "{what} belum tersedia di build ini"),
+    ("shell.unblock_body", "Kontak ini akan bisa menelepon dan mengirimi Anda pesan lagi."),
+    ("shell.unblock_title", "Buka blokir {name}?"),
     ("shell.update_in_progress", "Pembaruan sedang berjalan"),
     ("shell.view_once_opens_chat", "Media sekali lihat dibuka di chatnya"),
     ("shell.view_once_voice", "Pesan suara sekali dengar. Demi privasi Anda, pesan ini hanya dibuka di telepon Anda."),
@@ -3734,7 +3742,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1716, "central catalog key count");
+            assert_eq!(table.len(), 1720, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3748,7 +3756,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (471), with no key in two tables: a duplicate would
+        // (475), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3768,7 +3776,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1953, "1482 egui keys plus 471 GPUI-only");
+        assert_eq!(seen.len(), 1957, "1482 egui keys plus 475 GPUI-only");
     }
 
     #[test]
@@ -4664,8 +4672,10 @@ mod tests {
         // and business labels strings, the media lane
         // names its viewer strings, and the shell lane
         // toast close names common.close at its paint
-        // and registry sites.
-        assert_eq!(checked, 2877, "statically named lookup keys scanned");
+        // and registry sites. 2887 at batch 35: the
+        // chat list lane archive plural, unblock confirm
+        // and header report lookups.
+        assert_eq!(checked, 2887, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16932,8 +16942,10 @@ mod tests {
         // business labels lookups and their three new
         // catalog rows, the media lane viewer lookups,
         // and the shell lane toast close common.close
-        // sites.
-        assert_eq!(checked, 6900, "key-shaped literal sites scanned");
+        // sites. 6920 at batch 35: the chat list lane
+        // archive plural and unblock confirm keys, their
+        // catalog rows and lookup sites.
+        assert_eq!(checked, 6920, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17547,7 +17559,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 471 GPUI-only keys have no file to lock
+        // keys; the 475 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17571,6 +17583,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x481e_9df6_3ae5_b478, "a table value changed; see the test note");
+        assert_eq!(hash, 0x800d_7f47_1db3_3c56, "a table value changed; see the test note");
     }
 }

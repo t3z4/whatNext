@@ -2306,9 +2306,26 @@ enum BusinessDelete {
 /// switch dispatches nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MsgChoice {
-    DeleteForms { chat_id: ChatId, message_id: MessageId, everyone: bool, for_me: bool },
-    PinDuration { chat_id: ChatId, message_id: MessageId },
+    DeleteForms {
+        chat_id: ChatId,
+        message_id: MessageId,
+        everyone: bool,
+        for_me: bool,
+    },
+    PinDuration {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+    /// The header menu's mute follow-up: the three
+    /// durations, bound to the chat the menu named, the
+    /// egui `MenuChoice::MuteDuration` sheet.
+    MuteDuration {
+        chat_id: ChatId,
+    },
 }
+
+/// One choice-dialog row: label, danger ink, glyph.
+type ChoiceRow = (&'static str, bool, Option<Icon>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DialogKind {
@@ -2322,10 +2339,13 @@ enum DialogKind {
     Shortcuts,
 }
 
-/// The one undo a standing toast can offer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The one undo a standing toast can offer. Archive
+/// carries every chat the dispatch flipped with the
+/// state it stood in before, so a bulk archive undoes
+/// whole, each chat back to its own prior state.
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Undo {
-    Archived(ChatId, bool),
+    Archived(Vec<(ChatId, bool)>),
     Muted(ChatId, bool),
 }
 
@@ -7311,7 +7331,7 @@ impl Shell {
         undo: Option<Undo>,
         cx: &mut Context<Self>,
     ) {
-        let action_label = undo.map(|_| i18n::t("editor.undo", self.locale).to_owned());
+        let action_label = undo.is_some().then(|| i18n::t("editor.undo", self.locale).to_owned());
         self.toasts.push(kind, text, action_label, self.now_ms());
         self.toast_undo = undo;
         // Wake once at the TTL so the toast dismisses itself
@@ -7332,6 +7352,51 @@ impl Shell {
         cx.notify();
     }
 
+    /// The archive toast every archive door raises: the
+    /// flip named, with the undo that puts each flipped
+    /// chat back, the shortcut's standing shape extended
+    /// to the row menu and the bulk bar. `flipped` pairs
+    /// each accepted chat with its prior state; the
+    /// target is the state the dispatch moved them to.
+    fn toast_archived(
+        &mut self,
+        flipped: Vec<(ChatId, bool)>,
+        target: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if flipped.is_empty() {
+            return;
+        }
+        let text = if flipped.len() == 1 {
+            i18n::t(
+                if target { "shell.chat_archived" } else { "shell.chat_unarchived" },
+                self.locale,
+            )
+            .to_owned()
+        } else {
+            i18n::tf(
+                if target { "shell.chats_archived" } else { "shell.chats_unarchived" },
+                self.locale,
+                &[("count", &flipped.len().to_string())],
+            )
+        };
+        self.toast(ToastKind::Info, text, Some(Undo::Archived(flipped)), cx);
+    }
+
+    /// A row-menu refusal in the shell's words: the pin
+    /// limit reads through the catalog, the shortcut's
+    /// wording, never the backend's English.
+    fn row_refusal(&self, error: &BackendError) -> String {
+        match error {
+            BackendError::PinLimitReached => i18n::tf(
+                "shell.pin_limit",
+                self.locale,
+                &[("count", &crate::model::MAX_PINNED_CHATS.to_string())],
+            ),
+            other => other.to_string(),
+        }
+    }
+
     fn on_toast_action(&mut self, cx: &mut Context<Self>) {
         // The toast action answers only while its
         // toast paints.
@@ -7342,8 +7407,10 @@ impl Shell {
         self.toasts.dismiss();
         if let Some(undo) = self.toast_undo.take() {
             match undo {
-                Undo::Archived(id, was_archived) => {
-                    let _ = self.backend.set_archived(id, was_archived);
+                Undo::Archived(flipped) => {
+                    for (id, was_archived) in flipped {
+                        let _ = self.backend.set_archived(id, was_archived);
+                    }
                 }
                 Undo::Muted(id, was_muted) => {
                     let _ = self.backend.set_muted(id, was_muted);
@@ -7457,11 +7524,30 @@ impl Shell {
                     items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
                 }
                 items.push(MenuItem::separator());
-                items.push(MenuItem::new(self.label("profile.clear_chat", "Clear chat")));
-                items.push(MenuItem::danger(i18n::t(
-                    if group { "profile.exit_group" } else { "conversation.safety_block" },
-                    self.locale,
-                )));
+                // The closing rows in egui order: a DM
+                // carries Report then Block (Unblock while
+                // blocked) before Clear; a group keeps
+                // Clear then Exit.
+                let direct = chat.is_some_and(|chat| chat.kind == ChatKind::Direct);
+                let clear = MenuItem::new(self.label("profile.clear_chat", "Clear chat"));
+                if direct {
+                    items.push(MenuItem::danger(i18n::t("menu.report", self.locale)));
+                    items.push(MenuItem::danger(i18n::t(
+                        if chat.is_some_and(|chat| chat.blocked) {
+                            "common.unblock"
+                        } else {
+                            "conversation.safety_block"
+                        },
+                        self.locale,
+                    )));
+                    items.push(clear);
+                } else {
+                    items.push(clear);
+                    items.push(MenuItem::danger(i18n::t(
+                        if group { "profile.exit_group" } else { "conversation.safety_block" },
+                        self.locale,
+                    )));
+                }
                 items
             }
             MenuKind::RowChat(id) => {
@@ -7631,6 +7717,45 @@ impl Shell {
         self.open_chat
             .and_then(|id| self.model().chat(id))
             .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
+    }
+
+    /// The header menu's closing-row indices as painted:
+    /// (report, block or exit, clear). The tail starts
+    /// past the separator, one lower while Select
+    /// messages stands; a DM orders Report, Block, Clear
+    /// and every other chat Clear, then its leave row.
+    fn header_menu_tail(&self) -> (Option<usize>, usize, usize) {
+        let tail = if self.conversation_selectable() { 5 } else { 4 };
+        let direct = self
+            .open_chat
+            .and_then(|id| self.model().chat(id))
+            .is_some_and(|chat| chat.kind == ChatKind::Direct);
+        if direct {
+            (Some(tail), tail + 1, tail + 2)
+        } else {
+            (None, tail + 1, tail)
+        }
+    }
+
+    /// The header menu's Mute row: a muted chat unmutes
+    /// at once, an unmuted one parks the duration dialog
+    /// bound to it, the egui header rule. The shortcut
+    /// and the info toggle keep their immediate flip.
+    fn header_mute(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.open_chat else {
+            self.toast_select_chat_first(cx);
+            return;
+        };
+        if !self.chat_context_painted() {
+            return;
+        }
+        if self.model().chat(id).is_some_and(|chat| chat.muted) {
+            self.toggle_mute_open(cx);
+        } else {
+            self.msg_choice = Some(MsgChoice::MuteDuration { chat_id: id });
+            self.choice_highlight = None;
+            cx.notify();
+        }
     }
 
     /// Enter Select messages for the open chat with an
@@ -8360,7 +8485,7 @@ impl Shell {
             }
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
-            (MenuKind::ConversationMore, 2) => self.toggle_mute_open(cx),
+            (MenuKind::ConversationMore, 2) => self.header_mute(cx),
             // The Select messages row stands only in a
             // DM or group header menu, shifting the
             // closing rows one index down there; the
@@ -8369,14 +8494,13 @@ impl Shell {
             (MenuKind::ConversationMore, 3) if self.conversation_selectable() => {
                 self.start_message_selection(cx)
             }
-            (MenuKind::ConversationMore, index)
-                if index == if self.conversation_selectable() { 5 } else { 4 } =>
-            {
+            (MenuKind::ConversationMore, index) if Some(index) == self.header_menu_tail().0 => {
+                self.confirm_open_chat(ConfirmAction::ReportChat, cx)
+            }
+            (MenuKind::ConversationMore, index) if index == self.header_menu_tail().2 => {
                 self.confirm_open_chat(ConfirmAction::ClearChat, cx)
             }
-            (MenuKind::ConversationMore, index)
-                if index == if self.conversation_selectable() { 6 } else { 5 } =>
-            {
+            (MenuKind::ConversationMore, index) if index == self.header_menu_tail().1 => {
                 let group = self
                     .open_chat
                     .and_then(|id| self.model().chat(id))
@@ -8435,9 +8559,11 @@ impl Shell {
     /// Every row settles through the port (dispatch first,
     /// optimistic flip, rollback on the failure event
     /// inside the adapter) or a confirm that does; a
-    /// refusal toasts its words. No success toast speaks
-    /// for archive, mute, pin, mark, favorite or block:
-    /// the flip is the feedback, the egui rule.
+    /// refusal toasts its words. Archive alone raises
+    /// the undo toast every archive door shares; no
+    /// success toast speaks for mute, pin, mark,
+    /// favorite or block: the flip is the feedback, the
+    /// egui rule.
     fn on_row_menu_row(
         &mut self,
         id: ChatId,
@@ -8450,9 +8576,9 @@ impl Shell {
         // The chat may have left the roster under the
         // open menu; a pick for a gone chat dispatches
         // nothing.
-        if self.model().chat(id).is_none() {
+        let Some(prior_archived) = self.model().chat(id).map(|chat| chat.archived) else {
             return;
-        }
+        };
         let result = match row {
             RowMenuRow::SetArchived(archived) => {
                 let result = self.backend.set_archived(id, archived);
@@ -8502,9 +8628,17 @@ impl Shell {
         match result {
             Ok(()) => {
                 self.drain_backend_events();
+                if let RowMenuRow::SetArchived(archived) = row {
+                    if archived != prior_archived {
+                        self.toast_archived(vec![(id, prior_archived)], archived, cx);
+                    }
+                }
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            Err(error) => {
+                let text = self.row_refusal(&error);
+                self.toast(ToastKind::Info, text, None, cx);
+            }
         }
     }
 
@@ -8675,6 +8809,14 @@ impl Shell {
                 String::new(),
                 i18n::t("chat.clear_confirm", self.locale),
             ),
+            // The confirm names the flip it performs: a
+            // blocked contact's door reads Unblock whole,
+            // never Block over an unblock.
+            ConfirmAction::BlockChat(_) if chat.blocked => (
+                i18n::tf("shell.unblock_title", self.locale, &[("name", &name)]),
+                i18n::t("shell.unblock_body", self.locale).to_owned(),
+                i18n::t("common.unblock", self.locale),
+            ),
             ConfirmAction::BlockChat(_) => (
                 i18n::tf("shell.block_title", self.locale, &[("name", &name)]),
                 i18n::t("shell.block_body", self.locale).to_owned(),
@@ -8730,7 +8872,8 @@ impl Shell {
                 unreachable!("start fresh confirm has its own path")
             }
         };
-        self.open_confirm(&title, &body, label, true, action, cx);
+        let danger = !(matches!(action, ConfirmAction::BlockChat(_)) && chat.blocked);
+        self.open_confirm(&title, &body, label, danger, action, cx);
     }
 
     fn on_dialog_action(&mut self, action: DialogAction, cx: &mut Context<Self>) {
@@ -9347,6 +9490,14 @@ impl Shell {
             return;
         }
         let plan = rowmenu::bulk_plan(action, &selection, self.model().chats());
+        // Each picked chat's archive state before the
+        // dispatch, so the undo toast restores exactly
+        // the chats the bulk flipped, to their own prior.
+        let prior_archived: Vec<(ChatId, bool)> = plan
+            .ids
+            .iter()
+            .filter_map(|id| self.model().chat(*id).map(|chat| (*id, chat.archived)))
+            .collect();
         let mut first_error: Option<String> = None;
         let mut accepted_ids: Vec<ChatId> = Vec::new();
         for id in plan.ids {
@@ -9386,7 +9537,7 @@ impl Shell {
         self.chat_selection = None;
         self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
         if action == BulkAction::Delete {
-            self.pending_busy.arm_deletes(accepted_ids);
+            self.pending_busy.arm_deletes(accepted_ids.iter().copied());
             // The busy notice stands until the deleting
             // reports land, the egui per-chat rule; raised
             // before the drain so an immediate confirming
@@ -9396,6 +9547,13 @@ impl Shell {
         self.drain_backend_events();
         if action == BulkAction::Delete {
             self.refresh_rows(RowsRefresh::Reset);
+        }
+        if action == BulkAction::Archive {
+            let flipped: Vec<(ChatId, bool)> = prior_archived
+                .into_iter()
+                .filter(|(id, was)| accepted_ids.contains(id) && *was != plan.archive_target)
+                .collect();
+            self.toast_archived(flipped, plan.archive_target, cx);
         }
         if let Some(error) = first_error {
             self.toast(ToastKind::Info, error, None, cx);
@@ -21933,8 +22091,8 @@ impl Shell {
             return;
         }
         let was_archived = self.model().chat(id).is_some_and(|chat| chat.archived);
-        let _ = self.backend.set_archived(id, !was_archived);
-        if !was_archived {
+        let result = self.backend.set_archived(id, !was_archived);
+        if result.is_ok() && !was_archived {
             // Archiving the open chat closes the pane, the
             // native move; the staged album parks with
             // its chat and the caption edit ends with
@@ -21947,19 +22105,13 @@ impl Shell {
             self.release_unpainted_standing_state();
         }
         self.drain_backend_events();
-        if !was_archived {
+        if result.is_ok() && !was_archived {
             self.refresh_rows(RowsRefresh::Reset);
         }
-        self.toast(
-            ToastKind::Info,
-            if was_archived {
-                i18n::t("shell.chat_unarchived", self.locale)
-            } else {
-                i18n::t("shell.chat_archived", self.locale)
-            },
-            Some(Undo::Archived(id, was_archived)),
-            cx,
-        );
+        match result {
+            Ok(()) => self.toast_archived(vec![(id, was_archived)], !was_archived, cx),
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
     }
 
     /// Raw keys the action registry does not cover: menu and
@@ -22245,7 +22397,7 @@ impl Shell {
                     MsgChoice::DeleteForms { everyone, for_me, .. } => {
                         usize::from(everyone) + usize::from(for_me) + 1
                     }
-                    MsgChoice::PinDuration { .. } => 4,
+                    MsgChoice::PinDuration { .. } | MsgChoice::MuteDuration { .. } => 4,
                 };
                 match nav {
                     NavKey::Down | NavKey::Tab | NavKey::Right => {
@@ -25439,6 +25591,29 @@ impl Shell {
                     Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                 }
             }
+            MsgChoice::MuteDuration { chat_id } => {
+                // The dialog bound itself to the chat at
+                // open, the egui sheet rule: a pick after
+                // the chat switched, left, or muted under
+                // the dialog dispatches nothing.
+                let Some(choice) = MuteChoice::ALL.get(index).copied() else {
+                    cx.notify();
+                    return;
+                };
+                if self.open_chat != Some(chat_id)
+                    || self.model().chat(chat_id).is_none_or(|chat| chat.muted)
+                {
+                    cx.notify();
+                    return;
+                }
+                match self.backend.mute_chat_for(chat_id, choice) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
         }
     }
 
@@ -25452,24 +25627,33 @@ impl Shell {
     ) -> Option<gpui::AnyElement> {
         let choice = self.msg_choice?;
         let colors = theme.colors;
-        let (title, rows): (&str, Vec<(&str, bool, bool)>) = match choice {
+        let (title, rows): (&str, Vec<ChoiceRow>) = match choice {
             MsgChoice::DeleteForms { everyone, for_me, .. } => {
                 let mut rows = Vec::new();
                 if everyone {
-                    rows.push((i18n::t("menu.delete_for_everyone", self.locale), true, false));
+                    rows.push((i18n::t("menu.delete_for_everyone", self.locale), true, None));
                 }
                 if for_me {
-                    rows.push((i18n::t("menu.delete_for_me", self.locale), false, false));
+                    rows.push((i18n::t("menu.delete_for_me", self.locale), false, None));
                 }
                 (i18n::t("menu.delete_title", self.locale), rows)
             }
             MsgChoice::PinDuration { .. } => (
                 i18n::t("menu.pin_message", self.locale),
                 vec![
-                    (i18n::t("menu.pin_24h", self.locale), false, true),
-                    (i18n::t("menu.pin_7d", self.locale), false, true),
-                    (i18n::t("menu.pin_30d", self.locale), false, true),
+                    (i18n::t("menu.pin_24h", self.locale), false, Some(Icon::Pin)),
+                    (i18n::t("menu.pin_7d", self.locale), false, Some(Icon::Pin)),
+                    (i18n::t("menu.pin_30d", self.locale), false, Some(Icon::Pin)),
                 ],
+            ),
+            MsgChoice::MuteDuration { .. } => (
+                i18n::t("conversation.mute_notifications", self.locale),
+                MuteChoice::ALL
+                    .iter()
+                    .map(|choice| {
+                        (i18n::t(choice.label_key(), self.locale), false, Some(Icon::BellOff))
+                    })
+                    .collect(),
             ),
         };
         let cancel_index = rows.len();
@@ -25477,7 +25661,7 @@ impl Shell {
         let mut row_elements: Vec<_> = rows
             .into_iter()
             .enumerate()
-            .map(|(index, (label, danger, pin_icon))| {
+            .map(|(index, (label, danger, icon))| {
                 div()
                     .id(("shell-msg-choice", index))
                     .role(gpui::Role::Button)
@@ -25497,8 +25681,8 @@ impl Shell {
                     .when(highlighted == Some(index), |row| {
                         row.bg(colors.context_menu_hover().gpui())
                     })
-                    .when(pin_icon, |row| {
-                        row.child(icons::element_resting(Icon::Pin, 20.0, colors.text_secondary))
+                    .when_some(icon, |row, icon| {
+                        row.child(icons::element_resting(icon, 20.0, colors.text_secondary))
                     })
                     .child(label.to_owned())
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
@@ -38957,5 +39141,79 @@ mod tests {
         assert!(snapshot.submitted);
         assert_eq!(snapshot.pin_prompt, None);
         assert_eq!(snapshot.hybrid_qr, None);
+    }
+
+    /// Batch 35 chat-list doors: the header mute parks
+    /// the duration dialog, the pin limit toasts in the
+    /// shell locale, archive undo stands on the row and
+    /// bulk doors, and the DM header tail carries Report
+    /// then Block before Clear.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn chatlist_doors_mute_pin_archive_and_report() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            shell.open_chat = Some(ChatId(1));
+            // Header mute on an unmuted chat parks the
+            // duration dialog bound to it; the week pick
+            // mutes through the port.
+            shell.header_mute(cx);
+            assert_eq!(shell.msg_choice, Some(MsgChoice::MuteDuration { chat_id: ChatId(1) }));
+            assert!(!shell.model().chat(ChatId(1)).unwrap().muted);
+            shell.on_msg_choice_pick(1, cx);
+            assert!(shell.model().chat(ChatId(1)).unwrap().muted);
+            assert_eq!(shell.msg_choice, None);
+            // A muted chat's header row unmutes at once.
+            shell.header_mute(cx);
+            assert!(!shell.model().chat(ChatId(1)).unwrap().muted);
+            assert_eq!(shell.msg_choice, None);
+
+            // The DM header tail: Report, Block, Clear.
+            assert_eq!(shell.header_menu_tail(), (Some(5), 6, 7));
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items.len(), 8);
+            assert_eq!(items[5].label, i18n::t("menu.report", shell.locale));
+            assert_eq!(items[6].label, i18n::t("conversation.safety_block", shell.locale));
+            shell.open_chat = Some(ChatId(2));
+            assert_eq!(shell.header_menu_tail(), (None, 6, 5), "group: Clear then Exit");
+            shell.open_chat = Some(ChatId(1));
+
+            // Pin limit through the row menu toasts the
+            // catalog wording, not the backend English.
+            shell.locale = Locale::Id;
+            shell.on_row_menu_row(ChatId(3), RowMenuRow::SetPinned(true), (0.0, 0.0), 0.0, 2, cx);
+            shell.on_row_menu_row(ChatId(4), RowMenuRow::SetPinned(true), (0.0, 0.0), 0.0, 2, cx);
+            assert!(!shell.model().chat(ChatId(4)).unwrap().pinned);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some("Anda dapat menyematkan hingga 3 chat")
+            );
+            shell.locale = Locale::En;
+
+            // Row archive raises the undo toast and the
+            // undo puts the chat back.
+            shell.on_row_menu_row(ChatId(3), RowMenuRow::SetArchived(true), (0.0, 0.0), 0.0, 0, cx);
+            assert!(shell.model().chat(ChatId(3)).unwrap().archived);
+            assert_eq!(shell.toast_undo, Some(Undo::Archived(vec![(ChatId(3), false)])));
+            shell.on_toast_action(cx);
+            assert!(!shell.model().chat(ChatId(3)).unwrap().archived);
+
+            // Bulk archive undoes whole, each chat to its
+            // own prior state.
+            let mut selection = ChatSelection::new();
+            selection.toggle(ChatId(3));
+            selection.toggle(ChatId(4));
+            shell.chat_selection = Some(selection);
+            shell.run_bulk(BulkAction::Archive, cx);
+            assert!(shell.model().chat(ChatId(3)).unwrap().archived);
+            assert!(shell.model().chat(ChatId(4)).unwrap().archived);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some("2 chats archived")
+            );
+            shell.on_toast_action(cx);
+            assert!(!shell.model().chat(ChatId(3)).unwrap().archived);
+            assert!(!shell.model().chat(ChatId(4)).unwrap().archived);
+        });
     }
 }
