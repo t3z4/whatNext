@@ -16062,19 +16062,30 @@ impl Shell {
     }
 
     fn search_props(&self) -> search::SearchProps {
-        let query = self.search_state.global_query.trim().to_lowercase();
+        let query = self.search_state.global_query.trim().to_owned();
         let chat_hits = if query.is_empty() {
             Vec::new()
         } else {
             self.model()
                 .chats()
                 .iter()
+                // Locked chats stand in no ordinary list and
+                // channels live in their own, the egui filter
+                // rule: global search is not a door around
+                // the folder gate. Archived chats stay, the
+                // plain-list search rule.
+                .filter(|chat| !chat.locked && !chat.is_channel())
+                // Word by word in any order, each word
+                // against name or preview, the egui
+                // chat-list search rule.
                 .filter(|chat| {
-                    chat.name.to_lowercase().contains(&query)
-                        || self
-                            .model()
-                            .chat_preview_in(chat.id, self.locale)
-                            .is_some_and(|preview| preview.to_lowercase().contains(&query))
+                    query.split_whitespace().all(|token| {
+                        search::contains_folded(&chat.name, token)
+                            || self
+                                .model()
+                                .chat_preview_in(chat.id, self.locale)
+                                .is_some_and(|preview| search::contains_folded(&preview, token))
+                    })
                 })
                 .map(|chat| self.chat_hit(chat))
                 .collect()
@@ -16083,6 +16094,14 @@ impl Shell {
             .backend
             .search_messages_on(&self.search_state.global_query, self.search_state.date_day)
             .iter()
+            // The same folder rule as the chat hits: a
+            // locked or channel chat's messages do not
+            // surface here either.
+            .filter(|hit| {
+                self.model()
+                    .chat(hit.chat_id)
+                    .is_none_or(|chat| !chat.locked && !chat.is_channel())
+            })
             .map(|hit| {
                 // A hit in a chat the roster no longer lists
                 // still stands, named by the hit; its chat
@@ -16108,8 +16127,12 @@ impl Shell {
                 }
             })
             .collect();
-        let mut recent: Vec<&crate::model::Chat> =
-            self.model().chats().iter().filter(|chat| !chat.archived).collect();
+        let mut recent: Vec<&crate::model::Chat> = self
+            .model()
+            .chats()
+            .iter()
+            .filter(|chat| !chat.archived && !chat.locked && !chat.is_channel())
+            .collect();
         recent.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
         search::SearchProps {
             chat_hits,
@@ -29065,7 +29088,11 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Event => search::HitKind::Event,
         MessageKind::Contact => search::HitKind::Contact,
         MessageKind::Unsupported => search::HitKind::Text,
-        MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
+        MessageKind::Text
+            if message.body.contains("http://") || message.body.contains("https://") =>
+        {
+            search::HitKind::Link
+        }
         MessageKind::Text | MessageKind::Order | MessageKind::Notice => search::HitKind::Text,
     }
 }
