@@ -12157,7 +12157,16 @@ report at `missing_tiles=0` in both. A fourth fix
   across connect, progress, interruption, completion,
   drop, quiet and session end, and the meta line for
   bare, origin and crash entries in both locales.
-  Still UNVERIFIED: a live catch-up against a real
+  The i18n pins move to 3130 checked and 7366 dotted
+  over the area, cause and likely key sites, central
+  and GPUI-only counts unchanged. Gate on the lane box
+  (folk-bugbundle39, engaged-griffon-88632, rust large
+  aarch64, https clone of the lane branch, system link
+  libraries, cmake and libdbus installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 952
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests. Still UNVERIFIED: a live catch-up against a real
   account (the wire sync events feeding the tracker
   end to end), the chat-read app-state stamp (it has
   no port event of its own here), native-reference
