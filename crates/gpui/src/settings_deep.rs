@@ -8568,11 +8568,12 @@ mod tests {
                 indonesian,
                 "{key} resolved away from its indonesian string"
             );
-            // One cognate stands identical in both
+            // Two cognates stand identical in both
             // catalogs by native wording, not by fallback:
-            // the privacy Status row. Everything else must
-            // differ from the English it replaces.
-            if key != "privacy.status_row" {
+            // the privacy Status row and the Chat panel
+            // header. Everything else must differ from
+            // the English it replaces.
+            if key != "privacy.status_row" && key != "chats_page.title" {
                 assert_ne!(
                     indonesian, fallback,
                     "{key} indonesian value is the english fallback standing"

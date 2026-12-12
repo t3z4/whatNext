@@ -4940,8 +4940,13 @@ mod tests {
         // shell lane notification category pages retire
         // the master caption, the section labels and the
         // category captions as statically named lookups
-        // over the on and off state words.
-        assert_eq!(checked, 3129, "statically named lookup keys scanned");
+        // over the on and off state words. 3047 at batch
+        // 40: the shell lane chats slice retires the
+        // wallpaper, font size, backup and history rows
+        // and their pages as statically named lookups,
+        // the theme page keeps its radios alone, and
+        // the wallpaper row lands under custom theme.
+        assert_eq!(checked, 3047, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17242,7 +17247,11 @@ mod tests {
         // lane channel info creation label sites land,
         // and the shell lane retired master and section
         // label sites leave over the on and off sites.
-        assert_eq!(checked, 7371, "key-shaped literal sites scanned");
+        // 7349 at batch 40: the shell lane chats slice
+        // retires the wallpaper, font size, backup and
+        // history key literal sites over the anatomy
+        // test and the custom theme wallpaper row.
+        assert_eq!(checked, 7349, "key-shaped literal sites scanned");
     }
 
     #[test]
