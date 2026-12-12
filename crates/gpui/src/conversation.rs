@@ -63,6 +63,7 @@ use gpui::{
 };
 
 use crate::a11y;
+use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::latex;
@@ -571,6 +572,11 @@ pub struct MessageRow {
     /// the post column's cap instead of the chat
     /// bubble share, the egui channel-post rule.
     pub channel_post: bool,
+    /// The message's label tags as (name, palette index)
+    /// in label-name order, stamped by the shell from
+    /// the port's associations; empty paints no strip,
+    /// the egui `message_tags` rule.
+    pub label_tags: Vec<(String, i32)>,
 }
 
 /// One row of the conversation stream. Date chips and the
@@ -711,6 +717,7 @@ pub fn build_rows_localized(
             poll_votes_open: false,
             meta_ai: chat.meta_ai,
             channel_post: chat.kind == ChatKind::Channel,
+            label_tags: Vec::new(),
         }
     };
 
@@ -2069,6 +2076,20 @@ fn album_row<T: 'static>(
                 .child(text_body(theme, caption, weak, on_action, None)),
         );
     }
+    // The run's label tags, unioned in item order: the
+    // card is one bubble, so its strip names every tag
+    // its messages carry once.
+    let mut album_tags: Vec<(String, i32)> = Vec::new();
+    for item in items {
+        for tag in &item.label_tags {
+            if !album_tags.contains(tag) {
+                album_tags.push(tag.clone());
+            }
+        }
+    }
+    if !album_tags.is_empty() {
+        card = card.child(div().px(px(ALBUM_CAPTION_INSET)).child(label_strip(theme, &album_tags)));
+    }
     if let Some(last) = items.last() {
         // The meta row: the last item's time and ticks,
         // right-aligned in its strip, the newest state
@@ -2386,6 +2407,18 @@ fn message_row<T: 'static>(
         .child(line)
 }
 
+/// The bubble label strip: tag pills wrapping on their
+/// own line, the egui strip geometry (20 pt pills, 6 pt
+/// gaps).
+fn label_strip(theme: Theme, tags: &[(String, i32)]) -> Div {
+    div()
+        .pt(px(theme.spacing.half))
+        .flex()
+        .flex_wrap()
+        .gap(px(6.0))
+        .children(tags.iter().map(|(name, color)| label_tag_pill(theme, name, *color)))
+}
+
 fn bubble<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -2439,7 +2472,17 @@ fn bubble<T: 'static>(
             a11y::TriState::from_bool(picked),
         )
         .apply(bubble),
-        None => a11y::button(message.preview_in(locale)).apply(bubble),
+        None => a11y::button(if row.label_tags.is_empty() {
+            message.preview_in(locale)
+        } else {
+            format!(
+                "{}, {}: {}",
+                message.preview_in(locale),
+                i18n::t("labels.title", locale),
+                row.label_tags.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
+            )
+        })
+        .apply(bubble),
     };
     let weak_click = weak.clone();
     let id = message.id;
@@ -2498,6 +2541,12 @@ fn bubble<T: 'static>(
             }
         }
         bubble = bubble.child(message_body(theme, row, locale, room, weak, on_action, gif_frame));
+    }
+    // The label strip: the message's tags as pills on
+    // their own wrapping line under the content, above
+    // the meta line, the egui strip placement.
+    if !row.label_tags.is_empty() {
+        bubble = bubble.child(label_strip(theme, &row.label_tags));
     }
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
@@ -4708,6 +4757,7 @@ mod tests {
                 poll_votes_open: false,
                 meta_ai,
                 channel_post: false,
+                label_tags: Vec::new(),
             }
         };
         // The egui gate whole: Meta AI chat, text kind, real

@@ -64,6 +64,12 @@ use crate::icons::{self, Icon};
 use crate::model::ChatId;
 use crate::theme::{Color, Theme};
 
+/// One catalog string in `locale` as a static slice,
+/// falling back to the English source wording.
+fn text(key: &str, locale: Locale, fallback: &'static str) -> &'static str {
+    i18n::try_t(key, locale).unwrap_or(fallback)
+}
+
 // ----------------------------------------------------------------
 // Geometry
 // ----------------------------------------------------------------
@@ -1252,6 +1258,40 @@ pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
     }
 }
 
+/// One label tag pill: a 20 pt pill in the label's
+/// tinted fill with its identity dot and name in the
+/// contrast-stepped ink, the egui `paint_label_tag`
+/// geometry whole. The chat row snippet line and the
+/// bubble tag strip paint this one construction; the
+/// name truncates inside a capped width so a long label
+/// never pushes its neighbours off the line.
+pub fn label_tag_pill(theme: Theme, name: &str, color_index: i32) -> Div {
+    let colors = theme.colors;
+    let color = label_color(color_index);
+    let fill = colors.bg_panel.mix(color, 0.22);
+    let ink = label_tag_ink(color, colors.bg_panel, colors.text_primary);
+    div()
+        .h(px(20.0))
+        .flex_none()
+        .max_w(px(120.0))
+        .px(px(8.0))
+        .rounded_full()
+        .bg(fill.gpui())
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(div().size(px(8.0)).flex_none().rounded_full().bg(ink.gpui()))
+        .child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(12.0))
+                .text_color(ink.gpui())
+                .child(name.to_owned()),
+        )
+}
+
 /// The tag chip ink for one label color over the panel:
 /// the palette color stepped toward the primary text
 /// token until it clears 4.5:1 on its own tinted fill,
@@ -2138,6 +2178,11 @@ pub struct BusinessProps<'a> {
     /// Content width the product image sizes off, padding
     /// excluded.
     pub width: f32,
+    /// Locale the labels surfaces resolve in. The rest
+    /// of the business pages still paint their English
+    /// source strings; the labels pages resolve through
+    /// the catalog like every other localized surface.
+    pub locale: Locale,
 }
 
 impl<'a> BusinessProps<'a> {
@@ -2901,7 +2946,11 @@ fn header<T: 'static>(
     // Editors name the thing being edited once it stands:
     // "Edit label" over "New label", the native titles.
     let title = match page {
-        BusinessPage::LabelEditor if props.state.label_draft.id.is_some() => "Edit label",
+        BusinessPage::Labels => text("labels.title", props.locale, "Labels"),
+        BusinessPage::LabelEditor if props.state.label_draft.id.is_some() => {
+            text("labels.edit", props.locale, "Edit label")
+        }
+        BusinessPage::LabelEditor => text("labels.new", props.locale, "New label"),
         BusinessPage::QuickReplyEditor if props.state.quick_reply_draft.id.is_some() => {
             "Edit quick reply"
         }
@@ -2920,7 +2969,7 @@ fn header<T: 'static>(
                 theme,
                 "business-back",
                 Icon::ArrowBack,
-                "Back",
+                text("common.back", props.locale, "Back"),
                 BusinessAction::Back,
                 weak,
                 on_action,
@@ -3184,7 +3233,9 @@ fn tools_body<T: 'static>(
             // The payments row states its standing instead
             // of promising methods and history nobody can
             // fetch while payments stand unavailable.
-            let subtitle = if entry.page == BusinessPage::Payments {
+            let subtitle = if entry.page == BusinessPage::Labels {
+                text("business.labels_subtitle", props.locale, entry.subtitle).to_owned()
+            } else if entry.page == BusinessPage::Payments {
                 match props.payments {
                     PaymentsAvailability::Available => entry.subtitle.to_owned(),
                     PaymentsAvailability::Loading => "Checking availability".to_owned(),
@@ -3197,7 +3248,11 @@ fn tools_body<T: 'static>(
                 theme,
                 ("business-tool", index),
                 entry.icon,
-                entry.title.to_owned(),
+                if entry.page == BusinessPage::Labels {
+                    text("labels.title", props.locale, entry.title).to_owned()
+                } else {
+                    entry.title.to_owned()
+                },
                 Some(subtitle),
                 true,
                 BusinessAction::OpenPage(entry.page),
@@ -5474,6 +5529,7 @@ fn quick_reply_editor_body<T: 'static>(
 /// never filters. Ported from the egui labels panel.
 fn label_row<T: 'static>(
     theme: Theme,
+    locale: Locale,
     index: usize,
     label: &Label,
     weak: &gpui::WeakEntity<T>,
@@ -5484,12 +5540,13 @@ fn label_row<T: 'static>(
     let seat = colors.bg_panel.mix(color, 0.22);
     let filter_id = label.id.clone();
     let edit_id = label.id.clone();
-    let row_label = if label.chat_count == 1 {
-        format!("{}, 1 chat", label.name)
+    let count_text = if label.chat_count == 1 {
+        text("labels.chat_count_one", locale, "1 chat").to_owned()
     } else {
-        format!("{}, {} chats", label.name, label.chat_count)
+        i18n::tf("labels.chat_count_many", locale, &[("count", &label.chat_count.to_string())])
     };
-    let edit_label = format!("Edit label: {}", label.name);
+    let row_label = format!("{}, {}", label.name, count_text);
+    let edit_label = format!("{}: {}", text("labels.edit", locale, "Edit label"), label.name);
     div()
         .id(("business-label", index))
         .role(Role::Button)
@@ -5531,11 +5588,7 @@ fn label_row<T: 'static>(
                     div()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child(if label.chat_count == 1 {
-                            "1 chat".to_owned()
-                        } else {
-                            format!("{} chats", label.chat_count)
-                        }),
+                        .child(count_text),
                 ),
         )
         .child(
@@ -5543,7 +5596,7 @@ fn label_row<T: 'static>(
                 theme,
                 ("business-label-edit", index),
                 Icon::Edit,
-                "Edit label",
+                text("labels.edit", locale, "Edit label"),
                 BusinessAction::EditLabel(Some(edit_id)),
                 weak,
                 on_action,
@@ -5574,13 +5627,14 @@ fn labels_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let mut items: Items<T> = Vec::new();
     items.push(item(move |weak| {
         nav_row(
             theme,
             "business-label-add",
             Icon::Plus,
-            "New label".to_owned(),
+            text("labels.new", locale, "New label").to_owned(),
             None,
             true,
             BusinessAction::EditLabel(None),
@@ -5594,8 +5648,12 @@ fn labels_body<T: 'static>(
             empty_state(
                 theme,
                 Icon::Label,
-                "No labels yet",
-                "Labels keep chats and messages organized, synced across your devices.",
+                text("labels.empty", locale, "No labels yet"),
+                text(
+                    "labels.empty_caption",
+                    locale,
+                    "Labels keep chats and messages organized, synced across your devices.",
+                ),
             )
             .into_any_element()
         }));
@@ -5613,7 +5671,7 @@ fn labels_body<T: 'static>(
     let rows = labels.len();
     for (index, label) in labels.into_iter().enumerate() {
         items.push(item(move |weak| {
-            label_row(theme, index, &label, weak, on_action).into_any_element()
+            label_row(theme, locale, index, &label, weak, on_action).into_any_element()
         }));
     }
     finish(&props.state.labels_scroll, items, weak, rows, "business-labels", labels_revision(props))
@@ -5639,9 +5697,9 @@ fn label_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-label-name",
-            "Name",
+            text("labels.name", props.locale, "Name"),
             &draft.name,
-            "Label name",
+            text("labels.name", props.locale, "Name"),
             FieldId::LabelName,
             props.state.focused,
             weak,
@@ -5651,7 +5709,7 @@ fn label_editor_body<T: 'static>(
             div()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child("Color"),
+                .child(text("labels.color", props.locale, "Color")),
         );
     // Five swatches a row over the twenty-color palette.
     for (row_index, row) in LABEL_PALETTE.chunks(5).enumerate() {
@@ -5664,7 +5722,11 @@ fn label_editor_body<T: 'static>(
                 div()
                     .id(("business-label-color", index as usize))
                     .role(Role::Button)
-                    .aria_label(format!("Color {}", index + 1))
+                    .aria_label(i18n::tf(
+                        "labels.color_number",
+                        props.locale,
+                        &[("number", &(index + 1).to_string())],
+                    ))
                     .size(px(44.0))
                     .flex_none()
                     .rounded_full()
@@ -5703,13 +5765,17 @@ fn label_editor_body<T: 'static>(
     }
     let error = draft
         .validation_error(props.labels)
-        .map(|key| label_error_text(key, Locale::En).to_owned())
+        .map(|key| label_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
     body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
         pill_button(
             theme,
             "business-label-save",
-            if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
+            if props.state.saving {
+                text("common.saving", props.locale, "Saving\u{2026}").to_owned()
+            } else {
+                text("common.save", props.locale, "Save").to_owned()
+            },
             draft.validation_error(props.labels).is_none() && !props.state.saving,
             BusinessAction::SaveLabel,
             weak,
@@ -5720,7 +5786,7 @@ fn label_editor_body<T: 'static>(
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
             "business-label-delete",
-            "Delete label",
+            text("labels.delete", props.locale, "Delete label"),
             true,
             BusinessAction::DeleteLabel,
             weak,
@@ -6005,6 +6071,7 @@ mod tests {
                 order_update: &order_action,
                 now: None,
                 width: WIDTH,
+                locale: Locale::En,
             };
             standing_identity(&props)
         };
