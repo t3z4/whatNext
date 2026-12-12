@@ -256,6 +256,18 @@ fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
 }
 
+/// The picture of the roster chat a surface row links to:
+/// a channel row and a community header carry no photo of
+/// their own in the port model, their picture is the
+/// linked roster chat's (the egui `channel_row_photo` and
+/// `community_row_photos` rule, keyed by the channel chat
+/// and the announcement chat). No link, no roster row, or
+/// no landed photo keeps the native default form.
+fn linked_chat_photo(chats: &[crate::model::Chat], chat_id: Option<ChatId>) -> Option<ImageSource> {
+    let chat_id = chat_id?;
+    chats.iter().find(|chat| chat.id == chat_id).and_then(chat_photo_source)
+}
+
 /// Whether the new-list door opens the Lists intro
 /// first: while no custom list exists, the egui rule.
 /// Built-in kinds and predefined business labels never
@@ -14440,7 +14452,7 @@ impl Shell {
                     unread: channel.unread_count,
                     last_post: channel.last_post.clone(),
                     last_time_label: self.time_label(channel.last_activity),
-                    photo: None,
+                    photo: linked_chat_photo(self.model().chats(), channel.chat_id),
                     category: None,
                 }
             })
@@ -15124,7 +15136,7 @@ impl Shell {
                     id: community.id.0.to_string(),
                     name: community.name.clone(),
                     description: community.description.clone(),
-                    photo: None,
+                    photo: linked_chat_photo(self.model().chats(), community.announcement_chat),
                     announcement,
                     groups: community
                         .groups
@@ -30465,6 +30477,30 @@ mod tests {
             Err("Nama ini sudah dipakai. Pilih nama lain.".to_owned())
         );
         assert_eq!(backend.labels().len(), before);
+    }
+
+    /// A channel row and a community header paint the
+    /// linked roster chat picture, the egui
+    /// `channel_row_photo` and `community_row_photos`
+    /// rule; an unlinked row, a missing roster chat and a
+    /// chat with no landed photo keep the default form.
+    #[test]
+    fn linked_chat_photo_reads_the_roster_chat_picture() {
+        let model = DemoModel::demo();
+        let mut chats = model.chats().to_vec();
+        let linked = chats[0].id;
+        chats[0].photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 0xe0]));
+        assert!(linked_chat_photo(&chats, Some(linked)).is_some());
+        assert!(linked_chat_photo(&chats, None).is_none(), "no link, no photo");
+        assert!(
+            linked_chat_photo(&chats, Some(ChatId(u32::MAX))).is_none(),
+            "a missing roster chat paints no photo"
+        );
+        chats[0].photo = None;
+        assert!(
+            linked_chat_photo(&chats, Some(linked)).is_none(),
+            "no landed photo keeps the default form"
+        );
     }
 
     #[test]
