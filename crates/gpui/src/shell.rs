@@ -13171,7 +13171,17 @@ impl Shell {
         }
         match action {
             BusinessAction::RetryCatalog => {
-                let _ = self.backend.request_business_catalog(self.business_browse_chat, false);
+                // The retry re-asks whichever legs stand
+                // owed, the egui rule: a collections failure
+                // over a landed empty page retries the
+                // collections, never a dead catalog ask.
+                let (catalog, collections) = self.business_catalog_data().retry_plan();
+                if collections {
+                    let _ = self.backend.request_business_collections(self.business_browse_chat);
+                }
+                if catalog {
+                    let _ = self.backend.request_business_catalog(self.business_browse_chat, false);
+                }
                 self.drain_backend_events();
                 cx.notify();
             }
