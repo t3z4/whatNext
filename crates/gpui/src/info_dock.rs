@@ -197,21 +197,34 @@ impl MediaTab {
 }
 
 impl MediaTab {
-    /// Whether a message belongs on this tab, the core
-    /// gallery contract (`conversation_counts` and the
-    /// `gallery_*` collectors the egui dock paints from):
-    /// a deleted message stands on no tab, media and docs
-    /// follow the message kind (a view-once photo still
-    /// stands as its placeholder tile), and a link is an
-    /// attached link preview or a web link the bubble
-    /// itself linkifies in the painted body or caption,
-    /// so a `www.` or bare-domain link, an uppercase
-    /// scheme, and a caption URL all stand, while the
-    /// bare word http, an email address, a phone number
-    /// and view-once content surface no link. The one
-    /// rule the counts, the gallery items, and the
-    /// gallery bytes all share, so they can never
-    /// disagree.
+    /// Whether a message belongs on this tab in this
+    /// model. It overlaps the core gallery contract
+    /// (`conversation_counts` and the `gallery_*`
+    /// collectors the egui dock paints from) without
+    /// matching it. A deleted message stands on no tab
+    /// in both. Media here is the image and video kinds
+    /// and docs the document kind, a view-once photo
+    /// still standing as its placeholder tile; a wire
+    /// sticker arrives as image, so it stands as media
+    /// as in core, while a wire carousel arrives as
+    /// text, so it stands on no media tab where core
+    /// counts and collects it as media. A link is an
+    /// attached link preview or an http(s) href the
+    /// bubble linkify finds in the painted text (the
+    /// display body when one stands, else the body,
+    /// which carries a media caption). That link rule
+    /// is wider than core, whose `first_url` admits
+    /// only an explicit http(s) scheme, in any case, in
+    /// the body, an image or video caption, or carousel
+    /// body and card text: a `www.` or bare-domain link
+    /// stands here and not in core, while the bare word
+    /// http stands in neither, the mailto and tel hrefs
+    /// the bubble also linkifies are filtered out, and
+    /// view-once content surfaces no link. The one
+    /// predicate the counts and the gallery items
+    /// share, so they can never disagree; the gallery
+    /// bytes align by index with the slice that
+    /// predicate built, not by reading it again.
     #[must_use]
     pub fn includes(self, message: &Message) -> bool {
         if message.deleted {
@@ -335,8 +348,9 @@ impl MediaCounts {
     /// Count one chat's loaded messages by gallery tab. The
     /// single rule every caller shares, so the entry row, the
     /// tab chips and the gallery items behind them can never
-    /// disagree: [`MediaTab::includes`] alone decides, the
-    /// core gallery contract.
+    /// disagree: [`MediaTab::includes`] alone decides,
+    /// the dock rule above, which overlaps the core
+    /// gallery contract without matching it.
     #[must_use]
     pub fn from_messages<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Self {
         let mut counts = Self::default();
@@ -3801,7 +3815,7 @@ mod tests {
     }
 
     #[test]
-    fn gallery_membership_follows_the_core_contract() {
+    fn gallery_membership_follows_the_dock_link_rule() {
         let model = crate::model::DemoModel::demo();
         let base = model.messages_for(crate::model::ChatId(1))[0].clone();
         let case = |kind: MessageKind, body: &str| {
@@ -3818,7 +3832,9 @@ mod tests {
         // A web link stands however WhatsApp linkifies it:
         // scheme in any case, www. and bare domains, and a
         // caption URL on a photo, which then stands on the
-        // media tab beside the links tab, the core rule.
+        // media tab beside the links tab. The www. and
+        // bare-domain cases stand wider than core, whose
+        // first_url admits only an explicit scheme.
         for body in [
             "see https://example.com/a",
             "see HTTPS://EXAMPLE.COM/A",
@@ -3840,9 +3856,10 @@ mod tests {
             thumbnail: None,
         });
         assert!(MediaTab::Links.includes(&previewed));
-        // The bare word, an email address and a phone
-        // number paint no web link in the bubble, so none
-        // stands here either.
+        // The bare word linkifies nowhere, and an email
+        // address and a phone number linkify in the
+        // bubble as mailto and tel hrefs, which the
+        // http(s) filter keeps off this tab.
         for body in ["the http spec", "mail alex@example.co.id", "call +62 851-9651-9731"] {
             assert!(!MediaTab::Links.includes(&case(MessageKind::Text, body)), "{body}");
         }
