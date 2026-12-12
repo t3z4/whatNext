@@ -12994,32 +12994,20 @@ impl Shell {
                 return;
             }
             BusinessAction::EditCatalogItem(id) => {
+                // The item resolves flat list first, then
+                // collections, the open product rule: an
+                // item standing only in a collection still
+                // seeds its own draft instead of a blank
+                // add form.
                 self.business_state.product_draft = match id {
                     Some(id) => self
                         .business_catalog_data()
-                        .products
-                        .into_iter()
-                        .find(|product| &product.id == id)
-                        .map(|product| business::ProductDraft {
-                            price: product
-                                .effective_price_1000()
-                                .map(|price| {
-                                    business::format_money(
-                                        price,
-                                        product.price_currency.as_deref().unwrap_or_default(),
-                                    )
-                                })
-                                .unwrap_or_default(),
-                            id: Some(product.id),
-                            name: product.name.unwrap_or_default(),
-                            description: product.description.unwrap_or_default(),
-                            link: String::new(),
-                            item_code: String::new(),
-                            hidden: product.hidden,
-                        })
+                        .product(id)
+                        .map(business::ProductDraft::from_product)
                         .unwrap_or_default(),
                     None => business::ProductDraft::default(),
                 };
+                self.business_state.save_failed = None;
                 self.business_state.page = business::BusinessPage::CatalogItemEditor;
                 cx.notify();
                 return;
@@ -25038,15 +25026,20 @@ impl Shell {
                     }
                     None => self.business_name(),
                 };
-                // The contract carries order reads only:
-                // placing, accepting and declining an order
-                // state their reason up front instead of
-                // offering controls that refuse the tap.
-                let order_placement = business::OrderActionAvailability::Unavailable(
+                // The contract carries catalog and order
+                // reads only: placing, accepting and
+                // declining an order and saving or deleting
+                // a catalog item state their reason up front
+                // instead of offering controls that refuse
+                // the tap.
+                let order_placement = business::BusinessActionAvailability::Unavailable(
                     i18n::t("business.order_place_unavailable", self.locale).to_owned(),
                 );
-                let order_update = business::OrderActionAvailability::Unavailable(
+                let order_update = business::BusinessActionAvailability::Unavailable(
                     i18n::t("business.order_update_unavailable", self.locale).to_owned(),
+                );
+                let catalog_edit = business::BusinessActionAvailability::Unavailable(
+                    i18n::t("business.catalog_edit_unavailable", self.locale).to_owned(),
                 );
                 let props = business::BusinessProps {
                     theme,
@@ -25066,6 +25059,7 @@ impl Shell {
                     payment_history: &[],
                     order_placement: &order_placement,
                     order_update: &order_update,
+                    catalog_edit: &catalog_edit,
                     now: Some(self.business_now()),
                     width: business::WIDTH,
                     locale: self.locale,

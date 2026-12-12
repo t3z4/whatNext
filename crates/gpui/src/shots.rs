@@ -3334,11 +3334,14 @@ mod driver {
                         color: 1,
                         chat_count: 3,
                     }];
-                    let order_placement = business::OrderActionAvailability::Unavailable(
+                    let order_placement = business::BusinessActionAvailability::Unavailable(
                         "Placing an order is not available on linked devices yet".to_owned(),
                     );
-                    let order_update = business::OrderActionAvailability::Unavailable(
+                    let order_update = business::BusinessActionAvailability::Unavailable(
                         "Updating an order is not available on linked devices yet".to_owned(),
+                    );
+                    let catalog_edit = business::BusinessActionAvailability::Unavailable(
+                        "Editing the catalog is not available on linked devices yet".to_owned(),
                     );
                     let props = business::BusinessProps {
                         theme,
@@ -3358,6 +3361,7 @@ mod driver {
                         payment_history: &[],
                         order_placement: &order_placement,
                         order_update: &order_update,
+                        catalog_edit: &catalog_edit,
                         now: None,
                         width: business::WIDTH,
                         locale: self.locale,

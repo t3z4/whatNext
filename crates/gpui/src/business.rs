@@ -36,10 +36,11 @@
 //! paints only that state, never method or history sections
 //! over empty lists; the native sections paint only when a
 //! caller answers available with its real lists. Order
-//! placement and order status updates likewise have no
-//! contract command: the cart and the order detail state the
-//! reason up front and offer no enabled control for them
-//! until a caller answers available.
+//! placement, order status updates and catalog item edits
+//! likewise have no contract command: the cart, the order
+//! detail and the catalog item editor state the reason up
+//! front and offer no enabled control for them until a
+//! caller answers available.
 //!
 //! No fake final data anywhere: every list is caller-supplied
 //! and an empty list renders its native empty state, a fetch
@@ -427,6 +428,22 @@ impl CatalogData {
         self.has_next_page && !self.loading
     }
 
+    /// One product by id, flat list first, then the
+    /// collections: a product that stands only inside a
+    /// collection is still the same product to open, add
+    /// or edit.
+    #[must_use]
+    pub fn product(&self, id: &str) -> Option<&Product> {
+        self.products.iter().find(|p| p.id == id).or_else(|| {
+            self.collections
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .flat_map(|c| c.products.iter())
+                .find(|p| p.id == id)
+        })
+    }
+
     /// Collections with something to paint, in caller order.
     /// A hidden-only or empty collection leaves no orphan
     /// header in the browsing catalog.
@@ -532,18 +549,16 @@ impl Cart {
     }
 
     /// The subtotal in thousandths and its currency, when
-    /// every priced line agrees on one currency. Mixed
-    /// currencies and a cart with no priced line state no
-    /// subtotal rather than a wrong one; unpriced lines ride
-    /// along without contributing.
+    /// every line is priced and they agree on one currency.
+    /// Mixed currencies, an unpriced line and an empty cart
+    /// state no subtotal rather than a partial one dressed
+    /// as the checkout total.
     #[must_use]
     pub fn subtotal(&self) -> Option<(i64, String)> {
         let mut total: i64 = 0;
         let mut currency: Option<String> = None;
         for line in &self.items {
-            let Some(line_total) = line.line_total_1000() else {
-                continue;
-            };
+            let line_total = line.line_total_1000()?;
             let line_currency = line.product.price_currency.clone().unwrap_or_default();
             match &currency {
                 None => currency = Some(line_currency),
@@ -1387,6 +1402,16 @@ pub fn validation_error_text(key: &'static str, locale: Locale) -> &'static str 
         "business.item_price_required" => {
             text("business.item_price_required", locale, "Enter a price.")
         }
+        "business.item_price_invalid" => text(
+            "business.item_price_invalid",
+            locale,
+            "Enter a price as a number, for example 25000.",
+        ),
+        "business.item_link_invalid" => text(
+            "business.item_link_invalid",
+            locale,
+            "Enter a link address, for example example.com.",
+        ),
         other => other,
     }
 }
@@ -1495,14 +1520,15 @@ impl PaymentsAvailability {
     }
 }
 
-/// Where one order action stands. The backend contract
-/// carries order reads only (`FetchOrderDetails`): no
-/// command places an order from a cart and none accepts or
-/// declines one, so the shell states `Unavailable` with its
-/// reason and the surfaces offer no enabled control until a
-/// contract command exists for a caller to answer with.
+/// Where one business action stands. The backend contract
+/// carries catalog and order reads only: no command places
+/// an order from a cart, accepts or declines one, or saves
+/// or deletes a catalog item, so the shell states
+/// `Unavailable` with its reason and the surfaces offer no
+/// enabled control until a contract command exists for a
+/// caller to answer with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OrderActionAvailability {
+pub enum BusinessActionAvailability {
     /// The contract command exists; the action may run.
     Available,
     /// The action cannot run here; the reason, in user
@@ -1510,7 +1536,7 @@ pub enum OrderActionAvailability {
     Unavailable(String),
 }
 
-impl OrderActionAvailability {
+impl BusinessActionAvailability {
     /// Whether the action's control may answer a tap.
     #[must_use]
     pub const fn is_available(&self) -> bool {
@@ -1855,19 +1881,77 @@ pub struct ProductDraft {
 }
 
 impl ProductDraft {
+    /// Seeded from a standing item for the editor. The
+    /// price box carries the regular price, never the sale
+    /// price: seeding the sale price would rewrite the
+    /// item's price the moment the draft saved. Link and
+    /// item code have no wire field in this client, so they
+    /// open empty rather than invented.
+    #[must_use]
+    pub fn from_product(product: &Product) -> Self {
+        Self {
+            id: Some(product.id.clone()),
+            name: product.name.clone().unwrap_or_default(),
+            price: product
+                .price_amount_1000
+                .map(|price| {
+                    format_money(price, product.price_currency.as_deref().unwrap_or_default())
+                })
+                .unwrap_or_default(),
+            description: product.description.clone().unwrap_or_default(),
+            link: String::new(),
+            item_code: String::new(),
+            hidden: product.hidden,
+        }
+    }
+
     /// Why the draft cannot save yet, as a catalog key
     /// [`validation_error_text`] resolves; `None` when it
-    /// can. The native form requires a name and a price.
+    /// can. The native form requires a name and a price;
+    /// a stated price must read as one non-negative number
+    /// (the seeded currency code and grouping commas ride
+    /// along) and a stated link as one plain address, the
+    /// profile editor's refusals.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
             return Some("business.item_name_required");
         }
-        if self.price.trim().is_empty() {
+        let price = self.price.trim();
+        if price.is_empty() {
             return Some("business.item_price_required");
+        }
+        if !price_reads_as_number(price) {
+            return Some("business.item_price_invalid");
+        }
+        let link = self.link.trim();
+        if !link.is_empty() && website_target(link).is_none() {
+            return Some("business.item_link_invalid");
         }
         None
     }
+}
+
+/// Whether one typed price reads as a single non-negative
+/// number: an optional leading currency code, digits with
+/// grouping commas, and at most one decimal point with
+/// digits on both sides. Signs, exponents and second
+/// numbers refuse, so a save never guesses at the amount.
+fn price_reads_as_number(price: &str) -> bool {
+    let amount = match price.split_once(' ') {
+        Some((code, rest)) if !code.is_empty() && code.chars().all(|c| c.is_ascii_alphabetic()) => {
+            rest.trim()
+        }
+        _ => price,
+    };
+    let ungrouped: String = amount.chars().filter(|c| *c != ',').collect();
+    let mut parts = ungrouped.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    parts.next().is_none()
+        && !whole.is_empty()
+        && whole.chars().all(|c| c.is_ascii_digit())
+        && fraction.is_none_or(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit()))
 }
 
 // ----------------------------------------------------------------
@@ -2394,9 +2478,11 @@ pub struct BusinessProps<'a> {
     /// Payment history, newest first.
     pub payment_history: &'a [PaymentRecord],
     /// Where placing an order from the cart stands.
-    pub order_placement: &'a OrderActionAvailability,
+    pub order_placement: &'a BusinessActionAvailability,
     /// Where accepting or declining an order stands.
-    pub order_update: &'a OrderActionAvailability,
+    pub order_update: &'a BusinessActionAvailability,
+    /// Where saving or deleting a catalog item stands.
+    pub catalog_edit: &'a BusinessActionAvailability,
     /// The caller's local weekday and minute, for the
     /// open/closed status row; `None` paints no status row
     /// rather than a guessed one.
@@ -2416,16 +2502,7 @@ impl<'a> BusinessProps<'a> {
     /// (flat list first, then collections).
     #[must_use]
     pub fn open_product(&self) -> Option<&'a Product> {
-        let id = self.state.open_product_id.as_deref()?;
-        self.catalog.products.iter().find(|p| p.id == id).or_else(|| {
-            self.catalog
-                .collections
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .flat_map(|c| c.products.iter())
-                .find(|p| p.id == id)
-        })
+        self.catalog.product(self.state.open_product_id.as_deref()?)
     }
 
     /// The open order's summary, resolved from the list.
@@ -2450,7 +2527,25 @@ fn icon_button<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
-    div()
+    icon_button_enabled(theme, id, icon, label, true, action, weak, on_action)
+}
+
+/// [`icon_button`] with its enabled state: a disabled
+/// control rests faint and answers no click, so a stepper
+/// at its cap looks capped instead of silently refusing.
+#[allow(clippy::too_many_arguments)]
+fn icon_button_enabled<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    icon: Icon,
+    label: &'static str,
+    enabled: bool,
+    action: BusinessAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
+    let ink = if enabled { theme.colors.text_primary } else { theme.colors.text_faint };
+    let button = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label)
@@ -2460,10 +2555,15 @@ fn icon_button<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
-        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+        .child(icons::element_resting(icon, icons::SIZE_MENU, ink));
+    if enabled {
+        button
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+    } else {
+        button
+    }
 }
 
 /// A pill action button; disabled rests in the search rung
@@ -2510,19 +2610,49 @@ fn text_button<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
+    text_button_enabled(theme, id, label, danger, true, action, weak, on_action)
+}
+
+/// [`text_button`] with its enabled state: disabled rests
+/// faint and answers no click, the pill button's rule, so
+/// a secondary action beside a disabled primary (Decline
+/// while an order update saves) cannot still fire.
+#[allow(clippy::too_many_arguments)]
+fn text_button_enabled<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    danger: bool,
+    enabled: bool,
+    action: BusinessAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
-    div()
+    let ink = if !enabled {
+        colors.text_faint
+    } else if danger {
+        colors.danger
+    } else {
+        colors.accent
+    };
+    let button = div()
         .id(id)
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s2))
         .rounded(px(theme.radius.button_medium))
-        .text_color(if danger { colors.danger } else { colors.accent }.gpui())
+        .text_color(ink.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(label)
-        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+        .child(label);
+    if enabled {
+        button
+            .cursor_pointer()
+            .hover(|style| style.bg(colors.bg_search.gpui()))
+            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+    } else {
+        button
+    }
 }
 
 /// A search pill: search icon, query or placeholder, clear control
@@ -3012,10 +3142,22 @@ fn failed_state<T: 'static>(
 /// surface with its own text token, for the payments
 /// placeholder and profile notices.
 fn notice_card(theme: Theme, text: String) -> Div {
+    notice_card_inset(theme, text, true)
+}
+
+/// [`notice_card`] flush with its parent's inset, for a
+/// body that already pads its column (the catalog item
+/// editor): the card keeps the form's edge instead of
+/// doubling it.
+fn notice_card_flush(theme: Theme, text: String) -> Div {
+    notice_card_inset(theme, text, false)
+}
+
+fn notice_card_inset(theme: Theme, text: String, inset: bool) -> Div {
     let colors = theme.colors;
     div()
-        .mx(px(theme.spacing.s4))
-        .my(px(theme.spacing.s3))
+        .mx(px(if inset { theme.spacing.s4 } else { 0.0 }))
+        .my(px(if inset { theme.spacing.s3 } else { 0.0 }))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .rounded(px(theme.radius.panel))
@@ -4075,7 +4217,10 @@ fn product_detail_body<T: 'static>(
 
 /// The catalog item editor: the native Add new item form.
 /// Save rests disabled until the draft validates; delete
-/// stands only while editing a standing item.
+/// stands only while editing a standing item. While no
+/// contract command can save or delete, the reason stands
+/// up front and neither control answers a tap, the cart
+/// and order detail rule.
 fn catalog_item_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -4163,11 +4308,16 @@ fn catalog_item_editor_body<T: 'static>(
         weak,
         on_action,
     ));
+    if let Some(reason) = props.catalog_edit.reason() {
+        body = body.child(notice_card_flush(theme, reason.to_owned()));
+    }
     let error = draft
         .validation_error()
         .map(|key| validation_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
-    let can_save = draft.validation_error().is_none() && !props.state.saving;
+    let can_save = draft.validation_error().is_none()
+        && !props.state.saving
+        && props.catalog_edit.is_available();
     body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
         pill_button(
             theme,
@@ -4183,12 +4333,13 @@ fn catalog_item_editor_body<T: 'static>(
             on_action,
         ),
     ));
-    if draft.id.is_some() {
-        body = body.child(div().flex().justify_center().child(text_button(
+    if draft.id.is_some() && props.catalog_edit.is_available() {
+        body = body.child(div().flex().justify_center().child(text_button_enabled(
             theme,
             "business-item-delete",
             text("business.catalog_item_delete", props.locale, "Delete item"),
             true,
+            !props.state.saving,
             BusinessAction::DeleteCatalogItem,
             weak,
             on_action,
@@ -4202,7 +4353,8 @@ fn catalog_item_editor_body<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The quantity stepper: minus, count, plus. Minus at one
-/// removes the line, the native floor.
+/// removes the line, the native floor; plus rests disabled
+/// at the cart cap instead of tapping into silence.
 fn quantity_stepper<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4243,11 +4395,12 @@ fn quantity_stepper<T: 'static>(
                 .font_weight(FontWeight::MEDIUM)
                 .child(quantity.to_string()),
         )
-        .child(icon_button(
+        .child(icon_button_enabled(
             theme,
             ("business-cart-plus", index),
             Icon::Plus,
             text("business.quantity_add_one", locale, "Add one"),
+            quantity < MAX_CART_QUANTITY,
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_add(1),
@@ -4808,11 +4961,12 @@ fn order_detail_body<T: 'static>(
                         weak,
                         on_action,
                     ))
-                    .child(text_button(
+                    .child(text_button_enabled(
                         theme,
                         "business-order-decline",
                         text("call.decline", props.locale, "Decline"),
                         true,
+                        !props.state.saving,
                         BusinessAction::SetOrderAccepted(false),
                         weak,
                         on_action,
@@ -6801,7 +6955,7 @@ mod tests {
         let profile = ProfileLoad::Loading;
         let catalog = CatalogData::default();
         let payments = PaymentsAvailability::Loading;
-        let order_action = OrderActionAvailability::Available;
+        let order_action = BusinessActionAvailability::Available;
         let standing = |page, name, chat| {
             let state = BusinessState { page, ..BusinessState::default() };
             let props = BusinessProps {
@@ -6822,6 +6976,7 @@ mod tests {
                 payment_history: &[],
                 order_placement: &order_action,
                 order_update: &order_action,
+                catalog_edit: &order_action,
                 now: None,
                 width: WIDTH,
                 locale: Locale::En,
@@ -6878,9 +7033,13 @@ mod tests {
         assert!(cart.add(product("1", Some(10_000))));
         assert_eq!(cart.unit_count(), 2);
         assert_eq!(cart.subtotal(), Some((20_000, "IDR".to_owned())));
-        // An unpriced line rides along without a total.
+        // An unpriced line states no subtotal: the priced
+        // sum alone would dress a partial total as the
+        // checkout total.
         assert!(cart.add(product("2", None)));
-        assert_eq!(cart.subtotal(), Some((20_000, "IDR".to_owned())));
+        assert_eq!(cart.subtotal(), None);
+        assert!(cart.remove("2"));
+        assert!(cart.add(product("2", None)));
         // Mixed currencies state no subtotal.
         let mut foreign = product("3", Some(5_000));
         foreign.price_currency = Some("USD".to_owned());
@@ -6910,6 +7069,46 @@ mod tests {
     }
 
     #[test]
+    fn catalog_item_editor_seeds_and_validates_honestly() {
+        // A product standing only in a collection resolves
+        // for the editor, and the draft seeds its regular
+        // price, never the sale price a save would rewrite.
+        let mut item = product("7", Some(25_000_000));
+        item.sale_amount_1000 = Some(20_000_000);
+        item.hidden = true;
+        let catalog = CatalogData {
+            collections: Some(vec![Collection {
+                id: Some("c1".to_owned()),
+                name: Some("Drinks".to_owned()),
+                products: vec![item],
+            }]),
+            ..CatalogData::default()
+        };
+        let found = catalog.product("7").expect("collection product resolves");
+        let mut draft = ProductDraft::from_product(found);
+        assert_eq!(draft.id.as_deref(), Some("7"));
+        assert_eq!(draft.price, "IDR 25,000");
+        assert!(draft.hidden);
+        assert_eq!(draft.validation_error(), None);
+        // Typed prices read as one non-negative number.
+        for bad in ["abc", "-5", "1.2.3", "25 000", ".5", "5."] {
+            draft.price = bad.to_owned();
+            assert_eq!(draft.validation_error(), Some("business.item_price_invalid"), "{bad}");
+        }
+        draft.price = "25000.50".to_owned();
+        assert_eq!(draft.validation_error(), None);
+        // A stated link must be one plain address.
+        draft.link = "file:///etc/passwd".to_owned();
+        assert_eq!(draft.validation_error(), Some("business.item_link_invalid"));
+        draft.link = "example.com/item".to_owned();
+        assert_eq!(draft.validation_error(), None);
+        assert_eq!(
+            validation_error_text("business.item_price_invalid", Locale::Id),
+            "Masukkan harga sebagai angka, misalnya 25000."
+        );
+    }
+
+    #[test]
     fn payments_sections_wait_for_an_available_answer() {
         assert!(!PaymentsAvailability::Loading.shows_sections());
         assert!(!PaymentsAvailability::Unavailable("not here".to_owned()).shows_sections());
@@ -6917,12 +7116,12 @@ mod tests {
     }
 
     #[test]
-    fn order_actions_state_their_reason_until_available() {
-        let unavailable = OrderActionAvailability::Unavailable("no contract command".to_owned());
+    fn business_actions_state_their_reason_until_available() {
+        let unavailable = BusinessActionAvailability::Unavailable("no contract command".to_owned());
         assert!(!unavailable.is_available());
         assert_eq!(unavailable.reason(), Some("no contract command"));
-        assert!(OrderActionAvailability::Available.is_available());
-        assert_eq!(OrderActionAvailability::Available.reason(), None);
+        assert!(BusinessActionAvailability::Available.is_available());
+        assert_eq!(BusinessActionAvailability::Available.reason(), None);
     }
 
     #[test]
