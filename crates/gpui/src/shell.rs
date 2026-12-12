@@ -226,6 +226,31 @@ pub fn register(cx: &mut App) {
     composer_view::register_key_bindings(cx);
 }
 
+/// The group the shell root carries so the conversation
+/// drop overlay paints while files from the OS hover
+/// anywhere in the window, the egui overlay's trigger
+/// (`files_hovering` reads the whole frame input, not
+/// the conversation rect).
+const DROP_GROUP: &str = "conversation-drop";
+
+/// Whether dropping files on the open chat is blocked:
+/// a channel the account cannot post to takes no
+/// attachments, the egui `channel_composer_blocked`
+/// rule the drop handler and the overlay both read. A
+/// channel whose role record has not landed reads as a
+/// guest, one-way until the role proves otherwise;
+/// every other kind takes drops.
+fn drop_blocked(kind: ChatKind, role: Option<ChannelRole>) -> bool {
+    kind == ChatKind::Channel && !role.is_some_and(ChannelRole::can_post)
+}
+
+/// The drop overlay wash: the accent at alpha 36, the
+/// egui overlay's translucent fill over the whole
+/// conversation rect.
+fn drop_wash(accent: Color) -> Color {
+    Color::with_alpha(accent.hex, 36)
+}
+
 /// The main window's options for a first launch: the platform
 /// default placement, sanitized, with the resize minimums.
 #[must_use]
@@ -26404,7 +26429,7 @@ impl Shell {
         };
         let wallpaper = self.settings_state.wallpaper;
         let mut column =
-            div().flex_1().h_full().flex().flex_col().bg(wallpaper.ground(theme).gpui());
+            div().relative().flex_1().h_full().flex().flex_col().bg(wallpaper.ground(theme).gpui());
         if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
             column = column.child(search::render_in_chat_bar(
                 theme,
@@ -26419,12 +26444,29 @@ impl Shell {
             None => column,
         };
         let column = column.child(pane.render(cx, Self::on_conversation_action));
-        if chat.is_some() {
-            let mut column =
+        if let Some(chat) = chat {
+            // Files dropped from the OS stage through the
+            // attach flow, the WA Web drop surface; a
+            // channel the account cannot post to takes
+            // none, and paints no overlay either, the
+            // egui `handle_drop` gate. The role reads
+            // from the channel record filed under this
+            // chat; no record yet is the guest standing.
+            let role = self
+                .model()
+                .channels()
+                .iter()
+                .find(|channel| channel.chat_id == Some(chat.id))
+                .map(|channel| channel.role);
+            let blocked = drop_blocked(chat.kind, role);
+            let mut column = if blocked {
+                column
+            } else {
                 column.on_drop(cx.listener(|shell, paths: &gpui::ExternalPaths, _window, cx| {
                     let selection = platform::dropped_files(paths);
                     shell.stage_selection(selection, cx);
-                }));
+                }))
+            };
             if !self.staged.is_empty() {
                 let items: Vec<media::StagedItem> =
                     self.staged.iter().map(|entry| entry.item.clone()).collect();
@@ -26455,17 +26497,66 @@ impl Shell {
             if let Some(bar) = self.reply_bar(theme, cx) {
                 column = column.child(bar);
             }
-            column.child(
+            let column = column.child(
                 div()
                     .flex_none()
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s2))
                     .bg(theme.colors.bg_panel.gpui())
                     .child(self.composer.clone()),
-            )
+            );
+            if blocked {
+                column
+            } else {
+                column.child(self.drop_overlay(theme))
+            }
         } else {
             column
         }
+    }
+
+    /// The drop overlay over the whole conversation
+    /// column while files from the OS hover the window:
+    /// the accent wash, the accent border inset 12 pt
+    /// at the small radius, and the centred hint at
+    /// 20 pt, the egui `paint_drop_overlay` anatomy
+    /// whole. The root carries [`DROP_GROUP`], so the
+    /// paint follows the window hover the egui frame
+    /// input reads, not only the column; at rest every
+    /// rung is transparent and the overlay takes no
+    /// clicks of its own.
+    fn drop_overlay(&self, theme: Theme) -> Div {
+        let colors = theme.colors;
+        let clear = Color::with_alpha(0, 0).gpui();
+        let wash = drop_wash(colors.accent).gpui();
+        let accent = colors.accent.gpui();
+        let hint = colors.text_primary.gpui();
+        div()
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .group_drag_over::<gpui::ExternalPaths>(DROP_GROUP, move |style| style.bg(wash))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(12.0))
+                    .left(px(12.0))
+                    .right(px(12.0))
+                    .bottom(px(12.0))
+                    .rounded(px(theme.radius.small))
+                    .border_2()
+                    .border_color(clear)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(20.0))
+                    .text_color(clear)
+                    .group_drag_over::<gpui::ExternalPaths>(DROP_GROUP, move |style| {
+                        style.border_color(accent).text_color(hint)
+                    })
+                    .child(i18n::t("attach.drop_hint", self.locale)),
+            )
     }
 
     /// The width the conversation column actually paints at,
@@ -29150,6 +29241,7 @@ impl Render for Shell {
         let mut root = div()
             .relative()
             .size_full()
+            .group(DROP_GROUP)
             .bg(theme.colors.bg_app.gpui())
             .text_color(theme.colors.text_primary.gpui())
             .font_family("sans-serif");
@@ -31257,6 +31349,27 @@ fn shortcut_label(action: ShortcutAction, locale: Locale) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The drop gate across kinds and roles: only a
+    /// channel the account cannot post to refuses
+    /// dropped files, and a channel with no role record
+    /// yet refuses too, the egui guest standing; the
+    /// overlay wash keeps the accent hue at alpha 36.
+    #[test]
+    fn drop_gate_blocks_only_unpostable_channels() {
+        for kind in [ChatKind::Direct, ChatKind::Group, ChatKind::Broadcast] {
+            assert!(!drop_blocked(kind, None), "{kind:?} takes drops");
+            assert!(!drop_blocked(kind, Some(ChannelRole::Guest)));
+        }
+        assert!(drop_blocked(ChatKind::Channel, None), "no record is guest");
+        assert!(drop_blocked(ChatKind::Channel, Some(ChannelRole::Guest)));
+        assert!(drop_blocked(ChatKind::Channel, Some(ChannelRole::Follower)));
+        assert!(!drop_blocked(ChatKind::Channel, Some(ChannelRole::Admin)));
+        assert!(!drop_blocked(ChatKind::Channel, Some(ChannelRole::Owner)));
+        let wash = drop_wash(Color::opaque(0x21_c063));
+        assert_eq!(wash.hex, 0x21_c063);
+        assert_eq!(wash.alpha, 36);
+    }
 
     /// The lists door, roster and submit core the shell
     /// runs, exercised without a window: the intro
