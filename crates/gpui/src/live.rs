@@ -4533,6 +4533,18 @@ impl LiveBackend {
                     self.learn_name(&contact.jid, &contact.name);
                     self.saved_contacts.insert(contact.jid, contact.name);
                 }
+                // The saved standing rides every filed
+                // chat, so a report landing after the
+                // roster restamps the rows it names or
+                // stops naming; the audience event below
+                // rebuilds the shell snapshot over them.
+                let saved: Vec<(String, bool)> =
+                    self.chats.keys().map(|jid| (jid.clone(), self.chat_saved(jid))).collect();
+                for (jid, standing) in saved {
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.chat.saved = standing;
+                    }
+                }
                 self.pending.push(PortEvent::StatusAudienceChanged);
             }
             WireEvent::ChannelsListed { channels } => {
@@ -7003,6 +7015,7 @@ impl LiveBackend {
                 favorite,
                 locked: live.locked,
                 blocked: self.blocked_jids.contains(&live.jid),
+                saved: self.chat_saved(&live.jid),
                 disappearing_secs: live.ephemeral_secs,
                 last_activity: minutes(live.timestamp),
             },
@@ -7077,6 +7090,7 @@ impl LiveBackend {
                     favorite: false,
                     locked: false,
                     blocked: self.blocked_jids.contains(&live.chat_jid),
+                    saved: self.chat_saved(&live.chat_jid),
                     disappearing_secs: 0,
                     last_activity: minutes(live.timestamp),
                 },
@@ -8287,6 +8301,19 @@ impl LiveBackend {
     /// canonical JID, so a list recorded under a LID or
     /// a phone form names the same person either way.
     /// An address no report knows passes through.
+    /// Whether one chat address stands in the saved
+    /// contacts, under its own form or the canonical
+    /// form its other address names, the egui
+    /// safety-card read whole. A roster title or a
+    /// verified business name never answers this.
+    fn chat_saved(&self, jid: &str) -> bool {
+        self.saved_contacts.contains_key(jid)
+            || self
+                .contact_alt_forms
+                .get(jid)
+                .is_some_and(|canonical| self.saved_contacts.contains_key(canonical))
+    }
+
     fn resolve_contact_address(&self, address: &str) -> String {
         if self.saved_contacts.contains_key(address) {
             address.to_owned()
@@ -14617,6 +14644,7 @@ impl BackendPort for LiveBackend {
                     favorite: false,
                     locked: false,
                     blocked: false,
+                    saved: self.chat_saved(&jid),
                     disappearing_secs: 0,
                     last_activity: 0,
                 },
@@ -19579,6 +19607,61 @@ mod tests {
         assert!(live.drain_events().contains(&PortEvent::StatusSeen(feed_id)));
         live.mark_status_seen(feed_id).unwrap();
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn saved_standing_rides_the_chat_under_either_address_form() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        assert!(!live.chat(chat_id).unwrap().saved, "no report yet, no saved standing");
+        // The report names the person canonically and
+        // carries the LID form the roster row may stand
+        // under; a second chat filed under that LID form
+        // reads saved through the canonical name.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "999@lid",
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_200,
+        )));
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: DM.to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: vec!["999@lid".to_owned()],
+            }],
+        });
+        assert!(live.chat(chat_id).unwrap().saved, "canonical form");
+        let lid_chat = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.id != chat_id)
+            .expect("the LID-form chat");
+        assert!(lid_chat.saved, "alt form resolves to the canonical saved contact");
+        // A later report replaces the set whole: the
+        // person leaving it takes the standing off both
+        // forms, so the safety card can stand again.
+        live.apply_wire_event(WireEvent::SavedContacts { contacts: Vec::new() });
+        assert!(!live.chat(chat_id).unwrap().saved);
+        assert!(
+            live.chats(ChatFilter::All, "").iter().all(|chat| !chat.saved),
+            "no form keeps a stale saved standing"
+        );
+        // A chat filed after the report stamps from the
+        // standing set at construction.
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: DM.to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: Vec::new(),
+            }],
+        });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert!(live.chat(chat_id).unwrap().saved);
     }
 
     #[test]

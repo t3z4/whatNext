@@ -408,6 +408,14 @@ pub enum ConversationAction {
     /// Blocked strip Unblock tapped: unblock the open
     /// direct chat, the egui strip's direct toggle.
     UnblockChat,
+    /// Safety card Block tapped: block the open
+    /// unknown-business chat, the egui card's direct
+    /// toggle with no confirm.
+    SafetyBlock,
+    /// Safety card Continue tapped: latch the card's
+    /// dismissal for this chat for the session, the
+    /// egui keep action.
+    SafetyKeep,
 }
 
 /// Callback into the caller entity, a plain function pointer so the
@@ -1641,6 +1649,138 @@ fn blocked_strip<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ConversationAction::UnblockChat, cx);
                 })),
+        )
+}
+
+/// Whether the unknown-business safety card is a
+/// candidate over the composer, every egui
+/// `unknown_business_safety_card` condition but the
+/// fetched business profile: a direct chat whose peer
+/// is not in the saved contacts, is not blocked, was
+/// not dismissed with the keep action, and carries no
+/// outgoing message in the loaded window, so the user
+/// has not replied. The candidate arms the profile
+/// fetch; only its Loaded answer lets the card stand,
+/// an unproven business never shows it.
+#[must_use]
+pub fn safety_card_candidate(chat: &Chat, dismissed: bool, has_outgoing: bool) -> bool {
+    chat.kind == ChatKind::Direct && !chat.saved && !chat.blocked && !dismissed && !has_outgoing
+}
+
+/// Whether the safety card stands: a candidate whose
+/// business profile fetched Loaded, the egui trigger
+/// whole.
+#[must_use]
+pub fn safety_card_stands(
+    chat: &Chat,
+    business_loaded: bool,
+    dismissed: bool,
+    has_outgoing: bool,
+) -> bool {
+    business_loaded && safety_card_candidate(chat, dismissed, has_outgoing)
+}
+
+/// The unknown-business safety card over the composer,
+/// the egui card whole: a full-width card on the
+/// incoming-bubble ground at the panel radius with the
+/// hairline border, its text at 15 pt on the left and
+/// the two outline pills on the right, Block in the
+/// danger tone with the block mark, Continue in the
+/// accent tone with the check-circle mark, each pill
+/// 36 pt at the full radius with an 18 pt mark, a 6 pt
+/// gap and the 14 pt medium label. Narrow panes stack:
+/// the text keeps a 240 pt floor before it starves into
+/// a word-per-line column, so the pills wrap to their
+/// own row under it, right-aligned, the native phone
+/// arrangement. `card_width` is the width the caller
+/// paints the card at, so the floor never overflows a
+/// pane narrower than the floor itself.
+pub fn safety_card<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    card_width: f32,
+    cx: &mut Context<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let hover = if theme.scheme == crate::theme::Scheme::Dark {
+        colors.bubble_in.mix(crate::theme::Color::opaque(0xff_ffff), 0.12)
+    } else {
+        colors.bubble_in.mix(crate::theme::Color::opaque(0x00_0000), 0.12)
+    };
+    let pill = |id: &'static str,
+                icon: Icon,
+                label: &'static str,
+                tone: crate::theme::Color,
+                action: ConversationAction| {
+        a11y::button(label)
+            .apply(
+                div()
+                    .id(id)
+                    .h(px(36.0))
+                    .flex_none()
+                    .px(px(12.0))
+                    .rounded(px(18.0))
+                    .border_1()
+                    .border_color(colors.border.gpui())
+                    .bg(colors.bubble_in.gpui())
+                    .hover(move |style| style.bg(hover.gpui()))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .text_size(px(14.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tone.gpui())
+                    .cursor_pointer()
+                    .child(icons::element_resting(icon, 18.0, tone))
+                    .child(label),
+            )
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+    };
+    div()
+        .w_full()
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(theme.radius.panel))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.bubble_in.gpui())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(16.0))
+        .gap_y(px(12.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px((card_width - 32.0).clamp(48.0, 240.0)))
+                .text_size(px(15.0))
+                .text_color(colors.text_primary.gpui())
+                .child(i18n::t("conversation.unknown_business_safety", locale)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .ml_auto()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(pill(
+                    "safety-card-block",
+                    Icon::Block,
+                    i18n::t("conversation.safety_block", locale),
+                    colors.danger,
+                    ConversationAction::SafetyBlock,
+                ))
+                .child(pill(
+                    "safety-card-keep",
+                    Icon::CheckCircle,
+                    i18n::t("conversation.safety_keep", locale),
+                    colors.accent,
+                    ConversationAction::SafetyKeep,
+                )),
         )
 }
 
@@ -5616,6 +5756,39 @@ mod tests {
             chat.kind = kind;
             assert!(!blocked_strip_stands(&chat), "{kind:?} paints no blocked strip");
         }
+    }
+
+    #[test]
+    fn safety_card_stands_only_for_an_unknown_business_without_a_reply() {
+        let model = DemoModel::demo();
+        // The demo business chat: direct and unsaved, so
+        // a Loaded profile with no reply and no dismissal
+        // stands the card, and every other egui condition
+        // takes it down on its own.
+        let shop = model.chat(ChatId(1)).unwrap().clone();
+        assert_eq!(shop.kind, ChatKind::Direct);
+        assert!(!shop.saved, "the demo business is not a saved contact");
+        assert!(safety_card_candidate(&shop, false, false));
+        assert!(safety_card_stands(&shop, true, false, false));
+        assert!(!safety_card_stands(&shop, false, false, false), "unproven business");
+        assert!(!safety_card_stands(&shop, true, true, false), "dismissed");
+        assert!(!safety_card_stands(&shop, true, false, true), "already replied");
+        let mut saved = shop.clone();
+        saved.saved = true;
+        assert!(!safety_card_stands(&saved, true, false, false), "saved contact");
+        let mut blocked = shop.clone();
+        blocked.blocked = true;
+        assert!(!safety_card_stands(&blocked, true, false, false), "blocked");
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            let mut chat = shop.clone();
+            chat.kind = kind;
+            assert!(!safety_card_stands(&chat, true, false, false), "{kind:?}");
+        }
+        // The named demo partners stand saved, so no
+        // profile answer can card them.
+        let partner = model.chat(ChatId(3)).unwrap();
+        assert!(partner.saved);
+        assert!(!safety_card_candidate(partner, false, false));
     }
 
     #[test]

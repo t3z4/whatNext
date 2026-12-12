@@ -2885,6 +2885,11 @@ pub struct Shell {
     /// Polls whose View votes expansion stands open,
     /// the egui open set.
     poll_votes_open: HashSet<MessageId>,
+    /// Chats whose unknown-business safety card the
+    /// Continue action dismissed, the egui session set:
+    /// the card never returns for a dismissed chat this
+    /// session, and the set clears with the account.
+    safety_card_dismissed: HashSet<ChatId>,
     /// Files staged above the composer and their shared
     /// caption, in send order.
     staged: Vec<StagedEntry>,
@@ -3464,6 +3469,7 @@ impl Shell {
             event_draft: media::EventDraft::default(),
             event_edit: None,
             poll_votes_open: HashSet::new(),
+            safety_card_dismissed: HashSet::new(),
             staged: Vec::new(),
             staged_caption: String::new(),
             staged_chat: None,
@@ -4338,6 +4344,7 @@ impl Shell {
         self.recording_timer = None;
         self.editing = None;
         self.reply_targets.clear();
+        self.safety_card_dismissed.clear();
         self.reaction_picker = None;
         self.picker_highlight = None;
         self.msg_choice = None;
@@ -5510,6 +5517,7 @@ impl Shell {
             }
         }
         self.refresh_view();
+        self.arm_safety_card_profile();
         if !incoming.is_empty() {
             self.post_message_notifications(&incoming);
         }
@@ -7002,6 +7010,53 @@ impl Shell {
         }));
     }
 
+    /// The open chat the unknown-business safety card
+    /// stands over, when its whole egui trigger holds:
+    /// a candidate (direct, unsaved, unblocked, not
+    /// dismissed, no outgoing in the loaded window)
+    /// whose business profile fetched Loaded. The card
+    /// paint and its two actions read this one gate, so
+    /// a stale click after a switch answers nothing.
+    fn safety_card_chat(&self) -> Option<ChatId> {
+        let id = self.open_chat?;
+        let chat = self.model().chat(id)?;
+        let has_outgoing = self.model().has_outgoing(id);
+        let loaded = matches!(self.backend.business_profile(id), BusinessProfileState::Loaded(_));
+        conversation::safety_card_stands(
+            chat,
+            loaded,
+            self.safety_card_dismissed.contains(&id),
+            has_outgoing,
+        )
+        .then_some(id)
+    }
+
+    /// Arms the business-profile fetch the safety card
+    /// waits on, the egui `ensure_business_profile`
+    /// step: a candidate chat asks once, the port
+    /// latches the fetch and its failure, and only a
+    /// Loaded answer lets the card stand. Runs on chat
+    /// open and after a drain rebuild, so a standing
+    /// that turns candidate while the chat stands open
+    /// (a saved contact removed, the last outgoing
+    /// deleted) arms the same way.
+    fn arm_safety_card_profile(&mut self) {
+        let Some(id) = self.open_chat else {
+            return;
+        };
+        let Some(chat) = self.model().chat(id) else {
+            return;
+        };
+        let has_outgoing = self.model().has_outgoing(id);
+        if conversation::safety_card_candidate(
+            chat,
+            self.safety_card_dismissed.contains(&id),
+            has_outgoing,
+        ) {
+            let _ = self.backend.request_business_profile(id, false);
+        }
+    }
+
     fn activate_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
         // Opening a chat marks it read and lands the
         // conversation page: behind a standing gate or
@@ -7098,6 +7153,7 @@ impl Shell {
         }
         self.drain_backend_events();
         self.refresh_view();
+        self.arm_safety_card_profile();
         self.destination = Destination::Chats;
         self.mobile_page = MobilePage::Conversation;
         // Activating lands on the conversation page:
@@ -10637,6 +10693,33 @@ impl Shell {
                 platform::open_external_target(
                     "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption",
                 );
+            }
+            ConversationAction::SafetyBlock => {
+                // The card's Block is the egui direct
+                // toggle, no confirm, guarded to the
+                // chat the card still stands over: a
+                // stale click after a switch blocks
+                // nothing else, and a refusal toasts.
+                if let Some(id) = self.safety_card_chat() {
+                    match self.backend.set_blocked(id, true) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
+            ConversationAction::SafetyKeep => {
+                // Continue latches the dismissal for
+                // the session, the egui keep action,
+                // guarded to the standing card's chat.
+                if let Some(id) = self.safety_card_chat() {
+                    self.safety_card_dismissed.insert(id);
+                    cx.notify();
+                }
             }
             ConversationAction::UnblockChat => {
                 // The strip's Unblock is the egui direct
@@ -26465,13 +26548,37 @@ impl Shell {
                 .find(|channel| channel.chat_id == Some(chat.id))
                 .map(|channel| channel.role);
             let blocked = drop_blocked(chat.kind, role);
-            let mut column = if blocked {
+            let column = if blocked {
                 column
             } else {
                 column.on_drop(cx.listener(|shell, paths: &gpui::ExternalPaths, _window, cx| {
                     let selection = platform::dropped_files(paths);
                     shell.stage_selection(selection, cx);
                 }))
+            };
+            // The unknown-business safety card rides at
+            // the top of the composer stack, the egui
+            // seat: above the accessory bars and the
+            // composer, at the composer's own inset, with
+            // the 8 pt gap the composer wrapper's top
+            // padding already stands.
+            let mut column = if self.safety_card_chat() == Some(chat.id) {
+                column.child(
+                    div()
+                        .flex_none()
+                        .px(px(theme.spacing.s4))
+                        .pt(px(theme.spacing.s2))
+                        .bg(theme.colors.bg_panel.gpui())
+                        .child(conversation::safety_card(
+                            theme,
+                            self.locale,
+                            (self.conversation_pane_width() - theme.spacing.s4 * 2.0).max(0.0),
+                            cx,
+                            Self::on_conversation_action,
+                        )),
+                )
+            } else {
+                column
             };
             if !self.staged.is_empty() {
                 let items: Vec<media::StagedItem> =
@@ -33002,6 +33109,67 @@ mod tests {
                 shell.model().chat(open).is_some_and(|chat| !chat.blocked),
                 "the strip Unblock flips the open chat"
             );
+        });
+    }
+
+    /// The safety card stands over the demo business
+    /// chat once no outgoing stands in its window, its
+    /// Continue latches the dismissal, its Block blocks
+    /// directly, and a stale click over another open
+    /// chat answers nothing, the egui card whole.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn safety_card_keep_and_block_answer_only_for_the_standing_card() {
+        with_headless_shell(|shell, cx| {
+            let shop = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind == ChatKind::Direct && !chat.saved)
+                .map(|chat| chat.id)
+                .expect("the demo business chat");
+            let partner = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind == ChatKind::Direct && chat.saved)
+                .map(|chat| chat.id)
+                .expect("a saved demo partner");
+            // A reply in the window keeps the card down.
+            shell.open_chat = Some(shop);
+            assert_eq!(shell.safety_card_chat(), None, "already replied");
+            let outgoing: Vec<MessageId> = shell
+                .model()
+                .messages_for(shop)
+                .iter()
+                .filter(|message| message.is_outgoing())
+                .map(|message| message.id)
+                .collect();
+            assert!(!outgoing.is_empty());
+            for id in outgoing {
+                shell.backend.delete_message(id).unwrap();
+            }
+            shell.drain_backend_events();
+            assert_eq!(shell.safety_card_chat(), Some(shop), "the card stands");
+            // A stale click over another open chat
+            // dismisses and blocks nothing.
+            shell.open_chat = Some(partner);
+            shell.on_conversation_action(ConversationAction::SafetyKeep, cx);
+            shell.on_conversation_action(ConversationAction::SafetyBlock, cx);
+            assert!(shell.safety_card_dismissed.is_empty());
+            assert!(shell.model().chat(partner).is_some_and(|chat| !chat.blocked));
+            assert!(shell.model().chat(shop).is_some_and(|chat| !chat.blocked));
+            // Continue latches the dismissal.
+            shell.open_chat = Some(shop);
+            shell.on_conversation_action(ConversationAction::SafetyKeep, cx);
+            assert_eq!(shell.safety_card_chat(), None, "dismissed for the session");
+            // Block flips directly once the card stands
+            // again, and the blocked chat cards no more.
+            shell.safety_card_dismissed.clear();
+            assert_eq!(shell.safety_card_chat(), Some(shop));
+            shell.on_conversation_action(ConversationAction::SafetyBlock, cx);
+            assert!(shell.model().chat(shop).is_some_and(|chat| chat.blocked));
+            assert_eq!(shell.safety_card_chat(), None, "blocked chats paint no card");
         });
     }
 
