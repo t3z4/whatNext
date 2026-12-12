@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1828 keys) and the module tables in
+//! this central catalog (1829 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (227
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 573 keys only
+//! keys resolves in both locales, plus 574 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -905,6 +905,7 @@ pub const EN: &[(&str, &str)] = &[
     ("composer.label_rtl", "right to left"),
     ("composer.label_selected", "{count} selected"),
     ("composer.mention_suggestions", "Mention suggestions"),
+    ("composer.quick_reply_suggestions", "Quick reply suggestions"),
     ("composer.record_label", "Record voice message"),
     ("composer.send", "Send"),
     ("composer.send_label", "Send message"),
@@ -2751,6 +2752,7 @@ pub const ID: &[(&str, &str)] = &[
     ("composer.label_rtl", "kanan ke kiri"),
     ("composer.label_selected", "{count} dipilih"),
     ("composer.mention_suggestions", "Saran sebutan"),
+    ("composer.quick_reply_suggestions", "Saran balasan cepat"),
     ("composer.record_label", "Rekam pesan suara"),
     ("composer.send", "Kirim"),
     ("composer.send_label", "Kirim pesan"),
@@ -3962,7 +3964,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1828, "central catalog key count");
+            assert_eq!(table.len(), 1829, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3996,7 +3998,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2055, "1482 egui keys plus 573 GPUI-only");
+        assert_eq!(seen.len(), 2056, "1482 egui keys plus 574 GPUI-only");
     }
 
     #[test]
@@ -4924,11 +4926,16 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table. 3130 at batch 39: the bug bundle lane
-        // names the seven area, eight cause and likely
-        // keys the catalog already carried at the bug
-        // entry meta line and its locale key tables.
-        assert_eq!(checked, 3130, "statically named lookup keys scanned");
+        // table. 3132 at the batch 39 integration so
+        // far: the bug bundle lane names the seven area,
+        // eight cause and likely keys the catalog already
+        // carried at the bug entry meta line and its
+        // locale key tables, the labels lane names the
+        // closed, appointments only and selected hours
+        // templates over the retired open days pair, and
+        // the conversation lane slash quick-reply chooser
+        // names its suggestions key through the catalog.
+        assert_eq!(checked, 3132, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17218,11 +17225,15 @@ mod tests {
         // at batch 38: the same 48 retired emoji.name
         // literal sites leave the scan, and the shell
         // lane privacy count, cross-post and learn more
-        // lookup and test sites land. 7366 at batch 39:
-        // the bug bundle lane area, cause and likely key
-        // literal sites land over keys the catalog
-        // already carried.
-        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
+        // lookup and test sites land. 7370 at the batch
+        // 39 integration so far: the bug bundle lane
+        // area, cause and likely key literal sites land
+        // over keys the catalog already carried, the
+        // labels lane template sites land over the
+        // retired open days pair, and the conversation
+        // lane quick-reply suggestions key lands at its
+        // lookup site and its two catalog rows.
+        assert_eq!(checked, 7370, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17836,7 +17847,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 573 GPUI-only keys have no file to lock
+        // keys; the 574 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17860,6 +17871,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xe121_9371_51a6_e7e8, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb0f4_4188_c48d_9041, "a table value changed; see the test note");
     }
 }

@@ -170,7 +170,9 @@ use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
 use crate::chat_list::{self, ChatListAction, ChatListState};
 use crate::communities::{self, CommunitiesAction, CommunitiesState};
-use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
+use crate::composer_view::{
+    self, ComposerEvent, ComposerView, MentionCandidate, QuickReplyCandidate,
+};
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
 use crate::desktop::{self, TrayRuntime};
@@ -2558,6 +2560,10 @@ pub struct Shell {
     /// its highlight every frame.
     mention_candidates_fed: Vec<MentionCandidate>,
     mention_roster_dirty: bool,
+    /// Quick replies last fed to the composer for the
+    /// slash chooser; the refresh feeds only on a real
+    /// change, the mention discipline.
+    quick_replies_fed: Vec<QuickReplyCandidate>,
     mode: ShellMode,
     /// The render snapshot, rebuilt from the port whenever
     /// drained events say the backend moved, with shell-local
@@ -3321,6 +3327,7 @@ impl Shell {
             awaiting_respawn: false,
             composer_reset_pending: false,
             mention_candidates_fed: Vec::new(),
+            quick_replies_fed: Vec::new(),
             mention_roster_dirty: false,
             mode,
             view,
@@ -5922,6 +5929,8 @@ impl Shell {
             self.model().chats().iter().map(|chat| chat.name.clone()).collect();
         spell_names.extend(self.backend.spell_names());
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
+        let quick_replies = self.composer_quick_replies();
+        self.quick_replies_fed = quick_replies.clone();
         let mentions = self.mention_candidates();
         self.mention_candidates_fed = mentions.clone();
         self.mention_roster_dirty = false;
@@ -5935,6 +5944,7 @@ impl Shell {
             composer.add_spell_names(spell_names);
             composer.set_text(&draft, cx);
             composer.set_mentions(mentions, cx);
+            composer.set_quick_replies(quick_replies, cx);
         });
     }
 
@@ -6001,6 +6011,42 @@ impl Shell {
         }
         self.mention_candidates_fed = mentions.clone();
         self.composer.update(cx, |composer, cx| composer.set_mentions(mentions, cx));
+    }
+
+    /// The quick replies the slash chooser may offer,
+    /// the egui gate: a live session with synced
+    /// replies, nothing staged and no recording
+    /// standing. Demo mode and a shut gate feed an
+    /// empty set, so the slash stays a plain
+    /// character, exactly as in the egui composer.
+    fn composer_quick_replies(&self) -> Vec<QuickReplyCandidate> {
+        if self.mode != ShellMode::Live || !self.staged.is_empty() || self.recording.is_some() {
+            return Vec::new();
+        }
+        self.backend
+            .quick_replies()
+            .into_iter()
+            .map(|reply| QuickReplyCandidate {
+                shortcut: reply.shortcut,
+                message: reply.message,
+                keywords: reply.keywords,
+                count: reply.count,
+            })
+            .collect()
+    }
+
+    /// Feed the composer a moved quick-reply set (a
+    /// sync landed, files staged, a recording started
+    /// or ended): only a real change reaches the
+    /// entity, so the chooser highlight and the draft
+    /// stand untouched on a steady frame.
+    fn refresh_quick_replies(&mut self, cx: &mut Context<Self>) {
+        let replies = self.composer_quick_replies();
+        if replies == self.quick_replies_fed {
+            return;
+        }
+        self.quick_replies_fed = replies.clone();
+        self.composer.update(cx, |composer, cx| composer.set_quick_replies(replies, cx));
     }
 
     /// Park a composer draft in the port and stamp it into
@@ -28598,6 +28644,7 @@ impl Render for Shell {
             self.sync_composer(cx);
         }
         self.refresh_mention_candidates(cx);
+        self.refresh_quick_replies(cx);
         self.flush_pending_notices(cx);
         if !self.opening_blocked() {
             if let Some(chat_id) = self.pending_open_chat.take() {
