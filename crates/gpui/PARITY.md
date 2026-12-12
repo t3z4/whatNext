@@ -13843,6 +13843,17 @@ report at `missing_tiles=0` in both. A fourth fix
   box, paused after; the first runs caught the missing
   system libraries, the final tree re-gated whole on
   the same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 986 gpui-app tests
+  passed in the default configuration and 1030 with
+  `headless-shots` (1029 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: no standing shot
+  picks Show in chat from the gallery item menu. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, the landing
+  over a real account's long history, Windows and
+  macOS.
 - Batch 44 shell lane (branch `feat/gpui-shell44` over
   batch 43 integration `724dada`), auditing the settings
   shell and navigation against the egui panel. Privacy,
@@ -13891,12 +13902,6 @@ report at `missing_tiles=0` in both. A fourth fix
   passed in the default configuration and 1030 with
   `headless-shots` (1029 before, 1 new; 0 failed in
   both, 1 ignored capture with the feature, 2 ignored
-  doc tests in both). No capture run: no standing shot
-  picks Show in chat from the gallery item menu. Still
-  UNVERIFIED: native-reference pixel pairs, GPU window
-  paint and frame time, live QR pairing, the landing
-  over a real account's long history, Windows and
-  macOS.
   doc tests in both). The capture run painted 314
   shots, every report line at `missing_tiles=0`, the
   theme dialog in both schemes and both locales among
