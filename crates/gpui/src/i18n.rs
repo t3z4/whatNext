@@ -17017,6 +17017,7 @@ mod tests {
         ("connect.rs", include_str!("connect.rs")),
         ("conversation.rs", include_str!("conversation.rs")),
         ("desktop.rs", include_str!("desktop.rs")),
+        ("diagnostics.rs", include_str!("diagnostics.rs")),
         ("emoji_font.rs", include_str!("emoji_font.rs")),
         ("frame_probe.rs", include_str!("frame_probe.rs")),
         ("harness.rs", include_str!("harness.rs")),
@@ -17093,6 +17094,9 @@ mod tests {
             ("conversation.rs", "report.pdf", 2),
             ("desktop.rs", "instance.lock", 2),
             ("desktop.rs", "org.freedesktop.appearance", 1),
+            ("diagnostics.rs", "dump.json", 1),
+            ("diagnostics.rs", "timeline.json", 1),
+            ("diagnostics.rs", "unrelated.txt", 2),
             ("i18n.rs", "no.such.key", 5),
             ("live.rs", "archive.db", 1),
             ("live.rs", "emma.wilson", 2),
@@ -17284,7 +17288,11 @@ mod tests {
         // and the shell lane Help sub-pages name the
         // about fact and project key literal sites over
         // the retired terms and unofficial note sites.
-        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
+        // 7369 at batch 42: the bug bundle lane
+        // diagnostics module names its dump and timeline
+        // files and the unrelated file its bundle test
+        // refuses, four filename sites over no new key.
+        assert_eq!(checked, 7369, "key-shaped literal sites scanned");
     }
 
     #[test]

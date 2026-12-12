@@ -176,6 +176,7 @@ use crate::composer_view::{
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
 use crate::desktop::{self, TrayRuntime};
+use crate::diagnostics::{self, LaunchDiagnostics};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
@@ -2575,6 +2576,11 @@ pub struct Shell {
     /// change, the mention discipline.
     quick_replies_fed: Vec<QuickReplyCandidate>,
     mode: ShellMode,
+    /// One-shot launch diagnostics (`--state-dump`,
+    /// `--diagnostic-bundle`) waiting for the first frame,
+    /// the egui pending pair. Empty on a plain launch and
+    /// after the consume; inert in release builds.
+    pending_diagnostics: LaunchDiagnostics,
     /// The render snapshot, rebuilt from the port whenever
     /// drained events say the backend moved, with shell-local
     /// state stamped in (see `refresh_view`).
@@ -3340,6 +3346,7 @@ impl Shell {
             quick_replies_fed: Vec::new(),
             mention_roster_dirty: false,
             mode,
+            pending_diagnostics: LaunchDiagnostics::default(),
             view,
             own_photo,
             filter: ChatFilter::All,
@@ -21249,6 +21256,102 @@ impl Shell {
     /// and where catch-up sync stands in the tracker
     /// the sync events feed, so linking alone never
     /// reads synced and a drop keeps the earned latch.
+    /// Arms the one-shot launch diagnostics `main` parsed.
+    /// Consumed on the first render pass; a later call
+    /// replaces whatever still stands.
+    pub fn with_launch_diagnostics(mut self, diagnostics: LaunchDiagnostics) -> Self {
+        self.pending_diagnostics = diagnostics;
+        self
+    }
+
+    /// First-frame consumer for the one-shot diagnostic
+    /// flags, the egui `consume_pending_dev_actions`: the
+    /// state dump lands owner-only at its path and the
+    /// bundle exports with no dialog and no bodies. Debug
+    /// and test builds only; in release the flags are inert
+    /// and simply clear, the egui stub rule.
+    fn consume_pending_diagnostics(&mut self, cx: &mut Context<Self>) {
+        if !self.pending_diagnostics.pending() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending_diagnostics);
+        #[cfg(any(debug_assertions, test))]
+        {
+            let snapshot = diagnostics::StateSnapshot {
+                screen: match self.destination {
+                    Destination::Chats => "chats",
+                    Destination::Surface(surface) => surface.name(),
+                    Destination::NewChat => "new-chat",
+                    Destination::Business => "business",
+                    Destination::Connect => "connect",
+                },
+                theme: match self.scheme {
+                    Scheme::Dark => "Dark",
+                    Scheme::Light => "Light",
+                },
+                single_pane: self.platform.mode.is_single_pane(),
+                portrait: self.platform.mode == LayoutMode::Portrait,
+                conversation_open: self.open_chat.is_some(),
+                live_mode: self.mode == ShellMode::Live,
+                fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
+                link_status: match (self.mode, &self.connection) {
+                    (ShellMode::Demo, _) => "demo",
+                    (_, ConnectionState::Online) => "Online",
+                    (_, ConnectionState::Syncing { .. }) => "Syncing",
+                    (_, ConnectionState::SyncPaused) => "SyncPaused",
+                    (_, ConnectionState::Offline) => "Offline",
+                    (_, ConnectionState::Reconnecting) => "Reconnecting",
+                    (_, ConnectionState::Lost(_)) => "Lost",
+                    (_, ConnectionState::Crashed(_)) => "Crashed",
+                    (_, ConnectionState::Banned) => "Banned",
+                },
+                debug_mode: pending.debug,
+                chats: self.view.chats().len(),
+                unread_total: self
+                    .view
+                    .chats()
+                    .iter()
+                    .map(|chat| u64::from(chat.unread_count))
+                    .sum(),
+                selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
+                conversation_messages_loaded: self.rows.len(),
+                notice_present: self.toasts.current().is_some(),
+                trace_entries: core::debug::log_ring()
+                    .lock()
+                    .map(|ring| ring.filtered(None, "", usize::MAX).len())
+                    .unwrap_or(0),
+            };
+            let dump = diagnostics::state_dump_json(&snapshot, env!("CARGO_PKG_VERSION"));
+            if let Some(path) = &pending.state_dump {
+                if let Err(error) = diagnostics::write_private(path, dump.as_bytes()) {
+                    self.toast(ToastKind::Error, format!("State dump failed: {error}"), None, cx);
+                }
+            }
+            if pending.diagnostic_bundle {
+                match diagnostics::export_bundle(
+                    &backend_data_dir(),
+                    dump,
+                    env!("CARGO_PKG_VERSION"),
+                ) {
+                    Ok(path) => self.toast(
+                        ToastKind::Info,
+                        format!("Debug bundle written to {}", path.display()),
+                        None,
+                        cx,
+                    ),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        format!("Bundle export failed: {error}"),
+                        None,
+                        cx,
+                    ),
+                }
+            }
+        }
+        #[cfg(not(any(debug_assertions, test)))]
+        let _ = (pending, cx);
+    }
+
     fn bug_session_summary(&self) -> core::error_report::SessionSummary {
         self.bug_sync.summary(
             self.mode == ShellMode::Demo,
@@ -28911,6 +29014,9 @@ impl Render for Shell {
         if self.toasts.tick(self.now_ms()) {
             self.toast_undo = None;
         }
+        // The one-shot diagnostic flags land on this first
+        // frame, layout truth already mirrored above.
+        self.consume_pending_diagnostics(cx);
         // Behind the app gate nothing drains and no
         // queued notice or open lands, the egui halt.
         if !self.app_locked() {

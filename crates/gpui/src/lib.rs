@@ -27,6 +27,7 @@ pub mod composer_view;
 pub mod connect;
 pub mod conversation;
 pub mod desktop;
+pub mod diagnostics;
 pub mod emoji_font;
 pub mod frame_probe;
 pub mod harness;

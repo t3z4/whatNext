@@ -73,6 +73,26 @@ impl Surface {
         Self::About,
     ];
 
+    /// The stable machine-readable name (state dump), never
+    /// localized and never renamed for display reasons.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Status => "status",
+            Self::Channels => "channels",
+            Self::Communities => "communities",
+            Self::Calls => "calls",
+            Self::Settings => "settings",
+            Self::Theme => "theme",
+            Self::Lock => "lock",
+            Self::Location => "location",
+            Self::Media => "media",
+            Self::Search => "search",
+            Self::Archived => "archived",
+            Self::About => "about",
+        }
+    }
+
     /// Rail surfaces; the rest are reached from inside another
     /// surface. The native rail carries Calls, Updates,
     /// Channels and Communities as its surface stops, with no

@@ -37,8 +37,8 @@ use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
 use gpui_app::{
-    backend::BackendPort, desktop, emoji_font, live::LiveBackend, platform, r#virtual, shell,
-    storage::StorageRoots,
+    backend::BackendPort, desktop, diagnostics::LaunchDiagnostics, emoji_font, live::LiveBackend,
+    platform, r#virtual, shell, storage::StorageRoots,
 };
 
 /// Resident set size of this process from `/proc`, Linux
@@ -613,6 +613,9 @@ fn main() {
     // held branch below needs the captured deep link, if
     // any, so it can forward it to the running instance
     // before exiting.
+    // The one-shot diagnostic flags ride to the shell,
+    // which consumes them on its first frame.
+    let diagnostics = LaunchDiagnostics::parse(std::env::args().skip(1));
     let mut deep_link: Option<String> = None;
     for arg in std::env::args().skip(1) {
         platform::capture_link_arg(&mut deep_link, &arg);
@@ -692,7 +695,7 @@ fn main() {
         cx.open_window(shell::window_options(), move |window, cx| {
             let entity = cx.new(|cx| {
                 if demo {
-                    shell::Shell::new(window, cx)
+                    shell::Shell::new(window, cx).with_launch_diagnostics(diagnostics.clone())
                 } else {
                     // The factory tracks the running slot:
                     // a relink respawns it fresh after a
@@ -723,6 +726,7 @@ fn main() {
                             Box::new(backend) as Box<dyn BackendPort>
                         }),
                     )
+                    .with_launch_diagnostics(diagnostics.clone())
                 }
             });
             // The cold-start link rides the shell queue
