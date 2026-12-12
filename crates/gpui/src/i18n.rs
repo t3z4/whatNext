@@ -4995,8 +4995,13 @@ mod tests {
         // chooser dialog names its title, Cancel and OK
         // keys the catalog already carried at its three
         // label sites, over the retired theme page
-        // title key site.
-        assert_eq!(checked, 3034, "statically named lookup keys scanned");
+        // title key site. 3035 at batch 45: the media
+        // lane community exit confirmation names the
+        // leave-group title, body and Exit keys the
+        // catalog already carried at its three sites,
+        // over the two exit row label sites it painted
+        // before.
+        assert_eq!(checked, 3035, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17346,8 +17351,12 @@ mod tests {
         // already carried, and the shell lane theme
         // chooser dialog title and action key literal
         // sites land over the retired theme page title
-        // key literal, no catalog row added.
-        assert_eq!(checked, 7323, "key-shaped literal sites scanned");
+        // key literal, no catalog row added. 7324 at
+        // batch 45: the media lane community exit
+        // confirmation title, body and Exit key literal
+        // sites land over the two exit row label
+        // literals, no catalog row added.
+        assert_eq!(checked, 7324, "key-shaped literal sites scanned");
     }
 
     #[test]

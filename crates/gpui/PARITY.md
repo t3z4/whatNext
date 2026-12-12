@@ -13960,3 +13960,50 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 media lane (branch `feat/gpui-media45` over
+  batch 44 `9147cbf`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The gallery gates and
+  stale picks, viewer overflow, channel
+  confirmations and the status delete confirmation
+  stood at parity. One real defect family settled in
+  the community confirmations: leaving painted the
+  exit row's label as both title and pill over the
+  bare community name ("Exit community?" over the
+  name over "Exit community"), where the egui rule
+  reuses the leave-group confirmation whole, and
+  removing a member confirmed with the member menu
+  row's long label where the egui modal confirms
+  with the plain Remove pill. The four community
+  confirmations now read their text from one place:
+  exit names the community in the leave-group title
+  over its message-consequence body and Exit pill,
+  remove member keeps its named title over Remove,
+  and unlink and deactivate stand as they were, in
+  both locales. One new test locks the four titles,
+  bodies and labels in English and Indonesian; the
+  exit confirmation names one more catalog site than
+  the two row labels it painted before, so the pins
+  move to 3035 checked and 7324 dotted. Gate on the
+  lane box (folk-media45, exciting-alpaca-23546,
+  rust large aarch64, https clone reset to `9147cbf`
+  plus the lane patch with sha256
+  2c056f605e954e49effef8a587b83bf30bd172056f7beaa13de77b4d52ae0232
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught fmt wraps
+  and the missing system libraries, the final tree
+  re-gated whole on the same box): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 992 gpui-app tests passed in the
+  default configuration and 1037 with
+  `headless-shots` (991 and 1036 before, 1 new; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no standing shot opens a community exit or
+  remove-member confirmation. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a live community
+  exit or member removal against a real account,
+  Windows and macOS.

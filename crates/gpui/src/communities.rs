@@ -800,6 +800,55 @@ pub enum Sheet {
     ConfirmExit,
 }
 
+impl Sheet {
+    /// The (title, body, confirm label) one parked
+    /// confirmation paints, the egui confirm modal's
+    /// community family; `None` for every sheet that is
+    /// not a confirmation. `community_name` names the
+    /// open community for the sheets that carry no name
+    /// of their own. Leaving rides the leave-group
+    /// confirmation whole, the egui rule: leaving the
+    /// announcement group is leaving the community, so
+    /// the title names the community, the body states
+    /// the message consequence and the pill reads Exit,
+    /// never the exit row's label twice over the bare
+    /// name. Removing a member confirms with the plain
+    /// Remove pill; the longer wording is the member
+    /// menu row's, not the confirmation's.
+    #[must_use]
+    pub fn confirm_text(
+        &self,
+        locale: Locale,
+        community_name: &str,
+    ) -> Option<(String, Option<String>, String)> {
+        match self {
+            Self::ConfirmUnlink { name, .. } => Some((
+                sf("community.unlink_title", locale, "name", name),
+                None,
+                s("community.unlink_confirm", locale).to_owned(),
+            )),
+            Self::ConfirmRemoveMember { name, .. } => Some((
+                s("community.remove_member_title", locale)
+                    .replace("{name}", name)
+                    .replace("{group}", community_name),
+                None,
+                s("common.remove", locale).to_owned(),
+            )),
+            Self::ConfirmDeactivate => Some((
+                sf("community.deactivate_title", locale, "name", community_name),
+                Some(s("community.deactivate_body", locale).to_owned()),
+                s("community.deactivate_confirm", locale).to_owned(),
+            )),
+            Self::ConfirmExit => Some((
+                sf("profile.leave_group_title", locale, "name", community_name),
+                Some(s("profile.leave_group_body", locale).to_owned()),
+                s("profile.exit_confirm", locale).to_owned(),
+            )),
+            _ => None,
+        }
+    }
+}
+
 /// Everything these surfaces can ask the caller to do.
 /// State mutations [`CommunitiesState::apply`] can settle
 /// are reported the same way as the ones only the caller
@@ -3496,53 +3545,25 @@ fn render_sheet<T: 'static>(
                 ));
             Some(sheet(props, member.label.clone(), false, body.into_any_element(), cx, on_action))
         }
-        Sheet::ConfirmUnlink { group_id, name } => Some(confirm_sheet(
-            props,
-            sf("community.unlink_title", locale, "name", name),
-            None,
-            s("community.unlink_confirm", locale).to_owned(),
-            CommunitiesAction::UnlinkGroup(group_id.clone()),
-            cx,
-            on_action,
-        )),
-        Sheet::ConfirmRemoveMember { address, name } => {
-            let group = props.open_community().map_or_else(String::new, |c| c.name.clone());
-            let title = s("community.remove_member_title", locale)
-                .replace("{name}", name)
-                .replace("{group}", &group);
-            Some(confirm_sheet(
-                props,
-                title,
-                None,
-                s("community.remove_from_community", locale).to_owned(),
-                CommunitiesAction::RemoveMember(address.clone()),
-                cx,
-                on_action,
-            ))
-        }
-        Sheet::ConfirmDeactivate => {
-            let name = props.open_community().map_or_else(String::new, |c| c.name.clone());
-            Some(confirm_sheet(
-                props,
-                sf("community.deactivate_title", locale, "name", &name),
-                Some(s("community.deactivate_body", locale).to_owned()),
-                s("community.deactivate_confirm", locale).to_owned(),
-                CommunitiesAction::Deactivate,
-                cx,
-                on_action,
-            ))
-        }
-        Sheet::ConfirmExit => {
-            let name = props.open_community().map_or_else(String::new, |c| c.name.clone());
-            Some(confirm_sheet(
-                props,
-                format!("{}?", s("profile.exit_community", locale)),
-                Some(name).filter(|name| !name.is_empty()),
-                s("profile.exit_community", locale).to_owned(),
-                CommunitiesAction::ExitCommunity,
-                cx,
-                on_action,
-            ))
+        Sheet::ConfirmUnlink { .. }
+        | Sheet::ConfirmRemoveMember { .. }
+        | Sheet::ConfirmDeactivate
+        | Sheet::ConfirmExit => {
+            let community_name =
+                props.open_community().map_or_else(String::new, |c| c.name.clone());
+            let (title, body, confirm_label) =
+                props.state.sheet.confirm_text(locale, &community_name)?;
+            let action = match &props.state.sheet {
+                Sheet::ConfirmUnlink { group_id, .. } => {
+                    CommunitiesAction::UnlinkGroup(group_id.clone())
+                }
+                Sheet::ConfirmRemoveMember { address, .. } => {
+                    CommunitiesAction::RemoveMember(address.clone())
+                }
+                Sheet::ConfirmDeactivate => CommunitiesAction::Deactivate,
+                _ => CommunitiesAction::ExitCommunity,
+            };
+            Some(confirm_sheet(props, title, body, confirm_label, action, cx, on_action))
         }
     }
 }
@@ -4116,6 +4137,49 @@ mod tests {
             op: MemberOp::Promote,
         }));
         assert_eq!(state.sheet, Sheet::None);
+    }
+
+    #[test]
+    fn confirmation_texts_name_their_target_in_both_locales() {
+        // Leaving rides the leave-group confirmation
+        // whole and removing a member confirms with the
+        // plain Remove pill, the egui confirm modal's
+        // words; unlink and deactivate stand beside them
+        // so the whole family stays locked.
+        let exit = Sheet::ConfirmExit;
+        let (title, body, label) = exit.confirm_text(Locale::En, "City Club").unwrap();
+        assert_eq!(title, "Exit City Club?");
+        assert_eq!(
+            body.as_deref(),
+            Some("You will no longer be able to send or receive messages in this group.")
+        );
+        assert_eq!(label, "Exit");
+        let (title, body, label) = exit.confirm_text(Locale::Id, "City Club").unwrap();
+        assert_eq!(title, "Keluar dari City Club?");
+        assert_eq!(
+            body.as_deref(),
+            Some("Anda tidak akan dapat lagi mengirim atau menerima pesan di grup ini.")
+        );
+        assert_eq!(label, "Keluar");
+        let remove =
+            Sheet::ConfirmRemoveMember { address: "123@lid".to_owned(), name: "Ava".to_owned() };
+        let (title, body, label) = remove.confirm_text(Locale::En, "City Club").unwrap();
+        assert_eq!(title, "Remove Ava from City Club?");
+        assert_eq!(body, None);
+        assert_eq!(label, "Remove");
+        let (title, _, label) = remove.confirm_text(Locale::Id, "City Club").unwrap();
+        assert_eq!(title, "Keluarkan Ava dari City Club?");
+        assert_eq!(label, "Hapus");
+        let unlink = Sheet::ConfirmUnlink { group_id: "g1".to_owned(), name: "Plans".to_owned() };
+        let (title, _, label) = unlink.confirm_text(Locale::En, "City Club").unwrap();
+        assert_eq!(title, "Unlink Plans from this community?");
+        assert_eq!(label, "Unlink");
+        let (title, body, label) =
+            Sheet::ConfirmDeactivate.confirm_text(Locale::En, "City Club").unwrap();
+        assert_eq!(title, "Deactivate City Club?");
+        assert!(body.is_some_and(|body| body.starts_with("If you deactivate")));
+        assert_eq!(label, "Deactivate");
+        assert_eq!(Sheet::None.confirm_text(Locale::En, "City Club"), None);
     }
 
     #[test]
