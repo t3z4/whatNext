@@ -10011,3 +10011,70 @@ report at `missing_tiles=0` in both. A fourth fix
   and the channels section below), native-reference
   pixel pairs, GPU window paint and frame time, live QR
   pairing, and Windows and macOS.
+- Batch 32 info dock lane (branch `feat/gpui-infodock32`
+  over batch 31 `755be10`). The contact, group, channel
+  and community dock and its drill-in sub-pages stand
+  audited against the native anatomy and the repo
+  contracts; the drawer push column and the in-dock
+  drill (back arrow to the root, never a popup) stand
+  as coded. The one gap proven in code: gallery
+  membership in `MediaTab::includes` had drifted from
+  both the bubble and the core contract the egui dock
+  paints from (`conversation_counts` and the
+  `gallery_*` collectors). Links stood only for a
+  text message whose body contains the substring
+  http, so an attached link preview with no URL in
+  the body, a caption URL on a photo and an uppercase
+  scheme, all of which core counts, missed the Links
+  tab and its count, while the bare word http, which
+  neither core nor the bubble linkifies, stood as a
+  link; and a deleted message still counted and
+  painted on every tab, where core excludes it
+  everywhere. A `www.` or bare-domain link missed the
+  tab too, but core misses those as well: its
+  `first_url` admits only an explicit http(s) scheme,
+  in any case, in the body, an image or video
+  caption, or carousel body and card text. Membership
+  now overlaps that contract without matching it,
+  through the one predicate the counts and the
+  gallery items share: deleted stands on no tab,
+  media is the image and video kinds and docs the
+  document kind with a view-once photo keeping its
+  placeholder tile (a wire sticker arrives as image,
+  so it stands as media as in core; a wire carousel
+  arrives as text, so it stands on no media tab
+  where core counts and collects it as media), and a
+  link is an attached preview or an http(s) href the
+  rich text linkify finds in the painted text, the
+  display body when one stands else the body, which
+  carries a media caption. That link rule is
+  deliberately wider than core, so `www.` and
+  bare-domain links stand here and not in core,
+  while the mailto and tel hrefs the bubble also
+  linkifies are filtered out and view-once content
+  surfaces no link. The gallery bytes do not read
+  the predicate; they align by index with the slice
+  it built. One new test locks the membership and
+  the counts agreeing with the gallery slices. No
+  new UI wording, so the i18n pins stand.
+  Gate on the lane box (folk-infodock32,
+  well-pug-85276, rust large aarch64, https clone of
+  `gpui` plus the batch 31 base bundle, the lane patch
+  sha256 identical local and box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 891 gpui-app tests passed in the
+  default configuration and 923 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no paint code changed, only which loaded
+  messages the gallery counts and lists. A later
+  wording-only correction rewrote this entry, the
+  dock comments and the new test name to state the
+  divergence from core plainly; no behaviour
+  changed, and the box gate above was not rerun for
+  wording alone. Still
+  UNVERIFIED: native-reference pixel pairs for the
+  dock and every sub-page, GPU window paint and frame
+  time, the gallery membership against a live linked
+  account, live QR pairing, Windows and macOS.
