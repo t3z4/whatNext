@@ -31,10 +31,8 @@ the evidence; this table only summarises it honestly.
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
 | Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever (batch 30), keep chats archived applies on incoming (batch 31) |
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
-| Search in chat, global search, starred, labels, blocked | Coded; archive-backed search needs the archive feature |
-| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
 | Search in chat, global search, starred, labels, blocked | Coded; archive reads bind behind the archive feature, session-only scope labelled without it |
-| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
+| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
 | Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
 | Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
 | Menu, context menu, popover, dialog, combobox, slider | Coded, headless-proven; menu containers stamp their role, slider drags |
