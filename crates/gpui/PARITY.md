@@ -13187,3 +13187,46 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 43 labels lane (branch `feat/gpui-labels43`
+  over batch 42 `d0f15b3`), the away and greeting
+  message pages audited against the no-contract
+  settlement the cart, order detail and catalog item
+  editor already carry. They were the last business
+  pages with no contract command that still painted
+  as working: an enabled Save that refused only at
+  the tap, and recipient list choices that settled
+  in `apply` before the shell could answer, so the
+  shell unavailable arm never ran and no picker ever
+  stood behind Everyone except or Only send to. The
+  pages now carry the shared business action
+  availability: the automatic messages unavailable
+  reason paints up front in the notice card, Save
+  rests disabled until a caller answers available,
+  and a list recipients pick hands back unsettled
+  for the caller's picker, so the standing choice
+  moves only once a picker confirms it and the shell
+  names the unavailable reason at the tap meanwhile.
+  The standing tests lock the save gate across
+  availability and in-flight saves and the unsettled
+  list picks beside the settled plain choices. The
+  i18n pins move to 3080 checked and 7369 dotted for
+  the shell availability lookup site, 1829 central
+  keys and 574 GPUI-only unchanged. Gate on the lane
+  box (folk-labels38, endless-salmon-74692, rust
+  large aarch64, https clone reset to `d0f15b3` plus
+  the lane patch with sha256
+  28e134c5bdf7aeb5c396ed5cb4505d5828cf323b38b064d17cf3156e536d1634
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean after its one
+  diff landed, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  979 gpui-app tests passed in the default
+  configuration with the two i18n pin assertions
+  failing on the new lookup site, and the targeted
+  rerun after the pin update passed all 42 business
+  and i18n tests. Still UNVERIFIED: native-reference
+  pixel pairs, GPU window paint and frame time, the
+  away and greeting pages live in a real window, a
+  real automatic message save and recipient picker
+  against a contract command that does not stand
+  yet, live QR pairing, Windows and macOS.
