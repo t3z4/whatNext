@@ -994,12 +994,18 @@ impl Confirm {
                 sf("channels.unfollow_title", locale, "name", name),
                 s("channels.unfollow_confirm", locale).to_owned(),
             ),
+            // The block titles name the channel through
+            // the catalog's named rows, the contact block
+            // confirmation's words: the channel rows
+            // themselves carry no name placeholder, so
+            // filling them dropped the name and painted
+            // the confirm label twice.
             Self::Block { name, .. } => (
-                sf("channels.block_channel", locale, "name", name),
+                sf("profile.block_named", locale, "name", name),
                 s("channels.block_channel", locale).to_owned(),
             ),
             Self::Unblock { name, .. } => (
-                sf("channels.unblock_channel", locale, "name", name),
+                sf("profile.unblock_named", locale, "name", name),
                 s("channels.unblock_channel", locale).to_owned(),
             ),
             Self::RemovePicture { .. } => (
@@ -1015,7 +1021,7 @@ impl Confirm {
                 s("channels.transfer_confirm", locale).to_owned(),
             ),
             Self::DeletePost { .. } => {
-                (s("common.delete", locale).to_owned(), s("common.delete", locale).to_owned())
+                (s("menu.delete_title", locale).to_owned(), s("common.delete", locale).to_owned())
             }
         }
     }
@@ -5905,6 +5911,32 @@ mod tests {
         assert!(matches!(state.sheet, Sheet::Confirm(Confirm::Unblock { .. })));
         assert!(state.apply(ChannelsAction::CloseSheet));
         assert_eq!(state.sheet, Sheet::None);
+        // The block and unblock titles name the channel
+        // in both locales, never the confirm label
+        // painted twice, and the post deletion asks the
+        // catalog's delete question over its label.
+        let block = Confirm::Block { id: "1@newsletter".to_owned(), name: "City News".to_owned() };
+        assert_eq!(
+            block.text(Locale::En),
+            ("Block City News".to_owned(), "Block channel".to_owned())
+        );
+        assert_eq!(
+            block.text(Locale::Id),
+            ("Blokir City News".to_owned(), "Blokir saluran".to_owned())
+        );
+        let unblock =
+            Confirm::Unblock { id: "1@newsletter".to_owned(), name: "City News".to_owned() };
+        assert_eq!(
+            unblock.text(Locale::En),
+            ("Unblock City News".to_owned(), "Unblock channel".to_owned())
+        );
+        assert_eq!(
+            unblock.text(Locale::Id),
+            ("Buka blokir City News".to_owned(), "Buka blokir saluran".to_owned())
+        );
+        let delete = Confirm::DeletePost { post_id: "p1".to_owned() };
+        assert_eq!(delete.text(Locale::En), ("Delete message?".to_owned(), "Delete".to_owned()));
+        assert_eq!(delete.text(Locale::Id), ("Hapus pesan?".to_owned(), "Hapus".to_owned()));
     }
 
     #[test]

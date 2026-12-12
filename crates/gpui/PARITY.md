@@ -13431,3 +13431,43 @@ report at `missing_tiles=0` in both. A fourth fix
   registers for either), native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 43 media lane (branch `feat/gpui-media43` over
+  batch 42 `d0f15b3`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The status receipt gate,
+  viewer run, channel row and header menus, community
+  join guard and gallery gates stood at parity. One
+  real defect family settled in the channel
+  confirmations: the block and unblock titles filled
+  the channel name into the placeholder-free row
+  labels, so the name dropped and the sheet painted
+  the confirm label twice ("Block channel" over
+  "Block channel"), and the post deletion title
+  painted its label twice the same way. The titles
+  now name their target in the catalog's own words:
+  the named block and unblock rows the contact block
+  confirmation reads, and the delete message question
+  over the delete label, in both locales. The
+  standing confirmation test grows the three titles
+  and labels in English and Indonesian; no i18n
+  string changed and the lookup sites swap keys one
+  for one, so the pins stand at 3079 checked and
+  7368 dotted. Gate on the lane box (folk-media43,
+  united-spaniel-32490, rust large aarch64, https
+  clone reset to `d0f15b3` plus the lane patch with
+  sha256
+  061efaec154f2a907278cba6f0882729e9a6e0962a9c94f18cc09d35c5325dad
+  identical local and box before this entry, system
+  link libraries and cmake installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 981 gpui-app tests
+  passed in the default configuration and 1022 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens a
+  channel block confirmation. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a live channel block
+  or post deletion against a real account, Windows
+  and macOS.
