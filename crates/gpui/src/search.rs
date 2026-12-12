@@ -617,6 +617,10 @@ pub struct SearchProps {
     pub archived: Vec<ArchivedItem>,
     /// Where the open page's data stands.
     pub load: LoadState,
+    /// Search and starred cover this session only, with no
+    /// archive behind them: the pages label the narrower
+    /// scope instead of claiming the whole history.
+    pub session_only: bool,
 }
 
 impl SearchProps {
@@ -716,6 +720,12 @@ pub struct Strings {
     pub loading: &'static str,
     /// No catalog key yet: the failed load's retry verb.
     pub retry: &'static str,
+    /// No catalog key yet: the session-only scope caption
+    /// over global results.
+    pub session_only_search: &'static str,
+    /// No catalog key yet: the session-only scope caption
+    /// over the starred page.
+    pub session_only_starred: &'static str,
 }
 
 impl Strings {
@@ -763,6 +773,16 @@ impl Strings {
             archived_empty: i18n::t("chats.archived_empty", locale),
             loading: pick(locale, "Loading…", "Memuat…"),
             retry: pick(locale, "Retry", "Coba lagi"),
+            session_only_search: pick(
+                locale,
+                "Searching this session only. Older messages are not included.",
+                "Hanya mencari di sesi ini. Pesan lama tidak termasuk.",
+            ),
+            session_only_starred: pick(
+                locale,
+                "Showing this session only. Older starred messages are not included.",
+                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
+            ),
         }
     }
 }
@@ -916,6 +936,9 @@ pub struct InChatState {
     pub matches: Vec<MessageId>,
     /// Index into `matches` of the standing match.
     pub current: Option<usize>,
+    /// The archive read behind the standing query failed:
+    /// the counter says so instead of no results.
+    pub failed: bool,
 }
 
 impl InChatState {
@@ -941,6 +964,7 @@ impl InChatState {
             self.query = query;
             self.matches.clear();
             self.current = None;
+            self.failed = false;
         }
     }
 
@@ -1005,6 +1029,8 @@ impl InChatState {
     pub fn counter_label(&self, locale: Locale) -> String {
         if self.query.trim().is_empty() {
             String::new()
+        } else if self.failed {
+            pick(locale, "Search failed", "Pencarian gagal").to_owned()
         } else if self.matches.is_empty() {
             i18n::t("search.no_results", locale).to_owned()
         } else {
@@ -1582,7 +1608,16 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
-    pressable(theme, id, a11y::button(label), action, cx, on_action)
+    // Icon controls nest inside pressable rows (unstar in
+    // the starred card, edit and delete in a label row, the
+    // clear disc in the pill): the tap stops here so the
+    // row under it never also opens.
+    a11y::button(label)
+        .apply(div().id(id).cursor_pointer().hover(move |style| style.bg(row_hover(theme).gpui())))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_action(this, action.clone(), cx);
+        }))
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
@@ -2460,6 +2495,19 @@ fn recent_body<T: 'static>(
     div().flex_1().flex().flex_col().child(body)
 }
 
+/// The session-only scope caption: the honest bound over
+/// results no archive stands behind, in the explainer voice
+/// the archived page uses.
+fn session_only_caption(theme: Theme, text: &str) -> Div {
+    div()
+        .flex_none()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .text_size(px(theme.type_scale.caption))
+        .text_color(theme.colors.text_secondary.gpui())
+        .child(text.to_owned())
+}
+
 /// The global page body under the pill and chips: recent
 /// while the query is blank, else the two result sections,
 /// loading and failure standing in for both.
@@ -2477,6 +2525,30 @@ fn global_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
+    if props.session_only && (!state.global_query.trim().is_empty() || state.date_day.is_some()) {
+        let body = global_results_body(theme, locale, strings, state, props, cx, on_action);
+        return div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(session_only_caption(theme, strings.session_only_search))
+            .child(body);
+    }
+    global_results_body(theme, locale, strings, state, props, cx, on_action)
+}
+
+/// Global results under the scope caption, or whole when an
+/// archive stands behind them.
+#[allow(clippy::too_many_arguments)]
+fn global_results_body<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &SearchState,
+    props: &SearchProps,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
     if state.global_query.trim().is_empty() && state.date_day.is_none() {
         return recent_body(theme, locale, strings, state, props, cx, on_action);
     }
@@ -2581,12 +2653,36 @@ fn starred_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    let colors = theme.colors;
     match &props.load {
         LoadState::Loading => return loading_state(theme, strings),
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
+    if props.session_only {
+        let body = starred_rows_body(theme, locale, strings, state, props, cx, on_action);
+        return div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(session_only_caption(theme, strings.session_only_starred))
+            .child(body);
+    }
+    starred_rows_body(theme, locale, strings, state, props, cx, on_action)
+}
+
+/// Starred rows under the scope caption, or whole when an
+/// archive stands behind them.
+#[allow(clippy::too_many_arguments)]
+fn starred_rows_body<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &SearchState,
+    props: &SearchProps,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
     if props.starred.is_empty() {
         return empty_state(
             theme,
@@ -3152,10 +3248,14 @@ fn search_blocked_row<T: 'static>(
                 .child(detail.clone()),
         );
     }
+    let label = match &item.detail {
+        Some(detail) => format!("{}, {detail}, {}", item.name, i18n::t("common.unblock", locale)),
+        None => format!("{}, {}", item.name, i18n::t("common.unblock", locale)),
+    };
     pressable(
         theme,
         ("search-blocked", index),
-        a11y::list_item(item.name.clone(), false, index + 1, size),
+        a11y::list_item(label, false, index + 1, size),
         SearchAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
         cx,
         on_action,
@@ -4330,6 +4430,18 @@ mod tests {
     }
 
     #[test]
+    fn in_chat_counter_names_a_failed_archive_read() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.failed = true;
+        assert_eq!(search.counter_label(Locale::En), "Search failed");
+        assert_eq!(search.counter_label(Locale::Id), "Pencarian gagal");
+        search.set_query("other");
+        assert!(!search.failed, "a new query drops the old failure");
+    }
+
+    #[test]
     fn in_chat_steps_wrap_and_count() {
         let mut search = InChatState::default();
         search.open(ChatId(1));
@@ -4555,6 +4667,8 @@ mod tests {
         assert_eq!(HitKind::Photo.icon(), Some(Icon::Image));
         assert_eq!(SearchFilter::Groups.chat_filter(), ChatFilter::Groups);
         assert_eq!(i18n::t(SearchFilter::Unread.label_key(), Locale::Id), "Belum dibaca");
+        assert!(en.session_only_search.contains("this session only"));
+        assert!(id.session_only_starred.contains("sesi ini"));
         assert_eq!(en.prev_month, "Previous month");
         assert_eq!(id.prev_month, "Bulan sebelumnya");
         assert_eq!(en.next_month, "Next month");

@@ -2199,6 +2199,7 @@ mod driver {
                 starred: starred_items(&model),
                 blocked: Vec::new(),
                 load: search::LoadState::Ready,
+                session_only: false,
             };
             // A standing query with real hits in the demo
             // data, so the search shot paints results and
@@ -2317,6 +2318,7 @@ mod driver {
                     })
                     .collect(),
                 load: search::LoadState::Ready,
+                session_only: false,
             };
             let mut media_items = Vec::new();
             for chat in model.chats() {

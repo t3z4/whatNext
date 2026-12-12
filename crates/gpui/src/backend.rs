@@ -2380,6 +2380,34 @@ pub trait BackendPort {
     /// matches nothing rather than everything.
     fn search_messages(&self, query: &str) -> Vec<SearchHit>;
 
+    /// Why the last archive read (search, jump to date, or
+    /// starred) failed, when it did. The port reads answer
+    /// empty on failure, so this is the channel that keeps
+    /// an archive error from painting as no results. A
+    /// later successful read clears it.
+    fn search_failure(&self) -> Option<String> {
+        None
+    }
+
+    /// Whether search covers the whole archive rather than
+    /// only this session's cached messages. False only for
+    /// a live adapter with no archive attached (a build
+    /// without the archive feature, or an archive that
+    /// would not open); the shell says so beside the
+    /// results instead of claiming full coverage.
+    fn search_covers_archive(&self) -> bool {
+        true
+    }
+
+    /// Starred messages across every chat, newest first:
+    /// the archive's starred rows where an archive stands,
+    /// else this session's starred cache. The default is
+    /// empty: a port with no starred vocabulary paints the
+    /// honest empty page.
+    fn starred_messages(&self) -> Vec<SearchHit> {
+        Vec::new()
+    }
+
     /// Search narrowed to one epoch day (the calendar
     /// date filter), oldest first. With a query it is the
     /// global search's hits from that day; with a blank
@@ -5149,6 +5177,23 @@ impl BackendPort for DemoBackend {
             .into_iter()
             .filter(|hit| day.is_none_or(|day| hit.message.sent_at.div_euclid(24 * 60) == day))
             .collect()
+    }
+
+    fn starred_messages(&self) -> Vec<SearchHit> {
+        let mut hits = Vec::new();
+        for chat in self.model.chats() {
+            for message in self.model.messages_for(chat.id) {
+                if message.starred {
+                    hits.push(SearchHit {
+                        chat_id: chat.id,
+                        chat_name: chat.name.clone(),
+                        message: message.clone(),
+                    });
+                }
+            }
+        }
+        hits.sort_by_key(|hit| std::cmp::Reverse((hit.message.sent_at, hit.message.id)));
+        hits
     }
 
     fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {

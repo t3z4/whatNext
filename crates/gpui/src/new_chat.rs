@@ -464,6 +464,10 @@ pub struct NewChatProps {
     pub blocked: Vec<BlockedItem>,
     /// Where the open page's data stands.
     pub load: LoadState,
+    /// Starred covers this session only, with no archive
+    /// behind it: the page labels the narrower scope
+    /// instead of claiming the whole history.
+    pub session_only: bool,
 }
 
 impl NewChatProps {
@@ -621,6 +625,9 @@ pub struct Strings {
     pub loading: &'static str,
     /// No catalog key yet: the failed load's retry verb.
     pub retry: &'static str,
+    /// No catalog key yet: the session-only scope caption
+    /// over the starred page.
+    pub session_only_starred: &'static str,
 }
 
 impl Strings {
@@ -727,6 +734,11 @@ impl Strings {
             create_group: pick(locale, "Create group", "Buat grup"),
             loading: pick(locale, "Loading...", "Memuat..."),
             retry: pick(locale, "Retry", "Coba lagi"),
+            session_only_starred: pick(
+                locale,
+                "Showing this session only. Older starred messages are not included.",
+                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
+            ),
         }
     }
 }
@@ -2042,7 +2054,16 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Stateful<Div> {
-    pressable(theme, id, a11y::button(label), action, cx, on_action)
+    // Icon controls nest inside pressable rows (unstar in
+    // the starred card, edit and delete in a label row):
+    // the tap stops here so the row under it never also
+    // opens.
+    a11y::button(label)
+        .apply(div().id(id).cursor_pointer().hover(move |style| style.bg(row_hover(theme).gpui())))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_action(this, action.clone(), cx);
+        }))
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
@@ -3931,6 +3952,38 @@ fn starred_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
+    if props.session_only {
+        let body = starred_rows_body(theme, locale, strings, state, props, cx, on_action);
+        return div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .child(strings.session_only_starred.to_owned()),
+            )
+            .child(body);
+    }
+    starred_rows_body(theme, locale, strings, state, props, cx, on_action)
+}
+
+/// Starred rows under the scope caption, or whole when an
+/// archive stands behind them.
+#[allow(clippy::too_many_arguments)]
+fn starred_rows_body<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &NewChatState,
+    props: &NewChatProps,
+    cx: &mut Context<T>,
+    on_action: NewChatHandler<T>,
+) -> Div {
     let hits: Vec<&StarredItem> =
         props.starred.iter().filter(|item| starred_matches(item, &state.starred_query)).collect();
     if hits.is_empty() {
@@ -4093,10 +4146,14 @@ fn blocked_row<T: 'static>(
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Stateful<Div> {
+    let label = match &item.detail {
+        Some(detail) => format!("{}, {detail}, {}", item.name, i18n::t("common.unblock", locale)),
+        None => format!("{}, {}", item.name, i18n::t("common.unblock", locale)),
+    };
     pressable(
         theme,
         ("new-chat-blocked", index),
-        a11y::list_item(item.name.clone(), index == highlight, index + 1, size),
+        a11y::list_item(label, index == highlight, index + 1, size),
         NewChatAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
         cx,
         on_action,

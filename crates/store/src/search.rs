@@ -102,47 +102,94 @@ impl Store {
                 data_text,
             ))
         })?;
-        let mut hits = Vec::new();
-        for row in rows {
-            let (chat_jid, message_id, sender, body, timestamp, from_me, flags, data_text) = row?;
-            if flags & FLAG_DELETED != 0 {
-                continue;
-            }
-            let data: MessageData = match data_text.as_deref() {
-                None => MessageData::default(),
-                Some(text) => match serde_json::from_str(text) {
-                    Ok(data) => data,
-                    Err(_) => continue,
-                },
-            };
-            if data.view_once {
-                continue;
-            }
-            // A document hit reports its file name as the
-            // hit text: that is the text that matched, and
-            // the snippet is built from it.
-            let hit_body = match &data.kind {
-                Some(backend::LiveMessageKind::Media {
-                    media: backend::MediaKind::Document,
-                    ..
-                }) => searchable_text(&body, &data).unwrap_or(body),
-                _ => body,
-            };
-            hits.push(SearchHit {
-                chat_jid,
-                message_id,
-                sender,
-                body: hit_body,
-                timestamp,
-                from_me,
-            });
-            if hits.len() >= limit {
-                break;
-            }
+        collect_hits(rows, limit)
+    }
+
+    /// Every archived message stamped in `[start, end)` unix
+    /// seconds, newest first, at most `limit` hits: the
+    /// jump-to-date read behind the date filter with no query
+    /// standing. The same visibility rules as
+    /// [`Store::search_messages`]: deleted and view-once rows
+    /// never stand, a corrupt payload is skipped, and a
+    /// document reports its file name as the hit text.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    pub fn messages_between(
+        &self,
+        start: i64,
+        end: i64,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, StoreError> {
+        if limit == 0 || end <= start {
+            return Ok(Vec::new());
         }
-        Ok(hits)
+        let mut stmt = self.conn.prepare(
+            "SELECT chat_jid, id, sender, body, timestamp, from_me, flags, data
+             FROM messages
+             WHERE timestamp >= ?1 AND timestamp < ?2 AND (flags & ?3) = 0
+             ORDER BY timestamp DESC, id DESC, chat_jid DESC",
+        )?;
+        let rows = stmt.query_map(params![start, end, FLAG_DELETED], |row| {
+            let data_text: Option<String> = row.get(7)?;
+            let sender: Option<String> = row.get(2)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                sender.unwrap_or_default(),
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)? != 0,
+                row.get::<_, i64>(6)?,
+                data_text,
+            ))
+        })?;
+        collect_hits(rows, limit)
     }
 }
+
+/// Decode candidate rows into hits under the visibility
+/// rules both archive reads share, stopping at `limit`
+/// valid hits.
+fn collect_hits(
+    rows: rusqlite::MappedRows<'_, impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<HitRow>>,
+    limit: usize,
+) -> Result<Vec<SearchHit>, StoreError> {
+    let mut hits = Vec::new();
+    for row in rows {
+        let (chat_jid, message_id, sender, body, timestamp, from_me, flags, data_text) = row?;
+        if flags & FLAG_DELETED != 0 {
+            continue;
+        }
+        let data: MessageData = match data_text.as_deref() {
+            None => MessageData::default(),
+            Some(text) => match serde_json::from_str(text) {
+                Ok(data) => data,
+                Err(_) => continue,
+            },
+        };
+        if data.view_once {
+            continue;
+        }
+        // A document hit reports its file name as the
+        // hit text: that is the text that matched, and
+        // the snippet is built from it.
+        let hit_body = match &data.kind {
+            Some(backend::LiveMessageKind::Media {
+                media: backend::MediaKind::Document, ..
+            }) => searchable_text(&body, &data).unwrap_or(body),
+            _ => body,
+        };
+        hits.push(SearchHit { chat_jid, message_id, sender, body: hit_body, timestamp, from_me });
+        if hits.len() >= limit {
+            break;
+        }
+    }
+    Ok(hits)
+}
+
+/// One candidate row as both archive reads select it.
+type HitRow = (String, String, String, String, i64, bool, i64, Option<String>);
 
 /// The FTS5 phrase for one normalized search needle, or
 /// `None` when the needle is too short for the trigram index

@@ -4630,8 +4630,11 @@ mod tests {
         // surfaces slicing and its 39 lookups, the
         // surfaces module staying in SOURCES as the
         // routing table. 2813 with all six lanes over
-        // the batch 29 count of 2322.
-        assert_eq!(checked, 2813, "statically named lookup keys scanned");
+        // the batch 29 count of 2322. 2817 in the batch
+        // 31 search lane: the blocked rows in search and
+        // new chat name common.unblock in their
+        // accessible labels, four sites.
+        assert_eq!(checked, 2817, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16873,8 +16876,10 @@ mod tests {
         // 6805 at the batch 30 integration: the batch
         // 29 count of 5768 plus the albumlink,
         // advanced, i18n and proof lane sites, minus
-        // the 39 deleted generic surfaces lookups.
-        assert_eq!(checked, 6805, "key-shaped literal sites scanned");
+        // the 39 deleted generic surfaces lookups. 6809
+        // in the batch 31 search lane, the same four
+        // common.unblock sites.
+        assert_eq!(checked, 6809, "key-shaped literal sites scanned");
     }
 
     #[test]

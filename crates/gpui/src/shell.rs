@@ -12552,34 +12552,35 @@ impl Shell {
     }
 
     /// Starred messages across every chat, newest first:
-    /// the search and new-chat starred pages share the rows.
+    /// the port's starred read (the archive's rows where an
+    /// archive stands, else the session cache), shared by
+    /// the search and new-chat starred pages. A star in a
+    /// chat the roster no longer lists still stands, named
+    /// by the hit.
     fn starred_items(&self) -> Vec<search::StarredItem> {
-        let mut items = Vec::new();
-        for chat in self.model().chats() {
-            for message in self.model().messages_for(chat.id) {
-                if !message.starred {
-                    continue;
+        self.backend
+            .starred_messages()
+            .iter()
+            .map(|hit| {
+                let message = &hit.message;
+                search::StarredItem {
+                    chat_id: hit.chat_id,
+                    message_id: message.id,
+                    chat_name: hit.chat_name.clone(),
+                    sender_label: self
+                        .model()
+                        .chat(hit.chat_id)
+                        .and_then(|chat| self.sender_label(chat, message)),
+                    body: message.preview_in(self.locale),
+                    date_label: crate::model::format_day_label(
+                        message.sent_at,
+                        self.model().now_minutes(),
+                    ),
+                    kind: hit_kind(message),
+                    outgoing: message.is_outgoing(),
                 }
-                items.push((
-                    message.sent_at,
-                    search::StarredItem {
-                        chat_id: chat.id,
-                        message_id: message.id,
-                        chat_name: chat.name.clone(),
-                        sender_label: self.sender_label(chat, message),
-                        body: message.preview_in(self.locale),
-                        date_label: crate::model::format_day_label(
-                            message.sent_at,
-                            self.model().now_minutes(),
-                        ),
-                        kind: hit_kind(message),
-                        outgoing: message.is_outgoing(),
-                    },
-                ));
-            }
-        }
-        items.sort_by_key(|(sent_at, _)| std::cmp::Reverse(*sent_at));
-        items.into_iter().map(|(_, item)| item).collect()
+            })
+            .collect()
     }
 
     fn sender_label(
@@ -12630,6 +12631,14 @@ impl Shell {
         });
         if starred {
             self.toggle_starred(message_id);
+            self.refresh_rows(RowsRefresh::Remeasure);
+        } else {
+            // An archive star outside the session cache:
+            // unstar through the port directly, never the
+            // model toggle, which would read it as unstarred
+            // and star it again.
+            let _ = self.backend.set_message_starred(message_id, false);
+            self.drain_backend_events();
             self.refresh_rows(RowsRefresh::Remeasure);
         }
     }
@@ -14680,7 +14689,15 @@ impl Shell {
             }),
             starred: self.starred_items(),
             blocked: self.blocked_items(),
-            load: search::LoadState::Ready,
+            // The starred page paints an archive failure as
+            // its failed state, the search page's rule.
+            load: match self.backend.search_failure() {
+                Some(reason) if self.new_chat_state.page == new_chat::NewChatPage::Starred => {
+                    search::LoadState::Failed(reason)
+                }
+                _ => search::LoadState::Ready,
+            },
+            session_only: !self.backend.search_covers_archive(),
         }
     }
 
@@ -15028,13 +15045,16 @@ impl Shell {
             .backend
             .search_messages_on(&self.search_state.global_query, self.search_state.date_day)
             .iter()
-            .filter_map(|hit| {
-                let chat = self.model().chat(hit.chat_id)?;
-                Some(search::MessageHit {
+            .map(|hit| {
+                // A hit in a chat the roster no longer lists
+                // still stands, named by the hit; its chat
+                // facts read as the plain defaults.
+                let chat = self.model().chat(hit.chat_id);
+                search::MessageHit {
                     chat_id: hit.chat_id,
                     message_id: hit.message.id,
                     chat_name: hit.chat_name.clone(),
-                    sender_label: self.sender_label(chat, &hit.message),
+                    sender_label: chat.and_then(|chat| self.sender_label(chat, &hit.message)),
                     snippet: hit.message.preview_in(self.locale),
                     date_label: crate::model::format_day_label(
                         hit.message.sent_at,
@@ -15043,11 +15063,11 @@ impl Shell {
                     sent_day: Some(hit.message.sent_at.div_euclid(24 * 60)),
                     kind: hit_kind(&hit.message),
                     starred: hit.message.starred,
-                    chat_archived: chat.archived,
-                    chat_unread_count: chat.unread_count,
-                    chat_favorite: chat.favorite,
-                    chat_group: chat.is_group(),
-                })
+                    chat_archived: chat.is_some_and(|chat| chat.archived),
+                    chat_unread_count: chat.map_or(0, |chat| chat.unread_count),
+                    chat_favorite: chat.is_some_and(|chat| chat.favorite),
+                    chat_group: chat.is_some_and(|chat| chat.is_group()),
+                }
             })
             .collect();
         let mut recent: Vec<&crate::model::Chat> =
@@ -15080,7 +15100,22 @@ impl Shell {
                     group: chat.is_group(),
                 })
                 .collect(),
-            load: search::LoadState::Ready,
+            // An archive read failure paints the failed
+            // state on the pages it feeds (global results,
+            // starred), never as no results; the other
+            // pages read the roster and stand ready.
+            load: match self.backend.search_failure() {
+                Some(reason)
+                    if matches!(
+                        self.search_state.page,
+                        search::SearchPage::Global | search::SearchPage::Starred
+                    ) =>
+                {
+                    search::LoadState::Failed(reason)
+                }
+                _ => search::LoadState::Ready,
+            },
+            session_only: !self.backend.search_covers_archive(),
         }
     }
 
@@ -15096,17 +15131,36 @@ impl Shell {
     /// Recompute the in-chat matches for the standing query
     /// and reveal the standing match.
     fn refresh_in_chat_matches(&mut self) {
-        let query = self.search_state.in_chat.query.trim().to_lowercase();
+        let query = self.search_state.in_chat.query.trim().to_owned();
         let matches: Vec<MessageId> = match self.search_state.in_chat.chat_id {
-            Some(chat_id) if !query.is_empty() => self
-                .model()
-                .messages_for(chat_id)
-                .iter()
-                .filter(|message| message.body.to_lowercase().contains(&query))
-                .map(|message| message.id)
-                .collect(),
+            Some(chat_id) if !query.is_empty() => {
+                // The archive's matches for this chat unioned
+                // with the loaded conversation's, so history
+                // past the cache counts and steps too; the
+                // port search is the archive read where an
+                // archive stands, the session cache where
+                // none does.
+                let needle = query.to_lowercase();
+                let mut timed: Vec<(i64, MessageId)> = self
+                    .model()
+                    .messages_for(chat_id)
+                    .iter()
+                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .map(|message| (message.sent_at, message.id))
+                    .collect();
+                for hit in self.backend.search_messages(&query) {
+                    if hit.chat_id == chat_id && !timed.iter().any(|(_, id)| *id == hit.message.id)
+                    {
+                        timed.push((hit.message.sent_at, hit.message.id));
+                    }
+                }
+                timed.sort_by_key(|(sent_at, id)| (*sent_at, *id));
+                timed.into_iter().map(|(_, id)| id).collect()
+            }
             _ => Vec::new(),
         };
+        self.search_state.in_chat.failed =
+            !query.is_empty() && self.backend.search_failure().is_some();
         self.search_state.in_chat.set_matches(matches);
         self.reveal_in_chat_match();
     }
