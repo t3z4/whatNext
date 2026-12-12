@@ -9571,27 +9571,53 @@ impl Shell {
                 }
             }
             InfoAction::OpenGalleryItem(index) => {
-                // The dock lists this chat's media newest
-                // first; the gallery opens scoped to the
-                // chat, on that item in the viewer.
-                if let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) {
-                    let (id, name) = (chat.id, chat.name.clone());
-                    self.gallery_state = GalleryState::for_chat(id, name);
-                    let items = self.media_items();
-                    let item = items
-                        .iter()
-                        .filter(|item| item.chat == Some(id) && item.kind.viewable())
-                        .nth(index)
-                        .cloned();
-                    if let Some(item) = &item {
-                        self.gallery_state.open_viewer(item);
+                // The tap resolves by identity against the
+                // same newest-first slice the dock painted
+                // for the open tab, never by re-entering a
+                // differently ordered list: a media tile
+                // opens its own message in the viewer
+                // scoped to the chat, a link row opens its
+                // URL, a document row downloads, the egui
+                // gallery's three paths.
+                let tab = match self.drawer_subpage {
+                    InfoSubpage::Media(tab) => tab,
+                    _ => MediaTab::Media,
+                };
+                let resolved = self.open_chat.and_then(|id| {
+                    let chat = self.model().chat(id)?;
+                    let name = chat.name.clone();
+                    let messages = self.model().messages_for(id);
+                    info_dock::gallery_tap(&messages, tab, index).map(|tap| (id, name, tap))
+                });
+                match resolved {
+                    Some((id, name, info_dock::GalleryTap::Media(message))) => {
+                        self.gallery_state = GalleryState::for_chat(id, name);
+                        let items = self.media_items();
+                        if let Some(item) = items
+                            .iter()
+                            .find(|item| item.chat == Some(id) && item.id.0 == message.0)
+                        {
+                            self.gallery_state.open_viewer(item);
+                        }
+                        self.platform.drawer_open = false;
+                        self.go(Destination::Surface(Surface::Media), cx);
+                        // A video opened from the dock fetches
+                        // and stages like one opened from its
+                        // tile, never a poster waiting on a tap.
+                        self.sync_conv_video(cx);
                     }
-                    self.platform.drawer_open = false;
-                    self.go(Destination::Surface(Surface::Media), cx);
-                    // A video opened from the dock fetches
-                    // and stages like one opened from its
-                    // tile, never a poster waiting on a tap.
-                    self.sync_conv_video(cx);
+                    Some((_, _, info_dock::GalleryTap::Link(url))) => {
+                        platform::open_external_target(&url);
+                        cx.notify();
+                    }
+                    Some((_, _, info_dock::GalleryTap::Document(message))) => {
+                        self.on_media_item(
+                            media::MediaId(message.0),
+                            media::ItemAction::Download,
+                            cx,
+                        );
+                    }
+                    None => cx.notify(),
                 }
             }
             InfoAction::OpenMember(index) => {

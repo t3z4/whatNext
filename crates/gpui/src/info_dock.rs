@@ -51,7 +51,7 @@ use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{Chat, ChatKind, Message, MessageKind};
+use crate::model::{Chat, ChatKind, Message, MessageId, MessageKind};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
@@ -232,32 +232,72 @@ impl MediaTab {
         }
         match self {
             Self::Media => matches!(message.kind, MessageKind::Image | MessageKind::Video),
-            Self::Links => {
-                !message.view_once
-                    && (message.link_preview.is_some() || {
-                        let painted = message.display_body.as_deref().unwrap_or(&message.body);
-                        crate::rich_text::parse_cached(painted, &message.mention_spans)
-                            .links
-                            .iter()
-                            .any(|href| {
-                                href.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
-                                    || href
-                                        .get(..8)
-                                        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
-                            })
-                    })
-            }
+            Self::Links => !message.view_once && gallery_link_url(message).is_some(),
             Self::Docs => message.kind == MessageKind::Document,
         }
     }
 }
 
-/// The messages behind one gallery tab, in conversation
-/// order: the slice the caller builds its gallery items
-/// from, filtered by the same rule the counts use.
+/// The URL a Links row opens: the attached preview's own
+/// URL, else the first http(s) href the bubble linkify
+/// finds in the painted text (the display body when one
+/// stands, else the body, which carries a media caption).
+/// The one extraction [`MediaTab::includes`] and the tap
+/// share, so a row never stands for a URL the tap cannot
+/// open, nor opens one the row never stood for.
+#[must_use]
+pub fn gallery_link_url(message: &Message) -> Option<String> {
+    if let Some(preview) = &message.link_preview {
+        return Some(preview.url.clone());
+    }
+    let painted = message.display_body.as_deref().unwrap_or(&message.body);
+    crate::rich_text::parse_cached(painted, &message.mention_spans)
+        .links
+        .iter()
+        .find(|href| {
+            href.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+                || href.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+        })
+        .cloned()
+}
+
+/// The messages behind one gallery tab, newest first, the
+/// egui gallery's paint order: the slice the caller builds
+/// its gallery items from, filtered by the same rule the
+/// counts use. The input stands in conversation order.
 #[must_use]
 pub fn gallery_messages<'a>(messages: &[&'a Message], tab: MediaTab) -> Vec<&'a Message> {
-    messages.iter().copied().filter(|message| tab.includes(message)).collect()
+    messages.iter().copied().filter(|message| tab.includes(message)).rev().collect()
+}
+
+/// What tapping one gallery item asks for, resolved by
+/// identity from the painted slice: a media tile opens
+/// its own message in the viewer, a link row opens its
+/// URL through the system opener, a document row
+/// downloads, the egui gallery's three paths. The index
+/// never re-enters a differently ordered or differently
+/// filtered list, so a deleted message or another tab's
+/// rows cannot shift the tap onto a neighbour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GalleryTap {
+    /// Open this message in the gallery viewer.
+    Media(MessageId),
+    /// Open this URL through the system opener.
+    Link(String),
+    /// Download this document message.
+    Document(MessageId),
+}
+
+/// Resolve a tap on gallery item `index` of `tab` against
+/// the same slice the dock painted; `None` past its end.
+#[must_use]
+pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option<GalleryTap> {
+    let message = gallery_messages(messages, tab).get(index).copied()?;
+    match tab {
+        MediaTab::Media => Some(GalleryTap::Media(message.id)),
+        MediaTab::Links => gallery_link_url(message).map(GalleryTap::Link),
+        MediaTab::Docs => Some(GalleryTap::Document(message.id)),
+    }
 }
 
 /// The model bytes for a gallery slice, index-aligned
@@ -3895,6 +3935,64 @@ mod tests {
                 counts.of(tab)
             );
         }
+    }
+
+    #[test]
+    fn gallery_paints_newest_first_and_taps_resolve_by_identity() {
+        let model = crate::model::DemoModel::demo();
+        let base = model.messages_for(crate::model::ChatId(1))[0].clone();
+        let case = |id: u64, kind: MessageKind, body: &str| {
+            let mut message = base.clone();
+            message.id = MessageId(id);
+            message.kind = kind;
+            message.body = body.to_owned();
+            message.display_body = None;
+            message.mention_spans = Vec::new();
+            message.deleted = false;
+            message.view_once = false;
+            message.link_preview = None;
+            message
+        };
+        // Conversation order, oldest first, with a deleted
+        // photo between the live ones: the painted slice
+        // is newest first without it, and each tap names
+        // the message its tile or row painted, on its own
+        // tab's path, never a neighbour from another list.
+        let mut deleted = case(3, MessageKind::Image, "");
+        deleted.deleted = true;
+        let rows = [
+            case(1, MessageKind::Image, ""),
+            case(2, MessageKind::Text, "see https://example.com/old"),
+            deleted,
+            case(4, MessageKind::Document, ""),
+            case(5, MessageKind::Video, ""),
+            case(6, MessageKind::Text, "see https://example.com/new"),
+        ];
+        let messages: Vec<&Message> = rows.iter().collect();
+        let media: Vec<MessageId> =
+            gallery_messages(&messages, MediaTab::Media).iter().map(|m| m.id).collect();
+        assert_eq!(media, [MessageId(5), MessageId(1)], "newest first, deleted stands nowhere");
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Media, 0),
+            Some(GalleryTap::Media(MessageId(5)))
+        );
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Media, 1),
+            Some(GalleryTap::Media(MessageId(1)))
+        );
+        assert_eq!(gallery_tap(&messages, MediaTab::Media, 2), None);
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Links, 0),
+            Some(GalleryTap::Link("https://example.com/new".to_owned()))
+        );
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Links, 1),
+            Some(GalleryTap::Link("https://example.com/old".to_owned()))
+        );
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Docs, 0),
+            Some(GalleryTap::Document(MessageId(4)))
+        );
     }
 
     #[test]
