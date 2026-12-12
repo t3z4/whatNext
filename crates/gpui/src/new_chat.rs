@@ -13,8 +13,9 @@
 //! chevron and title header on top, the page's own search pill
 //! under it where the native page searches itself, then rows.
 //! The picker opens with the native action rows (New group,
-//! New contact, New broadcast list, then Message yourself when
-//! the caller knows the own identity) over the contacts in
+//! New contact, New community, New broadcast list, then
+//! Message yourself when the caller knows the own
+//! identity) over the contacts in
 //! alphabetical sections, the About line as the row's second
 //! line whenever the caller supplies one. The source is
 //! real now: the model chat carries `about` (the live
@@ -1261,6 +1262,11 @@ pub enum NewChatAction {
     /// Create the group. The caller reads the draft off
     /// the state and reports through `settle_group_*`.
     CreateGroup,
+    /// Open the New community page. The create flow lives
+    /// on the Communities surface, so the caller routes
+    /// there with its create page standing, the egui
+    /// picker's New community door.
+    NewCommunity,
     /// Open one broadcast list's chat.
     OpenBroadcast(String),
     /// Start a fresh broadcast list (the lists page's row
@@ -1804,6 +1810,7 @@ impl NewChatState {
             | NewChatAction::SaveContact
             | NewChatAction::PickGroupPicture
             | NewChatAction::CreateGroup
+            | NewChatAction::NewCommunity
             | NewChatAction::OpenBroadcast(_)
             | NewChatAction::EditBroadcast(_)
             | NewChatAction::SaveBroadcast
@@ -1952,6 +1959,7 @@ impl NewChatState {
                     rows.extend([
                         NewChatAction::OpenPage(NewChatPage::GroupParticipants),
                         NewChatAction::OpenPage(NewChatPage::ContactForm),
+                        NewChatAction::NewCommunity,
                         NewChatAction::NewBroadcast,
                     ]);
                     if props.self_contact.is_some() {
@@ -2156,7 +2164,8 @@ fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
 }
 
 /// The accent disc an action row carries where an avatar
-/// would sit: New group, New contact, New broadcast.
+/// would sit: New group, New contact, New community,
+/// New broadcast.
 fn action_disc(theme: Theme, icon: Icon) -> Div {
     let colors = theme.colors;
     div()
@@ -2903,6 +2912,15 @@ fn picker_body<T: 'static>(
                 Icon::PersonAdd,
                 i18n::t("chats.new_contact_row", locale).to_owned(),
                 NewChatAction::OpenPage(NewChatPage::ContactForm),
+                cx,
+                on_action,
+            ))
+            .child(action_row(
+                theme,
+                "new-chat-new-community",
+                Icon::Communities,
+                i18n::t("community.new", locale).to_owned(),
+                NewChatAction::NewCommunity,
                 cx,
                 on_action,
             ))
@@ -5042,6 +5060,7 @@ mod tests {
             NewChatAction::OpenSelfChat,
             NewChatAction::SaveContact,
             NewChatAction::CreateGroup,
+            NewChatAction::NewCommunity,
             NewChatAction::SaveBroadcast,
             NewChatAction::SaveLabel,
             NewChatAction::Retry,
@@ -5084,6 +5103,30 @@ mod tests {
         assert_eq!(split_international("15550101010").1, "5550101010");
     }
 
+    /// Parity with the egui picker: its action rows stand
+    /// New group, New contact, New community in that
+    /// order, ahead of the broadcast row and the contacts,
+    /// and the community door is the caller's to route.
+    #[test]
+    fn picker_action_rows_match_egui_order() {
+        let props = props_with(vec![contact("a", "Andi")]);
+        let state = NewChatState::new();
+        let rows = state.keyboard_rows(&props);
+        assert_eq!(
+            &rows[..4],
+            [
+                NewChatAction::OpenPage(NewChatPage::GroupParticipants),
+                NewChatAction::OpenPage(NewChatPage::ContactForm),
+                NewChatAction::NewCommunity,
+                NewChatAction::NewBroadcast,
+            ]
+        );
+        let strings = Strings::for_locale(Locale::En);
+        let mut state = NewChatState::new();
+        assert!(!state.apply(&NewChatAction::NewCommunity, &strings));
+        assert_eq!(state.page, NewChatPage::Picker);
+    }
+
     /// Keyboard walks the picker rows with wraparound and
     /// Activate returns the standing row's action.
     #[test]
@@ -5093,8 +5136,8 @@ mod tests {
         let props = props_with(vec![with_chat, contact("b", "Bella")]);
         let mut state = NewChatState::new();
         let rows = state.keyboard_rows(&props);
-        // Three action rows, then the two contacts.
-        assert_eq!(rows.len(), 5);
+        // Four action rows, then the two contacts.
+        assert_eq!(rows.len(), 6);
         assert_eq!(
             state.handle_key(NavKey::Activate, &props),
             Some(NewChatAction::OpenPage(NewChatPage::GroupParticipants))
@@ -5107,7 +5150,7 @@ mod tests {
         state.handle_key(NavKey::Down, &props);
         assert_eq!(state.highlight, 0, "wraps past the end");
         state.handle_key(NavKey::Up, &props);
-        assert_eq!(state.highlight, 4, "wraps past the start");
+        assert_eq!(state.highlight, 5, "wraps past the start");
         assert_eq!(state.handle_key(NavKey::Escape, &props), Some(NewChatAction::Back));
     }
 
