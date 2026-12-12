@@ -127,14 +127,17 @@
 //! its backend channel at. Mutations poll first too, so a command
 //! never acts on a cache the wire has already moved past.
 //!
-//! Global search is the one read the event cache cannot answer
-//! honestly, because it must cover the whole archive, not just
-//! this session's upserts. It runs through an injected
-//! [`ArchiveSearch`] closure shaped exactly like the store's
-//! `search_messages` result; with the `archive` feature,
-//! [`store_search`] builds that closure from a real
-//! `store::Store`. Without a closure, search falls back to the
-//! cached messages only and says so in `PARITY.md`.
+//! Global search, jump to date, and the starred list are the
+//! reads the event cache cannot answer honestly, because they
+//! must cover the whole archive, not just this session's
+//! upserts. They run through injected closures shaped exactly
+//! like the store's reads; with the `archive` feature,
+//! [`store_archive`] builds them from a real `store::Store`.
+//! Without closures they fall back to the cached messages
+//! only, and the port says so (`search_covers_archive`) so
+//! the shell can label the narrower scope. An archive read
+//! that fails answers empty and records its reason for
+//! `search_failure`, never painting as no results.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -159,7 +162,30 @@ pub struct ArchiveHit {
 /// `Store::search_messages`. A closure, not the store type
 /// itself, so the default build carries no store dependency (see
 /// the `archive` feature note in this crate's `Cargo.toml`).
-pub type ArchiveSearch = Arc<dyn Fn(&str, usize) -> Vec<ArchiveHit> + Send + Sync>;
+/// The error is the store's own reason, carried so the shell
+/// can paint a failed state instead of no results.
+pub type ArchiveSearch = Arc<dyn Fn(&str, usize) -> Result<Vec<ArchiveHit>, String> + Send + Sync>;
+
+/// Jump to date as the adapter consumes it: a half-open unix
+/// window plus hit limit in, newest-first hits out, mirroring
+/// `Store::messages_between`.
+pub type ArchiveDaySearch =
+    Arc<dyn Fn(i64, i64, usize) -> Result<Vec<ArchiveHit>, String> + Send + Sync>;
+
+/// The archive's starred rows as the adapter consumes them:
+/// the wire message plus its archive flags, newest first,
+/// mirroring `Store::starred_messages`. The flags carry the
+/// deleted and pinned bits the row paints by.
+pub type ArchiveStarred =
+    Arc<dyn Fn() -> Result<Vec<(backend::LiveMessage, i64)>, String> + Send + Sync>;
+
+/// The three archive reads together, as one host attach.
+#[derive(Clone)]
+pub struct ArchiveAccess {
+    pub search: ArchiveSearch,
+    pub day: ArchiveDaySearch,
+    pub starred: ArchiveStarred,
+}
 
 /// The account sets as the encrypted archive holds
 /// them: blocked JIDs and synced sticker-favorite
@@ -207,11 +233,9 @@ pub fn store_account_sets(store: Arc<std::sync::Mutex<store::Store>>) -> Account
     }
 }
 
-/// Binds archive search to a real [`store::Store`]. Store errors
-/// degrade to no hits rather than failing the port read, which
-/// has no error channel; the egui app surfaces archive errors
-/// through its own error state, and the GPUI shell will do the
-/// same once it owns the store handle.
+/// Binds archive search to a real [`store::Store`]. Store
+/// errors travel as the closure's error so the shell paints
+/// a failed state with its retry, never no results.
 #[cfg(feature = "archive")]
 #[must_use]
 pub fn store_search(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveSearch {
@@ -223,20 +247,50 @@ pub fn store_search(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveSearch
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .search_messages(query, limit)
-            .map(|hits| {
-                hits.into_iter()
-                    .map(|hit| ArchiveHit {
-                        chat_jid: hit.chat_jid,
-                        message_id: hit.message_id,
-                        sender: hit.sender,
-                        body: hit.body,
-                        timestamp: hit.timestamp,
-                        from_me: hit.from_me,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+            .map(|hits| hits.into_iter().map(archive_hit).collect())
+            .map_err(|error| error.to_string())
     })
+}
+
+/// One store hit as the adapter's hit, field for field.
+#[cfg(feature = "archive")]
+fn archive_hit(hit: store::SearchHit) -> ArchiveHit {
+    ArchiveHit {
+        chat_jid: hit.chat_jid,
+        message_id: hit.message_id,
+        sender: hit.sender,
+        body: hit.body,
+        timestamp: hit.timestamp,
+        from_me: hit.from_me,
+    }
+}
+
+/// Binds all three archive reads to one real
+/// [`store::Store`]: global search, jump to date, and the
+/// starred rows, sharing the one mutex the host opened.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAccess {
+    let day_store = store.clone();
+    let starred_store = store.clone();
+    ArchiveAccess {
+        search: store_search(store),
+        day: Arc::new(move |start, end, limit| {
+            day_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .messages_between(start, end, limit)
+                .map(|hits| hits.into_iter().map(archive_hit).collect())
+                .map_err(|error| error.to_string())
+        }),
+        starred: Arc::new(move || {
+            starred_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .starred_messages()
+                .map_err(|error| error.to_string())
+        }),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1471,6 +1525,10 @@ enum PasskeyLatch {
     AwaitingConfirmation,
 }
 
+/// One archive star's wire target: (chat JID, message
+/// id, sender JID, from me).
+type ArchiveStarTarget = (String, String, Option<String>, bool);
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -1858,6 +1916,23 @@ pub struct LiveBackend {
     /// presented as synced.
     local_sticker_favorites: Vec<u64>,
     search: Option<ArchiveSearch>,
+    /// Jump-to-date archive read, attached with `search`.
+    day_search: Option<ArchiveDaySearch>,
+    /// Starred-rows archive read, attached with `search`.
+    starred_search: Option<ArchiveStarred>,
+    /// Why the last archive read failed, behind a mutex
+    /// because the port reads take `&self`. Cleared by the
+    /// next successful archive read.
+    search_failure: Mutex<Option<String>>,
+    /// Unstar targets for archive rows the session cache
+    /// does not hold, filed by the starred read so an
+    /// unstar can still dispatch: message id to (chat JID,
+    /// message id, sender JID, from me).
+    archive_star_targets: Mutex<HashMap<MessageId, ArchiveStarTarget>>,
+    /// Archive stars unstarred this session, hidden from
+    /// the starred read until the archive row itself
+    /// settles or the message is starred again.
+    archive_unstarred: Mutex<HashSet<MessageId>>,
     /// Encrypted-archive persistence for the blocked
     /// and synced sticker sets, when the host attached
     /// it. Without it (demo, tests, a build with no
@@ -1995,6 +2070,11 @@ impl LiveBackend {
             local_sticker_favorites: Vec::new(),
             account_sets: None,
             search: None,
+            day_search: None,
+            starred_search: None,
+            search_failure: Mutex::new(None),
+            archive_star_targets: Mutex::new(HashMap::new()),
+            archive_unstarred: Mutex::new(HashSet::new()),
         }
     }
 
@@ -2017,12 +2097,23 @@ impl LiveBackend {
         live
     }
 
-    /// Attaches archive search (see [`store_search`]). Without
-    /// it, port search covers only this session's cached
-    /// messages.
+    /// Attaches archive search alone (see [`store_search`]).
+    /// Without it, port search covers only this session's
+    /// cached messages.
     #[must_use]
     pub fn with_search(mut self, search: ArchiveSearch) -> Self {
         self.search = Some(search);
+        self
+    }
+
+    /// Attaches all three archive reads (see
+    /// [`store_archive`]): global search, jump to date, and
+    /// the starred rows stand on the archive whole.
+    #[must_use]
+    pub fn with_archive(mut self, access: ArchiveAccess) -> Self {
+        self.search = Some(access.search);
+        self.day_search = Some(access.day);
+        self.starred_search = Some(access.starred);
         self
     }
 
@@ -2425,6 +2516,93 @@ impl LiveBackend {
     #[must_use]
     pub fn has_archive_search(&self) -> bool {
         self.search.is_some()
+    }
+
+    /// Settle one archive read: success clears the recorded
+    /// failure, failure records its reason and answers
+    /// `None` so the port read stands empty beside it.
+    fn archive_read<T>(&self, result: Result<T, String>) -> Option<T> {
+        let mut failure =
+            self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match result {
+            Ok(value) => {
+                *failure = None;
+                Some(value)
+            }
+            Err(reason) => {
+                *failure = Some(reason);
+                None
+            }
+        }
+    }
+
+    /// Archive hits as port hits, oldest first (the archive
+    /// answers newest first). Identities intern through the
+    /// same table wire messages use, so a hit and its cached
+    /// message are one id; the starred mark reads off the
+    /// cache where the session holds the message.
+    fn archive_hits(&self, hits: Vec<ArchiveHit>) -> Vec<SearchHit> {
+        let unstarred =
+            self.archive_unstarred.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out: Vec<SearchHit> = hits
+            .into_iter()
+            .map(|hit| {
+                let mut ids = self.ids();
+                let chat_id = ids.chat(&hit.chat_jid);
+                let message_id = ids.message(&hit.chat_jid, &hit.message_id);
+                drop(ids);
+                let cached = self.messages.get(&(hit.chat_jid.clone(), hit.message_id.clone()));
+                SearchHit {
+                    chat_id,
+                    chat_name: self
+                        .chats
+                        .get(&hit.chat_jid)
+                        .map_or_else(|| hit.chat_jid.clone(), |entry| entry.chat.name.clone()),
+                    message: Message {
+                        id: message_id,
+                        chat_id,
+                        sender: if hit.from_me { Sender::Me } else { Sender::Other(hit.sender) },
+                        kind: MessageKind::Text,
+                        body: hit.body,
+                        sent_at: minutes(hit.timestamp),
+                        status: if hit.from_me {
+                            MessageStatus::Sent
+                        } else {
+                            MessageStatus::Delivered
+                        },
+                        starred: cached.is_some_and(|message| message.starred)
+                            && !unstarred.contains(&message_id),
+                        pinned: cached.is_some_and(|message| message.pinned),
+                        deleted: false,
+                        reply_to: None,
+                        quoted_sender: None,
+                        quoted_body: None,
+                        reactions: Vec::new(),
+                        my_reaction: None,
+                        media_bytes: None,
+                        view_once: false,
+                        view_once_opened: false,
+                        edited: false,
+                        voice_secs: 0,
+                        voice_waveform: None,
+                        voice_played: false,
+                        video_secs: 0,
+                        gif_playback: false,
+                        video_source: None,
+                        video_fetch: crate::model::StatusMediaFetch::Ready,
+                        poll: None,
+                        display_body: None,
+                        mention_spans: Vec::new(),
+                        document_name: None,
+                        event: None,
+                        link_preview: None,
+                        notice: None,
+                    },
+                }
+            })
+            .collect();
+        out.reverse();
+        out
     }
 
     fn ids(&self) -> MutexGuard<'_, Ids> {
@@ -10224,8 +10402,30 @@ impl BackendPort for LiveBackend {
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         self.poll();
-        let (key, sender_jid, from_me) = self.message_target(id)?;
-        if self.messages[&key].starred == starred {
+        // An archive star the session cache does not hold
+        // still unstarrs: the starred read filed its wire
+        // target, so the command dispatches the same way.
+        let (key, sender_jid, from_me) = match self.message_target(id) {
+            Ok(target) => target,
+            Err(error) => {
+                let filed = self
+                    .archive_star_targets
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(&id)
+                    .cloned();
+                match filed {
+                    Some((chat_jid, message_id, sender_jid, from_me)) => {
+                        let sender_jid =
+                            if !from_me && chat_jid.ends_with("@g.us") { sender_jid } else { None };
+                        ((chat_jid, message_id), sender_jid, from_me)
+                    }
+                    None => return Err(error),
+                }
+            }
+        };
+        let previous = self.messages.get(&key).map_or(!starred, |message| message.starred);
+        if previous == starred && self.messages.contains_key(&key) {
             return Ok(());
         }
         self.send(WireCommand::StarMessage {
@@ -10236,11 +10436,21 @@ impl BackendPort for LiveBackend {
             star: starred,
         })?;
         // Optimistic, with the pre-write value held until
-        // the wire settles it (see `pending_stars`).
-        let previous = self.messages[&key].starred;
+        // the wire settles it (see `pending_stars`). The
+        // archive row hides at once on unstar and returns
+        // on a re-star, before the store row settles.
         push_pending(&mut self.pending_stars, key.clone(), (previous, starred));
         if let Some(message) = self.messages.get_mut(&key) {
             message.starred = starred;
+        }
+        {
+            let mut unstarred =
+                self.archive_unstarred.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if starred {
+                unstarred.remove(&id);
+            } else {
+                unstarred.insert(id);
+            }
         }
         let chat_id = self.ids().chat(&key.0);
         self.pending.push(PortEvent::MessageStarChanged { chat_id, message_id: id, starred });
@@ -10337,71 +10547,16 @@ impl BackendPort for LiveBackend {
         if let Some(search) = &self.search {
             // The archive answers newest first; the port
             // contract is oldest first, so the bounded newest
-            // page is reversed into port order.
-            let mut hits: Vec<SearchHit> = search(query, SEARCH_LIMIT)
-                .into_iter()
-                .map(|hit| {
-                    let mut ids = self.ids();
-                    let chat_id = ids.chat(&hit.chat_jid);
-                    let message_id = ids.message(&hit.chat_jid, &hit.message_id);
-                    drop(ids);
-                    SearchHit {
-                        chat_id,
-                        chat_name: self
-                            .chats
-                            .get(&hit.chat_jid)
-                            .map_or_else(|| hit.chat_jid.clone(), |entry| entry.chat.name.clone()),
-                        message: Message {
-                            id: message_id,
-                            chat_id,
-                            sender: if hit.from_me {
-                                Sender::Me
-                            } else {
-                                Sender::Other(hit.sender)
-                            },
-                            kind: MessageKind::Text,
-                            body: hit.body,
-                            sent_at: minutes(hit.timestamp),
-                            status: if hit.from_me {
-                                MessageStatus::Sent
-                            } else {
-                                MessageStatus::Delivered
-                            },
-                            starred: false,
-                            pinned: false,
-                            deleted: false,
-                            reply_to: None,
-                            quoted_sender: None,
-                            quoted_body: None,
-                            reactions: Vec::new(),
-                            my_reaction: None,
-                            media_bytes: None,
-                            view_once: false,
-                            view_once_opened: false,
-                            edited: false,
-                            voice_secs: 0,
-                            voice_waveform: None,
-                            voice_played: false,
-                            video_secs: 0,
-                            gif_playback: false,
-                            video_source: None,
-                            video_fetch: crate::model::StatusMediaFetch::Ready,
-                            poll: None,
-                            display_body: None,
-                            mention_spans: Vec::new(),
-                            document_name: None,
-                            event: None,
-                            link_preview: None,
-                            notice: None,
-                        },
-                    }
-                })
-                .collect();
-            hits.reverse();
-            return hits;
+            // page is reversed into port order. A failed read
+            // answers empty and records its reason.
+            return match self.archive_read(search(query, SEARCH_LIMIT)) {
+                Some(hits) => self.archive_hits(hits),
+                None => Vec::new(),
+            };
         }
         // No archive attached: this session's cached messages
-        // only. Honest but partial, and recorded in PARITY.md.
+        // only. The shell labels the narrower scope through
+        // `search_covers_archive`.
         let needle = query.to_lowercase();
         let mut hits: Vec<SearchHit> = self
             .messages
@@ -10420,6 +10575,146 @@ impl BackendPort for LiveBackend {
         hits
     }
 
+    fn search_failure(&self) -> Option<String> {
+        self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    fn search_covers_archive(&self) -> bool {
+        self.search.is_some()
+    }
+
+    fn starred_messages(&self) -> Vec<SearchHit> {
+        let unstarred: HashSet<MessageId> = self
+            .archive_unstarred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(starred) = &self.starred_search {
+            // The archive's starred rows whole, newest
+            // first, merged with any fresher cached star the
+            // archive has not settled yet. A failed read
+            // answers empty and records its reason.
+            let Some(rows) = self.archive_read(starred()) else {
+                return Vec::new();
+            };
+            let mut hits: Vec<SearchHit> = Vec::new();
+            let mut seen: HashSet<MessageId> = HashSet::new();
+            for (live, flags) in rows {
+                // The store's flag bits (FLAG_DELETED,
+                // FLAG_PINNED_MESSAGE), restated because the
+                // default build carries no store dependency.
+                if flags & 4 != 0 {
+                    continue;
+                }
+                let mut ids = self.ids();
+                let chat_id = ids.chat(&live.chat_jid);
+                let message_id = ids.message(&live.chat_jid, &live.id);
+                drop(ids);
+                if unstarred.contains(&message_id) || !seen.insert(message_id) {
+                    continue;
+                }
+                self.archive_star_targets
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(
+                        message_id,
+                        (
+                            live.chat_jid.clone(),
+                            live.id.clone(),
+                            live.sender_jid.clone(),
+                            live.from_me,
+                        ),
+                    );
+                let (kind, body) = message_kind_and_body(&live);
+                hits.push(SearchHit {
+                    chat_id,
+                    chat_name: self
+                        .chats
+                        .get(&live.chat_jid)
+                        .map_or_else(|| live.chat_jid.clone(), |entry| entry.chat.name.clone()),
+                    message: Message {
+                        id: message_id,
+                        chat_id,
+                        sender: if live.from_me {
+                            Sender::Me
+                        } else {
+                            Sender::Other(
+                                live.sender
+                                    .clone()
+                                    .or_else(|| live.sender_jid.clone())
+                                    .unwrap_or_else(|| live.chat_jid.clone()),
+                            )
+                        },
+                        kind,
+                        body,
+                        sent_at: minutes(live.timestamp),
+                        status: if live.from_me {
+                            MessageStatus::Sent
+                        } else {
+                            MessageStatus::Delivered
+                        },
+                        starred: true,
+                        pinned: flags & 16 != 0,
+                        deleted: false,
+                        reply_to: None,
+                        quoted_sender: None,
+                        quoted_body: None,
+                        reactions: Vec::new(),
+                        my_reaction: None,
+                        media_bytes: None,
+                        view_once: live.view_once,
+                        view_once_opened: false,
+                        edited: false,
+                        voice_secs: 0,
+                        voice_waveform: None,
+                        voice_played: false,
+                        video_secs: 0,
+                        gif_playback: false,
+                        video_source: None,
+                        video_fetch: crate::model::StatusMediaFetch::Ready,
+                        poll: None,
+                        display_body: None,
+                        mention_spans: Vec::new(),
+                        document_name: None,
+                        event: None,
+                        link_preview: None,
+                        notice: None,
+                    },
+                });
+            }
+            for ((chat_jid, _), message) in &self.messages {
+                if message.starred && !unstarred.contains(&message.id) && seen.insert(message.id) {
+                    hits.push(SearchHit {
+                        chat_id: message.chat_id,
+                        chat_name: self
+                            .chats
+                            .get(chat_jid)
+                            .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                        message: message.clone(),
+                    });
+                }
+            }
+            hits.sort_by_key(|hit| std::cmp::Reverse((hit.message.sent_at, hit.message.id)));
+            return hits;
+        }
+        // No archive attached: this session's starred cache.
+        let mut hits: Vec<SearchHit> = self
+            .messages
+            .iter()
+            .filter(|(_, message)| message.starred && !unstarred.contains(&message.id))
+            .map(|((chat_jid, _), message)| SearchHit {
+                chat_id: message.chat_id,
+                chat_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                message: message.clone(),
+            })
+            .collect();
+        hits.sort_by_key(|hit| std::cmp::Reverse((hit.message.sent_at, hit.message.id)));
+        hits
+    }
+
     fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
         if !query.trim().is_empty() || day.is_none() {
             // The store search has no date parameter; the
@@ -10430,12 +10725,19 @@ impl BackendPort for LiveBackend {
                 .filter(|hit| day.is_none_or(|day| hit.message.sent_at.div_euclid(24 * 60) == day))
                 .collect();
         }
-        // Jump to date with no query: this session's
-        // cached messages from that day, oldest first.
-        // The archive closure searches text only, so a
-        // day browse cannot reach past the cache; that
-        // bound stands in PARITY.md.
+        // Jump to date with no query: the archive's whole
+        // local day where an archive stands, else this
+        // session's cached messages from that day. The
+        // shell labels the narrower scope.
         let day = day.unwrap_or_default();
+        if let Some(day_search) = &self.day_search {
+            let start = unix_from_wall_minutes(day * 24 * 60);
+            let end = unix_from_wall_minutes((day + 1) * 24 * 60);
+            return match self.archive_read(day_search(start, end, SEARCH_LIMIT)) {
+                Some(hits) => self.archive_hits(hits),
+                None => Vec::new(),
+            };
+        }
         let mut hits: Vec<SearchHit> = self
             .messages
             .iter()
@@ -18796,7 +19098,7 @@ mod tests {
             assert_eq!(query, "notes");
             assert_eq!(limit, SEARCH_LIMIT);
             // Newest first, as the store answers.
-            vec![
+            Ok(vec![
                 ArchiveHit {
                     chat_jid: GROUP.to_owned(),
                     message_id: "g9".to_owned(),
@@ -18813,7 +19115,7 @@ mod tests {
                     timestamp: 1_700_000_300,
                     from_me: false,
                 },
-            ]
+            ])
         }));
         let hits = live.search_messages("notes");
         assert_eq!(hits.len(), 2);
@@ -18866,6 +19168,83 @@ mod tests {
         assert_eq!(hits[0].chat_name, "Sarah Miller");
         assert_eq!(hits[0].message.body, "archived notes here");
         assert!(live.search_messages("absent").is_empty());
+    }
+
+    #[test]
+    fn archive_failure_records_its_reason_and_clears_on_success() {
+        let (live, _cmd_rx, _chat_id) = seeded();
+        assert!(!live.search_covers_archive(), "no archive attached yet");
+        let live = live.with_search(Arc::new(|query, _limit| {
+            if query == "boom" {
+                Err("archive is locked".to_owned())
+            } else {
+                Ok(Vec::new())
+            }
+        }));
+        assert!(live.search_covers_archive());
+        assert!(live.search_messages("boom").is_empty());
+        assert_eq!(live.search_failure().as_deref(), Some("archive is locked"));
+        assert!(live.search_messages("quiet").is_empty());
+        assert_eq!(live.search_failure(), None, "success clears the failure");
+    }
+
+    #[test]
+    fn starred_and_day_reads_stand_on_the_archive() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let access = ArchiveAccess {
+            search: Arc::new(|_query, _limit| Ok(Vec::new())),
+            day: Arc::new(|start, end, limit| {
+                assert!(end > start);
+                assert_eq!(limit, SEARCH_LIMIT);
+                Ok(vec![ArchiveHit {
+                    chat_jid: DM.to_owned(),
+                    message_id: "day1".to_owned(),
+                    sender: "Sarah Miller".to_owned(),
+                    body: "that day".to_owned(),
+                    timestamp: start + 60,
+                    from_me: false,
+                }])
+            }),
+            starred: Arc::new(|| {
+                Ok(vec![(
+                    LiveMessage::text(
+                        "star1",
+                        DM,
+                        Some("Sarah Miller".to_owned()),
+                        "kept forever",
+                        1_700_000_300,
+                        false,
+                    ),
+                    8,
+                )])
+            }),
+        };
+        let mut live = live.with_archive(access);
+        let starred = live.starred_messages();
+        assert_eq!(starred.len(), 1, "the archive star stands past the cache");
+        assert_eq!(starred[0].message.body, "kept forever");
+        assert!(starred[0].message.starred);
+        assert_eq!(starred[0].chat_name, "Sarah Miller");
+        // Jump to date reads the archive day whole.
+        let day = minutes(1_700_000_300).div_euclid(24 * 60);
+        let hits = live.search_messages_on("", Some(day));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].message.body, "that day");
+        // Unstarring the archive-only star dispatches and
+        // hides the row at once.
+        live.set_message_starred(starred[0].message.id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::StarMessage { ref message_id, star: false, .. })
+                if message_id == "star1"
+        ));
+        assert!(live.starred_messages().is_empty());
     }
 
     #[test]

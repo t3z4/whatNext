@@ -205,15 +205,19 @@ const ACCOUNT_ID: &str = "gpui";
 /// # Errors
 /// The user-facing abort reason when a real start's key
 /// could not be read.
+/// What opening the archive hands the spawn: the
+/// database key, the archive reads, and the account
+/// sets store, each absent when no archive opened.
+#[cfg(feature = "archive")]
+type OpenedArchive =
+    ([u8; 32], Option<gpui_app::live::ArchiveAccess>, Option<gpui_app::live::AccountSetsStore>);
+
 #[cfg(feature = "archive")]
 fn open_archive(
     data_dir: &std::path::Path,
     slot: &str,
     fake: bool,
-) -> Result<
-    ([u8; 32], Option<gpui_app::live::ArchiveSearch>, Option<gpui_app::live::AccountSetsStore>),
-    String,
-> {
+) -> Result<OpenedArchive, String> {
     let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());
     let key_unreadable = key_result.is_err();
     let key = gpui_app::backend::live_key_decision(key_result, fake)?;
@@ -243,7 +247,7 @@ fn open_archive(
             let shared = Arc::new(std::sync::Mutex::new(store));
             Ok((
                 key,
-                Some(gpui_app::live::store_search(shared.clone())),
+                Some(gpui_app::live::store_archive(shared.clone())),
                 Some(gpui_app::live::store_account_sets(shared)),
             ))
         }
@@ -357,9 +361,9 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         .with_storage_roots(storage_roots);
     #[cfg(feature = "archive")]
     let live = match archive_search {
-        Some(search) => {
+        Some(access) => {
             eprintln!("whatNext-gpui: archive search attached to the slot archive");
-            live.with_search(search)
+            live.with_archive(access)
         }
         None => live,
     };

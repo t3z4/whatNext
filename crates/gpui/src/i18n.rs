@@ -4630,12 +4630,14 @@ mod tests {
         // surfaces slicing and its 39 lookups, the
         // surfaces module staying in SOURCES as the
         // routing table. 2813 with all six lanes over
-        // the batch 29 count of 2322. 2819 at batch 31:
+        // the batch 29 count of 2322. 2823 at batch 31:
         // the camera picker shot names its error
         // through the catalog, the channels lane
-        // directory unavailable lookups add three, and
-        // the business lane shell reasons add two.
-        assert_eq!(checked, 2819, "statically named lookup keys scanned");
+        // directory unavailable lookups add three, the
+        // business lane shell reasons add two, and the
+        // search lane blocked rows name common.unblock
+        // in their accessible labels at four sites.
+        assert_eq!(checked, 2823, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16878,12 +16880,13 @@ mod tests {
         // 29 count of 5768 plus the albumlink,
         // advanced, i18n and proof lane sites, minus
         // the 39 deleted generic surfaces lookups.
-        // 6817 at batch 31: the camera picker shot
+        // 6821 at batch 31: the camera picker shot
         // names its error through the catalog, the
         // channels lane directory unavailable key and
-        // its lookups add nine, and the business lane
-        // shell reasons add two.
-        assert_eq!(checked, 6817, "key-shaped literal sites scanned");
+        // its lookups add nine, the business lane shell
+        // reasons add two, and the search lane
+        // common.unblock sites add four.
+        assert_eq!(checked, 6821, "key-shaped literal sites scanned");
     }
 
     #[test]

@@ -33,6 +33,8 @@ the evidence; this table only summarises it honestly.
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
 | Search in chat, global search, starred, labels, blocked | Coded; archive-backed search needs the archive feature |
 | Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
+| Search in chat, global search, starred, labels, blocked | Coded; archive reads bind behind the archive feature, session-only scope labelled without it |
+| Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
 | Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
 | Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
 | Menu, context menu, popover, dialog, combobox, slider | Coded, headless-proven; menu containers stamp their role, slider drags |
@@ -9813,3 +9815,40 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the scroll reset live in a real window,
   live QR pairing, Windows and macOS.
+- Batch 31 search lane (branch `feat/gpui-search31` over
+  batch 30 `910e962`). The archive reads stand whole
+  behind the `archive` feature: global search, jump to
+  date with no query (the store's new half-open
+  `messages_between` day window, deleted and view-once
+  rows never standing) and the starred rows (the store's
+  starred messages merged with fresher cached stars,
+  archive-only stars unstar through their filed wire
+  target and hide at once) bind through one
+  `store_archive` attach. A failed archive read paints
+  the failed state with its reason on the global,
+  starred and new-chat starred pages and names itself
+  in the in-chat counter, never no results; without an
+  archive the search and starred pages label the
+  session-only scope in both locales. In-chat search
+  unions the archive matches with the loaded
+  conversation, and a hit in a chat the roster no
+  longer lists still stands named by the hit. The
+  nested icon controls in search and new chat (unstar,
+  label edit and delete, remove from label) stop their
+  tap so the row under them never also opens, and the
+  blocked rows name their detail and the unblock verb
+  in their accessible label, four new `common.unblock`
+  sites moving the i18n pins to 2817 checked and 6809
+  dotted. Gate once on the lane box
+  (prepared-marmoset-28731, patch sha256 identical
+  local and box, tree reset to the base before the
+  patch applied): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean in the
+  default, `headless-shots` and `archive`
+  configurations and for the store crate, the gpui-app
+  tests in the default, `headless-shots` and `archive`
+  configurations, the store tests, and the headless
+  capture counted from its report. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing against a real archive,
+  Windows and macOS.

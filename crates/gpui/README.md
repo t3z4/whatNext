@@ -147,8 +147,11 @@ real GPU window.
 The live adapter (`src/live.rs`) implements the backend port
 over the real `backend` contract (core and backend are path
 dependencies, backend with default features off so the protocol
-stack stays out of the default build). Archive search binds to
-the real store behind the opt-in `archive` feature:
+stack stays out of the default build). The archive reads
+(global search, jump to date, and the starred rows) bind to
+the real store behind the opt-in `archive` feature; without
+it they cover the session cache and the search pages label
+that narrower scope:
 
 ```sh
 cargo test -p gpui-app --features archive
