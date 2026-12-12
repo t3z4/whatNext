@@ -21790,10 +21790,18 @@ impl Shell {
     }
 
     /// The bug entries the standing filter and query
-    /// show, newest first: the one visible set the
-    /// center paints and its bundle actions carry.
+    /// show: the egui visible set, its groups flattened
+    /// in first-appearance order with newest first
+    /// inside a group, the one sequence the center
+    /// paints under its group headers and its bundle
+    /// actions carry.
     fn visible_bug_indices(&self) -> Vec<usize> {
-        self.platform.bugs.visible_indices_matching(self.bug_filter, &self.bug_query)
+        self.platform
+            .bugs
+            .visible_groups(self.bug_filter, &self.bug_query)
+            .into_iter()
+            .flat_map(|(_, members)| members)
+            .collect()
     }
 
     /// The visible bug entries as the scrubbed markdown

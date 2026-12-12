@@ -2959,6 +2959,29 @@ impl BugLog {
             .collect()
     }
 
+    /// The visible entries grouped by group key, groups
+    /// in first-appearance order over the newest-first
+    /// visible set and newest first inside a group, the
+    /// egui `visible_groups`: the popup paints one group
+    /// header over each run and its visible set flattens
+    /// these groups in this order, so the painted list
+    /// and the bundle actions carry the same sequence.
+    #[must_use]
+    pub fn visible_groups(&self, filter: IssueFilter, query: &str) -> Vec<(String, Vec<usize>)> {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for index in self.visible_indices_matching(filter, query) {
+            let Some(entry) = self.entries.get(index) else {
+                continue;
+            };
+            let key = entry.group_key();
+            match groups.iter_mut().find(|(standing, _)| *standing == key) {
+                Some((_, members)) => members.push(index),
+                None => groups.push((key, vec![index])),
+            }
+        }
+        groups
+    }
+
     /// Counts for the summary line: total, new, critical.
     #[must_use]
     pub fn summary_counts(&self) -> (usize, usize, usize) {
