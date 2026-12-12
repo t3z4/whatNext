@@ -8549,7 +8549,7 @@ mod tests {
         // The home body paints no invented chrome and
         // keeps the egui switch order; the sound switch
         // stands once, on the home page only.
-        let src = include_str!("settings_deep.rs");
+        let src = include_str!(concat!("settings_deep", ".rs"));
         let home_start = src.find("fn notifications_body").expect("home body");
         let home_end = home_start
             + src[home_start..].find("fn notification_category_body").expect("category body");
