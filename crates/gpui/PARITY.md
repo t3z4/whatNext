@@ -10106,3 +10106,31 @@ report at `missing_tiles=0` in both. A fourth fix
   paint and frame time, the disabled paint and blocked
   click live in a real window, live QR pairing, Windows
   and macOS.
+- Batch 32 integration (all six lanes merged into `gpui`
+  one by one, no cherry-picking: calls, communities,
+  composer, status, info dock, connect). The independent
+  review of the connect lane passed it and named one
+  seam: clear-all carried the bundle disabled reason as
+  its accessibility description, so a screen reader
+  heard the bundle reason on the clear action; the
+  clear action now carries no reason. Gate once on the
+  integration box (loving-cougar-90033, clone reset to
+  the remote `gpui` head `149f0aa` plus the integration
+  patch, patch sha256
+  e4f74040b806a837e1aa525dcf3fdaab8705d230bf2ed96e6c634009506e26f0
+  identical local and box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 895 gpui-app tests passed in the
+  default configuration and 928 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the batch changed tap routing, accessible
+  numbering, selection wrapping, one menu door, gallery
+  membership and disabled states, and the lane entries
+  above state their paint proof; the portrait status
+  menu paint stands UNVERIFIED there. Still UNVERIFIED:
+  everything the six lane entries above name, none of
+  it re-proven by this gate, which proves the seams
+  only; native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and macOS.
