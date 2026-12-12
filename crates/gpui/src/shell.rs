@@ -2920,7 +2920,7 @@ pub struct Shell {
     /// Wire failure notices queued by the event drain,
     /// which has no context to raise a toast with; the
     /// render pass flushes them.
-    pending_notices: Vec<String>,
+    pending_notices: Vec<(ToastKind, String)>,
     /// A lookup-resolved chat queued by the event drain,
     /// which has no context to activate it with; the
     /// render pass opens it.
@@ -3737,7 +3737,7 @@ impl Shell {
                 }));
             }
         } else if !success && !was_business_name {
-            self.pending_notices.push(
+            self.queue_notice(
                 message.unwrap_or_else(|| {
                     i18n::t("shell.profile_save_failed", self.locale).to_owned()
                 }),
@@ -4243,7 +4243,7 @@ impl Shell {
                         self.release_unpainted_standing_state();
                         self.text_target = TextTarget::None;
                         let strings = self.connect_strings();
-                        self.pending_notices.push(strings.status_logged_out.to_owned());
+                        self.queue_notice(strings.status_logged_out.to_owned());
                         self.awaiting_respawn = self.respawn.is_some();
                     }
                 }
@@ -4321,7 +4321,7 @@ impl Shell {
                     // words, so the status line stays
                     // specific while the banner stays
                     // readable in the shell locale.
-                    self.pending_notices.push(humanized_notice(&message, self.locale));
+                    self.queue_notice(humanized_notice(&message, self.locale));
                     if !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
@@ -4366,7 +4366,7 @@ impl Shell {
                         self.locale,
                         crate::live::local_utc_offset_seconds,
                     );
-                    self.pending_notices.push(notice);
+                    self.queue_notice(notice);
                 }
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
@@ -4613,19 +4613,19 @@ impl Shell {
                         self.business_state.saving = false;
                         self.business_state.save_failed = Some(message.clone());
                     }
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
                 BackendEvent::ChatClearFailed { chat_id, message } => {
                     if self.pending_busy.settle_clear(chat_id) {
                         self.toasts.clear_busy();
                     }
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
                 BackendEvent::ChatDeleteFailed { chat_id, message } => {
                     if self.pending_busy.settle_delete(chat_id) {
                         self.toasts.clear_busy();
                     }
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
                 BackendEvent::BusinessChanged => {
                     // The own-business answer landing under
@@ -4655,8 +4655,10 @@ impl Shell {
                         .model()
                         .chat(chat_id)
                         .map_or_else(String::new, |chat| chat.name.clone());
-                    self.pending_notices
-                        .push(format!("{} {name}", i18n::t("notice.report_sent", self.locale)));
+                    self.queue_notice(format!(
+                        "{} {name}",
+                        i18n::t("notice.report_sent", self.locale)
+                    ));
                 }
                 BackendEvent::InvitePreviewReady(preview) => {
                     self.communities_state.note_join_preview(communities::InvitePreview {
@@ -4800,7 +4802,7 @@ impl Shell {
                         if let Some(mut ended) = self.calls_state.note_ended_elsewhere() {
                             self.retire_ended_call(&mut ended);
                             if let Some(reason) = ended.reason {
-                                self.pending_notices.push(reason);
+                                self.queue_notice(reason);
                             }
                         }
                     } else if self
@@ -4819,7 +4821,7 @@ impl Shell {
                         .and_then(|id| self.model().chat(id))
                         .map(|chat| chat.name.as_str())
                         .filter(|name| !name.trim().is_empty() && !name.contains('@'));
-                    self.pending_notices.push(match title {
+                    self.queue_notice(match title {
                         Some(title) => {
                             i18n::tf("shell.missed_call_from", self.locale, &[("title", title)])
                         }
@@ -5022,24 +5024,21 @@ impl Shell {
                             CallControlKind::Invite => calls::ControlKind::Invite,
                         });
                     }
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
                 BackendEvent::MediaSaved { message_id, path } => {
                     self.media_downloads.remove(&message_id);
-                    self.pending_notices.push(i18n::tf(
-                        "shell.saved_to",
-                        self.locale,
-                        &[("path", &path)],
-                    ));
+                    self.queue_notice(i18n::tf("shell.saved_to", self.locale, &[("path", &path)]));
                 }
                 BackendEvent::MediaDownloadFailed { message_id, message } => {
                     // Retire exactly this download's
                     // in-flight mark and speak the wire's
-                    // words; nothing else standing beside
+                    // words as the error notice, the egui
+                    // settle; nothing else standing beside
                     // the save (a call start, a business
                     // editor) is this failure's to settle.
                     self.media_downloads.remove(&message_id);
-                    self.pending_notices.push(message);
+                    self.queue_error_notice(message);
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
@@ -5140,7 +5139,7 @@ impl Shell {
                     refresh_rows |= self.open_chat.is_some();
                 }
                 BackendEvent::VideoFetchFailed { message, .. } => {
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                     refresh_rows |= self.open_chat.is_some();
                 }
                 BackendEvent::VoiceFetchFailed { message_id, message } => {
@@ -5154,7 +5153,7 @@ impl Shell {
                     // stays silent and waits for the tap.
                     if self.voice_wanted == Some(message_id) {
                         self.voice_wanted = None;
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 }
                 BackendEvent::StatusReceived { status, live } => {
@@ -5266,10 +5265,10 @@ impl Shell {
                             Some(chat_id) => {
                                 if let Err(error) = self.backend.set_group_picture(chat_id, picture)
                                 {
-                                    self.pending_notices.push(error.to_string());
+                                    self.queue_notice(error.to_string());
                                 }
                             }
-                            None => self.pending_notices.push(
+                            None => self.queue_notice(
                                 i18n::t("shell.community_photo_failed", self.locale).to_owned(),
                             ),
                         }
@@ -5296,7 +5295,7 @@ impl Shell {
                 if success {
                     self.communities_state.note_join_settled();
                     if let Some(message) = message {
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 } else {
                     self.communities_state.note_join_failed(message.unwrap_or_else(|| {
@@ -5308,14 +5307,14 @@ impl Shell {
                 self.communities_state.note_subgroup_settled(success);
                 if !success {
                     if let Some(message) = message {
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 }
             }
             CommunityActionKind::JoinGroup(group_id) => {
                 self.communities_state.note_group_join_settled(&group_id.0.to_string());
                 if let Some(message) = message {
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
             }
             CommunityActionKind::Deactivate | CommunityActionKind::Exit => {
@@ -5324,7 +5323,7 @@ impl Shell {
                         self.communities_state.note_community_vanished(&id.0.to_string());
                     }
                 } else if let Some(message) = message {
-                    self.pending_notices.push(message);
+                    self.queue_notice(message);
                 }
             }
             CommunityActionKind::LinkGroup
@@ -5335,7 +5334,7 @@ impl Shell {
             | CommunityActionKind::ResetInvite => {
                 if !success {
                     if let Some(message) = message {
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 }
             }
@@ -5363,13 +5362,12 @@ impl Shell {
                     if let Some(id) = chat_id {
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_group_picture(id, picture) {
-                                self.pending_notices.push(error.to_string());
+                                self.queue_notice(error.to_string());
                             }
                         }
                         self.pending_open_chat = Some(id);
                     }
-                    self.pending_notices
-                        .push(i18n::t("shell.group_created", self.locale).to_owned());
+                    self.queue_notice(i18n::t("shell.group_created", self.locale).to_owned());
                 } else {
                     self.pending_group_create_picture = None;
                     self.new_chat_state.settle_group_failed(message.unwrap_or_else(|| {
@@ -5389,7 +5387,7 @@ impl Shell {
                 }
                 if action != GroupActionKind::FetchReported {
                     if let Some(message) = message {
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 }
                 let _ = success;
@@ -5418,7 +5416,7 @@ impl Shell {
                         self.channels_state.note_created(id.0.to_string());
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_channel_picture(id, picture) {
-                                self.pending_notices.push(error.to_string());
+                                self.queue_notice(error.to_string());
                             }
                         }
                     }
@@ -5449,7 +5447,7 @@ impl Shell {
             | ChannelActionKind::EditPost => {
                 if !success {
                     if let Some(message) = message {
-                        self.pending_notices.push(message);
+                        self.queue_notice(message);
                     }
                 }
             }
@@ -7280,6 +7278,31 @@ impl Shell {
     }
 
     // -- toast ------------------------------------------------------------
+
+    /// Queue an info notice for the render pass to
+    /// raise as a toast: the event drain has no context
+    /// to raise one with.
+    fn queue_notice(&mut self, text: String) {
+        self.pending_notices.push((ToastKind::Info, text));
+    }
+
+    /// Queue an error notice: it raises as the error
+    /// toast, danger glyph and close button standing
+    /// until dismissed or expired, the egui error
+    /// notice. A failure queued as info would dismiss
+    /// itself unseen and carry no close.
+    fn queue_error_notice(&mut self, text: String) {
+        self.pending_notices.push((ToastKind::Error, text));
+    }
+
+    /// Raise every queued notice as its toast, in
+    /// queue order, so a failure queued after a result
+    /// stands last in its error voice.
+    fn flush_pending_notices(&mut self, cx: &mut Context<Self>) {
+        for (kind, notice) in std::mem::take(&mut self.pending_notices) {
+            self.toast(kind, notice, None, cx);
+        }
+    }
 
     fn toast(
         &mut self,
@@ -16021,7 +16044,7 @@ impl Shell {
                 // retire the adoption flags.
                 if self.pending_outgoing_call.take().is_some() {
                     if let Some(reason) = reason {
-                        self.pending_notices.push(reason);
+                        self.queue_notice(reason);
                     }
                 }
             }
@@ -16069,7 +16092,7 @@ impl Shell {
             self.pending_outgoing_call = None;
             self.retire_ended_call(&mut ended);
             if let Some(reason) = ended.reason {
-                self.pending_notices.push(reason);
+                self.queue_notice(reason);
             }
             return;
         }
@@ -19538,7 +19561,7 @@ impl Shell {
         self.phone_form.code_shown = false;
         self.settle_connect_text_target();
         let strings = self.connect_strings();
-        self.pending_notices.push(strings.code_expired.to_owned());
+        self.queue_notice(strings.code_expired.to_owned());
         true
     }
 
@@ -27166,9 +27189,7 @@ impl Render for Shell {
             self.composer_reset_pending = false;
             self.sync_composer(cx);
         }
-        for notice in std::mem::take(&mut self.pending_notices) {
-            self.toast(ToastKind::Info, notice, None, cx);
-        }
+        self.flush_pending_notices(cx);
         if !self.opening_blocked() {
             if let Some(chat_id) = self.pending_open_chat.take() {
                 self.activate_chat(chat_id, cx);
@@ -30069,6 +30090,18 @@ mod tests {
             shell.focus_stop = Some("toast-action".to_owned());
             assert!(shell.activate_toast_focus_stop(cx), "action stop claims the key");
             assert!(shell.toasts.current().is_none(), "action dismisses the card");
+
+            // A queued failure raises in the error voice
+            // with its close, never as an info toast that
+            // dismisses itself unseen: the media download
+            // failure's seam with the toast close.
+            shell.queue_notice("Saved".to_owned());
+            shell.queue_error_notice("Download failed".to_owned());
+            shell.flush_pending_notices(cx);
+            let toast = shell.toasts.current().expect("the failure stands");
+            assert_eq!(toast.kind, ToastKind::Error);
+            assert_eq!(toast.text, "Download failed");
+            assert!(toast.dismissible(), "error carries its close");
         });
     }
 
