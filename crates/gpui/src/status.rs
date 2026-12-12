@@ -3642,8 +3642,48 @@ fn picker_page<T: 'static>(
         .child(picker_footer(props, cx, on_action))
 }
 
+/// A masked stand-in label for a draft pick the roster no
+/// longer carries, the egui `masked_identifier` rule:
+/// enough of the identifier to tell chips apart, never the
+/// full number or LID and never a full JID. A user part
+/// that is not a long digit string is not phone-like and
+/// stands unchanged.
+fn masked_identifier(id: &str) -> String {
+    let user = id.split('@').next().unwrap_or(id);
+    let user = user.split(':').next().unwrap_or(user);
+    if user.len() < 7 || !user.bytes().all(|byte| byte.is_ascii_digit()) {
+        return user.to_owned();
+    }
+    let masked = format!("{} \u{2022}\u{2022}\u{2022} {}", &user[..3], &user[user.len() - 4..]);
+    if id.ends_with("@s.whatsapp.net") {
+        format!("+{masked}")
+    } else {
+        masked
+    }
+}
+
+/// The chips one picker draft stands: every pick, in draft
+/// order, named from the roster where it still stands and
+/// masked where it does not. The egui composer picker
+/// keeps a pick whose contact left the roster visible and
+/// removable; dropping it here would leave the footer
+/// counting a pick no chip can take back, and a confirm
+/// would write it again unseen.
+fn picker_chip_entries(draft: &[String], contacts: &[StatusContact]) -> Vec<(String, String)> {
+    draft
+        .iter()
+        .map(|id| {
+            let name = contacts
+                .iter()
+                .find(|contact| &contact.id == id)
+                .map_or_else(|| masked_identifier(id), |contact| contact.name.clone());
+            (id.clone(), name)
+        })
+        .collect()
+}
+
 /// Selected chips over the picker list: name and remove,
-/// one per draft pick still in the roster.
+/// one per draft pick, roster member or not.
 fn picker_chips<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -3657,14 +3697,15 @@ fn picker_chips<T: 'static>(
     if picker.draft.is_empty() {
         return div();
     }
-    let chips: Vec<AnyElement> = picker
-        .draft
-        .iter()
-        .filter_map(|id| props.contacts.iter().find(|contact| &contact.id == id))
-        .map(|contact| {
-            let id = contact.id.clone();
-            let label =
-                i18n::tf("common.remove_named", props.locale, &[("name", contact.name.as_str())]);
+    let chips: Vec<AnyElement> = picker_chip_entries(&picker.draft, props.contacts)
+        .into_iter()
+        .map(|(id, name)| {
+            let photo = props
+                .contacts
+                .iter()
+                .find(|contact| contact.id == id)
+                .and_then(|contact| contact.photo.as_ref());
+            let label = i18n::tf("common.remove_named", props.locale, &[("name", name.as_str())]);
             let node = a11y::button(label);
             let chip = div()
                 .id(format!("status-picker-chip-{id}"))
@@ -3677,8 +3718,8 @@ fn picker_chips<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
-                .child(avatar(theme, &contact.name, contact.photo.as_ref(), 24.0))
-                .child(div().text_size(px(theme.type_scale.body2)).child(contact.name.clone()))
+                .child(avatar(theme, &name, photo, 24.0))
+                .child(div().text_size(px(theme.type_scale.body2)).child(name))
                 .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::PickerToggle { id: id.clone() }, cx);
@@ -5793,7 +5834,7 @@ fn privacy_sheet<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
     let width = (props.width - 32.0).clamp(0.0, 460.0);
@@ -5866,8 +5907,13 @@ fn privacy_sheet<T: 'static>(
                         .text_color(colors.text_secondary.gpui())
                         .child(s("privacy.status_privacy_footnote", props.locale).to_owned()),
                 ),
+        )
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(|_this, _event, _window, cx| cx.stop_propagation()),
         );
     div()
+        .id("status-privacy-sheet-dim")
         .absolute()
         .top(px(0.0))
         .left(px(0.0))
@@ -5877,6 +5923,12 @@ fn privacy_sheet<T: 'static>(
         .items_center()
         .justify_center()
         .child(node.apply(sheet))
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, StatusAction::CloseSheet, cx);
+            }),
+        )
 }
 
 /// The Instagram story toggle row in the composer sheet.
@@ -6494,6 +6546,45 @@ mod tests {
         assert!(state.escape());
         assert!(state.composer.is_none());
         assert!(!state.escape());
+    }
+
+    #[test]
+    fn parity_picker_chips_keep_picks_the_roster_lost() {
+        // The egui composer picker chips every draft pick,
+        // naming a pick the roster no longer carries by its
+        // masked identifier so it stays removable. The
+        // footer counts the whole draft, so a chip list
+        // shorter than the draft would strand a pick.
+        let contacts = vec![StatusContact {
+            id: "628111222333@s.whatsapp.net".to_owned(),
+            name: "Alya".to_owned(),
+            photo: None,
+        }];
+        let draft = vec![
+            "628111222333@s.whatsapp.net".to_owned(),
+            "6281234567890@s.whatsapp.net".to_owned(),
+            "123456789012345@lid".to_owned(),
+        ];
+        assert_eq!(
+            picker_chip_entries(&draft, &contacts),
+            vec![
+                ("628111222333@s.whatsapp.net".to_owned(), "Alya".to_owned()),
+                (
+                    "6281234567890@s.whatsapp.net".to_owned(),
+                    "+628 \u{2022}\u{2022}\u{2022} 7890".to_owned()
+                ),
+                ("123456789012345@lid".to_owned(), "123 \u{2022}\u{2022}\u{2022} 2345".to_owned()),
+            ]
+        );
+        // The dim behind the privacy sheet closes it
+        // through the same action its X sends, the egui
+        // sheet rule; the composer itself stands.
+        let mut state = StatusState::new();
+        state.apply(&StatusAction::CreateText, Locale::En);
+        state.apply(&StatusAction::OpenAudienceSheet, Locale::En);
+        assert!(state.composer.as_ref().unwrap().privacy_open);
+        assert!(state.apply(&StatusAction::CloseSheet, Locale::En));
+        assert!(!state.composer.as_ref().unwrap().privacy_open);
     }
 
     #[test]
