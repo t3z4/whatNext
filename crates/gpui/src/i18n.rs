@@ -4664,8 +4664,10 @@ mod tests {
         // and business labels strings, the media lane
         // names its viewer strings, and the shell lane
         // toast close names common.close at its paint
-        // and registry sites.
-        assert_eq!(checked, 2877, "statically named lookup keys scanned");
+        // and registry sites. 2882 at batch 35: the
+        // contact card action rows and the unsupported
+        // system row name their catalog keys.
+        assert_eq!(checked, 2882, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16932,8 +16934,11 @@ mod tests {
         // business labels lookups and their three new
         // catalog rows, the media lane viewer lookups,
         // and the shell lane toast close common.close
-        // sites.
-        assert_eq!(checked, 6900, "key-shaped literal sites scanned");
+        // sites. 6903 at batch 35: the contact card
+        // action rows name contact.message and
+        // contact.add, and the unsupported system row
+        // names conversation.unsupported.
+        assert_eq!(checked, 6903, "key-shaped literal sites scanned");
     }
 
     #[test]

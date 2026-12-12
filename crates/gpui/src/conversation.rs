@@ -165,6 +165,11 @@ const VOICE_W: f32 = 280.0;
 /// narrow single-pane window the card caps at what
 /// the stream leaves it, the egui bubble cap rule.
 const POLL_W: f32 = 320.0;
+/// Contact card width and action row height, the
+/// egui card measure floor grown to the voice card
+/// measure and its `CONTACT_ACTION_H` whole.
+const CONTACT_W: f32 = 280.0;
+const CONTACT_ACTION_H: f32 = 36.0;
 const EVENT_W: f32 = 340.0;
 
 /// The stream room one row paints in: the side
@@ -335,6 +340,14 @@ pub enum ConversationAction {
     /// The poll's View votes row tapped: expand or
     /// collapse the voter rows.
     TogglePollVotes(MessageId),
+    /// A contact card's head or Message row tapped:
+    /// open a chat with the card's number, the egui
+    /// `ContactMessage`.
+    ContactMessage(MessageId),
+    /// A contact card's Add to contacts row tapped:
+    /// open the prefilled new-contact form, the egui
+    /// `ContactAdd`.
+    ContactAdd(MessageId),
     /// An event RSVP action tapped.
     EventRsvp(MessageId, EventRsvp),
     /// The event guest stepper tapped, delta -1 or +1:
@@ -720,13 +733,13 @@ pub fn build_rows_localized(
     // `group_key` rule.
     let make_row = |index: usize, message: &Message| -> MessageRow {
         let day = message.sent_at.div_euclid(24 * 60);
-        let participant = message.kind != MessageKind::Notice;
+        let participant = !matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported);
         let first_in_run = !participant
             || index == 0
             || divider.is_some_and(|divider| divider.first_unread_id == message.id)
             || {
                 let prev = messages[index - 1];
-                prev.kind == MessageKind::Notice
+                matches!(prev.kind, MessageKind::Notice | MessageKind::Unsupported)
                     || prev.sender != message.sender
                     || prev.sent_at.div_euclid(24 * 60) != day
             };
@@ -742,7 +755,7 @@ pub fn build_rows_localized(
         let avatar_column =
             participant && chat.is_group() && matches!(message.sender, Sender::Other(_));
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
-            next.kind == MessageKind::Notice
+            matches!(next.kind, MessageKind::Notice | MessageKind::Unsupported)
                 || next.sender != message.sender
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
@@ -1052,6 +1065,8 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         _ => i18n::t("message.document", locale).to_owned(),
                     }),
                     MessageKind::Text
+                    | MessageKind::Contact
+                    | MessageKind::Unsupported
                     | MessageKind::Poll
                     | MessageKind::Event
                     | MessageKind::Notice => None,
@@ -2448,6 +2463,19 @@ fn message_row<T: 'static>(
     // centered cards, the passcode notice keeps its
     // incoming-bubble silhouette, the egui stream
     // interception whole.
+    if message.kind == MessageKind::Unsupported {
+        // One quiet centered system line carrying the
+        // not-supported notice, never a participant
+        // bubble with a sender header and no per-kind
+        // subtitle: the payload kind (a live location
+        // share above all) stays in the preview and
+        // search body, the egui stream row whole.
+        return system_row(
+            theme,
+            room.margin,
+            date_chip(theme, i18n::t("conversation.unsupported", locale)),
+        );
+    }
     if let Some(kind) = message.notice {
         if kind == NoticeKind::OneTimeCode {
             return otp_notice_bubble(theme, row, room);
@@ -2989,13 +3017,16 @@ fn message_body<T: 'static>(
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, row, locale, weak, on_action),
         MessageKind::Location => location_body(theme, row, locale),
+        MessageKind::Contact => contact_body(theme, row, locale, room, weak, on_action),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
         // Notices paint their own rows in
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
         // total without inventing a second anatomy.
-        MessageKind::Notice => text_body(theme, row, weak, on_action, None),
+        MessageKind::Notice | MessageKind::Unsupported => {
+            text_body(theme, row, weak, on_action, None)
+        }
     }
 }
 
@@ -3829,6 +3860,114 @@ fn inner_fill(theme: Theme, outgoing: bool) -> crate::theme::Color {
     let colors = theme.colors;
     let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
     fill.mix(colors.bg_chat, 0.45)
+}
+
+/// Contact card body, the egui card anatomy whole:
+/// avatar, name and number at the head, then the
+/// native action rows (Message, Add to contacts) as
+/// flat accent text rows divided by hairlines. The
+/// head and the Message row both start the chat; the
+/// Add row opens the prefilled form. A contact kind
+/// with no standing paints its name alone, never an
+/// invented number.
+fn contact_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(contact) = &message.contact else {
+        return text_body(theme, row, weak, on_action, None);
+    };
+    let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
+    let id = message.id;
+    let weak_head = weak.clone();
+    let head = a11y::button(format!("{}, {}", contact.name, contact.phone))
+        .apply(
+            div()
+                .id(("contact-head", id.0 as usize))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .cursor_pointer()
+                .child(crate::avatar::element(
+                    theme,
+                    &contact.name,
+                    crate::avatar::AvatarKind::Person,
+                    None,
+                    26.0,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body))
+                                .line_height(px(theme.type_scale.leading_body))
+                                .child(contact.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(contact.phone.clone()),
+                        ),
+                ),
+        )
+        .on_click(move |_event, _window, app| {
+            let _ = weak_head.update(app, |this, cx| {
+                cx.stop_propagation();
+                on_action(this, ConversationAction::ContactMessage(id), cx);
+            });
+        });
+    let mut body = div().w(px(card_w)).flex().flex_col().child(head);
+    for (index, (icon, label, action)) in [
+        (Icon::Chat, "contact.message", ConversationAction::ContactMessage(id)),
+        (Icon::PersonAdd, "contact.add", ConversationAction::ContactAdd(id)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let weak_row = weak.clone();
+        body = body.child(
+            a11y::button(i18n::t(label, locale))
+                .apply(
+                    div()
+                        .id(("contact-action", (id.0 as usize) * 4 + index))
+                        .mt(px(theme.spacing.s1))
+                        .h(px(CONTACT_ACTION_H))
+                        .border_t_1()
+                        .border_color(colors.border.gpui())
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s2))
+                        .cursor_pointer()
+                        .child(icons::element_resting(icon, icons::SIZE_ROW, colors.accent))
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .text_color(colors.accent.gpui())
+                                .child(i18n::t(label, locale)),
+                        ),
+                )
+                .on_click(move |_event, _window, app| {
+                    let _ = weak_row.update(app, |this, cx| {
+                        cx.stop_propagation();
+                        on_action(this, action, cx);
+                    });
+                }),
+        );
+    }
+    body
 }
 
 /// Poll body, the egui card anatomy whole: semibold

@@ -10872,3 +10872,79 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 35 conversation lane (branch
+  `feat/gpui-conv35` over batch 34 `98d2ff8`): the
+  conversation audit continued over edit window and
+  history, delete-for-everyone timing, poll voting,
+  contact cards, live location and sticker
+  favorites, egui and core as the reference. Two
+  real gaps closed. A shared contact card no longer
+  flattens to a text bubble carrying only the name:
+  the model gains the `Contact` kind and its
+  standing (name and phone, the core kind whole),
+  the live upsert and both send echoes (demo and
+  wire) file it, and the bubble paints the egui
+  card whole, avatar, name and number at the head
+  over the Message and Add to contacts action rows
+  divided by hairlines at the egui row height.
+  Message (and the head) opens the picker and runs
+  the same number lookup the new-chat flow uses, so
+  checking, not-found and failure land visibly and
+  a resolved number opens its chat; in demo a
+  roster chat of that name opens directly and
+  without one the picker stands on the not-found
+  line, the egui landing whole. Add opens the
+  new-contact form prefilled through the egui
+  `split_international` port (longest dial code,
+  shared-zone main country, locale fallback), so
+  Save composes the card's number back instead of
+  doubling the dial code. The card keeps no Copy or
+  Edit row (it is not text), forwards with its
+  standing, previews and quotes by name, searches
+  under its own hit kind, and delete-for-everyone
+  clears the standing with the body. An unsupported
+  payload (a live location share above all, which
+  the backend files as `Unsupported` in both
+  shells) no longer paints as a participant text
+  bubble quoting its label as the sender's words:
+  the model gains the `Unsupported` kind, the row
+  is the egui quiet centered system line carrying
+  the not-supported notice with no sender header
+  and no per-kind subtitle, it breaks sender runs
+  like a notice, and the label stays in the body
+  for preview and search. The audit's other four
+  areas stand clean and unchanged: the edit window
+  is the native fifteen minutes over own settled
+  text with the edited mark beside the time (egui
+  gates on settled alone and neither shell carries
+  an edit history, only the edited flag); delete
+  for everyone carries no age timer in either
+  shell, mine or group admin only; poll voting
+  stands whole from batch 28 with its pending
+  settlement; sticker favorites stand as batch 27
+  recorded them, local pack favorites in the
+  picker and the synced filehash set adopted and
+  persisted with no picker tile until the archive
+  sticker seam lands. The i18n pins move to 2882 checked and
+  6903 dotted for the new lookup sites. Gate once
+  on the lane box (folk-conv35, intense-sponge-06030,
+  rust large aarch64, https clone of the `gpui`
+  branch reset to `98d2ff8` plus the lane patch,
+  patch sha256
+  61226f5495f71414dce8db46b641a1f0d37c99fb5345cea3edc92e9fcc86847c
+  for the code patch, identical local and box
+  after the box fmt pass and the i18n pin fix,
+  system link libraries installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 918 gpui-app tests
+  passed in the default configuration and 953 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both; 3 net new tests). Still UNVERIFIED:
+  the contact card and unsupported row painting in
+  a real GPU window, the Message lookup and Add
+  form against a real linked account (no QR scan
+  in this lane), a live location share arriving
+  from a real peer, native-reference pixel pairs,
+  Windows and macOS.

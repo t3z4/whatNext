@@ -291,6 +291,7 @@ mod tests {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            contact: None,
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,

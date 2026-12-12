@@ -323,6 +323,8 @@ pub enum HitKind {
     Sticker,
     /// Event.
     Event,
+    /// Shared contact card.
+    Contact,
 }
 
 impl HitKind {
@@ -341,6 +343,7 @@ impl HitKind {
             HitKind::Poll => Some(Icon::Poll),
             HitKind::Sticker => Some(Icon::Sticker),
             HitKind::Event => Some(Icon::CalendarMonth),
+            HitKind::Contact => Some(Icon::Person),
         }
     }
 

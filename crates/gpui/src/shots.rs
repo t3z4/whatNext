@@ -1413,6 +1413,8 @@ mod driver {
             MessageKind::Location => search::HitKind::Location,
             MessageKind::Poll => search::HitKind::Poll,
             MessageKind::Event => search::HitKind::Event,
+            MessageKind::Contact => search::HitKind::Contact,
+            MessageKind::Unsupported => search::HitKind::Text,
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
             MessageKind::Text | MessageKind::Notice => search::HitKind::Text,
         }
@@ -2355,6 +2357,8 @@ mod driver {
                         MessageKind::Text
                         | MessageKind::Voice
                         | MessageKind::Location
+                        | MessageKind::Contact
+                        | MessageKind::Unsupported
                         | MessageKind::Poll
                         | MessageKind::Event
                         | MessageKind::Notice => match &link {

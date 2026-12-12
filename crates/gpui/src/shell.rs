@@ -9504,6 +9504,68 @@ impl Shell {
         }
     }
 
+    /// A contact card's Message row (and its head): a
+    /// chat with the person, through the same number
+    /// lookup the new-chat flow uses. The picker opens
+    /// first as the visible surface for the lookup, so
+    /// its checking, not-found and error states land
+    /// there and a number that is not on WhatsApp is
+    /// never a silent dead click, the egui
+    /// `ContactMessage` whole. In demo a roster chat
+    /// of that name opens directly; without one the
+    /// picker stands on the not-found line.
+    fn contact_card_message(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(contact) = self.open_message(id).and_then(|message| message.contact) else {
+            return;
+        };
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        if self.mode != ShellMode::Live {
+            if let Some(chat_id) = self
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.name == contact.name)
+                .map(|chat| chat.id)
+            {
+                self.activate_chat(chat_id, cx);
+                return;
+            }
+        }
+        let digits: String = contact.phone.chars().filter(char::is_ascii_digit).collect();
+        self.new_chat_state.page = new_chat::NewChatPage::Picker;
+        self.new_chat_state.picker_query = contact.phone.clone();
+        if self.mode == ShellMode::Live {
+            let query = new_chat::LookupQuery::Phone(digits.clone());
+            self.new_chat_state.begin_lookup(&query);
+            if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(digits)) {
+                self.new_chat_state.settle_lookup_failed(error.to_string());
+            }
+        } else {
+            self.new_chat_state.lookup = new_chat::Lookup::PhoneNotFound(digits);
+        }
+        self.go(Destination::NewChat, cx);
+    }
+
+    /// A contact card's Add to contacts row: the
+    /// prefilled new-contact form opens, name and
+    /// split number standing, and nothing saves until
+    /// the form's own Save runs, the egui `ContactAdd`
+    /// whole.
+    fn contact_card_add(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(contact) = self.open_message(id).and_then(|message| message.contact) else {
+            return;
+        };
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        self.new_chat_state.begin_contact_card(&contact.name, &contact.phone);
+        self.go(Destination::NewChat, cx);
+    }
+
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
         // Conversation arms answer only beside the
         // painted column: no menu, poll flip or call
@@ -9559,6 +9621,8 @@ impl Shell {
                 | ConversationAction::VoiceSeek(..)
                 | ConversationAction::PollVote(..)
                 | ConversationAction::TogglePollVotes(_)
+                | ConversationAction::ContactMessage(_)
+                | ConversationAction::ContactAdd(_)
                 | ConversationAction::EventRsvp(..)
                 | ConversationAction::EventGuests(..)
                 | ConversationAction::OpenJoinLink(_)
@@ -9609,6 +9673,8 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConversationAction::ContactMessage(id) => self.contact_card_message(id, cx),
+            ConversationAction::ContactAdd(id) => self.contact_card_add(id, cx),
             ConversationAction::TogglePollVotes(id) => {
                 if !self.poll_votes_open.remove(&id) {
                     self.poll_votes_open.insert(id);
@@ -16519,6 +16585,8 @@ impl Shell {
                     MessageKind::Text
                     | MessageKind::Voice
                     | MessageKind::Location
+                    | MessageKind::Contact
+                    | MessageKind::Unsupported
                     | MessageKind::Poll
                     | MessageKind::Event
                     | MessageKind::Notice => match &link {
@@ -27942,6 +28010,8 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Location => search::HitKind::Location,
         MessageKind::Poll => search::HitKind::Poll,
         MessageKind::Event => search::HitKind::Event,
+        MessageKind::Contact => search::HitKind::Contact,
+        MessageKind::Unsupported => search::HitKind::Text,
         MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
         MessageKind::Text | MessageKind::Notice => search::HitKind::Text,
     }

@@ -331,11 +331,12 @@ use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
     CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
     ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
-    CommunityMember, CommunityOtherGroup, DemoModel, EventMessage, EventRsvp, Label, LinkPreview,
-    MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt, MessageStatus, NoticeKind,
-    PhotoBytes, PinDuration, PollMessage, Privacy, ReceiptKind as ModelReceiptKind, Sender,
-    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
-    StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
+    CommunityMember, CommunityOtherGroup, ContactMessage, DemoModel, EventMessage, EventRsvp,
+    Label, LinkPreview, MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt,
+    MessageStatus, NoticeKind, PhotoBytes, PinDuration, PollMessage, Privacy,
+    ReceiptKind as ModelReceiptKind, Sender, Settings, StatusAudience, StatusAudienceMode,
+    StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer,
+    MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -2620,6 +2621,7 @@ impl LiveBackend {
                         video_source: None,
                         video_fetch: crate::model::StatusMediaFetch::Ready,
                         poll: None,
+                        contact: None,
                         display_body: None,
                         mention_spans: Vec::new(),
                         document_name: None,
@@ -6853,6 +6855,12 @@ impl LiveBackend {
             video_source,
             video_fetch,
             poll: poll_standing,
+            contact: match &live.kind {
+                LiveMessageKind::Contact { name, phone } => {
+                    Some(ContactMessage { name: name.clone(), phone: phone.clone() })
+                }
+                _ => None,
+            },
             event: event_standing_value,
             // The preview the sender attached rides the
             // upsert whole; a re-upsert that states none
@@ -8562,8 +8570,8 @@ fn link_preview_from_wire(preview: &LivePreview) -> LinkPreview {
 }
 
 /// The port kind and display body for a wire message. Rich kinds
-/// the model cannot carry yet (buttons, list, contact,
-/// carousel, order) read as text with the label the wire itself
+/// the model cannot carry yet (buttons, list, carousel,
+/// order) read as text with the label the wire itself
 /// states. A poll and an event carry their standing on the
 /// message, the body keeping the question and the name for
 /// previews, quotes and search. Media captions become the
@@ -8595,10 +8603,9 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Location { name, .. } => (MessageKind::Location, name.clone()),
         LiveMessageKind::Poll { question, .. } => (MessageKind::Poll, question.clone()),
         LiveMessageKind::Event { name, .. } => (MessageKind::Event, name.clone()),
-        LiveMessageKind::Contact { name, .. } => (MessageKind::Text, name.clone()),
-        LiveMessageKind::Other(label) | LiveMessageKind::Unsupported(label) => {
-            (MessageKind::Text, label.clone())
-        }
+        LiveMessageKind::Contact { name, .. } => (MessageKind::Contact, name.clone()),
+        LiveMessageKind::Other(label) => (MessageKind::Text, label.clone()),
+        LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Buttons { .. }
         | LiveMessageKind::ListMsg { .. }
@@ -8945,6 +8952,7 @@ impl LiveBackend {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            contact: None,
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
@@ -9656,6 +9664,7 @@ impl BackendPort for LiveBackend {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            contact: None,
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
@@ -10337,16 +10346,25 @@ impl BackendPort for LiveBackend {
             phone: phone.to_owned(),
             ephemeral_secs: self.ephemeral_secs(&jid),
         })?;
-        Ok(self.file_send_echo(
+        let echo = self.file_send_echo(
             chat_id,
             &jid,
             wire_id,
-            MessageKind::Text,
+            MessageKind::Contact,
             name.trim().to_owned(),
             None,
             false,
             false,
-        ))
+        );
+        // The echo paints the card at once, name and
+        // number standing, the egui live contact echo;
+        // the confirming upsert restates both.
+        let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.contact =
+                Some(ContactMessage { name: name.trim().to_owned(), phone: phone.to_owned() });
+        }
+        Ok(echo)
     }
 
     fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
@@ -10898,6 +10916,7 @@ impl BackendPort for LiveBackend {
                         video_source: None,
                         video_fetch: crate::model::StatusMediaFetch::Ready,
                         poll: None,
+                        contact: None,
                         display_body: None,
                         mention_spans: Vec::new(),
                         document_name: None,
@@ -11728,9 +11747,11 @@ impl BackendPort for LiveBackend {
                             MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
-                            MessageKind::Location | MessageKind::Event | MessageKind::Notice => {
-                                ChannelPostKind::Unsupported
-                            }
+                            MessageKind::Location
+                            | MessageKind::Contact
+                            | MessageKind::Unsupported
+                            | MessageKind::Event
+                            | MessageKind::Notice => ChannelPostKind::Unsupported,
                             MessageKind::Poll => ChannelPostKind::Poll,
                         }
                     },
@@ -16643,6 +16664,13 @@ mod tests {
             Ok(WireCommand::SendContact { ref name, ref phone, .. })
                 if name == "Sarah Miller" && phone == "10000000001"
         ));
+        let echo = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(echo.kind, MessageKind::Contact);
+        assert_eq!(
+            echo.contact.as_ref().map(|contact| contact.phone.as_str()),
+            Some("10000000001"),
+            "the echo paints the card with its number"
+        );
 
         // Forward and download name the seeded message
         // by its wire identity, dispatch only.
@@ -19732,6 +19760,34 @@ mod tests {
             message.forwarded_label(crate::i18n::Locale::default()),
             Some(("Forwarded many times", true))
         );
+    }
+
+    #[test]
+    fn a_received_contact_card_keeps_name_and_number() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut card = LiveMessage::text("c1", DM, None, "", 1_700_000_400, false);
+        card.kind =
+            LiveMessageKind::Contact { name: "Alya".to_owned(), phone: "628123456789".to_owned() };
+        live.apply_wire_event(WireEvent::MessageUpsert(card));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.kind, MessageKind::Contact);
+        assert_eq!(message.body, "Alya");
+        assert_eq!(
+            message.contact.as_ref().map(|contact| contact.phone.as_str()),
+            Some("628123456789"),
+            "the number stands for the card rows, not dropped to text"
+        );
+    }
+
+    #[test]
+    fn a_live_location_files_as_unsupported_not_text() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut share = LiveMessage::text("u1", DM, None, "", 1_700_000_400, false);
+        share.kind = LiveMessageKind::Unsupported("Live location".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(share));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.kind, MessageKind::Unsupported);
+        assert_eq!(message.body, "Live location", "the label stays for preview and search");
     }
 
     #[test]
