@@ -1534,7 +1534,6 @@ pub struct Settings {
     /// page displays it and never offers to change it.
     pub username: Option<String>,
     pub theme: Theme,
-    pub notifications_enabled: bool,
     /// The granular local notification switches
     /// (Settings > Notifications), the egui
     /// `notify_messages` family. Local app preferences:
@@ -1739,7 +1738,6 @@ impl Default for Settings {
             own_photo: None,
             username: None,
             theme: Theme::Dark,
-            notifications_enabled: true,
             notify_messages: true,
             notify_groups: true,
             notify_status: false,
@@ -4568,7 +4566,9 @@ mod tests {
     fn settings_defaults_and_theme_toggle() {
         let mut model = DemoModel::demo();
         assert_eq!(model.settings.theme, Theme::Dark);
-        assert!(model.settings.notifications_enabled);
+        assert!(model.settings.notify_messages);
+        assert!(model.settings.notify_groups);
+        assert!(model.settings.notify_calls);
         assert!(model.settings.keep_chats_archived);
         assert!(!model.settings.message_preview_in_notifications);
         assert!(!model.settings.notify_status);

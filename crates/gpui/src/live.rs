@@ -502,7 +502,6 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.enter_to_send != b.enter_to_send
         || a.animated_autoplay != b.animated_autoplay
         || a.keep_chats_archived != b.keep_chats_archived
-        || a.notifications_enabled != b.notifications_enabled
         || a.notify_messages != b.notify_messages
         || a.notify_groups != b.notify_groups
         || a.notify_status != b.notify_status
@@ -564,7 +563,6 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     settings.enter_to_send = doc["enter_sends"].as_bool().unwrap_or(true);
     settings.animated_autoplay = doc["animated_autoplay"].as_bool().unwrap_or(true);
     settings.keep_chats_archived = doc["keep_archived"].as_bool().unwrap_or(true);
-    settings.notifications_enabled = doc["notifications_enabled"].as_bool().unwrap_or(true);
     settings.notify_messages = doc["notify_messages"].as_bool().unwrap_or(true);
     settings.notify_groups = doc["notify_groups"].as_bool().unwrap_or(true);
     settings.notify_status = doc["notify_status"].as_bool().unwrap_or(false);
@@ -677,7 +675,13 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["enter_sends"] = serde_json::json!(settings.enter_to_send);
     doc["animated_autoplay"] = serde_json::json!(settings.animated_autoplay);
     doc["keep_archived"] = serde_json::json!(settings.keep_chats_archived);
-    doc["notifications_enabled"] = serde_json::json!(settings.notifications_enabled);
+    // The retired master switch key leaves the document
+    // on the next save: the category switches are the
+    // whole gate, the egui rule, and a stored master
+    // value must not linger as a second opinion.
+    if let Some(object) = doc.as_object_mut() {
+        object.remove("notifications_enabled");
+    }
     doc["notify_messages"] = serde_json::json!(settings.notify_messages);
     doc["notify_groups"] = serde_json::json!(settings.notify_groups);
     doc["notify_status"] = serde_json::json!(settings.notify_status);
@@ -19592,7 +19596,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Light","enter_sends":false,"animated_autoplay":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"auto_download_photos":"never","future_key":7}"#,
+            r#"{"theme":"Light","enter_sends":false,"animated_autoplay":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"notifications_enabled":false,"update_last_check":12345,"update_auto_check":false,"auto_download_photos":"never","future_key":7}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -19605,9 +19609,10 @@ mod tests {
         assert!(!settings.keep_chats_archived);
         assert!(settings.message_preview_in_notifications);
         assert!(settings.notify_status);
-        // Absent keys take the egui fallbacks.
+        // Absent keys take the egui fallbacks. A stored
+        // retired master value gates nothing: the
+        // category switches stand as written.
         assert!(settings.notify_messages);
-        assert!(settings.notifications_enabled);
         assert_eq!(settings.update_last_check, 12345);
         assert_eq!(settings.auto_download_photos, MediaAutoDownload::Never);
         assert!(!settings.update_auto_check);
@@ -19645,6 +19650,7 @@ mod tests {
         assert_eq!(doc["enter_sends"], true);
         assert_eq!(doc["animated_autoplay"], true);
         assert_eq!(doc["notify_groups"], false);
+        assert!(doc.get("notifications_enabled").is_none(), "the retired master key leaves");
         assert_eq!(doc["keep_archived"], false);
         assert_eq!(doc["update_last_check"], 67890);
         assert_eq!(doc["update_auto_check"], true);

@@ -1116,9 +1116,6 @@ pub enum NotifyChatKind {
 /// state (Settings > Notifications).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotifySettings {
-    /// The master switch (Show notifications): off silences
-    /// every category, whatever the granular switches say.
-    pub enabled: bool,
     pub messages: bool,
     pub groups: bool,
     pub status: bool,
@@ -1130,7 +1127,6 @@ pub struct NotifySettings {
 impl Default for NotifySettings {
     fn default() -> Self {
         Self {
-            enabled: true,
             messages: true,
             groups: true,
             status: false,
@@ -1177,7 +1173,7 @@ pub struct NotifyRequest {
 /// where a desktop popup would be noise.
 #[must_use]
 pub fn should_notify(settings: NotifySettings, req: &NotifyRequest, looking_at_it: bool) -> bool {
-    if !settings.enabled || looking_at_it || req.muted || req.blocked {
+    if looking_at_it || req.muted || req.blocked {
         return false;
     }
     match req.kind {
@@ -1212,7 +1208,7 @@ pub const fn should_notify_call(
     blocked: bool,
     focused: bool,
 ) -> bool {
-    settings.enabled && settings.calls && !muted && !blocked && !focused
+    settings.calls && !muted && !blocked && !focused
 }
 
 /// Whether a new status post earns an OS popup: the Status
@@ -1225,7 +1221,7 @@ pub const fn should_notify_status(
     author_muted: bool,
     blocked: bool,
 ) -> bool {
-    settings.enabled && settings.status && !from_me && !author_muted && !blocked
+    settings.status && !from_me && !author_muted && !blocked
 }
 
 /// Whether a message counts as history for notification
@@ -4435,16 +4431,15 @@ mod tests {
     fn notification_gates() {
         let settings = NotifySettings::default();
         assert!(should_notify(settings, &req(1), false));
-        // The master switch silences every category.
-        let master_off = NotifySettings { enabled: false, ..settings };
-        assert!(!should_notify(master_off, &req(1), false));
-        assert!(!should_notify_call(master_off, false, false, false));
-        assert!(!should_notify_status(
-            NotifySettings { status: true, ..master_off },
-            false,
-            false,
-            false
-        ));
+        // The category switches are the whole gate:
+        // messages off silences direct chats and leaves
+        // groups, calls and status to their own switches.
+        let no_messages = NotifySettings { messages: false, ..settings };
+        assert!(!should_notify(no_messages, &req(1), false));
+        let mut group_req = req(2);
+        group_req.kind = NotifyChatKind::Group;
+        assert!(should_notify(no_messages, &group_req, false));
+        assert!(should_notify_call(no_messages, false, false, false));
         assert!(!should_notify(settings, &req(1), true));
         let mut muted = req(1);
         muted.muted = true;

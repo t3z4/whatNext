@@ -7221,13 +7221,11 @@ impl Shell {
 
     /// The notification settings copied out of the standing
     /// model settings, the one construction every posting
-    /// path shares. The persisted granular switches and the
-    /// master switch all ride here, so a popup can never
-    /// read a stale copy.
+    /// path shares. The persisted category switches ride
+    /// here, so a popup can never read a stale copy.
     fn notify_settings(&self) -> platform::NotifySettings {
         let settings = &self.model().settings;
         platform::NotifySettings {
-            enabled: settings.notifications_enabled,
             messages: settings.notify_messages,
             groups: settings.notify_groups,
             status: settings.notify_status,
@@ -7673,7 +7671,7 @@ impl Shell {
 
     /// Queue one drain's live incoming messages into the
     /// platform planner and post what the settings allow:
-    /// master and category switches, per-chat mute, block,
+    /// the category switches, per-chat mute, block,
     /// lock, archive (with the mention exception), preview
     /// privacy, and the focused open chat all gate here or
     /// in the planner, never after posting.
@@ -7737,7 +7735,7 @@ impl Shell {
 
     /// Post one drain's genuinely new live status posts
     /// through the Status switch, the egui rule: the
-    /// master and Status switches, the author's status
+    /// Status switch, the author's status
     /// mute and block gate the popup, preview off keeps
     /// the caption inside the app, and a locked author
     /// chat (or the app gate standing) names nobody.
@@ -11182,7 +11180,6 @@ impl Shell {
         settings.enter_to_send = state.enter_to_send;
         settings.animated_autoplay = state.animated_autoplay;
         settings.keep_chats_archived = state.keep_chats_archived;
-        settings.notifications_enabled = state.show_notifications;
         settings.notify_messages = state.notify_messages;
         settings.notify_groups = state.notify_groups;
         settings.notify_status = state.notify_status;
@@ -29421,7 +29418,6 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         enter_to_send: settings.enter_to_send,
         animated_autoplay: settings.animated_autoplay,
         keep_chats_archived: settings.keep_chats_archived,
-        show_notifications: settings.notifications_enabled,
         notify_messages: settings.notify_messages,
         notify_groups: settings.notify_groups,
         notify_status: settings.notify_status,
@@ -37750,7 +37746,7 @@ mod tests {
         current.download_audio = settings_deep::AutoDownload::Never;
         current.language = LanguageChoice::Indonesian;
         current.cache_scale = 200;
-        current.show_notifications = false;
+        current.notify_messages = false;
         current.theme_choice = ThemeChoice::Light;
         current.wallpaper = settings_deep::WallpaperChoice::Photo;
         current.disable_link_previews = true;
@@ -37767,7 +37763,7 @@ mod tests {
         assert_ne!(reseeded.download_audio, settings_deep::AutoDownload::Never);
         assert_eq!(reseeded.language, LanguageChoice::English);
         assert_eq!(reseeded.cache_scale, standing.settings.advanced_cache_scale);
-        assert_eq!(reseeded.show_notifications, standing.settings.notifications_enabled);
+        assert_eq!(reseeded.notify_messages, standing.settings.notify_messages);
         assert_eq!(reseeded.disable_link_previews, !standing.settings.link_previews);
         assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
         assert_eq!(reseeded.render_scale, standing.settings.advanced_render_scale);
