@@ -19068,6 +19068,18 @@ impl Shell {
         ConnectStrings::for_locale(self.locale)
     }
 
+    /// Closes the bug center, settling its New entries
+    /// to Seen, the egui close rule every close door
+    /// (header X, Escape, backdrop, rail toggle) shares.
+    /// A center that does not stand settles nothing, so
+    /// the crash dialog's shared close arm is safe here.
+    fn close_bug_center(&mut self) {
+        if self.bug_open {
+            self.platform.bugs.mark_seen();
+        }
+        self.bug_open = false;
+    }
+
     fn open_bug_center(&mut self, cx: &mut Context<Self>) {
         if self.overlay_opening_blocked() {
             cx.notify();
@@ -19501,6 +19513,12 @@ impl Shell {
                 cx.open_url(&core::error_report::issue_url_for(&title, &body));
                 if entry.kind == platform::BugKind::Crash {
                     self.platform.bugs.dismiss(index);
+                    // The entries below shift up: an
+                    // expansion naming the dismissed slot
+                    // must not land on the next entry.
+                    if self.bug_expanded == Some(index) {
+                        self.bug_expanded = None;
+                    }
                 } else {
                     self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
                 }
@@ -19537,27 +19555,12 @@ impl Shell {
     /// issue, the egui report-all: the scrubbed bundle
     /// rides the URL, error entries move to Reported.
     fn report_all_bugs(&mut self, cx: &mut Context<Self>) {
-        let visible: Vec<usize> = self
-            .platform
-            .bugs
-            .visible_indices(self.bug_filter)
-            .into_iter()
-            .filter(|index| {
-                let query = self.bug_query.trim().to_lowercase();
-                query.is_empty()
-                    || self
-                        .platform
-                        .bugs
-                        .entries()
-                        .get(*index)
-                        .is_some_and(|entry| entry.message.to_lowercase().contains(&query))
-            })
-            .collect();
+        let visible = self.visible_bug_indices();
         if visible.is_empty() {
             cx.notify();
             return;
         }
-        let bundle = self.bug_bundle();
+        let bundle = self.bug_bundle(&visible);
         let title = format!("Bug report bundle ({} issues)", visible.len());
         cx.open_url(&core::error_report::issue_url_for(&title, &bundle));
         for index in visible {
@@ -19615,7 +19618,11 @@ impl Shell {
             | ConnectAction::ClearBugs
             | ConnectAction::ToggleBugDetails(_)
             | ConnectAction::SetBugState(..)
-            | ConnectAction::DismissBug(_) => self.gate.is_none() && self.bug_open,
+            | ConnectAction::DismissBug(_)
+            | ConnectAction::ReportNewBug
+            | ConnectAction::ClearBugFilters
+            | ConnectAction::CopyBugMarkdown(_)
+            | ConnectAction::CycleBugSeverity(_) => self.gate.is_none() && self.bug_open,
             _ => self.gate.is_none() && self.destination == Destination::Connect,
         };
         if !connect_painted {
@@ -19921,7 +19928,7 @@ impl Shell {
                 cx.open_url(TERMS_URL);
             }
             ConnectAction::ClosePanel => {
-                self.bug_open = false;
+                self.close_bug_center();
                 if self.close_crash_dialog().is_none() {
                     // The bug center's own close: focus
                     // returns where it stood before it.
@@ -19963,9 +19970,38 @@ impl Shell {
                 self.bug_expanded = None;
                 cx.notify();
             }
+            ConnectAction::ReportNewBug => {
+                // The empty state's action opens the
+                // prefilled issue form, the egui rule;
+                // opening sends nothing.
+                cx.open_url(&core::crash::bug_issue_url());
+                cx.notify();
+            }
+            ConnectAction::ClearBugFilters => {
+                self.bug_query.clear();
+                self.bug_filter = platform::IssueFilter::All;
+                cx.notify();
+            }
+            ConnectAction::CopyBugMarkdown(index) => {
+                if let Some(markdown) = self.platform.bugs.issue_markdown(index) {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(markdown));
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.error_details_copied", self.locale),
+                        None,
+                        cx,
+                    );
+                } else {
+                    cx.notify();
+                }
+            }
+            ConnectAction::CycleBugSeverity(index) => {
+                self.platform.bugs.cycle_severity(index);
+                cx.notify();
+            }
             ConnectAction::CopyBugDetails(index) => {
                 // One entry's details when named, the
-                // whole log bundle otherwise; either way
+                // visible bundle otherwise; either way
                 // the clipboard carries scrubbed text, so
                 // a copied error never leaks an identifier
                 // the bundle would have masked.
@@ -19977,7 +20013,7 @@ impl Shell {
                             .as_ref()
                             .map(|(summary, _, _)| core::crash::scrub_for_display(summary))
                     })
-                    .unwrap_or_else(|| self.bug_bundle());
+                    .unwrap_or_else(|| self.bug_bundle(&self.visible_bug_indices()));
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 self.toast(
                     ToastKind::Info,
@@ -19987,7 +20023,15 @@ impl Shell {
                 );
             }
             ConnectAction::CopyBugBundle => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.bug_bundle()));
+                // The visible bundle only, and nothing at
+                // all over an empty visible set, the egui
+                // rule behind the disabled action.
+                let visible = self.visible_bug_indices();
+                if visible.is_empty() {
+                    cx.notify();
+                    return;
+                }
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.bug_bundle(&visible)));
                 self.toast(
                     ToastKind::Info,
                     i18n::t("shell.error_details_copied", self.locale),
@@ -19996,12 +20040,18 @@ impl Shell {
                 );
             }
             ConnectAction::ExportBugBundle => {
-                // The same scrubbed markdown the copy
-                // carries, written to a real file under
-                // the data dir's bug-reports folder, the
-                // egui export. The toast names the file
-                // that landed, or states the failure.
-                let bundle = self.bug_bundle();
+                // The same scrubbed visible markdown the
+                // copy carries, written to a real file
+                // under the data dir's bug-reports folder,
+                // the egui export; nothing lands over an
+                // empty visible set. The toast names the
+                // file that landed, or states the failure.
+                let visible = self.visible_bug_indices();
+                if visible.is_empty() {
+                    cx.notify();
+                    return;
+                }
+                let bundle = self.bug_bundle(&visible);
                 match platform::export_bug_bundle(
                     &bundle,
                     &backend_data_dir(),
@@ -20033,11 +20083,19 @@ impl Shell {
         }
     }
 
-    /// The bug log as the scrubbed markdown bundle the
-    /// copy and export actions both carry, the egui
-    /// one-bundle rule.
-    fn bug_bundle(&self) -> String {
-        self.platform.bugs.bundle_markdown(env!("CARGO_PKG_VERSION"))
+    /// The bug entries the standing filter and query
+    /// show, newest first: the one visible set the
+    /// center paints and its bundle actions carry.
+    fn visible_bug_indices(&self) -> Vec<usize> {
+        self.platform.bugs.visible_indices_matching(self.bug_filter, &self.bug_query)
+    }
+
+    /// The visible bug entries as the scrubbed markdown
+    /// bundle the report, copy and export actions all
+    /// carry, the egui one-bundle rule over the visible
+    /// set alone.
+    fn bug_bundle(&self, visible: &[usize]) -> String {
+        self.platform.bugs.bundle_markdown(env!("CARGO_PKG_VERSION"), visible)
     }
 
     fn starred_row(&self, index: usize) -> Option<usize> {
@@ -21122,7 +21180,7 @@ impl Shell {
                     let _ = self.close_crash_dialog();
                 }
                 EscapeLayer::BugCenter => {
-                    self.bug_open = false;
+                    self.close_bug_center();
                     self.text_target = TextTarget::None;
                     self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 }
@@ -22993,7 +23051,7 @@ impl Shell {
             NavTarget::Update => self.on_update_entry(cx),
             NavTarget::BugCenter => {
                 if self.bug_open {
-                    self.bug_open = false;
+                    self.close_bug_center();
                     self.focus_stop = Some("nav-bug-center".to_owned());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
@@ -25829,28 +25887,15 @@ impl Shell {
             return None;
         }
         let strings = self.connect_strings();
-        let query = self.bug_query.trim().to_lowercase();
-        let visible: Vec<usize> = self
-            .platform
-            .bugs
-            .visible_indices(self.bug_filter)
-            .into_iter()
-            .filter(|index| {
-                query.is_empty()
-                    || self
-                        .platform
-                        .bugs
-                        .entries()
-                        .get(*index)
-                        .is_some_and(|entry| entry.message.to_lowercase().contains(&query))
-            })
-            .collect();
+        let visible = self.visible_bug_indices();
         let view = connect::BugCenterView {
             log: &self.platform.bugs,
             filter: self.bug_filter,
             query: &self.bug_query,
             visible: &visible,
             expanded: self.bug_expanded,
+            now_unix: self.snapshot_now_unix(),
+            locale: self.locale,
             width: 560.0_f32.min((self.platform.window.width - 32.0).max(280.0)),
             height: 520.0_f32.min((self.platform.window.height - 32.0).max(280.0)),
         };
@@ -25865,13 +25910,32 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .bg(theme.colors.modal_backdrop.gpui())
-                    .child(connect::bug_center(
-                        theme,
-                        &view,
-                        &strings,
-                        cx,
-                        Self::on_connect_action,
-                    )),
+                    .child(
+                        // A backdrop click closes, the egui
+                        // popup rule: a release outside the
+                        // panel, never a press inside it.
+                        div()
+                            .id("bug-center-panel")
+                            .child(connect::bug_center(
+                                theme,
+                                &view,
+                                &strings,
+                                cx,
+                                Self::on_connect_action,
+                            ))
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(|shell, _event, _window, cx| {
+                                    shell.close_bug_center();
+                                    shell.text_target = TextTarget::None;
+                                    shell.focus_stop = shell
+                                        .focus_return
+                                        .take()
+                                        .or_else(|| shell.focus_stop.clone());
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
             )
             .with_priority(3)
             .into_any_element(),

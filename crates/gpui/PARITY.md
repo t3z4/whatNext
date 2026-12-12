@@ -10134,3 +10134,59 @@ report at `missing_tiles=0` in both. A fourth fix
   it re-proven by this gate, which proves the seams
   only; native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and macOS.
+- Batch 33 bug bundle lane (branch
+  `feat/gpui-bugbundle33` over batch 32 integration
+  `cbb90e0`, bug center, report issue and bundle actions
+  audited against the egui popup and the platform log).
+  The bundle now carries the visible entries alone, the
+  egui contract: report-all, copy-bundle and
+  export-bundle bundle what the standing filter and query
+  show, never the entries they hide, copy and export
+  answer nothing over an empty visible set behind the
+  disabled actions, the bundle header counts the visible
+  set, an index naming no entry is skipped, and
+  clear-all alone still empties the whole log. Before,
+  the bundle packed the whole log, so a Fixed filter
+  showing one issue of ten still copied, exported and
+  reported all ten under a title counting the one. The
+  painted list and the bundle actions read the one
+  visible set from the log matching, so the set that
+  paints is the set that bundles. Further real gaps
+  closed in the same audit: the summary line paints the
+  catalog wording and hides over an empty log, whose
+  empty state carries the Report a bug action with no
+  search, filter or bundle controls; the no-matches
+  state names its caption and offers Show all, which
+  clears query and filter; entry meta reads the relative
+  day and clock instead of raw unix seconds, the message
+  paints scrubbed, the severity chip cycles severity,
+  rows offer Copy markdown, and the expanded detail
+  names the fingerprint with the mark seen, reported,
+  fixed or reopen and severity actions; search matches
+  every word against message, kind, state and severity;
+  closing by header, Escape, backdrop or rail toggle
+  settles New entries to Seen; a reported crash
+  dismissal no longer leaves the expansion on the next
+  entry; the header wears the bug glyph on the accent
+  disc and the search clear names itself. The platform
+  log still records no origin, area or cause, so the
+  egui subsystem group headers and developer origin
+  chain have no data to paint and stand as the accepted
+  limit, never invented. Three new tests lock the
+  visible bundle under filter, query and both composing
+  to empty, the close settling and severity cycle, and
+  the word, state and severity search with the
+  single-issue markdown. Gate on the lane boxes (rust
+  large aarch64, https clone of `gpui` at `cbb90e0` plus
+  the lane patch, patch sha256 identical local and box,
+  system link libraries installed on the box, paused
+  after): fmt `--all --check` clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 898 gpui-app tests passed
+  in the default configuration (895 before, 3 new; the
+  visible-bundle step also measured 929 with
+  `headless-shots`, 1 ignored capture). Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, the visible bundle, backdrop
+  release and empty state live in a real window, live
+  QR pairing, Windows and macOS.
