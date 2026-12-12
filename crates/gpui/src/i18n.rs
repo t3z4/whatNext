@@ -4926,7 +4926,7 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table. 3133 at batch 39: the bug bundle lane
+        // table. 3129 at batch 39: the bug bundle lane
         // names the seven area, eight cause and likely
         // keys the catalog already carried at the bug
         // entry meta line and its
@@ -4938,9 +4938,10 @@ mod tests {
         // the media lane channel info creation label
         // names time.today and time.yesterday, and the
         // shell lane notification category pages retire
-        // the master caption and section labels over the
-        // on and off state words.
-        assert_eq!(checked, 3133, "statically named lookup keys scanned");
+        // the master caption, the section labels and the
+        // category captions as statically named lookups
+        // over the on and off state words.
+        assert_eq!(checked, 3129, "statically named lookup keys scanned");
     }
 
     #[test]
