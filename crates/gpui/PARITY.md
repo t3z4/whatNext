@@ -11870,3 +11870,62 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 38 bug bundle lane (branch
+  `feat/gpui-bugbundle38` over batch 37 integration
+  `1719f8c`, the bug center origin recording audited
+  against the egui popup, closing the origin and
+  source detail limit batches 33 and 37 left). The
+  log recorded no origin at all, so the one failure
+  whose raising site knows its exact origin in both
+  shells, the bug bundle export write failure, landed
+  as a bare entry under a guessed area with the write
+  error only on stderr. The entry now carries the
+  egui origin and detail fields: the export failure
+  records `bug_center` / `export_bundle` / `write
+  failed` with the write error as its cause chain and
+  source detail under the egui message key, and the
+  toast raises over that entry without recording a
+  second bare one. Dedupe and the fingerprint key on
+  the origin identity beside kind and message, so the
+  same sentence raised bare and raised detailed
+  stands as two entries and a detailed repeat folds
+  into its own; the group key names the exact
+  subsystem, the search haystack carries the origin
+  words in their egui slot, the bundle table origin
+  row and the fenced report carry the origin, its
+  numbered cause chain and the detail, and the issue
+  URL body carries the same report. The card meta
+  line names subsystem, operation and kind ahead of
+  the sighting window and the expanded developer
+  detail paints the origin, chain and detail scrubbed
+  under the fingerprint, the egui anatomy; a bare
+  entry and a crash stand as before. No other site
+  gained an invented origin: every other error toast
+  records bare, as its egui notice does. One new test
+  locks the detailed and bare entries apart, the
+  fold, the group, fingerprint, search, bundle,
+  report and issue URL origin. No new UI wording, so
+  the i18n pins stand. Gate on the lane box
+  (folk-bugbundle38, allowing-bedbug-39750, rust
+  large aarch64, https clone reset to the batch 37
+  head `1719f8c` plus the lane patch with sha256
+  ea02fe8d1568683aef2d2df3c3d00f93185c3aae87db1126b168be1e9a43faaa
+  identical local and box before this entry, system
+  link libraries installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 941 gpui-app tests
+  passed in the default configuration (940 before, 1
+  new) and 979 with `headless-shots` (978 before; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no new surface stands, the bug card is the
+  batch 34 anatomy with the origin lines the egui
+  card paints. Still UNVERIFIED: the export failure
+  entry, its meta and developer detail painted live
+  in a real window, the exported bundle file and the
+  prefilled issue opening live in a real window and
+  browser, the subsystem group headers, the bare
+  entry area and likely cause meta words, native
+  reference pixel pairs, GPU window paint and frame
+  time, live QR pairing, Windows and macOS.

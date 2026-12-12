@@ -4352,8 +4352,21 @@ fn bug_entry_row<T: 'static>(
     } else {
         when(entry.first_unix)
     };
+    // A recorded origin stands in the meta line ahead
+    // of the sighting window, the egui origin meta; a
+    // bare entry keeps the window alone and a crash its
+    // crash word.
     let meta = if entry.kind == BugKind::Crash {
         format!("{} \u{b7} {}", when(entry.first_unix), strings.bug_crash)
+    } else if let Some(origin) = &entry.origin {
+        format!(
+            "{} \u{b7} {}",
+            core::crash::scrub_for_display(&format!(
+                "{}/{} \u{b7} {}",
+                origin.subsystem, origin.operation, origin.kind
+            )),
+            seen
+        )
     } else {
         seen
     };
@@ -4493,58 +4506,77 @@ fn bug_entry_row<T: 'static>(
         } else {
             (strings.bug_mark_fixed, IssueState::Fixed)
         };
-        card = card
-            .child(
-                div()
-                    .text_color(colors.text_faint.gpui())
-                    .text_size(px(theme.type_scale.caption))
-                    .child(format!("{}: {}", strings.bug_fingerprint, entry.fingerprint())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(theme.spacing.s4))
-                    .child(bug_row_action(
-                        theme,
-                        index,
-                        4,
-                        strings.bug_mark_seen,
-                        false,
-                        ConnectAction::SetBugState(index, IssueState::Seen),
-                        cx,
-                        on_action,
-                    ))
-                    .child(bug_row_action(
-                        theme,
-                        index,
-                        5,
-                        strings.bug_mark_reported,
-                        false,
-                        ConnectAction::SetBugState(index, IssueState::Reported),
-                        cx,
-                        on_action,
-                    ))
-                    .child(bug_row_action(
-                        theme,
-                        index,
-                        6,
-                        fixed_label,
-                        false,
-                        ConnectAction::SetBugState(index, fixed_state),
-                        cx,
-                        on_action,
-                    ))
-                    .child(bug_row_action(
-                        theme,
-                        index,
-                        7,
-                        &strings.bug_severity_action.replace("{level}", severity_label),
-                        false,
-                        ConnectAction::CycleBugSeverity(index),
-                        cx,
-                        on_action,
-                    )),
-            );
+        // The developer detail under the fingerprint:
+        // the recorded origin, its numbered cause chain
+        // and the source detail, scrubbed as the egui
+        // detail paints them. A bare entry stands at
+        // the fingerprint alone.
+        let mut detail_lines =
+            vec![format!("{}: {}", strings.bug_fingerprint, entry.fingerprint())];
+        if let Some(origin) = &entry.origin {
+            detail_lines.push(core::crash::scrub_for_display(&format!(
+                "{}/{} ({})",
+                origin.subsystem, origin.operation, origin.kind
+            )));
+            for (index, cause) in origin.chain.iter().enumerate() {
+                detail_lines
+                    .push(core::crash::scrub_for_display(&format!("  {}. {cause}", index + 1)));
+            }
+        }
+        if let Some(detail) = &entry.detail {
+            detail_lines.push(core::crash::scrub_for_display(detail));
+        }
+        card = card.child(div().flex().flex_col().children(detail_lines.into_iter().map(|line| {
+            div()
+                .text_color(colors.text_faint.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(line)
+        })));
+        card = card.child(
+            div()
+                .flex()
+                .gap(px(theme.spacing.s4))
+                .child(bug_row_action(
+                    theme,
+                    index,
+                    4,
+                    strings.bug_mark_seen,
+                    false,
+                    ConnectAction::SetBugState(index, IssueState::Seen),
+                    cx,
+                    on_action,
+                ))
+                .child(bug_row_action(
+                    theme,
+                    index,
+                    5,
+                    strings.bug_mark_reported,
+                    false,
+                    ConnectAction::SetBugState(index, IssueState::Reported),
+                    cx,
+                    on_action,
+                ))
+                .child(bug_row_action(
+                    theme,
+                    index,
+                    6,
+                    fixed_label,
+                    false,
+                    ConnectAction::SetBugState(index, fixed_state),
+                    cx,
+                    on_action,
+                ))
+                .child(bug_row_action(
+                    theme,
+                    index,
+                    7,
+                    &strings.bug_severity_action.replace("{level}", severity_label),
+                    false,
+                    ConnectAction::CycleBugSeverity(index),
+                    cx,
+                    on_action,
+                )),
+        );
     }
     card
 }
