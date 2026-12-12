@@ -460,6 +460,47 @@ pub struct Quote {
     /// The quoted message's resolved mention spans, so
     /// only tagged mentions paint in the card.
     pub mention_spans: Vec<crate::model::MentionSpan>,
+    /// The quoted photo or video, when the loaded
+    /// original is one and stands unsealed: the card
+    /// paints its thumbnail square at the right edge,
+    /// the egui quote block. A text quote, a deleted or
+    /// view-once original and an original outside the
+    /// loaded window carry none, so no sealed or stale
+    /// pixels ever ride the card.
+    pub media: Option<QuoteMedia>,
+}
+
+/// A quoted photo or video as the quote card paints
+/// it: the bytes the original itself carries (the
+/// wire thumbnail, or full pixels once the fetch
+/// upgraded them), shared behind the model's `Arc`.
+/// `None` bytes keep the square footprint standing on
+/// the tile ground until pixels land, so the card's
+/// geometry never depends on the fetch, the egui
+/// rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuoteMedia {
+    /// A quoted photo.
+    Photo(Option<PhotoBytes>),
+    /// A quoted video, its poster under the play disc.
+    Video(Option<PhotoBytes>),
+}
+
+impl QuoteMedia {
+    /// The thumbnail bytes, when the original carries
+    /// any yet.
+    #[must_use]
+    pub fn bytes(&self) -> Option<&PhotoBytes> {
+        match self {
+            Self::Photo(bytes) | Self::Video(bytes) => bytes.as_ref(),
+        }
+    }
+
+    /// Whether the thumbnail wears the play disc.
+    #[must_use]
+    pub fn is_video(&self) -> bool {
+        matches!(self, Self::Video(_))
+    }
 }
 
 /// One message bubble's snapshot: the message plus the stream
@@ -956,6 +997,24 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                 },
                 preview,
                 mention_spans,
+                // The thumbnail square stands for a
+                // loaded photo or video original alone;
+                // a tombstone and a sealed view-once
+                // original state their placeholder in
+                // text and paint no pixels.
+                media: if quoted.deleted || quoted.view_once {
+                    None
+                } else {
+                    match quoted.kind {
+                        MessageKind::Image => {
+                            Some(QuoteMedia::Photo(quoted.paintable_media_bytes().cloned()))
+                        }
+                        MessageKind::Video => {
+                            Some(QuoteMedia::Video(quoted.paintable_media_bytes().cloned()))
+                        }
+                        _ => None,
+                    }
+                },
             }
         }
         // The original is outside the loaded window: the
@@ -972,6 +1031,10 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             // The wire excerpt carries no mention metadata
             // for the quoted message, so its @ text is plain.
             mention_spans: Vec::new(),
+            // No loaded original, no thumbnail: the
+            // excerpt alone paints until the archive
+            // row lands in the window.
+            media: None,
         },
     }
 }
@@ -2553,10 +2616,17 @@ fn link_preview_card<T: 'static>(
 }
 
 /// Reply quote: inner card at the bubble radius, accent bar,
-/// sender line over a one-line preview.
+/// sender line over a one-line preview, and a quoted photo
+/// or video as a thumbnail square as tall as the card at
+/// its right edge, the egui quote block.
 fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Color) -> Div {
     let colors = theme.colors;
-    div()
+    // The square side is the card height itself: the
+    // vertical padding plus one caption line for the
+    // preview and one more when the sender stands.
+    let lines = if quote.sender.is_empty() { 1.0 } else { 2.0 };
+    let thumb_side = 2.0 * theme.spacing.s1_5 + lines * theme.type_scale.leading_caption;
+    let mut card = div()
         .mb(px(theme.spacing.s1))
         .rounded(px(theme.radius.bubble))
         .bg(fill.mix(colors.bg_chat, 0.45).gpui())
@@ -2566,6 +2636,7 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.s1_5))
                 .flex()
@@ -2575,6 +2646,8 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
                         div()
                             .text_color(colors.accent.gpui())
                             .text_size(px(theme.type_scale.caption))
+                            .line_height(px(theme.type_scale.leading_caption))
+                            .truncate()
                             .child(quote.sender.clone()),
                     )
                 })
@@ -2599,7 +2672,62 @@ fn quote_card(theme: Theme, id: MessageId, quote: &Quote, fill: crate::theme::Co
                             |_index, _app| {},
                         )),
                 ),
-        )
+        );
+    if let Some(media) = &quote.media {
+        card = card.child(quote_thumbnail(theme, media, thumb_side));
+    }
+    card
+}
+
+/// The quoted media square at the quote card's right
+/// edge: the original's own bytes cover-cropped into
+/// the square, the tile ground standing until pixels
+/// land or when no known format claims them, and the
+/// play disc over a video poster, the egui thumbnail.
+fn quote_thumbnail(theme: Theme, media: &QuoteMedia, side: f32) -> Div {
+    let colors = theme.colors;
+    let mut thumb = div()
+        .relative()
+        .w(px(side))
+        .h(px(side))
+        .flex_none()
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui());
+    if let Some(source) = media.bytes().and_then(|bytes| crate::avatar::media_source(bytes)) {
+        let ground = colors.bg_tile;
+        thumb = thumb.child(
+            img(source)
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || div().size_full().bg(ground.gpui()).into_any_element())
+                .with_fallback(move || div().size_full().bg(ground.gpui()).into_any_element()),
+        );
+    }
+    if media.is_video() {
+        // The egui disc: an 18 pt scrim circle with
+        // the white play glyph at the square's centre.
+        let disc = 18.0;
+        thumb = thumb.child(
+            div()
+                .absolute()
+                .left(px((side - disc) / 2.0))
+                .top(px((side - disc) / 2.0))
+                .size(px(disc))
+                .rounded_full()
+                .bg(colors.modal_backdrop.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Play,
+                    icons::SIZE_BADGE,
+                    crate::theme::ON_SCRIM,
+                )),
+        );
+    }
+    thumb
 }
 
 /// Body per message kind. Non-text kinds render their native
@@ -4530,6 +4658,43 @@ mod tests {
         bare.document_name = Some("report.pdf".to_owned());
         let quote = resolve_quote(&[&bare], &reply, MessageId(4), Locale::Id);
         assert_eq!(quote.preview, "Dokumen: report.pdf");
+    }
+
+    #[test]
+    fn quote_media_thumbnail_rides_only_an_unsealed_loaded_original() {
+        let reply = Message::outgoing(9, 1, "nice", 1);
+        let bytes: PhotoBytes = std::sync::Arc::from(&b"pixels"[..]);
+        // A loaded photo carries its own bytes into the
+        // card square; a loaded video with no poster yet
+        // still stands the footprint, disc and all.
+        let mut photo = Message::outgoing(1, 1, "look", 0);
+        photo.kind = MessageKind::Image;
+        photo.media_bytes = Some(bytes.clone());
+        let quote = resolve_quote(&[&photo], &reply, MessageId(1), Locale::En);
+        assert_eq!(quote.media, Some(QuoteMedia::Photo(Some(bytes))));
+        let mut video = Message::outgoing(2, 1, "", 0);
+        video.kind = MessageKind::Video;
+        let quote = resolve_quote(&[&video], &reply, MessageId(2), Locale::En);
+        assert_eq!(quote.media, Some(QuoteMedia::Video(None)));
+        assert!(quote.media.as_ref().is_some_and(QuoteMedia::is_video));
+        // Sealed and tombstone originals paint no
+        // pixels, whatever bytes stand behind them.
+        let mut sealed = photo.clone();
+        sealed.view_once = true;
+        let quote = resolve_quote(&[&sealed], &reply, MessageId(1), Locale::En);
+        assert_eq!(quote.media, None);
+        let mut deleted = video.clone();
+        deleted.deleted = true;
+        deleted.media_bytes = Some(std::sync::Arc::from(&b"poster"[..]));
+        let quote = resolve_quote(&[&deleted], &reply, MessageId(2), Locale::En);
+        assert_eq!(quote.media, None);
+        // A text original and an original outside the
+        // loaded window carry no square at all.
+        let text = Message::outgoing(3, 1, "words", 0);
+        let quote = resolve_quote(&[&text], &reply, MessageId(3), Locale::En);
+        assert_eq!(quote.media, None);
+        let quote = resolve_quote(&[], &reply, MessageId(1), Locale::En);
+        assert_eq!(quote.media, None);
     }
 
     #[test]
