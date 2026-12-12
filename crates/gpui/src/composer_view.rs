@@ -830,11 +830,7 @@ impl ComposerView {
     /// Supply the synced quick replies for the slash
     /// chooser. An empty set (the shell's gate shut)
     /// leaves the slash a plain character.
-    pub fn set_quick_replies(
-        &mut self,
-        replies: Vec<QuickReplyCandidate>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn set_quick_replies(&mut self, replies: Vec<QuickReplyCandidate>, cx: &mut Context<Self>) {
         self.quick_replies = replies;
         cx.notify();
     }
@@ -1252,8 +1248,7 @@ impl ComposerView {
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
             self.quick_reply_highlight = (highlight + quick_count - 1) % quick_count;
-            self.quick_reply_highlight_prefix =
-                self.state.text()[..self.state.cursor()].to_owned();
+            self.quick_reply_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_up(false) {
             self.after_selection(window, cx);
@@ -1275,8 +1270,7 @@ impl ComposerView {
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
             self.quick_reply_highlight = (highlight + 1) % quick_count;
-            self.quick_reply_highlight_prefix =
-                self.state.text()[..self.state.cursor()].to_owned();
+            self.quick_reply_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_down(false) {
             self.after_selection(window, cx);
