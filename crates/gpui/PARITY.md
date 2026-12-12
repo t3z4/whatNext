@@ -12482,3 +12482,50 @@ report at `missing_tiles=0` in both. A fourth fix
   and clears on relink, but no GPUI surface arms
   one), native-reference pixel pairs, GPU window
   paint and frame time, Windows and macOS.
+- Batch 40 media lane (branch `feat/gpui-media40` over
+  batch 39 `8d49932`), auditing the community admin
+  surfaces against the egui community home. The admin
+  anatomy stood at parity: the member list with its
+  two hundred cap, the invite fetch, copy and reset,
+  the Add group bar with the link picker and subgroup
+  form, the managed group kebab with its unlink
+  confirm, the member menu with promote, demote and
+  the remove confirm, and deactivation behind its
+  confirm. Four real defects settled. The member row
+  painted the member label in place of the detail
+  line and the shell fed no detail at all, so the
+  number line the egui row paints under a resolved
+  name never stood; the label now rides beside the
+  name capped so it cannot drive the name out, the
+  detail paints under it, the shell derives it by
+  the egui `member_detail` rule (a phone-shaped or
+  masked label and a LID row gain no number), and
+  the row announces name, label, detail and the
+  admin tag. The link candidate row linked on any
+  tap where the egui row answers only on its Link
+  pill, so a stray click could link a group; the
+  pill alone takes the tap now, named for the
+  candidate. The managed group kebab keyed its
+  element identity off the a11y position, which
+  archived rows restart at one, colliding with an
+  active row kebab; it keys off the row identity.
+  The invite link truncated where the egui label
+  wraps whole. Three tests lock the detail rule,
+  the label and detail lines, and the admin home
+  item order and gating with unique kebab identity,
+  and the i18n pins move to 3131 checked and 7373
+  dotted for the member line and link pill sites.
+  Gate on the lane box (folk-media38,
+  becoming-badger-39497, rust large aarch64, https
+  clone reset to `8d49932` plus the lane patch with
+  sha256
+  3477689d846e7267dc7fd2c763d2e3440ce30db69e1eacb92fe9ec9474312d77
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 961
+  gpui-app tests passed (958 before, 3 new; 0
+  failed, 2 ignored doc tests). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a live community
+  admin session against a real account, Windows and
+  macOS.
