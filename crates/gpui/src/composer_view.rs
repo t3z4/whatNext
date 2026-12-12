@@ -6,7 +6,8 @@
 //! register entry, creates the entity with
 //! `cx.new(ComposerView::new)`, subscribes to
 //! [`ComposerEvent`], feeds mention candidates with
-//! [`ComposerView::set_mentions`], and keeps the scheme,
+//! [`ComposerView::set_mentions`] and quick replies with
+//! [`ComposerView::set_quick_replies`], and keeps the scheme,
 //! the Advanced render scale and the locale current with
 //! [`ComposerView::set_scheme`],
 //! [`ComposerView::set_render_scale`] and
@@ -251,6 +252,85 @@ pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
     set
 }
 
+/// One synced business quick reply the caller supplies
+/// for the slash chooser, the egui `LiveQuickReply`
+/// fields the chooser reads. The shell feeds an empty
+/// set whenever the egui gate stands shut (no live
+/// session, files staged, a recording standing), so
+/// the slash stays a plain character there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuickReplyCandidate {
+    pub shortcut: String,
+    pub message: String,
+    pub keywords: Vec<String>,
+    pub count: i32,
+}
+
+/// The slash fragment a quick-reply chooser opens for,
+/// in the text up to the caret: the byte index of the
+/// slash and the fragment typed after it, the egui
+/// `quick_reply_fragment` rule. A slash starts a
+/// fragment only at the start of the text or right
+/// after whitespace, and the fragment runs to the
+/// caret with no whitespace in it.
+#[must_use]
+pub fn quick_reply_fragment(text: &str) -> Option<(usize, &str)> {
+    let slash = text.rfind('/')?;
+    let before = &text[..slash];
+    if !before.is_empty() && !before.ends_with(char::is_whitespace) {
+        return None;
+    }
+    let fragment = &text[slash + 1..];
+    if fragment.contains(char::is_whitespace) {
+        return None;
+    }
+    Some((slash, fragment))
+}
+
+/// The replies one fragment matches, the egui
+/// `quick_reply_matches_for` rule: the shortcut or a
+/// keyword starts with the fragment, case-insensitive,
+/// most-used first, capped at six. Roster order stands
+/// inside one usage count.
+#[must_use]
+pub fn quick_reply_matches<'a>(
+    replies: &'a [QuickReplyCandidate],
+    fragment: &str,
+) -> Vec<&'a QuickReplyCandidate> {
+    let token = fragment.to_lowercase();
+    let starts = |text: &str| {
+        if text.is_ascii() && token.is_ascii() {
+            text.len() >= token.len()
+                && text.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
+        } else {
+            text.to_lowercase().starts_with(&token)
+        }
+    };
+    let mut hits: Vec<usize> = replies
+        .iter()
+        .enumerate()
+        .filter(|(_, reply)| {
+            starts(&reply.shortcut) || reply.keywords.iter().any(|keyword| starts(keyword))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    hits.sort_by_key(|&index| std::cmp::Reverse(replies[index].count));
+    hits.truncate(6);
+    hits.into_iter().map(|index| &replies[index]).collect()
+}
+
+/// One chooser row's preview: the message whole up to
+/// 48 characters, cut with an ellipsis past that, the
+/// egui row rule.
+#[must_use]
+pub fn quick_reply_preview(message: &str) -> String {
+    if message.chars().count() <= 48 {
+        return message.to_owned();
+    }
+    let cut: String = message.chars().take(47).collect();
+    format!("{cut}\u{2026}")
+}
+
 /// What the composer asks its owner to do. Text edits also emit
 /// [`ComposerEvent::Changed`] so drafts and the mic/send switch in
 /// the shell stay current without polling.
@@ -307,23 +387,23 @@ pub enum PrimaryAction {
 /// Mic while the field holds nothing sendable, send otherwise.
 /// The same predicate Enter uses, so the button and the key can
 /// never disagree.
-/// What a plain Enter does in the composer. Mention
-/// completion wins in both modes (the popup is standing
-/// open); past that, the Enter to send setting decides,
-/// the egui rule. Shift Enter always breaks the line and
-/// the send button always sends, so neither consults
-/// this.
+/// What a plain Enter does in the composer. A standing
+/// popup wins in both modes (the mention chooser or
+/// the slash quick-reply chooser picks); past that,
+/// the Enter to send setting decides, the egui rule.
+/// Shift Enter always breaks the line and the send
+/// button always sends, so neither consults this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnterAction {
-    CompleteMention,
+    CompletePopup,
     Send,
     NewLine,
 }
 
 #[must_use]
-pub fn enter_action(enter_to_send: bool, mention_open: bool) -> EnterAction {
-    if mention_open {
-        EnterAction::CompleteMention
+pub fn enter_action(enter_to_send: bool, popup_open: bool) -> EnterAction {
+    if popup_open {
+        EnterAction::CompletePopup
     } else if enter_to_send {
         EnterAction::Send
     } else {
@@ -501,6 +581,17 @@ pub struct ComposerView {
     /// clears them with the draft they belonged to.
     mention_picks: Vec<MentionPick>,
     mention_highlight: usize,
+    quick_replies: Vec<QuickReplyCandidate>,
+    /// Highlighted chooser row and the caret prefix it
+    /// was chosen under: the selection resets whenever
+    /// the fragment text moves, the egui rule, so a
+    /// fresh fragment starts at the first match.
+    quick_reply_highlight: usize,
+    quick_reply_highlight_prefix: String,
+    /// Draft the user dismissed the chooser for with
+    /// Escape; it stays shut for exactly that draft and
+    /// reopens when the draft changes, the egui rule.
+    quick_reply_dismissed: Option<String>,
     /// Draft the user dismissed the popup for with Escape;
     /// the popup stays shut for exactly that draft and
     /// reopens when the draft changes, the egui rule.
@@ -561,6 +652,10 @@ impl ComposerView {
             mention_picks: Vec::new(),
             mention_highlight: 0,
             mention_dismissed: None,
+            quick_replies: Vec::new(),
+            quick_reply_highlight: 0,
+            quick_reply_highlight_prefix: String::new(),
+            quick_reply_dismissed: None,
             formatting_visible: false,
             emoji_open: false,
             enter_to_send: true,
@@ -732,6 +827,18 @@ impl ComposerView {
         cx.notify();
     }
 
+    /// Supply the synced quick replies for the slash
+    /// chooser. An empty set (the shell's gate shut)
+    /// leaves the slash a plain character.
+    pub fn set_quick_replies(
+        &mut self,
+        replies: Vec<QuickReplyCandidate>,
+        cx: &mut Context<Self>,
+    ) {
+        self.quick_replies = replies;
+        cx.notify();
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
     }
@@ -777,6 +884,93 @@ impl ComposerView {
 
     fn mention_open(&self) -> bool {
         !self.mention_candidates().is_empty()
+    }
+
+    /// The caret prefix and slash byte index while a
+    /// quick-reply fragment stands open, or `None`:
+    /// no selection, no composition, not dismissed for
+    /// this exact draft, and at least one match. One
+    /// predicate drives render, Enter, arrows and
+    /// Escape so they cannot disagree about "open",
+    /// the mention discipline.
+    fn quick_reply_fragment_at_caret(&self) -> Option<usize> {
+        if self.state.has_selection() || self.state.is_composing() {
+            return None;
+        }
+        if self.quick_reply_dismissed.as_deref() == Some(self.state.text()) {
+            return None;
+        }
+        let prefix = &self.state.text()[..self.state.cursor()];
+        let (slash, fragment) = quick_reply_fragment(prefix)?;
+        if quick_reply_matches(&self.quick_replies, fragment).is_empty() {
+            return None;
+        }
+        Some(slash)
+    }
+
+    fn quick_reply_candidates(&self) -> Vec<&QuickReplyCandidate> {
+        if self.quick_reply_fragment_at_caret().is_none() {
+            return Vec::new();
+        }
+        let prefix = &self.state.text()[..self.state.cursor()];
+        let Some((_, fragment)) = quick_reply_fragment(prefix) else {
+            return Vec::new();
+        };
+        quick_reply_matches(&self.quick_replies, fragment)
+    }
+
+    fn quick_reply_open(&self) -> bool {
+        self.quick_reply_fragment_at_caret().is_some()
+    }
+
+    /// The highlighted row for the standing prefix: a
+    /// highlight chosen under another fragment resets
+    /// to the first (most-used) match, the egui rule.
+    fn quick_reply_highlight(&self, count: usize) -> usize {
+        let prefix = &self.state.text()[..self.state.cursor()];
+        if self.quick_reply_highlight_prefix == prefix {
+            self.quick_reply_highlight.min(count.saturating_sub(1))
+        } else {
+            0
+        }
+    }
+
+    /// Apply one chooser pick: only the fragment is
+    /// replaced, the text before the slash and after
+    /// the caret stays, the reply lands where the
+    /// fragment was with the caret after it, and the
+    /// draft stays unsent for editing, the egui pick.
+    fn apply_quick_reply_pick(&mut self, message: &str) -> bool {
+        let Some(slash) = self.quick_reply_fragment_at_caret() else {
+            return false;
+        };
+        let caret = self.state.cursor();
+        self.state.replace_range(slash..caret, message);
+        self.quick_reply_highlight = 0;
+        self.quick_reply_highlight_prefix.clear();
+        self.quick_reply_dismissed = None;
+        true
+    }
+
+    fn complete_highlighted_quick_reply(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.covered {
+            return false;
+        }
+        let candidates = self.quick_reply_candidates();
+        let Some(candidate) = candidates.get(self.quick_reply_highlight(candidates.len())) else {
+            return false;
+        };
+        let message = candidate.message.clone();
+        if self.apply_quick_reply_pick(&message) {
+            self.after_edit(window, cx);
+            true
+        } else {
+            false
+        }
     }
 
     /// Apply one popup pick: the fragment becomes the
@@ -826,6 +1020,9 @@ impl ComposerView {
     fn reset_popups(&mut self) {
         self.mention_highlight = 0;
         self.mention_dismissed = None;
+        self.quick_reply_highlight = 0;
+        self.quick_reply_highlight_prefix.clear();
+        self.quick_reply_dismissed = None;
         self.formatting_visible = false;
         self.emoji_open = false;
     }
@@ -947,8 +1144,12 @@ impl ComposerView {
         if self.covered {
             return;
         }
-        match enter_action(self.enter_to_send, self.mention_open()) {
-            EnterAction::CompleteMention | EnterAction::Send => self.send(window, cx),
+        match enter_action(self.enter_to_send, self.mention_open() || self.quick_reply_open()) {
+            // The slash chooser owns Enter while it
+            // stands, the egui gate: the keystroke picks
+            // a reply instead of sending the fragment.
+            EnterAction::CompletePopup if self.complete_highlighted_quick_reply(window, cx) => {}
+            EnterAction::CompletePopup | EnterAction::Send => self.send(window, cx),
             EnterAction::NewLine => {
                 self.state.insert_newline();
                 self.after_edit(window, cx);
@@ -1043,9 +1244,16 @@ impl ComposerView {
             return;
         }
         let count = self.mention_candidates().len();
+        let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
             // The egui chooser wraps at both ends.
             self.mention_highlight = (self.mention_highlight.min(count - 1) + count - 1) % count;
+            cx.notify();
+        } else if quick_count > 0 {
+            let highlight = self.quick_reply_highlight(quick_count);
+            self.quick_reply_highlight = (highlight + quick_count - 1) % quick_count;
+            self.quick_reply_highlight_prefix =
+                self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_up(false) {
             self.after_selection(window, cx);
@@ -1060,8 +1268,15 @@ impl ComposerView {
             return;
         }
         let count = self.mention_candidates().len();
+        let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
             self.mention_highlight = (self.mention_highlight.min(count - 1) + 1) % count;
+            cx.notify();
+        } else if quick_count > 0 {
+            let highlight = self.quick_reply_highlight(quick_count);
+            self.quick_reply_highlight = (highlight + 1) % quick_count;
+            self.quick_reply_highlight_prefix =
+                self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_down(false) {
             self.after_selection(window, cx);
@@ -1296,6 +1511,11 @@ impl ComposerView {
                 return;
             }
         }
+        if self.quick_reply_open() {
+            self.quick_reply_dismissed = Some(self.state.text().to_owned());
+            cx.notify();
+            return;
+        }
         if self.emoji_open {
             self.emoji_open = false;
             cx.emit(ComposerEvent::EmojiToggled(false));
@@ -1475,7 +1695,9 @@ impl EntityInputHandler for ComposerView {
         // matching the key binding; a pasted or composed newline
         // inside longer text stays text.
         if text == "\n" && range.is_none() && !self.state.is_composing() {
-            if self.complete_highlighted_mention_text_only(cx) {
+            if self.complete_highlighted_mention_text_only(cx)
+                || self.complete_highlighted_quick_reply_text_only(cx)
+            {
                 return;
             }
             if !self.enter_to_send {
@@ -1573,8 +1795,25 @@ impl EntityInputHandler for ComposerView {
 }
 
 impl ComposerView {
-    /// Mention completion for the platform-text Enter path, which
-    /// has no `Window` to notify. Same outcome as the key path.
+    /// Quick-reply pick for the platform-text Enter
+    /// path, which has no `Window` to notify.
+    fn complete_highlighted_quick_reply_text_only(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.covered {
+            return false;
+        }
+        let candidates = self.quick_reply_candidates();
+        let Some(candidate) = candidates.get(self.quick_reply_highlight(candidates.len())) else {
+            return false;
+        };
+        let message = candidate.message.clone();
+        if self.apply_quick_reply_pick(&message) {
+            self.changed(cx);
+            true
+        } else {
+            false
+        }
+    }
+
     fn complete_highlighted_mention_text_only(&mut self, cx: &mut Context<Self>) -> bool {
         if self.covered {
             return false;
@@ -1698,6 +1937,86 @@ impl ComposerView {
                         this.toggle_format(format, window, cx);
                     }))
             }))
+    }
+
+    /// The slash quick-reply chooser, the egui popup:
+    /// bolt mark, `/shortcut` and the message preview
+    /// per row, the keyboard row highlighted, floating
+    /// above the composer at the mention popup's
+    /// measure. A caret sits in only one fragment at a
+    /// time, so the two popups never stack.
+    fn quick_reply_popup(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let candidates = self.quick_reply_candidates();
+        if candidates.is_empty() {
+            return None;
+        }
+        let colors = theme.colors;
+        let highlight = self.quick_reply_highlight(candidates.len());
+        let rows: Vec<gpui::Stateful<gpui::Div>> = candidates
+            .into_iter()
+            .enumerate()
+            .map(|(index, candidate)| {
+                let preview = quick_reply_preview(&candidate.message);
+                let label = format!("/{}  {}", candidate.shortcut, preview);
+                let aria = format!("/{}  {}", candidate.shortcut, candidate.message);
+                let message = candidate.message.clone();
+                div()
+                    .id(("composer-quick-reply", index))
+                    .role(Role::ListBoxOption)
+                    .aria_label(aria)
+                    .aria_selected(index == highlight)
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .px(px(theme.spacing.s2))
+                    .py(px(theme.spacing.s1))
+                    .rounded(px(theme.radius.micro))
+                    .cursor_pointer()
+                    .when(index == highlight, |row| row.bg(colors.menu_hover().gpui()))
+                    .child(icons::element(
+                        icons::Icon::Bolt,
+                        icons::SIZE_BADGE,
+                        colors.accent,
+                        true,
+                    ))
+                    .child(
+                        div()
+                            .text_color(colors.text_primary.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        if !this.covered && this.apply_quick_reply_pick(&message) {
+                            this.after_edit(window, cx);
+                            this.focus(window, cx);
+                        }
+                    }))
+            })
+            .collect();
+        Some(
+            div()
+                .id("composer-quick-replies")
+                .role(Role::ListBox)
+                .aria_label(i18n::t("composer.quick_reply_suggestions", self.locale))
+                .absolute()
+                .left_0()
+                .bottom(px(theme.layout.composer + theme.spacing.s2))
+                .w_full()
+                .max_w(px(mention_popup_max_width(theme)))
+                .flex()
+                .flex_col()
+                .p(px(theme.spacing.s1))
+                .rounded(px(theme.radius.panel))
+                .bg(colors.popup.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .shadow_lg()
+                .children(rows),
+        )
     }
 
     fn mention_popup(
@@ -2098,6 +2417,7 @@ impl Render for ComposerView {
             .on_action(cx.listener(Self::on_toggle_monospace))
             .on_action(cx.listener(Self::on_toggle_formatting_toolbar))
             .when(self.formatting_visible, |root| root.child(self.formatting_toolbar(theme, cx)))
+            .when_some(self.quick_reply_popup(theme, cx), |root, popup| root.child(popup))
             .when_some(self.mention_popup(theme, cx), |root, popup| root.child(popup))
             .child(
                 div()
@@ -2166,8 +2486,8 @@ mod tests {
     fn enter_follows_the_enter_to_send_setting() {
         assert_eq!(enter_action(true, false), EnterAction::Send);
         assert_eq!(enter_action(false, false), EnterAction::NewLine);
-        assert_eq!(enter_action(true, true), EnterAction::CompleteMention);
-        assert_eq!(enter_action(false, true), EnterAction::CompleteMention);
+        assert_eq!(enter_action(true, true), EnterAction::CompletePopup);
+        assert_eq!(enter_action(false, true), EnterAction::CompletePopup);
     }
 
     #[test]
@@ -2258,6 +2578,69 @@ mod tests {
         // panes shrink the popup instead of clipping it.
         assert_eq!(mention_popup_max_width(Theme::dark()), 440.0);
         assert_eq!(mention_popup_max_width(Theme::light()), 440.0);
+    }
+
+    fn quick_reply(
+        shortcut: &str,
+        message: &str,
+        keywords: &[&str],
+        count: i32,
+    ) -> QuickReplyCandidate {
+        QuickReplyCandidate {
+            shortcut: shortcut.to_owned(),
+            message: message.to_owned(),
+            keywords: keywords.iter().map(|keyword| (*keyword).to_owned()).collect(),
+            count,
+        }
+    }
+
+    #[test]
+    fn quick_reply_fragment_follows_the_egui_rule() {
+        assert_eq!(quick_reply_fragment("/h"), Some((0, "h")));
+        assert_eq!(quick_reply_fragment("/"), Some((0, "")));
+        assert_eq!(quick_reply_fragment("see you /h"), Some((8, "h")));
+        assert_eq!(quick_reply_fragment("one\n/two"), Some((4, "two")));
+        // A slash inside a word is plain text, and
+        // whitespace after the slash ends the fragment.
+        assert_eq!(quick_reply_fragment("and/or"), None);
+        assert_eq!(quick_reply_fragment("a/b c/d"), None);
+        assert_eq!(quick_reply_fragment("/h there"), None);
+        assert_eq!(quick_reply_fragment("ok /h "), None);
+        assert_eq!(quick_reply_fragment("hours"), None);
+        assert_eq!(quick_reply_fragment(""), None);
+    }
+
+    #[test]
+    fn quick_reply_matches_by_shortcut_prefix_and_keyword_most_used_first() {
+        let replies = vec![
+            quick_reply("hours", "We open 8 to 21.", &["open"], 4),
+            quick_reply("ship", "Ships today.", &["shipping", "delivery"], 9),
+        ];
+        assert_eq!(quick_reply_matches(&replies, "h").len(), 1);
+        assert_eq!(quick_reply_matches(&replies, "deliv")[0].shortcut, "ship");
+        assert_eq!(quick_reply_matches(&replies, "OPEN")[0].shortcut, "hours");
+        // A bare slash lists the set, most-used first.
+        let bare: Vec<&str> =
+            quick_reply_matches(&replies, "").iter().map(|reply| reply.shortcut.as_str()).collect();
+        assert_eq!(bare, ["ship", "hours"]);
+        assert!(quick_reply_matches(&replies, "zzz").is_empty());
+        // Capped at six rows.
+        let many: Vec<QuickReplyCandidate> = (0..9)
+            .map(|index| quick_reply(&format!("reply{index}"), "Body.", &[], index))
+            .collect();
+        assert_eq!(quick_reply_matches(&many, "").len(), 6);
+        assert_eq!(quick_reply_matches(&many, "")[0].shortcut, "reply8");
+    }
+
+    #[test]
+    fn quick_reply_preview_cuts_at_forty_eight_characters() {
+        assert_eq!(quick_reply_preview("Ships today."), "Ships today.");
+        let exact = "x".repeat(48);
+        assert_eq!(quick_reply_preview(&exact), exact);
+        let long = "y".repeat(60);
+        let preview = quick_reply_preview(&long);
+        assert_eq!(preview.chars().count(), 48);
+        assert!(preview.ends_with('\u{2026}'));
     }
 
     #[test]
