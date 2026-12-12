@@ -17768,6 +17768,7 @@ impl Shell {
                 item.link = link;
                 item.starred = message.starred;
                 item.mine = matches!(message.sender, Sender::Me);
+                item.in_channel = chat.is_channel();
                 item.apply_message_media(&message);
                 items.push((message.sent_at, item));
             }
@@ -17946,27 +17947,28 @@ impl Shell {
             }
             MediaAction::ForwardSelection => {
                 // Selection forwarding keeps the item
-                // menu's gating: view-once is never
-                // forwarded, and a channel scope forwards
-                // nothing.
-                let in_channel = match &self.gallery_state.scope {
-                    media::GalleryScope::Chat { chat, .. } => {
-                        self.model().chat(*chat).is_some_and(|chat| chat.is_channel())
-                    }
-                    media::GalleryScope::Global => false,
-                };
+                // menu's gate per item, read against each
+                // item's own chat, so a global pick never
+                // forwards a channel post or a view-once
+                // item the menu would not offer. A pick
+                // with nothing forwardable in it says so
+                // instead of settling in silence, the
+                // selection delete's rule.
                 let items = self.media_items();
-                let selected: Vec<media::MediaId> = if in_channel {
-                    Vec::new()
+                let selected: Vec<media::MediaId> = self
+                    .gallery_state
+                    .selection
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        items.iter().any(|item| item.id == *id && media::forward_eligible(item))
+                    })
+                    .collect();
+                if selected.is_empty() && !self.gallery_state.selection.is_empty() {
+                    self.toast_media_unavailable(cx);
                 } else {
-                    self.gallery_state
-                        .selection
-                        .iter()
-                        .copied()
-                        .filter(|id| items.iter().any(|item| item.id == *id && !item.view_once))
-                        .collect()
-                };
-                self.open_forward_picker(selected, cx);
+                    self.open_forward_picker(selected, cx);
+                }
             }
             MediaAction::DeleteSelection => {
                 // The selection delete keeps the item
@@ -17984,10 +17986,7 @@ impl Shell {
                     .selection
                     .iter()
                     .filter(|id| {
-                        items.iter().any(|item| {
-                            item.id == **id
-                                && media::delete_eligible(item, self.media_item_in_channel(item))
-                        })
+                        items.iter().any(|item| item.id == **id && media::delete_eligible(item))
                     })
                     .map(|id| MessageId(id.0))
                     .collect();
@@ -18574,11 +18573,7 @@ impl Shell {
             cx.notify();
             return;
         };
-        let in_channel = item
-            .chat
-            .and_then(|chat| self.model().chat(chat))
-            .is_some_and(|chat| chat.is_channel());
-        if !media::viewer_overflow_rows(&item, in_channel).contains(&action) {
+        if !media::viewer_overflow_rows(&item).contains(&action) {
             if let Some(viewer) = &mut self.gallery_state.viewer {
                 viewer.overflow_open = false;
             }
@@ -18646,14 +18641,6 @@ impl Shell {
         self.toast(ToastKind::Info, i18n::t("shell.media_unavailable", self.locale), None, cx);
     }
 
-    /// Whether one gallery item stands in a channel,
-    /// read against the item's own chat: the global
-    /// gallery mixes chats, so the open chat's kind
-    /// never gates a neighbour chat's item.
-    fn media_item_in_channel(&self, item: &media::MediaItem) -> bool {
-        item.chat.and_then(|chat| self.model().chat(chat)).is_some_and(|chat| chat.is_channel())
-    }
-
     /// The delete forms one gallery item offers, the
     /// egui gallery delete: everyone for mine or a group
     /// admin on another member's message, for-me outside
@@ -18669,8 +18656,8 @@ impl Shell {
             self.toast_media_unavailable(cx);
             return;
         };
-        let in_channel = self.media_item_in_channel(&item);
-        if !media::delete_eligible(&item, in_channel) {
+        let in_channel = item.in_channel;
+        if !media::delete_eligible(&item) {
             self.toast_media_unavailable(cx);
             return;
         }
@@ -18714,6 +18701,31 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.gallery_state.menu_for = None;
+        // The gated rows revalidate against the item
+        // as it stands now, read against its own chat:
+        // a pick after the item left, turned view-once
+        // or landed in a channel forwards, stars and
+        // downloads nothing, and says so instead of
+        // settling in silence.
+        let gated = match action {
+            media::ItemAction::Forward => {
+                Some(media::forward_eligible as fn(&media::MediaItem) -> bool)
+            }
+            media::ItemAction::ToggleStar => {
+                Some(media::star_eligible as fn(&media::MediaItem) -> bool)
+            }
+            media::ItemAction::Download => {
+                Some(media::download_eligible as fn(&media::MediaItem) -> bool)
+            }
+            _ => None,
+        };
+        if let Some(eligible) = gated {
+            let stands = self.media_items().iter().any(|item| item.id == id && eligible(item));
+            if !stands {
+                self.toast_media_unavailable(cx);
+                return;
+            }
+        }
         match action {
             media::ItemAction::Open => self.on_media_action(MediaAction::OpenItem(id), cx),
             media::ItemAction::ToggleStar => {
@@ -25958,12 +25970,6 @@ impl Shell {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
-                props.in_channel = match &self.gallery_state.scope {
-                    media::GalleryScope::Chat { chat, .. } => {
-                        self.model().chat(*chat).is_some_and(|chat| chat.is_channel())
-                    }
-                    media::GalleryScope::Global => false,
-                };
                 props.width = width.unwrap_or(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
@@ -41311,7 +41317,7 @@ mod tests {
             let items = shell.media_items();
             let mine = items
                 .iter()
-                .find(|item| item.chat.is_some() && !shell.media_item_in_channel(item))
+                .find(|item| item.chat.is_some() && !item.in_channel)
                 .expect("demo gallery carries media outside a channel")
                 .clone();
             // Another chat stands open behind the global
@@ -41350,7 +41356,7 @@ mod tests {
             let picked: Vec<media::MediaId> = shell
                 .media_items()
                 .iter()
-                .filter(|item| media::delete_eligible(item, shell.media_item_in_channel(item)))
+                .filter(|item| media::delete_eligible(item))
                 .take(1)
                 .map(|item| item.id)
                 .collect();
