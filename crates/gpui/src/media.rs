@@ -1775,6 +1775,43 @@ impl SkinTone {
     }
 }
 
+/// The emoji the egui picker lets take a skin tone.
+/// Ineligible emoji and the default tone stand
+/// unchanged; an eligible one drops its variation
+/// selector and takes the modifier after its base.
+const SKIN_TONE_ELIGIBLE: &[&str] = &[
+    "\u{270b}",
+    "\u{1f44d}",
+    "\u{1f44e}",
+    "\u{1f44c}",
+    "\u{270c}\u{fe0f}",
+    "\u{1f91e}",
+    "\u{1f91f}",
+    "\u{1f918}",
+    "\u{1f44f}",
+    "\u{1f64c}",
+    "\u{1f64f}",
+    "\u{1f91d}",
+    "\u{1f4aa}",
+    "\u{1f44b}",
+    "\u{1f919}",
+    "\u{1f476}",
+    "\u{1f9d1}",
+];
+
+/// One emoji as the picker shows and inserts it under
+/// `tone`, the egui `apply_skin_tone`. The tone row
+/// used to repaint its own selector and change nothing
+/// the pick inserted.
+#[must_use]
+pub fn apply_skin_tone(emoji: &str, tone: SkinTone) -> String {
+    if tone == SkinTone::Default || !SKIN_TONE_ELIGIBLE.contains(&emoji) {
+        return emoji.to_owned();
+    }
+    let base = emoji.strip_suffix('\u{fe0f}').unwrap_or(emoji);
+    format!("{base}{}", tone.modifier())
+}
+
 /// One emoji the caller offers. The table itself is the
 /// caller's (the platform emoji set), never invented here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5586,7 +5623,9 @@ fn emoji_body<T: 'static>(
                     .iter()
                     .enumerate()
                     .map(|(col_index, entry)| {
-                        let glyph = entry.glyph.clone();
+                        // The cell paints and inserts the
+                        // toned glyph, the egui picker rule.
+                        let glyph = apply_skin_tone(&entry.glyph, state.skin_tone);
                         div()
                             .id(("media-emoji-cell", row_index * EMOJI_COLS + col_index))
                             .role(Role::Button)
@@ -5600,7 +5639,7 @@ fn emoji_body<T: 'static>(
                             .text_size(px(theme.type_scale.headline1))
                             .cursor_pointer()
                             .hover(|style| style.bg(colors.bg_search.gpui()))
-                            .child(entry.glyph.clone())
+                            .child(glyph.clone())
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, MediaAction::PickEmoji(glyph.clone()), cx);
                             }))
@@ -7608,6 +7647,14 @@ mod tests {
             "keyboard never lands on a channel-disabled row: {picked:?}"
         );
         assert!(picked.contains(&AttachKind::Poll), "polls stay in a channel");
+    }
+
+    #[test]
+    fn skin_tone_applies_only_to_eligible_emoji() {
+        assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Medium), "\u{1f44d}\u{1f3fd}");
+        assert_eq!(apply_skin_tone("\u{270c}\u{fe0f}", SkinTone::Dark), "\u{270c}\u{1f3ff}");
+        assert_eq!(apply_skin_tone("\u{1f600}", SkinTone::Dark), "\u{1f600}");
+        assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Default), "\u{1f44d}");
     }
 
     #[test]

@@ -9905,6 +9905,7 @@ impl BackendPort for LiveBackend {
         chat_id: ChatId,
         body: &str,
         reply_to: Option<MessageId>,
+        mentions: &[String],
     ) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
@@ -9956,7 +9957,7 @@ impl BackendPort for LiveBackend {
             chat_jid: jid.clone(),
             send_id: Some(wire_id.clone()),
             body: body.to_owned(),
-            mentions: Vec::new(),
+            mentions: mentions.to_vec(),
             quoted: quote.as_ref().map(|(_, _, quoted, _)| quoted.clone()),
             ephemeral_secs,
         })?;
@@ -9964,6 +9965,11 @@ impl BackendPort for LiveBackend {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX));
         let id = self.ids().message(&jid, &wire_id);
+        // The echo paints the picked mentions resolved,
+        // the upsert rule, so the sent row reads
+        // `@<name>` at once instead of the raw number
+        // until the wire echo lands.
+        let (display_body, mention_spans) = self.mention_display(body, mentions);
         let message = Message {
             id,
             chat_id,
@@ -9998,8 +10004,8 @@ impl BackendPort for LiveBackend {
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
             contact: None,
-            display_body: None,
-            mention_spans: Vec::new(),
+            display_body,
+            mention_spans,
             document_name: None,
             document_size_bytes: 0,
             document_page_count: None,
@@ -10034,7 +10040,7 @@ impl BackendPort for LiveBackend {
                 reaction_actors: BTreeMap::new(),
                 poll_ballots: Vec::new(),
                 event_ballots: Vec::new(),
-                mentions: Vec::new(),
+                mentions: mentions.to_vec(),
             },
         );
         self.messages.insert(key, message);
@@ -12429,11 +12435,15 @@ impl BackendPort for LiveBackend {
                 rows.iter()
                     .map(|row| {
                         let roster = self.chats.get(&row.address);
-                        let label = if row.label.is_empty() {
-                            roster.map_or_else(String::new, |entry| entry.chat.name.clone())
-                        } else {
-                            row.label.clone()
-                        };
+                        // Never empty, never a raw address:
+                        // the egui member label rule, so a
+                        // member nobody named still paints
+                        // (and mentions) by number or mask.
+                        let label = person_label(
+                            roster.map(|entry| entry.chat.name.as_str()),
+                            &row.label,
+                            &row.address,
+                        );
                         GroupMember {
                             address: row.address.clone(),
                             label,
@@ -16182,7 +16192,7 @@ mod tests {
     fn reply_send_dispatches_the_exact_quoted_ref() {
         let (mut live, cmd_rx, chat_id) = seeded();
         let target = live.messages(chat_id).unwrap()[0].id;
-        let sent = live.send_message(chat_id, "thanks", Some(target)).unwrap();
+        let sent = live.send_message(chat_id, "thanks", Some(target), &[]).unwrap();
         match cmd_rx.try_recv() {
             Ok(WireCommand::SendText { chat_jid, body, quoted, .. }) => {
                 assert_eq!(chat_jid, DM);
@@ -16201,7 +16211,7 @@ mod tests {
         // A target that left the chat refuses the send
         // whole: nothing dispatches, no echo files.
         assert_eq!(
-            live.send_message(chat_id, "gone", Some(MessageId(99))),
+            live.send_message(chat_id, "gone", Some(MessageId(99)), &[]),
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
         assert!(cmd_rx.try_recv().is_err());
@@ -16623,7 +16633,7 @@ mod tests {
         live.set_draft(chat_id, "typed but unsent").unwrap();
         assert!(live.drain_events().is_empty());
         // Sending clears the parked draft.
-        live.send_message(chat_id, "typed but unsent", None).unwrap();
+        live.send_message(chat_id, "typed but unsent", None, &[]).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
         assert_eq!(live.draft(chat_id).unwrap(), "");
         assert!(live
@@ -16729,10 +16739,10 @@ mod tests {
     #[test]
     fn send_and_delete_translate_with_minted_ids() {
         let (mut live, cmd_rx, chat_id) = seeded();
-        assert_eq!(live.send_message(chat_id, "   ", None), Err(BackendError::EmptyMessage));
+        assert_eq!(live.send_message(chat_id, "   ", None, &[]), Err(BackendError::EmptyMessage));
         assert!(cmd_rx.try_recv().is_err());
 
-        let id = live.send_message(chat_id, "  hello wire  ", None).unwrap();
+        let id = live.send_message(chat_id, "  hello wire  ", None, &[]).unwrap();
         let wire_id = match cmd_rx.try_recv() {
             Ok(WireCommand::SendText { chat_jid, send_id, body, .. }) => {
                 assert_eq!(chat_jid, DM);
@@ -16770,6 +16780,27 @@ mod tests {
         ));
         assert!(live.messages(chat_id).unwrap().iter().all(|m| m.id != id));
         assert_eq!(live.delete_message(id), Err(BackendError::UnknownMessage(id)));
+    }
+
+    #[test]
+    fn send_carries_mentions_to_the_wire_and_the_echo() {
+        // A picked mention rides SendText as its wire
+        // address and the echo paints it resolved at
+        // once, never the raw number until the wire echo.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mentions = vec!["628111111111@s.whatsapp.net".to_owned()];
+        let id = live.send_message(chat_id, "hi @628111111111", None, &mentions).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { mentions: sent, body, .. }) => {
+                assert_eq!(sent, mentions);
+                assert_eq!(body, "hi @628111111111");
+            }
+            other => panic!("expected SendText, got {other:?}"),
+        }
+        let echo = live.messages(chat_id).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(echo.display_body.as_deref(), Some("hi @+628111111111"));
+        assert_eq!(echo.mention_spans.len(), 1);
+        assert_eq!(echo.mention_spans[0].text, "@+628111111111");
     }
 
     #[test]
@@ -16842,7 +16873,7 @@ mod tests {
         assert_eq!(status_of(&live, "in flight"), MessageStatus::Sent);
 
         // A port send echoes as Sending until MessageSent.
-        let id = live.send_message(chat_id, "echo", None).unwrap();
+        let id = live.send_message(chat_id, "echo", None, &[]).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sending);
         let wire_id = live.ids().message_wire[&id].1.clone();
@@ -16912,7 +16943,7 @@ mod tests {
         assert_eq!(preview.thumbnail.as_deref(), Some(&[0xff, 0xd8, 0xff, 0xe0][..]));
         // The sent confirmation stamps the preview the
         // send attached onto the bound echo.
-        let id = live.send_message(chat_id, "see https://example.com/guide", None).unwrap();
+        let id = live.send_message(chat_id, "see https://example.com/guide", None, &[]).unwrap();
         let wire_id = live.ids().message_wire[&id].1.clone();
         live.apply_wire_event(WireEvent::MessageSent {
             chat_jid: DM.to_owned(),
@@ -20892,7 +20923,8 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
 
-        let sent_id = live.send_message(sarah.id, "hello from the gpui adapter", None).unwrap();
+        let sent_id =
+            live.send_message(sarah.id, "hello from the gpui adapter", None, &[]).unwrap();
         while !live
             .messages(sarah.id)
             .unwrap()

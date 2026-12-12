@@ -2537,6 +2537,15 @@ pub struct Shell {
     /// from the fresh snapshot (the drain that respawns
     /// has no context to update the entity with).
     composer_reset_pending: bool,
+    /// Mention candidates last fed to the composer, and
+    /// whether a drain may have moved the open group's
+    /// roster since: the refresh runs on the render
+    /// cadence (the drain holds no context) and feeds
+    /// the composer only on a real change, so a landed
+    /// member list reaches the popup without resetting
+    /// its highlight every frame.
+    mention_candidates_fed: Vec<MentionCandidate>,
+    mention_roster_dirty: bool,
     mode: ShellMode,
     /// The render snapshot, rebuilt from the port whenever
     /// drained events say the backend moved, with shell-local
@@ -3271,6 +3280,8 @@ impl Shell {
             respawn,
             awaiting_respawn: false,
             composer_reset_pending: false,
+            mention_candidates_fed: Vec::new(),
+            mention_roster_dirty: false,
             mode,
             view,
             own_photo,
@@ -4276,6 +4287,11 @@ impl Shell {
             // and its change is the repaint signal.
             return ceremony_moved || code_expired || self.sync_qr_payload();
         }
+        // Any landed event may carry the open group's
+        // member list (it rides no port event of its
+        // own); the render cadence re-reads the roster
+        // for the mention popup.
+        self.mention_roster_dirty = true;
         let mut refresh_rows = false;
         let mut mark_open_read = false;
         let mut roster_moved = false;
@@ -5827,6 +5843,8 @@ impl Shell {
         spell_names.extend(self.backend.spell_names());
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
+        self.mention_candidates_fed = mentions.clone();
+        self.mention_roster_dirty = false;
         let locale = self.locale;
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
@@ -5840,22 +5858,69 @@ impl Shell {
         });
     }
 
+    /// The open group's mention roster, the egui
+    /// chooser's source: the fetched member list, the
+    /// account's own row out (native offers no
+    /// self-mention), the number under a named member.
+    /// A DM, a channel and an armed message edit (the
+    /// edit send carries no mentions) offer nobody, and
+    /// a roster that has not landed offers nobody yet
+    /// rather than the senders who happen to stand in
+    /// the loaded messages.
     fn mention_candidates(&self) -> Vec<MentionCandidate> {
+        if self.editing.is_some() {
+            return Vec::new();
+        }
         let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
             return Vec::new();
         };
         if !chat.is_group() {
             return Vec::new();
         }
-        let mut names: Vec<String> = Vec::new();
-        for message in self.model().messages_for(chat.id) {
-            if let Sender::Other(name) = &message.sender {
-                if !names.contains(name) {
-                    names.push(name.clone());
-                }
-            }
+        let Some(info) = self.backend.group_info(chat.id) else {
+            return Vec::new();
+        };
+        info.members
+            .into_iter()
+            .filter(|member| !member.is_self && !member.label.trim().is_empty())
+            .map(|member| {
+                let user = member.address.split('@').next().unwrap_or(&member.address);
+                let user = user.split(':').next().unwrap_or(user);
+                // The number line stands only under a
+                // name, the egui member detail rule: a
+                // member painted by number needs no
+                // second copy of it, and a LID's user
+                // part is not a number at all.
+                let detail = if member.address.ends_with("@s.whatsapp.net")
+                    && (7..=15).contains(&user.len())
+                    && user.bytes().all(|byte| byte.is_ascii_digit())
+                    && member.label != format!("+{user}")
+                {
+                    format!("+{user}")
+                } else {
+                    String::new()
+                };
+                MentionCandidate::new(member.label, detail, member.address)
+            })
+            .collect()
+    }
+
+    /// Feed the composer a moved mention roster (the
+    /// member list landed, a participant write settled,
+    /// an edit armed or cleared): only a real change
+    /// reaches the entity, so the popup highlight and
+    /// the draft stand untouched on a steady frame.
+    fn refresh_mention_candidates(&mut self, cx: &mut Context<Self>) {
+        if !self.mention_roster_dirty {
+            return;
         }
-        names.into_iter().map(|name| MentionCandidate::new(name, "")).collect()
+        self.mention_roster_dirty = false;
+        let mentions = self.mention_candidates();
+        if mentions == self.mention_candidates_fed {
+            return;
+        }
+        self.mention_candidates_fed = mentions.clone();
+        self.composer.update(cx, |composer, cx| composer.set_mentions(mentions, cx));
     }
 
     /// Park a composer draft in the port and stamp it into
@@ -6749,6 +6814,14 @@ impl Shell {
         // The conversation header and info dock paint this
         // identity's About and photo.
         let _ = self.backend.request_contact_details(&[id]);
+        // A group's member list feeds the header line and
+        // the mention roster; ask on open, fetch-once in
+        // the adapter, the egui reconcile rule. The
+        // drawer used to be the only door that asked, so
+        // the mention popup stood empty until it opened.
+        if self.model().chat(id).is_some_and(|chat| chat.is_group()) {
+            let _ = self.backend.request_group_info(id);
+        }
         self.drain_backend_events();
         self.refresh_view();
         self.destination = Destination::Chats;
@@ -16892,7 +16965,7 @@ impl Shell {
                 let url = self.calls_state.link_send_url.clone();
                 match parse_chat_id(&peer_id) {
                     Some(chat_id) if !url.is_empty() => {
-                        match self.backend.send_message(chat_id, &url, None) {
+                        match self.backend.send_message(chat_id, &url, None, &[]) {
                             Ok(_) => {
                                 self.drain_backend_events();
                                 self.activate_chat(chat_id, cx);
@@ -21767,7 +21840,12 @@ impl Shell {
         self.leave_caption_edit("composer");
         self.reply_targets.remove(&chat_id);
         self.editing = Some(id);
+        // An armed edit offers no mentions, the egui
+        // chooser rule; the refresh feeds the emptied
+        // roster beside the body.
+        self.mention_roster_dirty = true;
         self.composer.update(cx, |composer, cx| composer.set_text(&body, cx));
+        self.refresh_mention_candidates(cx);
         self.pending_focus = PendingFocus::Composer;
         cx.notify();
     }
@@ -21776,7 +21854,9 @@ impl Shell {
         self.leave_caption_edit("composer");
         self.sync_typing(false);
         if self.editing.take().is_some() {
+            self.mention_roster_dirty = true;
             self.composer.update(cx, |composer, cx| composer.set_text("", cx));
+            self.refresh_mention_candidates(cx);
             if let Some(id) = self.open_chat {
                 self.set_draft(id, "");
             }
@@ -21824,8 +21904,11 @@ impl Shell {
         // popovers, never cover it.
         if composer_holds(escape_layer(self.escape_stack()), self.gate.is_some()) {
             match event {
-                ComposerEvent::Send(text) => {
-                    composer.update(cx, |composer, cx| composer.set_text(&text, cx));
+                ComposerEvent::Send { text, mentions } => {
+                    composer.update(cx, |composer, cx| {
+                        composer.set_text(&text, cx);
+                        composer.restore_mentions(&mentions);
+                    });
                     cx.notify();
                     return;
                 }
@@ -21850,8 +21933,11 @@ impl Shell {
         // stay allowed everywhere.
         if !self.conversation_painted() {
             match event {
-                ComposerEvent::Send(text) => {
-                    composer.update(cx, |composer, cx| composer.set_text(&text, cx));
+                ComposerEvent::Send { text, mentions } => {
+                    composer.update(cx, |composer, cx| {
+                        composer.set_text(&text, cx);
+                        composer.restore_mentions(&mentions);
+                    });
                     cx.notify();
                     return;
                 }
@@ -21865,12 +21951,13 @@ impl Shell {
             }
         }
         match event {
-            ComposerEvent::Send(text) => {
+            ComposerEvent::Send { text, mentions } => {
                 self.end_caption_edit();
                 self.sync_typing(false);
                 if let Some(editing) = self.editing.take() {
                     // The composer submit takes the edit
                     // first, the egui target rule.
+                    self.mention_roster_dirty = true;
                     match self.backend.edit_message(editing, &text) {
                         Ok(()) => {
                             if let Some(id) = self.open_chat {
@@ -21898,7 +21985,7 @@ impl Shell {
                     let result = if broadcast {
                         self.backend.send_broadcast_message(id, &text)
                     } else {
-                        self.backend.send_message(id, &text, reply_to)
+                        self.backend.send_message(id, &text, reply_to, &mentions)
                     };
                     match result {
                         Ok(_) => {
@@ -28157,6 +28244,7 @@ impl Render for Shell {
             self.composer_reset_pending = false;
             self.sync_composer(cx);
         }
+        self.refresh_mention_candidates(cx);
         self.flush_pending_notices(cx);
         if !self.opening_blocked() {
             if let Some(chat_id) = self.pending_open_chat.take() {
@@ -31288,6 +31376,28 @@ mod tests {
         (chats[0].id, chats[1].id)
     }
 
+    /// The mention popup reads the open group's roster,
+    /// not the loaded senders: every member but the
+    /// account stands with their address, and an armed
+    /// edit offers nobody, the egui chooser rule.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn mention_roster_reads_the_group_members() {
+        with_headless_shell(|shell, cx| {
+            shell.activate_chat(ChatId(2), cx);
+            let candidates = shell.mention_candidates();
+            let names: Vec<&str> = candidates.iter().map(|c| c.name.as_str()).collect();
+            assert_eq!(names, ["Alya", "Bimo", "Citra"], "self stands out of the roster");
+            assert!(candidates.iter().all(|c| c.address.starts_with("demo:")));
+            assert_eq!(shell.mention_candidates_fed, candidates);
+            shell.editing = Some(MessageId(1));
+            assert!(shell.mention_candidates().is_empty(), "an edit mentions nobody");
+            shell.editing = None;
+            shell.activate_chat(ChatId(1), cx);
+            assert!(shell.mention_candidates().is_empty(), "a DM mentions nobody");
+        });
+    }
+
     /// Opening a chat with unread messages snapshots
     /// the divider before the badge clears: the row
     /// stands over the first unread message, a rebuild
@@ -31610,7 +31720,7 @@ mod tests {
             let editable = match editable {
                 Some(id) => id,
                 None => {
-                    let _ = shell.backend.send_message(chat, "edit me", None);
+                    let _ = shell.backend.send_message(chat, "edit me", None, &[]);
                     shell.drain_backend_events();
                     shell.refresh_view();
                     shell
@@ -32454,7 +32564,7 @@ mod tests {
     fn doors_open_only_where_their_surface_paints() {
         with_headless_shell(|shell, cx| {
             let (chat, other) = two_chat_ids(shell);
-            let _ = shell.backend.send_message(chat, "edit me", None);
+            let _ = shell.backend.send_message(chat, "edit me", None, &[]);
             shell.drain_backend_events();
             shell.refresh_view();
             let mut faces: Vec<(&str, bool)> = Vec::new();
@@ -33060,7 +33170,11 @@ mod tests {
             reset(shell, status, LayoutMode::TwoPane, MobilePage::Panel, false);
             let before = shell.model().messages_for(chat).len();
             let composer = shell.composer.clone();
-            shell.on_composer_event(&composer, ComposerEvent::Send("gap16 hidden".to_owned()), cx);
+            shell.on_composer_event(
+                &composer,
+                ComposerEvent::Send { text: "gap16 hidden".to_owned(), mentions: Vec::new() },
+                cx,
+            );
             faces.push((
                 "composer send behind placeholder",
                 shell.model().messages_for(chat).len() == before,
@@ -33114,7 +33228,11 @@ mod tests {
             ));
             reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
             let before = shell.model().messages_for(chat).len();
-            shell.on_composer_event(&composer, ComposerEvent::Send("gap16 painted".to_owned()), cx);
+            shell.on_composer_event(
+                &composer,
+                ComposerEvent::Send { text: "gap16 painted".to_owned(), mentions: Vec::new() },
+                cx,
+            );
             faces.push((
                 "composer send painted",
                 shell.model().messages_for(chat).len() == before + 1,
