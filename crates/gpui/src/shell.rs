@@ -20555,24 +20555,36 @@ impl Shell {
         cx.notify();
     }
 
+    /// The fixed-vocabulary session summary an error
+    /// report carries, the egui `error_session_summary`:
+    /// demo stands alone, a live shell names whether it
+    /// stands connected and where sync stands. Online is
+    /// this shell's linked-and-caught-up state and a
+    /// sync episode stands linked while it runs; every
+    /// other connection state is not connected and not
+    /// synced, never a guessed sync.
+    fn bug_session_summary(&self) -> core::error_report::SessionSummary {
+        match self.mode {
+            ShellMode::Demo => core::error_report::SessionSummary::demo(),
+            ShellMode::Live => match self.connection {
+                ConnectionState::Online => {
+                    core::error_report::SessionSummary::new("live", true, "synced")
+                }
+                ConnectionState::Syncing { .. } => {
+                    core::error_report::SessionSummary::new("live", true, "syncing")
+                }
+                _ => core::error_report::SessionSummary::new("live", false, "not synced"),
+            },
+        }
+    }
+
     /// One entry's full report text, shared by its
     /// Copy and Report actions so the two never drift:
-    /// a previous run's crash entry carries its report's
-    /// full text, every other entry the scrubbed
-    /// message with the version, OS and count the
-    /// report body names.
-    fn bug_entry_report_text(entry: &platform::BugEntry) -> String {
-        match &entry.crash {
-            Some(report) => report.full_text(),
-            None => format!(
-                "{}\n\n- App version: {}\n- OS: {} ({})\n- Count: {}\n",
-                core::crash::scrub_for_display(&entry.message),
-                env!("CARGO_PKG_VERSION"),
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-                entry.count,
-            ),
-        }
+    /// the platform entry report, a previous run's crash
+    /// full text or the auditable core report, the egui
+    /// `entry_report_text`.
+    fn bug_entry_report_text(&self, entry: &platform::BugEntry) -> String {
+        entry.report_text(env!("CARGO_PKG_VERSION"), &self.bug_session_summary())
     }
 
     /// Records a dismissed crash report on disk, so it
@@ -20612,22 +20624,12 @@ impl Shell {
                     cx.notify();
                     return;
                 };
-                let url = match &entry.crash {
-                    // A previous run's crash reports
-                    // through its own prefilled issue,
-                    // backtrace and all, the egui action.
-                    Some(report) => core::crash::crash_issue_url(report),
-                    None => {
-                        let title = format!(
-                            "Bug report: {}",
-                            core::crash::scrub_for_display(&entry.message)
-                        );
-                        core::error_report::issue_url_for(
-                            &title,
-                            &Self::bug_entry_report_text(&entry),
-                        )
-                    }
-                };
+                // The entry's own issue URL: a previous
+                // run's crash through its templated issue,
+                // every other entry through the core
+                // report URL whose title and body carry
+                // the Copy text, the egui action.
+                let url = entry.issue_url(env!("CARGO_PKG_VERSION"), &self.bug_session_summary());
                 cx.open_url(&url);
                 if entry.kind == platform::BugKind::Crash {
                     self.dismiss_bug(index);
@@ -20639,13 +20641,20 @@ impl Shell {
                 let url = match &self.crash {
                     Some((summary, _, _)) => core::error_report::issue_url_for(
                         &format!("Crash: {}", core::crash::scrub_for_display(summary)),
-                        &format!(
-                            "{}\n\n- App version: {}\n- OS: {} ({})\n",
-                            core::crash::scrub_for_display(summary),
+                        // A worker crash carries no report
+                        // file, so its body is the auditable
+                        // core report over the summary under
+                        // the app area, the same report text
+                        // an error entry carries, never a
+                        // thinner hand-rolled body.
+                        &core::error_report::ErrorReport::capture(
+                            summary,
+                            None,
+                            "App",
                             env!("CARGO_PKG_VERSION"),
-                            std::env::consts::OS,
-                            std::env::consts::ARCH,
-                        ),
+                            self.bug_session_summary(),
+                        )
+                        .to_text(),
                     ),
                     None => core::crash::bug_issue_url(),
                 };
@@ -21095,7 +21104,11 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::CopyBugMarkdown(index) => {
-                if let Some(markdown) = self.platform.bugs.issue_markdown(index) {
+                if let Some(markdown) = self.platform.bugs.issue_markdown(
+                    index,
+                    env!("CARGO_PKG_VERSION"),
+                    &self.bug_session_summary(),
+                ) {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(markdown));
                     self.toast(
                         ToastKind::Info,
@@ -21119,7 +21132,7 @@ impl Shell {
                 // the bundle would have masked.
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
-                    .map(Self::bug_entry_report_text)
+                    .map(|entry| self.bug_entry_report_text(entry))
                     .or_else(|| {
                         self.crash
                             .as_ref()
@@ -21207,7 +21220,11 @@ impl Shell {
     /// carry, the egui one-bundle rule over the visible
     /// set alone.
     fn bug_bundle(&self, visible: &[usize]) -> String {
-        self.platform.bugs.bundle_markdown(env!("CARGO_PKG_VERSION"), visible)
+        self.platform.bugs.bundle_markdown(
+            env!("CARGO_PKG_VERSION"),
+            visible,
+            &self.bug_session_summary(),
+        )
     }
 
     fn starred_row(&self, index: usize) -> Option<usize> {
