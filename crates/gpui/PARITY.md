@@ -13960,3 +13960,63 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 labels lane (branch `feat/gpui-labels45`
+  over batch 44 `9147cbf`), the other business
+  profile identity circles audited against the egui
+  dock. Both circles painted as working and neither
+  answered as the egui ones do: Add wore a plus and
+  toasted that saving a contact is unavailable,
+  where the egui Add circle wears the person-add
+  glyph and opens the new-contact form prefilled
+  with the business name and number, its save
+  sending the contact save the contract already
+  carries; Share copied the profile's first website
+  and refused without one, where the egui Share
+  copies the business name over its number and
+  answers with the profile copied notice. The port
+  now answers one chat's phone number whole, the
+  egui `contact_phone_form` over the saved-contact
+  alt forms: a number chat answers its own digits
+  with the device part dropped, a LID resolves
+  through the saved form naming it or named by it,
+  and a LID with no saved form answers nothing, so
+  its digits never stand in as a number. Add opens
+  the contact form through the shared card landing,
+  name standing as the first name and the number
+  split into its country and national parts, an
+  unknown number leaving the phone field empty and
+  nothing saving until the form's own Save runs;
+  Share copies the name over the number, the name
+  alone when no number form is known, with the
+  profile copied toast. The own profile keeps its
+  honest unavailable answers, the circles painting
+  only over another business. Three tests lock the
+  phone form across both resolution directions and
+  its retraction, the share text with and without a
+  number, and the circles landing headless. The
+  i18n pins move to 3033 checked and 7322 dotted
+  for the profile copied site over the retired link
+  copied and contact save unavailable sites, 1829
+  central keys and 574 GPUI-only unchanged. Gate on
+  the lane box (folk-labels38,
+  endless-salmon-74692, rust large aarch64, https
+  clone reset to `9147cbf` plus the lane patch with
+  sha256
+  7645b86c6a962c0fcb2930b2262c182480f6f12be974cacf03fa32035a52dd06
+  identical local and box before this entry, paused
+  after; the first runs caught one fmt wrap and the
+  pin move, the final tree re-gated whole on the
+  same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 993 gpui-app
+  tests passed in the default configuration (991
+  before, 2 new) and 1039 with `headless-shots`
+  (1036 before, 3 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot taps the
+  identity circles. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, the circles live in a real window
+  over a real business, a contact save from the
+  prefilled form against a real account, live QR
+  pairing, Windows and macOS.

@@ -5257,6 +5257,19 @@ fn link_line<T: 'static>(
     }
 }
 
+/// The text the Share circle copies, the egui share
+/// text whole: the business name over its number in
+/// international form. A business whose number form
+/// is not known shares its name alone; a LID's digits
+/// never stand in as a number.
+#[must_use]
+pub fn share_profile_text(name: &str, phone: Option<&str>) -> String {
+    match phone.map(str::trim).filter(|phone| !phone.is_empty()) {
+        Some(phone) => format!("{name}\n+{phone}"),
+        None => name.to_owned(),
+    }
+}
+
 /// One action circle of the business identity area: a filled
 /// disc carrying its icon with its label under it, the
 /// native Add / Share controls.
@@ -5357,7 +5370,7 @@ fn other_profile_body<T: 'static>(
             .child(identity_circle(
                 theme,
                 "business-add-circle",
-                Icon::Plus,
+                Icon::PersonAdd,
                 text("business.add", props.locale, "Add"),
                 BusinessAction::AddContact,
                 weak,
@@ -7255,6 +7268,18 @@ mod tests {
         assert_eq!(format_money(1_234_567, "IDR"), "IDR 1,234.567");
         assert_eq!(format_money(0, "IDR"), "IDR 0");
         assert_eq!(format_money(-500, ""), "-0.50");
+    }
+
+    #[test]
+    fn share_profile_text_names_the_business_over_its_number() {
+        assert_eq!(
+            share_profile_text("Demo Shop", Some("6281200000002")),
+            "Demo Shop\n+6281200000002"
+        );
+        // No known number form shares the name alone,
+        // never a blank or invented number line.
+        assert_eq!(share_profile_text("Demo Shop", None), "Demo Shop");
+        assert_eq!(share_profile_text("Demo Shop", Some("  ")), "Demo Shop");
     }
 
     #[test]

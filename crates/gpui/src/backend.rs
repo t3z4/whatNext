@@ -3617,6 +3617,16 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("business profile"))
     }
 
+    /// The phone number a contact form prefills for one
+    /// chat, the egui `contact_phone_form` whole: the
+    /// chat's own number form when it is one, else the
+    /// saved form that resolves to or from it. A LID's
+    /// own digits are not a phone number and never
+    /// answer here; `None` when no number form is known.
+    fn chat_phone_number(&self, _chat_id: ChatId) -> Option<String> {
+        None
+    }
+
     /// One chat partner's business profile as it stands.
     fn business_profile(&self, _chat_id: ChatId) -> BusinessProfileState {
         BusinessProfileState::Loading

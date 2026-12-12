@@ -8459,6 +8459,30 @@ impl LiveBackend {
                 .is_some_and(|canonical| self.saved_contacts.contains_key(canonical))
     }
 
+    /// The phone number a contact form prefills for
+    /// `jid`, the egui `contact_phone_form` whole over
+    /// the saved-contact alt forms: the JID itself when
+    /// it is a number JID, else the saved form that
+    /// resolves to or from it. A LID's own digits are
+    /// not a phone number and never answer here.
+    fn contact_phone_form(&self, jid: &str) -> Option<String> {
+        let digits = |j: &str| j.split(['@', ':']).next().unwrap_or(j).to_owned();
+        if jid.ends_with("@s.whatsapp.net") {
+            return Some(digits(jid));
+        }
+        if let Some(canonical) =
+            self.contact_alt_forms.get(jid).filter(|c| c.ends_with("@s.whatsapp.net"))
+        {
+            return Some(digits(canonical));
+        }
+        self.contact_alt_forms
+            .iter()
+            .find(|(form, canonical)| {
+                canonical.as_str() == jid && form.ends_with("@s.whatsapp.net")
+            })
+            .map(|(form, _)| digits(form))
+    }
+
     fn resolve_contact_address(&self, address: &str) -> String {
         if self.saved_contacts.contains_key(address) {
             address.to_owned()
@@ -14114,6 +14138,11 @@ impl BackendPort for LiveBackend {
         }
     }
 
+    fn chat_phone_number(&self, chat_id: ChatId) -> Option<String> {
+        let jid = self.chat_jid(chat_id).ok()?;
+        self.contact_phone_form(&jid)
+    }
+
     fn business_profile(&self, chat_id: ChatId) -> BusinessProfileState {
         let Ok(jid) = self.chat_jid(chat_id) else {
             return BusinessProfileState::Failed("That chat is no longer available.".to_owned());
@@ -15326,6 +15355,44 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn chat_phone_number_never_answers_a_lid() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A number chat answers its own digits, device
+        // part dropped.
+        assert_eq!(live.chat_phone_number(chat_id).as_deref(), Some("10000000001"));
+        assert_eq!(
+            live.contact_phone_form("10000000001:4@s.whatsapp.net").as_deref(),
+            Some("10000000001")
+        );
+        // A LID with no saved form answers nothing: its
+        // digits are not a phone number.
+        assert_eq!(live.contact_phone_form("999@lid"), None);
+        assert_eq!(live.contact_phone_form(GROUP), None);
+        // The saved report resolves either direction:
+        // a LID naming a number canonical, and a number
+        // form naming a LID canonical.
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![
+                backend::SavedContact {
+                    jid: DM.to_owned(),
+                    name: "Sarah Miller".to_owned(),
+                    alt_jids: vec!["999@lid".to_owned()],
+                },
+                backend::SavedContact {
+                    jid: "888@lid".to_owned(),
+                    name: "Lid Shop".to_owned(),
+                    alt_jids: vec!["6281200000002@s.whatsapp.net".to_owned()],
+                },
+            ],
+        });
+        assert_eq!(live.contact_phone_form("999@lid").as_deref(), Some("10000000001"));
+        assert_eq!(live.contact_phone_form("888@lid").as_deref(), Some("6281200000002"));
+        // A replacing report retracts the resolution.
+        live.apply_wire_event(WireEvent::SavedContacts { contacts: Vec::new() });
+        assert_eq!(live.contact_phone_form("999@lid"), None);
     }
 
     #[test]
