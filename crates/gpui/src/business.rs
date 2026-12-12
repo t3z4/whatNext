@@ -28,11 +28,15 @@
 //! labels); the pages the egui shell has not sliced yet (away
 //! and greeting messages, the cart, the orders list, payments)
 //! follow the native WhatsApp Business pages row for row, no
-//! invented rows. Payments is a placeholder in the native
-//! anatomy only: this client has no payments backend, so the
-//! page paints the native sections over caller data and, while
-//! unavailable, the business notice card saying so. It never
-//! invents a balance, a method or a history entry.
+//! invented rows. Payments has no contract command in this
+//! client, so while it stands unavailable or loading the page
+//! paints only that state, never method or history sections
+//! over empty lists; the native sections paint only when a
+//! caller answers available with its real lists. Order
+//! placement and order status updates likewise have no
+//! contract command: the cart and the order detail state the
+//! reason up front and offer no enabled control for them
+//! until a caller answers available.
 //!
 //! No fake final data anywhere: every list is caller-supplied
 //! and an empty list renders its native empty state, a fetch
@@ -1231,6 +1235,49 @@ pub enum PaymentsAvailability {
     Available,
 }
 
+impl PaymentsAvailability {
+    /// Whether the method and history sections may paint.
+    /// Loading and unavailable paint only their own state:
+    /// sections over empty lists would claim an account with
+    /// no methods and no history that nobody fetched.
+    #[must_use]
+    pub const fn shows_sections(&self) -> bool {
+        matches!(self, Self::Available)
+    }
+}
+
+/// Where one order action stands. The backend contract
+/// carries order reads only (`FetchOrderDetails`): no
+/// command places an order from a cart and none accepts or
+/// declines one, so the shell states `Unavailable` with its
+/// reason and the surfaces offer no enabled control until a
+/// contract command exists for a caller to answer with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrderActionAvailability {
+    /// The contract command exists; the action may run.
+    Available,
+    /// The action cannot run here; the reason, in user
+    /// words, paints where the control would stand.
+    Unavailable(String),
+}
+
+impl OrderActionAvailability {
+    /// Whether the action's control may answer a tap.
+    #[must_use]
+    pub const fn is_available(&self) -> bool {
+        matches!(self, Self::Available)
+    }
+
+    /// The unavailable reason, when there is one.
+    #[must_use]
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Available => None,
+            Self::Unavailable(reason) => Some(reason),
+        }
+    }
+}
+
 /// One payment method row, caller-resolved. The detail line
 /// is the caller's masked statement; nothing here formats
 /// or invents an account number.
@@ -1995,6 +2042,10 @@ pub struct BusinessProps<'a> {
     pub payment_methods: &'a [PaymentMethod],
     /// Payment history, newest first.
     pub payment_history: &'a [PaymentRecord],
+    /// Where placing an order from the cart stands.
+    pub order_placement: &'a OrderActionAvailability,
+    /// Where accepting or declining an order stands.
+    pub order_update: &'a OrderActionAvailability,
     /// The caller's local weekday and minute, for the
     /// open/closed status row; `None` paints no status row
     /// rather than a guessed one.
@@ -3037,12 +3088,24 @@ fn tools_body<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, entry)| {
+            // The payments row states its standing instead
+            // of promising methods and history nobody can
+            // fetch while payments stand unavailable.
+            let subtitle = if entry.page == BusinessPage::Payments {
+                match props.payments {
+                    PaymentsAvailability::Available => entry.subtitle.to_owned(),
+                    PaymentsAvailability::Loading => "Checking availability".to_owned(),
+                    PaymentsAvailability::Unavailable(reason) => reason.clone(),
+                }
+            } else {
+                entry.subtitle.to_owned()
+            };
             nav_row(
                 theme,
                 ("business-tool", index),
                 entry.icon,
                 entry.title.to_owned(),
-                Some(entry.subtitle.to_owned()),
+                Some(subtitle),
                 true,
                 BusinessAction::OpenPage(entry.page),
                 weak,
@@ -3792,16 +3855,25 @@ fn cart_body<T: 'static>(
         }));
     }
     let saving = props.state.saving;
+    let placement = props.order_placement.clone();
     items.push(item(move |weak| {
+        // No contract command places this order: the reason
+        // stands where the sent-as-message promise stood and
+        // the pill rests disabled, so the cart never claims
+        // an order it cannot send.
+        let line = match placement.reason() {
+            Some(reason) => reason.to_owned(),
+            None => "Your order will be sent to the business as a message.".to_owned(),
+        };
         div()
             .flex()
             .flex_col()
-            .child(prose(theme, "Your order will be sent to the business as a message.".to_owned()))
+            .child(prose(theme, line))
             .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
                 theme,
                 "business-cart-place-order",
                 "Place order".to_owned(),
-                !saving,
+                placement.is_available() && !saving,
                 BusinessAction::PlaceOrder,
                 weak,
                 on_action,
@@ -4154,31 +4226,38 @@ fn order_detail_body<T: 'static>(
         }
     }
     if props.own && order.status == OrderStatus::Inquiry {
-        body = body.child(
-            div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s5))
-                .flex()
-                .gap(px(theme.spacing.s3))
-                .child(pill_button(
-                    theme,
-                    "business-order-accept",
-                    "Accept order".to_owned(),
-                    !props.state.saving,
-                    BusinessAction::SetOrderAccepted(true),
-                    weak,
-                    on_action,
-                ))
-                .child(text_button(
-                    theme,
-                    "business-order-decline",
-                    "Decline",
-                    true,
-                    BusinessAction::SetOrderAccepted(false),
-                    weak,
-                    on_action,
-                )),
-        );
+        if let Some(reason) = props.order_update.reason() {
+            // No contract command answers this order: the
+            // reason stands instead of Accept and Decline
+            // controls that could only refuse the tap.
+            body = body.child(notice_card(theme, reason.to_owned()));
+        } else {
+            body = body.child(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s5))
+                    .flex()
+                    .gap(px(theme.spacing.s3))
+                    .child(pill_button(
+                        theme,
+                        "business-order-accept",
+                        "Accept order".to_owned(),
+                        !props.state.saving,
+                        BusinessAction::SetOrderAccepted(true),
+                        weak,
+                        on_action,
+                    ))
+                    .child(text_button(
+                        theme,
+                        "business-order-decline",
+                        "Decline",
+                        true,
+                        BusinessAction::SetOrderAccepted(false),
+                        weak,
+                        on_action,
+                    )),
+            );
+        }
     }
     body
 }
@@ -5500,11 +5579,12 @@ fn label_editor_body<T: 'static>(
 // Payments
 // ----------------------------------------------------------------
 
-/// Payments in the native anatomy over caller truth: the
-/// notice card while unavailable, the Payment methods
-/// section with its add row, and History. Rows rest disabled
-/// until payments answer available; no balance, method or
-/// history entry is ever invented here.
+/// Payments over caller truth: loading rows while the check
+/// stands in flight, the notice card alone while unavailable,
+/// and the native Payment methods and History sections only
+/// once payments answer available. No balance, method or
+/// history entry is ever invented here, and no section paints
+/// over lists nobody fetched.
 fn payment_record_row<T: 'static>(
     theme: Theme,
     index: usize,
@@ -5592,20 +5672,30 @@ fn payments_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
-    let available = matches!(props.payments, PaymentsAvailability::Available);
     let mut items: Items<T> = Vec::new();
-    match props.payments {
-        PaymentsAvailability::Loading => {
-            items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
+    if !props.payments.shows_sections() {
+        match props.payments {
+            PaymentsAvailability::Loading => {
+                items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
+            }
+            PaymentsAvailability::Unavailable(reason) => {
+                let reason = reason.clone();
+                items
+                    .push(item(move |_weak| notice_card(theme, reason.clone()).into_any_element()));
+            }
+            PaymentsAvailability::Available => {}
         }
-        PaymentsAvailability::Unavailable(reason) => {
-            let reason = reason.clone();
-            items.push(item(move |_weak| notice_card(theme, reason.clone()).into_any_element()));
-        }
-        PaymentsAvailability::Available => {}
+        return finish(
+            &props.state.payments_scroll,
+            items,
+            weak,
+            0,
+            "business-payments",
+            payments_revision(props),
+        );
     }
     items.push(item(move |_weak| section_label(theme, "Payment methods").into_any_element()));
-    if available && props.payment_methods.is_empty() {
+    if props.payment_methods.is_empty() {
         items.push(item(move |_weak| {
             prose(theme, "Add a payment method to send and receive payments.".to_owned())
                 .into_any_element()
@@ -5620,7 +5710,7 @@ fn payments_body<T: 'static>(
                 Icon::Bolt,
                 method.name.clone(),
                 method.detail.clone(),
-                available,
+                true,
                 BusinessAction::OpenPaymentMethod(method.id.clone()),
                 weak,
                 on_action,
@@ -5635,7 +5725,7 @@ fn payments_body<T: 'static>(
             Icon::Plus,
             "Add payment method".to_owned(),
             None,
-            available,
+            true,
             BusinessAction::AddPaymentMethod,
             weak,
             on_action,
@@ -5784,6 +5874,22 @@ mod tests {
         assert_eq!(item.effective_price_1000(), Some(10_000));
         item.sale_amount_1000 = Some(7_500);
         assert_eq!(item.effective_price_1000(), Some(7_500));
+    }
+
+    #[test]
+    fn payments_sections_wait_for_an_available_answer() {
+        assert!(!PaymentsAvailability::Loading.shows_sections());
+        assert!(!PaymentsAvailability::Unavailable("not here".to_owned()).shows_sections());
+        assert!(PaymentsAvailability::Available.shows_sections());
+    }
+
+    #[test]
+    fn order_actions_state_their_reason_until_available() {
+        let unavailable = OrderActionAvailability::Unavailable("no contract command".to_owned());
+        assert!(!unavailable.is_available());
+        assert_eq!(unavailable.reason(), Some("no contract command"));
+        assert!(OrderActionAvailability::Available.is_available());
+        assert_eq!(OrderActionAvailability::Available.reason(), None);
     }
 
     #[test]

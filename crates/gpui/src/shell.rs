@@ -23616,6 +23616,16 @@ impl Shell {
                     }
                     None => self.business_name(),
                 };
+                // The contract carries order reads only:
+                // placing, accepting and declining an order
+                // state their reason up front instead of
+                // offering controls that refuse the tap.
+                let order_placement = business::OrderActionAvailability::Unavailable(
+                    i18n::t("business.order_place_unavailable", self.locale).to_owned(),
+                );
+                let order_update = business::OrderActionAvailability::Unavailable(
+                    i18n::t("business.order_update_unavailable", self.locale).to_owned(),
+                );
                 let props = business::BusinessProps {
                     theme,
                     state: &self.business_state,
@@ -23630,6 +23640,8 @@ impl Shell {
                     payments: &self.business_payments,
                     payment_methods: &[],
                     payment_history: &[],
+                    order_placement: &order_placement,
+                    order_update: &order_update,
                     now: Some(self.business_now()),
                     width: business::WIDTH,
                 };
