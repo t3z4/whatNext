@@ -13576,3 +13576,58 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 44 shell lane (branch `feat/gpui-shell44` over
+  batch 43 integration `724dada`), auditing the settings
+  shell and navigation against the egui panel. Privacy,
+  Chats, Notifications, Advanced and the rail stood at
+  parity; the Theme destination did not. The Chats theme
+  row drilled into a theme page the egui panel does not
+  carry, where the egui row opens the native theme
+  chooser dialog directly, and a radio tap on the page
+  committed and persisted at once, with no staged pick
+  to discard. The row now opens the dialog itself, the
+  page and its route retire, and the dialog slices to
+  the egui anatomy whole in the settings module: the
+  card at 272 pt of content inside the 24 pt frame,
+  yielding on a narrow window, the title over Light,
+  Dark and System default radios in the native order,
+  and Cancel as the quiet outline beside the accent OK
+  pill. The pick stages in the dialog, the egui
+  `theme_dialog_pick`: a radio or an arrow key stages
+  it, Cancel, Escape and a backdrop press discard it
+  whole, and only OK commits through the standing
+  settings sync, an unchanged pick persisting nothing.
+  The trap walks the three radios, Cancel and OK,
+  starting on the staged radio, and the dialog stands
+  modal against the shortcut chords. The theme door
+  lands on the Chats page its row lives on with the
+  dialog open, so no surface routes to a theme page.
+  The standing shot paints the dialog at the desktop
+  framing instead of the retired page at panel width.
+  The chats anatomy test locks the row action, the
+  unsettled dialog ask and the card width, a headless
+  shell test locks the staged pick across Cancel and
+  OK and the door landing, and the i18n pins move to
+  3032 checked and 7321 dotted for the dialog title,
+  Cancel and OK label sites over the retired page
+  title key site. Gate on the lane box (folk-shell43,
+  faithful-oyster-92054, rust large aarch64, https
+  clone reset to `724dada` plus the lane patch with
+  sha256 27817afb181f4a878916acd230061ee2a47d7167d892c65d6323bd32fff8602e identical local and box before this
+  entry, system link libraries, cmake and libdbus
+  already on the box, paused after; the first runs
+  caught fmt wraps, a stray anatomy assert and the
+  pin move, the final tree re-gated whole on the same
+  box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 986 gpui-app tests
+  passed in the default configuration and 1030 with
+  `headless-shots` (1029 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). The capture run painted 314
+  shots, every report line at `missing_tiles=0`, the
+  theme dialog in both schemes and both locales among
+  them. Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, the dialog
+  under a real window resize, live QR pairing, Windows
+  and macOS.

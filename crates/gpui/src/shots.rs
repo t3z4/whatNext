@@ -1150,7 +1150,7 @@ mod driver {
         SettingsStorage,
         ShortcutsDialog,
         SettingsHelp,
-        SettingsTheme,
+        ThemeDialog,
         SettingsAppLock,
         SettingsAdvanced,
         InfoDockGroup,
@@ -1252,7 +1252,7 @@ mod driver {
             (Self::SettingsStorage, "settings-storage", 440.0),
             (Self::ShortcutsDialog, "shortcuts-dialog", 1000.0),
             (Self::SettingsHelp, "settings-help", 440.0),
-            (Self::SettingsTheme, "settings-theme", 440.0),
+            (Self::ThemeDialog, "theme-dialog", 1000.0),
             (Self::SettingsAppLock, "settings-app-lock", 440.0),
             (Self::SettingsAdvanced, "settings-advanced", 440.0),
             (Self::InfoDockGroup, "info-dock-group", info_dock::WIDTH),
@@ -1337,7 +1337,7 @@ mod driver {
                     | Self::SettingsStorage
                     | Self::ShortcutsDialog
                     | Self::SettingsHelp
-                    | Self::SettingsTheme
+                    | Self::ThemeDialog
                     | Self::SettingsAppLock
                     | Self::SettingsAdvanced
                     | Self::AboutDialog
@@ -1944,7 +1944,6 @@ mod driver {
                     ShotKind::SettingsNotifications => SettingsPage::Notifications,
                     ShotKind::SettingsStorage => SettingsPage::Storage,
                     ShotKind::SettingsHelp => SettingsPage::Help,
-                    ShotKind::SettingsTheme => SettingsPage::ThemePicker,
                     ShotKind::SettingsAppLock => SettingsPage::AppLockSetup,
                     ShotKind::SettingsAdvanced => SettingsPage::Advanced,
                     ShotKind::SettingsProfile => SettingsPage::Profile,
@@ -3040,6 +3039,12 @@ mod driver {
     fn ignore_conversation(_: &mut ShotView, _: ConversationAction, _: &mut Context<ShotView>) {}
     fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
     fn ignore_shortcuts_dialog(_: &mut ShotView, _: &mut Context<ShotView>) {}
+    fn ignore_theme_dialog(
+        _: &mut ShotView,
+        _: settings_deep::ThemeDialogAction,
+        _: &mut Context<ShotView>,
+    ) {
+    }
     fn ignore_status(_: &mut ShotView, _: StatusAction, _: &mut Context<ShotView>) {}
     fn ignore_channels(_: &mut ShotView, _: ChannelsAction, _: &mut Context<ShotView>) {}
     fn ignore_communities(_: &mut ShotView, _: CommunitiesAction, _: &mut Context<ShotView>) {}
@@ -3072,7 +3077,6 @@ mod driver {
                 | ShotKind::SettingsNotifications
                 | ShotKind::SettingsStorage
                 | ShotKind::SettingsHelp
-                | ShotKind::SettingsTheme
                 | ShotKind::SettingsAppLock
                 | ShotKind::SettingsAdvanced
                 | ShotKind::SettingsProfile
@@ -3085,6 +3089,16 @@ mod driver {
                     props.version = Some(env!("CARGO_PKG_VERSION"));
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()
                 }
+                ShotKind::ThemeDialog => settings_deep::theme_dialog(
+                    theme,
+                    self.locale,
+                    settings_deep::ThemeChoice::Dark,
+                    1,
+                    1000.0,
+                    cx,
+                    ignore_theme_dialog,
+                )
+                .into_any_element(),
                 ShotKind::ShortcutsDialog => settings_deep::shortcuts_dialog(
                     theme,
                     self.locale,
@@ -4340,7 +4354,7 @@ mod capture_tests {
             "settings-storage",
             "shortcuts-dialog",
             "settings-help",
-            "settings-theme",
+            "theme-dialog",
             "settings-app-lock",
             "connect",
             "info-dock",

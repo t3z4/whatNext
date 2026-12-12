@@ -2478,6 +2478,12 @@ enum DialogKind {
         action: ConfirmAction,
     },
     Shortcuts,
+    /// The theme chooser: the pick stages here, the
+    /// egui `theme_dialog_pick`, and only OK commits
+    /// it into the standing choice.
+    Theme {
+        pick: ThemeChoice,
+    },
     /// The Lists intro (WAWebListsIntroPopup): shown by
     /// the new-list door while no custom list exists;
     /// Continue opens the create page.
@@ -6674,7 +6680,7 @@ impl Shell {
         // returns there (see `on_settings_action`) and a
         // drill from the door page walks real parents.
         let door_page = match destination {
-            Destination::Surface(Surface::Theme) => Some(SettingsPage::ThemePicker),
+            Destination::Surface(Surface::Theme) => Some(SettingsPage::Chats),
             Destination::Surface(Surface::About) => Some(SettingsPage::Help),
             _ => None,
         };
@@ -6842,7 +6848,57 @@ impl Shell {
             settings_landing_stop(destination, self.settings_state.page).map(str::to_owned)
         });
         self.pending_focus = PendingFocus::Shell;
+        // The theme door stands on the Chats page its
+        // row lives on and opens the chooser over it,
+        // the egui destination; there is no theme page
+        // to land on.
+        if destination == Destination::Surface(Surface::Theme) {
+            self.open_theme_dialog(cx);
+            return;
+        }
         cx.notify();
+    }
+
+    /// Open the theme chooser with the standing choice
+    /// staged, the egui `open_theme_dialog`. The trap
+    /// starts on the staged radio.
+    fn open_theme_dialog(&mut self, cx: &mut Context<Self>) {
+        let pick = self.settings_state.theme_choice;
+        self.open_dialog(DialogKind::Theme { pick }, cx);
+        if matches!(self.dialog, Some(DialogKind::Theme { .. })) {
+            self.dialog_state.focus_index =
+                ThemeChoice::ALL.iter().position(|choice| *choice == pick).unwrap_or(0);
+        }
+    }
+
+    /// One theme dialog answer: a radio stages its
+    /// pick and takes the trap ring, Cancel discards
+    /// the staged pick whole, and OK commits through
+    /// the dialog confirm path.
+    fn on_theme_dialog_action(
+        &mut self,
+        action: settings_deep::ThemeDialogAction,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            settings_deep::ThemeDialogAction::Pick(choice) => {
+                if let Some(DialogKind::Theme { pick }) = &mut self.dialog {
+                    *pick = choice;
+                    self.dialog_state.focus_index = ThemeChoice::ALL
+                        .iter()
+                        .position(|standing| *standing == choice)
+                        .unwrap_or(0);
+                }
+                cx.notify();
+            }
+            settings_deep::ThemeDialogAction::Cancel => {
+                self.close_dialog();
+                cx.notify();
+            }
+            settings_deep::ThemeDialogAction::Confirm => {
+                self.on_dialog_action(DialogAction::Confirm, cx);
+            }
+        }
     }
 
     /// Open the new-chat family on one page. Entering a
@@ -9456,10 +9512,13 @@ impl Shell {
         // The clear dialog's keep-starred checkbox is a
         // third trap stop between cancel and confirm.
         // The lists intro Continue and the shortcuts OK
-        // are each their dialog's one stop.
+        // are each their dialog's one stop. The theme
+        // chooser traps its three radios, Cancel and OK.
         self.dialog_state.focus_count =
             if matches!(kind, DialogKind::Confirm { action: ConfirmAction::ClearChat(_), .. }) {
                 3
+            } else if matches!(kind, DialogKind::Theme { .. }) {
+                5
             } else if matches!(kind, DialogKind::ListsIntro | DialogKind::Shortcuts) {
                 1
             } else {
@@ -9652,6 +9711,17 @@ impl Shell {
                 match kind {
                     Some(DialogKind::Confirm { action, .. }) => self.run_confirm(action, cx),
                     Some(DialogKind::ListsIntro) => self.open_lists_create(cx),
+                    Some(DialogKind::Theme { pick }) => {
+                        // OK commits the staged pick, the
+                        // egui rule; an unchanged pick
+                        // persists nothing.
+                        if pick != self.settings_state.theme_choice {
+                            self.settings_state.apply(SettingsAction::SetThemeChoice(pick));
+                            if let Err(error) = self.sync_settings(cx) {
+                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            }
+                        }
+                    }
                     _ => {}
                 }
                 cx.notify();
@@ -12408,7 +12478,7 @@ impl Shell {
             && matches!(self.destination, Destination::Surface(Surface::Theme | Surface::About))
             && matches!(
                 self.settings_state.page,
-                SettingsPage::ThemePicker | SettingsPage::Help | SettingsPage::Root
+                SettingsPage::Chats | SettingsPage::Help | SettingsPage::Root
             )
             && self.leave_deep_door(cx)
         {
@@ -12553,6 +12623,14 @@ impl Shell {
                 // the egui panel row's destination; the
                 // settings page behind it never moves.
                 self.open_dialog(DialogKind::Shortcuts, cx);
+                return;
+            }
+            SettingsAction::OpenThemeDialog => {
+                // The Chats row opens the chooser modal
+                // directly, the egui row's destination;
+                // the page behind it never moves and
+                // the pick stages until OK.
+                self.open_theme_dialog(cx);
                 return;
             }
             SettingsAction::EditAbout => {
@@ -23302,7 +23380,10 @@ impl Shell {
 
     fn shortcut_gate(&self) -> ShortcutGate {
         ShortcutGate {
-            modal_open: matches!(self.dialog, Some(DialogKind::Confirm { .. })),
+            modal_open: matches!(
+                self.dialog,
+                Some(DialogKind::Confirm { .. } | DialogKind::Theme { .. })
+            ),
             // Either gate purpose paints the whole
             // window, so either locks the shortcuts.
             locked: self.gate.is_some() || self.destination == Destination::Surface(Surface::Lock),
@@ -24149,7 +24230,28 @@ impl Shell {
                         self.on_dialog_action(DialogAction::Confirm, cx)
                     }
                     primitives::DialogOutcome::None => {
-                        if nav == NavKey::Activate {
+                        if matches!(self.dialog, Some(DialogKind::Theme { .. }))
+                            && matches!(
+                                nav,
+                                NavKey::Up | NavKey::Down | NavKey::Left | NavKey::Right
+                            )
+                        {
+                            // The radio group arrows move
+                            // and stage together, wrapping
+                            // inside the three radios; the
+                            // standing choice still waits
+                            // for OK.
+                            let step = match nav {
+                                NavKey::Down | NavKey::Right => 1isize,
+                                _ => -1,
+                            };
+                            let current = self.dialog_state.focus_index.min(2) as isize;
+                            let next = (current + step).rem_euclid(3) as usize;
+                            self.on_theme_dialog_action(
+                                settings_deep::ThemeDialogAction::Pick(ThemeChoice::ALL[next]),
+                                cx,
+                            );
+                        } else if nav == NavKey::Activate {
                             // Enter runs the trapped focus: the
                             // safe action first, the clear
                             // dialog's checkbox between, confirm
@@ -24162,13 +24264,27 @@ impl Shell {
                                 })
                             );
                             let intro = matches!(self.dialog, Some(DialogKind::ListsIntro));
-                            let action = match (clear, intro, self.dialog_state.focus_index) {
-                                (_, true, _) => DialogAction::Confirm,
-                                (_, _, 0) => DialogAction::Cancel,
-                                (true, _, 1) => DialogAction::ToggleCheckbox,
-                                _ => DialogAction::Confirm,
-                            };
-                            self.on_dialog_action(action, cx);
+                            let theme = matches!(self.dialog, Some(DialogKind::Theme { .. }));
+                            if theme && self.dialog_state.focus_index < 3 {
+                                // Enter on a radio stages
+                                // it; only OK commits.
+                                let pick = ThemeChoice::ALL[self.dialog_state.focus_index];
+                                self.on_theme_dialog_action(
+                                    settings_deep::ThemeDialogAction::Pick(pick),
+                                    cx,
+                                );
+                            } else {
+                                let action =
+                                    match (clear, intro, theme, self.dialog_state.focus_index) {
+                                        (_, true, _, _) => DialogAction::Confirm,
+                                        (_, _, true, 3) => DialogAction::Cancel,
+                                        (_, _, true, _) => DialogAction::Confirm,
+                                        (_, _, _, 0) => DialogAction::Cancel,
+                                        (true, _, _, 1) => DialogAction::ToggleCheckbox,
+                                        _ => DialogAction::Confirm,
+                                    };
+                                self.on_dialog_action(action, cx);
+                            }
                         } else {
                             cx.notify();
                         }
@@ -28188,6 +28304,15 @@ impl Shell {
                 )
             }
             DialogKind::Shortcuts => self.shortcuts_dialog(theme, cx),
+            DialogKind::Theme { pick } => settings_deep::theme_dialog(
+                theme,
+                self.locale,
+                pick,
+                self.dialog_state.focus_index,
+                self.platform.window.width,
+                cx,
+                Self::on_theme_dialog_action,
+            ),
             DialogKind::ListsIntro => self.lists_intro_dialog(theme, cx),
         };
         Some(deferred(element).with_priority(3).into_any_element())
@@ -32340,6 +32465,43 @@ mod tests {
             .expect("probe window opens");
         let shell = captured.borrow_mut().take().expect("shell captured");
         shell.update(&mut cx, run);
+    }
+
+    /// The theme chooser stages its pick: a radio
+    /// moves nothing standing, Cancel discards the
+    /// staged pick whole, and OK commits it through
+    /// the settings sync, the egui dialog rule. The
+    /// theme door lands on Chats with the dialog open.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn theme_dialog_stages_its_pick_until_ok() {
+        with_headless_shell(|shell, cx| {
+            shell.settings_state.theme_choice = ThemeChoice::Dark;
+            shell.settings_state.page = SettingsPage::Chats;
+            shell.open_theme_dialog(cx);
+            assert!(matches!(shell.dialog, Some(DialogKind::Theme { pick: ThemeChoice::Dark })));
+            assert_eq!(shell.dialog_state.focus_count, 5);
+            assert_eq!(shell.dialog_state.focus_index, 1, "trap starts on the staged radio");
+            shell.on_theme_dialog_action(
+                settings_deep::ThemeDialogAction::Pick(ThemeChoice::Light),
+                cx,
+            );
+            assert_eq!(shell.settings_state.theme_choice, ThemeChoice::Dark, "pick stages only");
+            shell.on_theme_dialog_action(settings_deep::ThemeDialogAction::Cancel, cx);
+            assert!(shell.dialog.is_none());
+            assert_eq!(shell.settings_state.theme_choice, ThemeChoice::Dark, "cancel discards");
+            shell.open_theme_dialog(cx);
+            shell.on_theme_dialog_action(
+                settings_deep::ThemeDialogAction::Pick(ThemeChoice::Light),
+                cx,
+            );
+            shell.on_theme_dialog_action(settings_deep::ThemeDialogAction::Confirm, cx);
+            assert!(shell.dialog.is_none());
+            assert_eq!(shell.settings_state.theme_choice, ThemeChoice::Light, "OK commits");
+            shell.land(Destination::Surface(Surface::Theme), cx);
+            assert_eq!(shell.settings_state.page, SettingsPage::Chats);
+            assert!(matches!(shell.dialog, Some(DialogKind::Theme { .. })));
+        });
     }
 
     /// The dev protocol drives the standing shell through
@@ -38745,7 +38907,7 @@ mod tests {
             settings_deep::SettingsFocusStop {
                 id: "settings-chats-theme".to_owned(),
                 label: "Theme".to_owned(),
-                action: SettingsAction::OpenPage(SettingsPage::ThemePicker),
+                action: SettingsAction::OpenThemeDialog,
                 segment: None,
             },
             settings_deep::SettingsFocusStop {
@@ -39059,8 +39221,7 @@ mod tests {
         // the ring on the back stop the page registered
         // instead of resolving it onto the panel stop.
         let mut collected: Vec<settings_deep::SettingsFocusStop> = Vec::new();
-        let ring =
-            settings_landing_stop(Destination::Surface(Surface::Theme), SettingsPage::ThemePicker);
+        let ring = settings_landing_stop(Destination::Surface(Surface::Theme), SettingsPage::Chats);
         assert_eq!(ring, Some("settings-deep-back"));
         assert!(collected.is_empty());
         collected = vec![
@@ -39297,7 +39458,7 @@ mod tests {
         // the move for the owed repaint, and settle.
         let drilled_stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
-            stop("settings-chats-theme", SettingsAction::OpenPage(SettingsPage::ThemePicker)),
+            stop("settings-chats-theme", SettingsAction::OpenThemeDialog),
         ];
         let (_, resolved) = frame_focus_entries(
             base(),
@@ -39577,7 +39738,7 @@ mod tests {
         );
         for (destination, page) in [
             (Destination::Surface(Surface::Settings), SettingsPage::Chats),
-            (Destination::Surface(Surface::Theme), SettingsPage::ThemePicker),
+            (Destination::Surface(Surface::Theme), SettingsPage::Chats),
             (Destination::Surface(Surface::About), SettingsPage::Help),
         ] {
             assert_eq!(settings_landing_stop(destination, page), Some("settings-deep-back"));
@@ -39597,7 +39758,7 @@ mod tests {
             settings_deep::SettingsFocusStop {
                 id: "settings-chats-theme".to_owned(),
                 label: "Theme".to_owned(),
-                action: SettingsAction::OpenPage(SettingsPage::ThemePicker),
+                action: SettingsAction::OpenThemeDialog,
                 segment: None,
             },
         ];
