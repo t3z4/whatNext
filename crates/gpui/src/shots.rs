@@ -3343,6 +3343,7 @@ mod driver {
                         order_load: None,
                         quick_replies: &quick_replies,
                         labels: &labels,
+                        lists_roster: &[],
                         payments: &self.business_payments,
                         payment_methods: &[],
                         payment_history: &[],

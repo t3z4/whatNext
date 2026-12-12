@@ -3483,6 +3483,16 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("save label"))
     }
 
+    /// Creates one custom list through the label save
+    /// path, answering the minted id: the egui lists
+    /// create, color 5 and the entry stamped a custom
+    /// list at once. The default rides `save_label`
+    /// unclassified, which the custom-list rule already
+    /// reads as a legacy list.
+    fn create_list(&mut self, name: &str) -> BackendResult<String> {
+        self.save_label(None, name, 5)
+    }
+
     /// Deletes a label. The live adapter dispatches the
     /// wire `DeleteLabel` only; the label and its
     /// associations leave on the confirming
@@ -6446,6 +6456,12 @@ impl BackendPort for DemoBackend {
         Ok(id)
     }
 
+    fn create_list(&mut self, name: &str) -> BackendResult<String> {
+        let id = self.save_label(None, name, 5)?;
+        self.model.stamp_custom_list(&id);
+        Ok(id)
+    }
+
     fn delete_label(&mut self, id: &str) -> BackendResult<()> {
         if !self.model.delete_label(id) {
             return Err(BackendError::UnknownLabel(id.to_owned()));
@@ -6884,6 +6900,12 @@ mod tests {
         );
         backend.delete_label(&id).unwrap();
         assert!(backend.labels().iter().all(|label| label.id != id));
+        // A created list stamps its kind and color at once.
+        let list = backend.create_list("Kampus").unwrap();
+        let created = backend.labels().into_iter().find(|label| label.id == list).unwrap();
+        assert_eq!(created.color, 5);
+        assert_eq!(created.list_type, Some(5));
+        assert!(created.is_custom_list());
         // The snapshot carries the same label set.
         assert_eq!(backend.snapshot().labels().len(), backend.labels().len());
     }

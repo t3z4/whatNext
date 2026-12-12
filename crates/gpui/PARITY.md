@@ -10872,3 +10872,59 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 35 labels lane (branch `feat/gpui-labels35`
+  over batch 34 `98d2ff8`). The three bounds the batch
+  34 labels entry left close where the data already
+  stands. The store-backed initial label load lands:
+  the live adapter seeds definitions and chat and
+  message associations from the archive tables the
+  egui shell writes, orphan associations prune from
+  memory and archive only when the definitions read
+  stands, sync adoption writes through (a definition
+  report keeps the standing classification it omits,
+  an association report files its row, a deletion
+  tombstones the id so a late labeled report is
+  refused whole), and optimistic own writes never
+  touch the archive, the egui discipline. The egui
+  lists intro and create page port behind the
+  new-list door: with no custom list standing the
+  intro dialog paints first (the egui raster asset,
+  its three rows, Continue), then the create page
+  with the name field and emoji door, the includes
+  roster picker over direct and group chats with
+  archived and locked rows out, picked rows with
+  remove, and a create pill that stamps the new list
+  `list_type` 5 at color 5 through the port and tags
+  the picked chats, a refused save keeping the page
+  open with its refusal in the shell locale. Business
+  strings outside the labels pages resolve in the
+  shell locale wherever the catalog already carries
+  the key: page titles, tools and catalog states,
+  product and cart rows, order status and totals,
+  profile fields and validation refusals, hours
+  weekdays and modes, save and retry words; wording
+  with no catalog key keeps its English source, no
+  key invented for this lane. The i18n pins move to
+  2976 checked lookups and 7010 dotted literal sites,
+  the central key count standing. Gate on the lane
+  box (folk-labels35, still-boa-48022, rust large
+  aarch64, https clone reset to `98d2ff8` plus the
+  lane patch, patch sha256
+  d8a1e02afd5956a344e1f69e07abf535f2320efdfc4f5e48ad567fa48ac3d887
+  identical local and box before this entry, system
+  link libraries and cmake installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 917 gpui-app tests
+  passed in the default configuration and 952 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), and `cargo check -p gpui-app --features
+  archive` clean over the store binding. Still
+  UNVERIFIED: native-reference pixel pairs for the
+  intro dialog and create page, GPU window paint and
+  frame time, live QR pairing and a real sync replay
+  against an archived label set, the quick-reply
+  archive load and write-through (outside this lane),
+  business wording with no catalog key still painting
+  its English source, Windows and macOS.

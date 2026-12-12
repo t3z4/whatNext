@@ -139,6 +139,13 @@ pub enum BusinessPage {
     Labels,
     /// Add or edit one label.
     LabelEditor,
+    /// Create one custom list: name, included people and
+    /// groups, and the member picker over it, the egui
+    /// lists create page. Its back step leaves the
+    /// business panel for the chat list it was opened
+    /// from, so `parent` is `None` and the caller runs
+    /// that step.
+    ListsCreate,
     /// Payments, native anatomy over caller data.
     Payments,
 }
@@ -163,7 +170,27 @@ impl BusinessPage {
             Self::QuickReplyEditor => "Add quick reply",
             Self::Labels => "Labels",
             Self::LabelEditor => "New label",
+            Self::ListsCreate => "Create new list",
             Self::Payments => "Payments",
+        }
+    }
+
+    /// Header title in `locale` where the catalog
+    /// already carries the page name; the rest keep
+    /// their English source title.
+    #[must_use]
+    pub fn title_in(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Tools => text("business.tools", locale, self.title()),
+            Self::Hours => text("business.hours", locale, self.title()),
+            Self::Catalog | Self::ProductDetail => {
+                text("business.catalog_title", locale, self.title())
+            }
+            Self::OrderDetail => text("business.order_details", locale, self.title()),
+            Self::Labels => text("labels.title", locale, self.title()),
+            Self::LabelEditor => text("labels.new", locale, self.title()),
+            Self::ListsCreate => text("lists.create_title", locale, self.title()),
+            other => other.title(),
         }
     }
 
@@ -174,7 +201,7 @@ impl BusinessPage {
     #[must_use]
     pub const fn parent(self) -> Option<Self> {
         match self {
-            Self::Tools => None,
+            Self::Tools | Self::ListsCreate => None,
             Self::Hours => Some(Self::Profile),
             Self::ProductDetail | Self::CatalogItemEditor | Self::Cart => Some(Self::Catalog),
             Self::OrderDetail => Some(Self::Orders),
@@ -552,10 +579,17 @@ impl OrderStatus {
     /// egui order dialog's rule (no invented status word).
     #[must_use]
     pub fn word(&self) -> Option<&str> {
+        self.word_in(Locale::En)
+    }
+
+    /// [`Self::word`] in `locale`, through the catalog's
+    /// order status table.
+    #[must_use]
+    pub fn word_in(&self, locale: Locale) -> Option<&str> {
         match self {
-            Self::Inquiry => Some("Inquiry"),
-            Self::Accepted => Some("Accepted"),
-            Self::Declined => Some("Declined"),
+            Self::Inquiry => Some(text("business.order_status_inquiry", locale, "Inquiry")),
+            Self::Accepted => Some(text("business.order_status_accepted", locale, "Accepted")),
+            Self::Declined => Some(text("business.order_status_declined", locale, "Declined")),
             Self::Unknown(_) => None,
         }
     }
@@ -565,10 +599,17 @@ impl OrderStatus {
 /// "{count} items", the egui wording.
 #[must_use]
 pub fn order_items_text(item_count: u32) -> String {
+    order_items_text_in(item_count, Locale::En)
+}
+
+/// [`order_items_text`] in `locale`, through the
+/// catalog's counted order lines.
+#[must_use]
+pub fn order_items_text_in(item_count: u32, locale: Locale) -> String {
     if item_count == 1 {
-        "1 item".to_owned()
+        text("business.order_one_item", locale, "1 item").to_owned()
     } else {
-        format!("{item_count} items")
+        i18n::tf("business.order_items", locale, &[("count", &item_count.to_string())])
     }
 }
 
@@ -1258,6 +1299,27 @@ pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
     }
 }
 
+/// One profile or hours validation key in `locale`;
+/// the drafts answer catalog keys, the label editor's
+/// discipline, so the refusal paints in the shell
+/// locale instead of its English source.
+#[must_use]
+pub fn validation_error_text(key: &'static str, locale: Locale) -> &'static str {
+    match key {
+        "business.own_name_empty" => text("business.own_name_empty", locale, "The business name cannot be empty."),
+        "business.own_email_invalid" => {
+            text("business.own_email_invalid", locale, "Enter one email address, for example shop@example.com.")
+        }
+        "business.own_website_invalid" => {
+            text("business.own_website_invalid", locale, "Enter a website address, for example example.com.")
+        }
+        "business.own_hours_invalid" => {
+            text("business.own_hours_invalid", locale, "Opening hours need times as HH:MM, for example 09:00 and 17:00.")
+        }
+        other => other,
+    }
+}
+
 /// One label tag pill: a 20 pt pill in the label's
 /// tinted fill with its identity dot and name in the
 /// contrast-stepped ink, the egui `paint_label_tag`
@@ -1524,10 +1586,7 @@ impl HoursDraft {
     /// The egui editor's wording for the same refusal.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
-        self.days
-            .iter()
-            .any(|day| !day.interval_valid())
-            .then_some("Opening hours need times as HH:MM, for example 09:00 and 17:00.")
+        self.days.iter().any(|day| !day.interval_valid()).then_some("business.own_hours_invalid")
     }
 }
 
@@ -1554,6 +1613,21 @@ pub enum ProfileField {
 }
 
 impl ProfileField {
+    /// The field's small label in `locale` through the
+    /// catalog's business field table.
+    #[must_use]
+    pub fn label_in(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Name => text("business.business_name", locale, self.label()),
+            Self::Description => text("business.description", locale, self.label()),
+            Self::Email => text("business.email", locale, self.label()),
+            Self::Address => text("business.address", locale, self.label()),
+            Self::Websites => text("business.websites", locale, self.label()),
+            Self::Categories => text("business.categories", locale, self.label()),
+            Self::Hours => text("business.hours", locale, self.label()),
+        }
+    }
+
     /// The field's small label, the native panel's voice.
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -1624,11 +1698,11 @@ impl ProfileDraft {
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
-            return Some("The business name cannot be empty.");
+            return Some("business.own_name_empty");
         }
         let email = self.email.trim();
         if !email.is_empty() && email_target(email).is_none() {
-            return Some("Enter one email address, for example shop@example.com.");
+            return Some("business.own_email_invalid");
         }
         if self
             .websites
@@ -1637,7 +1711,7 @@ impl ProfileDraft {
             .filter(|site| !site.is_empty())
             .any(|site| website_target(site).is_none())
         {
-            return Some("Enter a website address, for example example.com.");
+            return Some("business.own_website_invalid");
         }
         None
     }
@@ -1750,6 +1824,10 @@ pub enum FieldId {
     QuickReplyKeywords,
     /// Label name.
     LabelName,
+    /// Lists create name.
+    ListsName,
+    /// Lists member picker search.
+    ListsPickerSearch,
     /// One own-profile field.
     Profile(ProfileField),
     /// One website box by index.
@@ -1779,6 +1857,8 @@ pub enum SearchTarget {
     Catalog,
     /// Orders search.
     Orders,
+    /// Lists member picker search.
+    ListsPicker,
 }
 
 /// Which automatic message a tap belongs to.
@@ -1905,6 +1985,18 @@ pub enum BusinessAction {
     /// Filter the chat list by one label (the labels list
     /// row body).
     FilterByLabel(String),
+    /// Open the lists member picker over the create page.
+    OpenListsPicker,
+    /// Toggle one chat in the lists create draft.
+    ToggleListsPick(ChatId),
+    /// Remove one picked chat from the lists create draft.
+    RemoveListsPick(ChatId),
+    /// Open the emoji picker for the lists name field; a
+    /// pick appends to the name, the egui rule.
+    PickListsEmoji,
+    /// Create the list from the draft; the caller saves
+    /// it and tags the picked chats.
+    CreateList,
     /// Open the catalog item editor on one item, or on a new
     /// one (`None`, own catalog only).
     EditCatalogItem(Option<String>),
@@ -1931,6 +2023,40 @@ pub type BusinessHandler<T> = fn(&mut T, BusinessAction, &mut Context<T>);
 // ----------------------------------------------------------------
 // State
 // ----------------------------------------------------------------
+
+/// The lists create draft, the egui `ListsCreateDraft`:
+/// the name as typed, the picked chats in pick order,
+/// and the member picker standing over the page with
+/// its search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListsCreateDraft {
+    /// List name as typed.
+    pub name: String,
+    /// Picked chats, in pick order.
+    pub picked: Vec<ChatId>,
+    /// The member picker stands over the create page.
+    pub picker_open: bool,
+    /// Member picker search as typed.
+    pub picker_search: String,
+}
+
+/// One row the lists member picker offers: a person or
+/// a group the caller resolved from its roster. Locked
+/// and archived chats and channels never reach it, the
+/// egui `lists_create_roster` rule the caller applies.
+#[derive(Clone)]
+pub struct ListsRosterRow {
+    /// The chat the row toggles.
+    pub chat_id: ChatId,
+    /// Display name.
+    pub name: String,
+    /// A group row paints the group avatar form.
+    pub group: bool,
+    /// Avatar tint seed.
+    pub avatar_seed: u8,
+    /// Profile photo, when the roster carries one.
+    pub photo: Option<ImageSource>,
+}
 
 /// Business state the caller entity owns: the open page, the
 /// searches, the cart, the automatic messages and the editor
@@ -1966,6 +2092,8 @@ pub struct BusinessState {
     pub quick_reply_draft: QuickReplyDraft,
     /// Label editor draft.
     pub label_draft: LabelDraft,
+    /// Lists create draft.
+    pub lists_create: ListsCreateDraft,
     /// Catalog item editor draft.
     pub product_draft: ProductDraft,
     /// The field the caller's text field is editing, for the
@@ -2032,6 +2160,12 @@ impl BusinessState {
                 self.save_failed = None;
                 true
             }
+            BusinessAction::Back
+                if self.page == BusinessPage::ListsCreate && self.lists_create.picker_open =>
+            {
+                self.lists_create.picker_open = false;
+                true
+            }
             BusinessAction::Back => match self.page.parent() {
                 Some(parent) => {
                     self.page = parent;
@@ -2048,6 +2182,7 @@ impl BusinessState {
                 match target {
                     SearchTarget::Catalog => self.catalog_query.clear(),
                     SearchTarget::Orders => self.orders_query.clear(),
+                    SearchTarget::ListsPicker => self.lists_create.picker_search.clear(),
                 }
                 true
             }
@@ -2107,6 +2242,22 @@ impl BusinessState {
                 self.auto_message_mut(kind).recipients = recipients;
                 true
             }
+            BusinessAction::OpenListsPicker => {
+                self.lists_create.picker_open = true;
+                true
+            }
+            BusinessAction::ToggleListsPick(chat_id) => {
+                if self.lists_create.picked.contains(&chat_id) {
+                    self.lists_create.picked.retain(|picked| *picked != chat_id);
+                } else {
+                    self.lists_create.picked.push(chat_id);
+                }
+                true
+            }
+            BusinessAction::RemoveListsPick(chat_id) => {
+                self.lists_create.picked.retain(|picked| *picked != chat_id);
+                true
+            }
             BusinessAction::SetLabelColor(color) => {
                 self.label_draft.color = color;
                 true
@@ -2130,7 +2281,7 @@ impl BusinessState {
 /// Everything one frame of the business surfaces paints.
 /// Every list is the caller's; an empty list renders its
 /// empty state, never invented business data.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct BusinessProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -2161,6 +2312,9 @@ pub struct BusinessProps<'a> {
     pub quick_replies: &'a [QuickReply],
     /// Labels with their chat counts; the list sorts by name.
     pub labels: &'a [Label],
+    /// People and groups the lists member picker offers,
+    /// in roster order; empty outside the create page.
+    pub lists_roster: &'a [ListsRosterRow],
     /// Where payments stand for this account.
     pub payments: &'a PaymentsAvailability,
     /// Payment methods, while payments are available.
@@ -2178,10 +2332,10 @@ pub struct BusinessProps<'a> {
     /// Content width the product image sizes off, padding
     /// excluded.
     pub width: f32,
-    /// Locale the labels surfaces resolve in. The rest
-    /// of the business pages still paint their English
-    /// source strings; the labels pages resolve through
-    /// the catalog like every other localized surface.
+    /// Locale the labels and lists surfaces resolve in,
+    /// and the business strings whose catalog keys
+    /// already stand. The remaining business wording
+    /// still paints its English source strings.
     pub locale: Locale,
 }
 
@@ -2754,6 +2908,7 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
 /// instead of stranding the view until a reopen.
 fn failed_state<T: 'static>(
     theme: Theme,
+    locale: Locale,
     icon: Icon,
     title: &'static str,
     retry: BusinessAction,
@@ -2768,7 +2923,7 @@ fn failed_state<T: 'static>(
         .child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
             theme,
             "business-retry",
-            "Retry".to_owned(),
+            text("business.retry", locale, "Retry").to_owned(),
             true,
             retry,
             weak,
@@ -2831,7 +2986,7 @@ fn struck(theme: Theme, text: String) -> Div {
 /// price that applies), the regular price struck through
 /// after it, then the stock note. A product with no price
 /// and stock to state shows no line at all.
-fn price_line(theme: Theme, product: &Product, own: bool) -> Div {
+fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div {
     let colors = theme.colors;
     let currency = product.price_currency.as_deref().unwrap_or_default();
     let mut line = div().flex().items_center().gap(px(theme.spacing.s2));
@@ -2855,7 +3010,7 @@ fn price_line(theme: Theme, product: &Product, own: bool) -> Div {
     }
     let mut notes: Vec<&'static str> = Vec::new();
     if product.out_of_stock() {
-        notes.push("Out of stock");
+        notes.push(text("business.out_of_stock", locale, "Out of stock"));
     }
     if own && product.hidden {
         notes.push("Hidden");
@@ -2951,12 +3106,18 @@ fn header<T: 'static>(
             text("labels.edit", props.locale, "Edit label")
         }
         BusinessPage::LabelEditor => text("labels.new", props.locale, "New label"),
+        BusinessPage::ListsCreate if props.state.lists_create.picker_open => {
+            text("lists.add_people", props.locale, "Add people or groups")
+        }
+        BusinessPage::ListsCreate => text("lists.create_title", props.locale, "Create new list"),
         BusinessPage::QuickReplyEditor if props.state.quick_reply_draft.id.is_some() => {
             "Edit quick reply"
         }
         BusinessPage::CatalogItemEditor if props.state.product_draft.id.is_some() => "Edit item",
-        BusinessPage::Profile if props.own => "Business information",
-        other => other.title(),
+        BusinessPage::Profile if props.own => {
+            text("business.own_title", props.locale, "Business information")
+        }
+        other => other.title_in(props.locale),
     };
     div()
         .h(px(theme.layout.header))
@@ -2964,7 +3125,7 @@ fn header<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .when(page.parent().is_some(), |bar| {
+        .when(page.parent().is_some() || page == BusinessPage::ListsCreate, |bar| {
             bar.child(icon_button(
                 theme,
                 "business-back",
@@ -3081,6 +3242,9 @@ pub fn render<T: 'static>(
             (label_editor_body(props, &weak, on_action).into_any_element(), false)
         }
         BusinessPage::Payments => payments_body(props, &weak, on_action),
+        BusinessPage::ListsCreate => {
+            (lists_create_body(props, &weak, on_action).into_any_element(), false)
+        }
     };
     // Record the page identity at any count, so a page
     // that virtualized still breaks the standing key:
@@ -3224,7 +3388,15 @@ fn tools_body<T: 'static>(
     // are account state either way).
     let mut body = div().flex().flex_col();
     if matches!(props.profile, ProfileLoad::NotBusiness) {
-        body = body.child(notice_card(theme, "This account has no business profile.".to_owned()));
+        body = body.child(notice_card(
+            theme,
+            text(
+                "business.own_not_business",
+                props.locale,
+                "This account has no business profile.",
+            )
+            .to_owned(),
+        ));
     }
     let rows: Vec<AnyElement> = TOOLS
         .iter()
@@ -3248,10 +3420,14 @@ fn tools_body<T: 'static>(
                 theme,
                 ("business-tool", index),
                 entry.icon,
-                if entry.page == BusinessPage::Labels {
-                    text("labels.title", props.locale, entry.title).to_owned()
-                } else {
-                    entry.title.to_owned()
+                match entry.page {
+                    BusinessPage::Labels => {
+                        text("labels.title", props.locale, entry.title).to_owned()
+                    }
+                    BusinessPage::Catalog => {
+                        text("business.catalog_title", props.locale, entry.title).to_owned()
+                    }
+                    _ => entry.title.to_owned(),
                 },
                 Some(subtitle),
                 true,
@@ -3275,6 +3451,7 @@ fn tools_body<T: 'static>(
 /// leaving the list, the native catalog row.
 fn product_row<T: 'static>(
     theme: Theme,
+    locale: Locale,
     own: bool,
     index: usize,
     product: &Product,
@@ -3309,7 +3486,7 @@ fn product_row<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .child(name),
                 )
-                .child(price_line(theme, product, own)),
+                .child(price_line(theme, locale, product, own)),
         )
         .on_click(crate::r#virtual::dispatch(
             weak,
@@ -3322,7 +3499,7 @@ fn product_row<T: 'static>(
             theme,
             ("business-product-add", index),
             Icon::Plus,
-            "Add to cart",
+            text("shell.action_add_to_cart", locale, "Add to cart"),
             BusinessAction::AddToCart(product.id.clone()),
             weak,
             on_action,
@@ -3392,6 +3569,7 @@ fn catalog_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let own = props.own;
     let catalog = props.catalog;
     let query = props.state.catalog_query.trim().to_lowercase();
@@ -3471,8 +3649,9 @@ fn catalog_body<T: 'static>(
             items.push(item(move |weak| {
                 failed_state(
                     theme,
+                    locale,
                     Icon::GridView,
-                    "The catalog could not be loaded.",
+                    text("business.catalog_failed", locale, "The catalog could not be loaded."),
                     BusinessAction::RetryCatalog,
                     weak,
                     on_action,
@@ -3490,7 +3669,11 @@ fn catalog_body<T: 'static>(
                     if own {
                         "Add items to showcase your products and services."
                     } else {
-                        "This business shows no catalog items."
+                        text(
+                            "business.catalog_empty",
+                            locale,
+                            "This business shows no catalog items.",
+                        )
                     },
                 )
                 .into_any_element()
@@ -3509,7 +3692,16 @@ fn catalog_body<T: 'static>(
         CatalogView::Content => {
             if catalog.collections_failed.is_some() {
                 items.push(item(move |_weak| {
-                    prose(theme, "Collections could not be loaded.".to_owned()).into_any_element()
+                    prose(
+                        theme,
+                        text(
+                            "business.collections_failed",
+                            locale,
+                            "Collections could not be loaded.",
+                        )
+                        .to_owned(),
+                    )
+                    .into_any_element()
                 }));
                 items.push(item(move |weak| {
                     div()
@@ -3518,7 +3710,7 @@ fn catalog_body<T: 'static>(
                         .child(text_button(
                             theme,
                             "business-collections-retry",
-                            "Retry",
+                            text("business.retry", locale, "Retry"),
                             false,
                             BusinessAction::RetryCollections,
                             weak,
@@ -3528,8 +3720,16 @@ fn catalog_body<T: 'static>(
                 }));
             } else if catalog.failed.is_some() && !catalog.has_next_page {
                 items.push(item(move |_weak| {
-                    prose(theme, "More catalog items could not be loaded.".to_owned())
-                        .into_any_element()
+                    prose(
+                        theme,
+                        text(
+                            "business.catalog_page_failed",
+                            locale,
+                            "More catalog items could not be loaded.",
+                        )
+                        .to_owned(),
+                    )
+                    .into_any_element()
                 }));
                 items.push(item(move |weak| {
                     div()
@@ -3538,7 +3738,7 @@ fn catalog_body<T: 'static>(
                         .child(text_button(
                             theme,
                             "business-catalog-retry",
-                            "Retry",
+                            text("business.retry", locale, "Retry"),
                             false,
                             BusinessAction::RetryCatalog,
                             weak,
@@ -3579,7 +3779,8 @@ fn catalog_body<T: 'static>(
                 let product = product.clone();
                 let row_index = index;
                 items.push(item(move |weak| {
-                    product_row(theme, own, row_index, &product, weak, on_action).into_any_element()
+                    product_row(theme, locale, own, row_index, &product, weak, on_action)
+                        .into_any_element()
                 }));
                 index += 1;
             }
@@ -3590,21 +3791,31 @@ fn catalog_body<T: 'static>(
             let product = product.clone();
             let row_index = index;
             items.push(item(move |weak| {
-                product_row(theme, own, row_index, &product, weak, on_action).into_any_element()
+                product_row(theme, locale, own, row_index, &product, weak, on_action)
+                    .into_any_element()
             }));
             index += 1;
         }
     }
     if !any_visible && !query.is_empty() {
         items.push(item(move |_weak| {
-            empty_state(theme, Icon::Search, "No results", "No catalog items match your search.")
-                .into_any_element()
+            empty_state(
+                theme,
+                Icon::Search,
+                text("search.no_results", locale, "No results"),
+                "No catalog items match your search.",
+            )
+            .into_any_element()
         }));
     }
     if catalog.loading && catalog.landed {
         items.push(item(move |_weak| loading_rows(theme, 2).into_any_element()));
     } else if catalog.offers_next_page() {
-        let label = if catalog.failed.is_some() { "Retry" } else { "Load more" };
+        let label = if catalog.failed.is_some() {
+            text("business.retry", locale, "Retry")
+        } else {
+            text("business.load_more", locale, "Load more")
+        };
         items.push(item(move |weak| {
             div()
                 .flex()
@@ -3694,7 +3905,10 @@ fn product_detail_body<T: 'static>(
         body = body.child(line);
     }
     if product.out_of_stock() {
-        body = body.child(prose(theme, "Out of stock".to_owned()));
+        body = body.child(prose(
+            theme,
+            text("business.out_of_stock", props.locale, "Out of stock").to_owned(),
+        ));
     }
     if props.own && product.hidden {
         body = body.child(prose(theme, "Hidden from customers".to_owned()));
@@ -3716,7 +3930,10 @@ fn product_detail_body<T: 'static>(
     // state; an empty name paints no dangling "Sold by".
     let business_name = props.business_name.trim();
     if !business_name.is_empty() {
-        body = body.child(divider(theme)).child(prose(theme, format!("Sold by {business_name}")));
+        body = body.child(divider(theme)).child(prose(
+            theme,
+            i18n::tf("business.product_sold_by", props.locale, &[("name", business_name)]),
+        ));
     }
     body = body.child(div().h(px(theme.spacing.s5)));
     if props.own {
@@ -3747,7 +3964,7 @@ fn product_detail_body<T: 'static>(
                 .child(pill_button(
                     theme,
                     "business-product-add-cart",
-                    "Add to cart".to_owned(),
+                    text("shell.action_add_to_cart", props.locale, "Add to cart").to_owned(),
                     product.purchasable(),
                     BusinessAction::AddToCart(product.id.clone()),
                     weak,
@@ -3800,7 +4017,7 @@ fn catalog_item_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-item-description",
-            "Description",
+            text("business.description", props.locale, "Description"),
             &draft.description,
             "Description (optional)",
             FieldId::ProductDescription,
@@ -3811,7 +4028,7 @@ fn catalog_item_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-item-link",
-            "Link",
+            text("event.link", props.locale, "Link"),
             &draft.link,
             "Link (optional)",
             FieldId::ProductLink,
@@ -3847,7 +4064,11 @@ fn catalog_item_editor_body<T: 'static>(
         pill_button(
             theme,
             "business-item-save",
-            if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
+            if props.state.saving {
+                text("common.saving", props.locale, "Saving\u{2026}").to_owned()
+            } else {
+                text("common.save", props.locale, "Save").to_owned()
+            },
             can_save,
             BusinessAction::SaveCatalogItem,
             weak,
@@ -3933,6 +4154,7 @@ fn quantity_stepper<T: 'static>(
 /// zero total dressed as an order.
 fn cart_row<T: 'static>(
     theme: Theme,
+    locale: Locale,
     index: usize,
     line: &CartItem,
     weak: &gpui::WeakEntity<T>,
@@ -3954,7 +4176,7 @@ fn cart_row<T: 'static>(
                 .font_weight(FontWeight::MEDIUM)
                 .child(product.name.as_deref().unwrap_or_default().trim().to_owned()),
         )
-        .child(price_line(theme, product, false));
+        .child(price_line(theme, locale, product, false));
     if let Some(total) = line.line_total_1000() {
         text = text.child(
             div()
@@ -3995,6 +4217,7 @@ fn cart_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let cart = &props.state.cart;
     let mut items: Items<T> = Vec::new();
     if cart.items.is_empty() {
@@ -4023,7 +4246,7 @@ fn cart_body<T: 'static>(
     for (index, line) in cart.items.iter().enumerate() {
         let line = line.clone();
         items.push(item(move |weak| {
-            cart_row(theme, index, &line, weak, on_action).into_any_element()
+            cart_row(theme, locale, index, &line, weak, on_action).into_any_element()
         }));
     }
     let rows = cart.items.len();
@@ -4050,7 +4273,13 @@ fn cart_body<T: 'static>(
     if let Some((subtotal, currency)) = cart.subtotal() {
         let amount = format_money(subtotal, &currency);
         items.push(item(move |_weak| {
-            money_row(theme, "Subtotal", amount.clone(), false).into_any_element()
+            money_row(
+                theme,
+                text("business.order_subtotal", locale, "Subtotal"),
+                amount.clone(),
+                false,
+            )
+            .into_any_element()
         }));
     }
     let saving = props.state.saving;
@@ -4150,6 +4379,7 @@ fn status_chip(theme: Theme, status: &OrderStatus) -> Div {
 /// first as the caller ordered them.
 fn order_row<T: 'static>(
     theme: Theme,
+    locale: Locale,
     index: usize,
     order: &OrderSummary,
     weak: &gpui::WeakEntity<T>,
@@ -4215,7 +4445,7 @@ fn order_row<T: 'static>(
                         .text_color(colors.text_secondary.gpui())
                         .child(format!(
                             "{} \u{00b7} {}",
-                            order_items_text(order.item_count),
+                            order_items_text_in(order.item_count, locale),
                             format_money(order.total_amount_1000, &order.currency)
                         )),
                 ),
@@ -4240,6 +4470,7 @@ fn orders_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let query = props.state.orders_query.trim().to_lowercase();
     let mut items: Items<T> = Vec::new();
     let search_query = props.state.orders_query.clone();
@@ -4286,13 +4517,18 @@ fn orders_body<T: 'static>(
         rows += 1;
         let order = order.clone();
         items.push(item(move |weak| {
-            order_row(theme, index, &order, weak, on_action).into_any_element()
+            order_row(theme, locale, index, &order, weak, on_action).into_any_element()
         }));
     }
     if rows == 0 {
         items.push(item(move |_weak| {
-            empty_state(theme, Icon::Search, "No results", "No orders match your search.")
-                .into_any_element()
+            empty_state(
+                theme,
+                Icon::Search,
+                text("search.no_results", locale, "No results"),
+                "No orders match your search.",
+            )
+            .into_any_element()
         }));
     }
     finish(
@@ -4329,7 +4565,7 @@ fn order_detail_body<T: 'static>(
         order_items_text(order.item_count),
         format_money(order.total_amount_1000, &order.currency)
     );
-    if let Some(word) = order.status.word() {
+    if let Some(word) = order.status.word_in(props.locale) {
         summary.push_str(" \u{00b7} ");
         summary.push_str(word);
     }
@@ -4354,7 +4590,7 @@ fn order_detail_body<T: 'static>(
                 div().px(px(theme.spacing.s4)).child(text_button(
                     theme,
                     "business-order-retry",
-                    "Retry",
+                    text("business.retry", props.locale, "Retry"),
                     false,
                     BusinessAction::RetryOrder,
                     weak,
@@ -4409,7 +4645,7 @@ fn order_detail_body<T: 'static>(
             if let Some(subtotal) = loaded.subtotal_amount_1000 {
                 body = body.child(money_row(
                     theme,
-                    "Subtotal",
+                    text("business.order_subtotal", props.locale, "Subtotal"),
                     format_money(subtotal, loaded.currency.as_deref().unwrap_or_default()),
                     false,
                 ));
@@ -4417,7 +4653,7 @@ fn order_detail_body<T: 'static>(
             if let Some(total) = loaded.total_amount_1000 {
                 body = body.child(money_row(
                     theme,
-                    "Total",
+                    text("business.order_total", props.locale, "Total"),
                     format_money(total, loaded.currency.as_deref().unwrap_or_default()),
                     true,
                 ));
@@ -4449,7 +4685,7 @@ fn order_detail_body<T: 'static>(
                     .child(text_button(
                         theme,
                         "business-order-decline",
-                        "Decline",
+                        text("call.decline", props.locale, "Decline"),
                         true,
                         BusinessAction::SetOrderAccepted(false),
                         weak,
@@ -4604,7 +4840,7 @@ fn other_profile_body<T: 'static>(
                 theme,
                 "business-add-circle",
                 Icon::Plus,
-                "Add",
+                text("business.add", props.locale, "Add"),
                 BusinessAction::AddContact,
                 weak,
                 on_action,
@@ -4613,7 +4849,7 @@ fn other_profile_body<T: 'static>(
                 theme,
                 "business-share-circle",
                 Icon::Share,
-                "Share",
+                text("business.share_profile", props.locale, "Share"),
                 BusinessAction::ShareProfile,
                 weak,
                 on_action,
@@ -4630,7 +4866,11 @@ fn other_profile_body<T: 'static>(
                     .flex_1()
                     .text_size(px(theme.type_scale.body))
                     .font_weight(FontWeight::MEDIUM)
-                    .child("This is a business account."),
+                    .child(text(
+                        "business.this_is_business",
+                        props.locale,
+                        "This is a business account.",
+                    )),
             )
             .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
     );
@@ -4674,7 +4914,11 @@ fn other_profile_body<T: 'static>(
                                 .text_color(
                                     if *open { colors.accent } else { colors.text_primary }.gpui(),
                                 )
-                                .child(if *open { "Open now" } else { "Closed" }),
+                                .child(if *open {
+                                    text("business.open_now", props.locale, "Open now")
+                                } else {
+                                    text("business.closed_now", props.locale, "Closed")
+                                }),
                         )
                         .child(
                             div()
@@ -4696,7 +4940,7 @@ fn other_profile_body<T: 'static>(
                 )),
         );
         if expanded {
-            body = body.child(hours_list(theme, profile));
+            body = body.child(hours_list(theme, props.locale, profile));
         }
     }
     body = body.child(divider(theme));
@@ -4728,7 +4972,7 @@ fn other_profile_body<T: 'static>(
         theme,
         "business-view-catalog",
         Icon::GridView,
-        "View catalog".to_owned(),
+        text("business.view_catalog", props.locale, "View catalog").to_owned(),
         None,
         true,
         BusinessAction::OpenPage(BusinessPage::Catalog),
@@ -4741,7 +4985,7 @@ fn other_profile_body<T: 'static>(
 /// The week's hours list the status row expands to: one row
 /// per stated day, Sunday first, the day name on the label
 /// line and its hours right-aligned.
-fn hours_list(theme: Theme, profile: &BusinessProfile) -> Div {
+fn hours_list(theme: Theme, locale: Locale, profile: &BusinessProfile) -> Div {
     let colors = theme.colors;
     let mut days: Vec<&DayHours> = profile.hours.iter().collect();
     days.sort_by_key(|day| day.day.order());
@@ -4758,13 +5002,13 @@ fn hours_list(theme: Theme, profile: &BusinessProfile) -> Div {
                         .flex_1()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child(day.day.name()),
+                        .child(day.day.name_in(locale)),
                 )
                 .child(
                     div()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_primary.gpui())
-                        .child(day.mode.text()),
+                        .child(day.mode.text_in(locale)),
                 )
         })
         .collect();
@@ -4796,7 +5040,7 @@ fn profile_field_block<T: 'static>(
             div()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(field.label()),
+                .child(field.label_in(props.locale)),
         )
         .child(
             div()
@@ -4827,7 +5071,7 @@ fn profile_field_block<T: 'static>(
                                         .gpui(),
                                 )
                                 .child(if empty {
-                                    field.label().to_owned()
+                                    field.label_in(props.locale).to_owned()
                                 } else {
                                     value.trim().to_owned()
                                 }),
@@ -4854,7 +5098,7 @@ fn profile_field_block<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
-                        .child("Edit")
+                        .child(text("common.edit", props.locale, "Edit"))
                         .on_click(crate::r#virtual::dispatch(
                             weak,
                             on_action,
@@ -4889,15 +5133,15 @@ fn own_profile_body<T: 'static>(
             weak,
             on_action,
         ));
-    body = body.child(section_label(theme, "Links"));
+    body = body.child(section_label(theme, text("business.links_title", props.locale, "Links")));
     for (index, site) in draft.websites.iter().enumerate() {
         body =
             body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
                 theme,
                 ("business-website", index),
-                "Website",
+                text("business.websites", props.locale, "Website"),
                 site,
-                "Website",
+                text("business.websites", props.locale, "Website"),
                 FieldId::Website(index),
                 props.state.focused,
                 weak,
@@ -4908,14 +5152,17 @@ fn own_profile_body<T: 'static>(
         body = body.child(div().px(px(theme.spacing.s4)).child(text_button(
             theme,
             "business-add-website",
-            "Add another website",
+            text("business.add_website", props.locale, "Add another website"),
             false,
             BusinessAction::AddWebsiteBox,
             weak,
             on_action,
         )));
     }
-    body = body.child(section_label(theme, "Contact information"));
+    body = body.child(section_label(
+        theme,
+        text("business.contact_title", props.locale, "Contact information"),
+    ));
     body = body
         .child(profile_field_block(props, 2, ProfileField::Email, &draft.email, weak, on_action))
         .child(profile_field_block(
@@ -4926,9 +5173,14 @@ fn own_profile_body<T: 'static>(
             weak,
             on_action,
         ));
-    body = body.child(section_label(theme, "Categories"));
+    body =
+        body.child(section_label(theme, text("business.categories", props.locale, "Categories")));
     if draft.categories.is_empty() {
-        body = body.child(prose(theme, "No more categories to add.".to_owned()));
+        body = body.child(prose(
+            theme,
+            text("business.categories_empty", props.locale, "No more categories to add.")
+                .to_owned(),
+        ));
     } else {
         let chips: Vec<AnyElement> = draft
             .categories
@@ -4970,24 +5222,27 @@ fn own_profile_body<T: 'static>(
         theme,
         "business-profile-hours",
         Icon::Schedule,
-        "Opening hours".to_owned(),
-        Some(hours_summary(&props.state.hours_draft)),
+        text("business.hours", props.locale, "Opening hours").to_owned(),
+        Some(hours_summary(&props.state.hours_draft, props.locale)),
         true,
         BusinessAction::OpenPage(BusinessPage::Hours),
         weak,
         on_action,
     ));
-    let error =
-        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error = draft
+        .validation_error()
+        .map(|key| validation_error_text(key, props.locale).to_owned())
+        .or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
     body = body.child(error_line(theme, error)).child(
         div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-profile-save",
             if props.state.saving {
-                "Saving your business profile\u{2026}".to_owned()
+                text("business.own_saving", props.locale, "Saving your business profile\u{2026}")
+                    .to_owned()
             } else {
-                "Save".to_owned()
+                text("common.save", props.locale, "Save").to_owned()
             },
             can_save,
             BusinessAction::SaveProfile,
@@ -5001,13 +5256,13 @@ fn own_profile_body<T: 'static>(
 /// The hours row's one-line summary in the profile editor:
 /// always open only when every day states it, else the
 /// count of stated days, never an invented schedule.
-fn hours_summary(draft: &HoursDraft) -> String {
+fn hours_summary(draft: &HoursDraft, locale: Locale) -> String {
     if draft.days.iter().all(|day| day.mode == HoursMode::Open24h) {
-        return "Always open".to_owned();
+        return text("business.always_open", locale, "Always open").to_owned();
     }
     let stated = draft.days.iter().filter(|day| day.mode != HoursMode::Closed).count();
     match stated {
-        0 => "Add opening hours".to_owned(),
+        0 => text("business.add_hours", locale, "Add opening hours").to_owned(),
         1 => "Open 1 day a week".to_owned(),
         count => format!("Open {count} days a week"),
     }
@@ -5027,11 +5282,20 @@ fn profile_body<T: 'static>(
         ProfileLoad::Loading => div().flex().flex_col().child(loading_rows(theme, 3)),
         ProfileLoad::Failed(_) => div().flex().flex_col().child(failed_state(
             theme,
+            props.locale,
             Icon::Storefront,
             if props.own {
-                "Your business profile could not be loaded."
+                text(
+                    "business.own_failed",
+                    props.locale,
+                    "Your business profile could not be loaded.",
+                )
             } else {
-                "Business information could not be loaded."
+                text(
+                    "business.profile_failed",
+                    props.locale,
+                    "Business information could not be loaded.",
+                )
             },
             BusinessAction::RetryProfile,
             weak,
@@ -5041,7 +5305,11 @@ fn profile_body<T: 'static>(
             theme,
             Icon::Storefront,
             "No business profile",
-            "This account has no business profile.",
+            text(
+                "business.own_not_business",
+                props.locale,
+                "This account has no business profile.",
+            ),
         )),
         ProfileLoad::Loaded(profile) => {
             if props.own {
@@ -5092,13 +5360,15 @@ fn hours_body<T: 'static>(
                 .pt(px(theme.spacing.s4))
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
-                .child(day.day.name()),
+                .child(day.day.name_in(props.locale)),
         );
         for (choice_index, choice) in day_mode_choices(&day.mode).into_iter().enumerate() {
             let selected = std::mem::discriminant(&choice) == std::mem::discriminant(&day.mode);
             let label = match &choice {
-                HoursMode::Specific { .. } => "Specific hours".to_owned(),
-                other => other.text(),
+                HoursMode::Specific { .. } => {
+                    text("business.day_specific", props.locale, "Specific hours").to_owned()
+                }
+                other => other.text_in(props.locale),
             };
             body = body.child(radio_row(
                 theme,
@@ -5166,14 +5436,20 @@ fn hours_body<T: 'static>(
         weak,
         on_action,
     )));
-    let error =
-        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error = draft
+        .validation_error()
+        .map(|key| validation_error_text(key, props.locale).to_owned())
+        .or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
     body = body.child(error_line(theme, error)).child(
         div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-hours-save",
-            if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
+            if props.state.saving {
+                text("common.saving", props.locale, "Saving\u{2026}").to_owned()
+            } else {
+                text("common.save", props.locale, "Save").to_owned()
+            },
             can_save,
             BusinessAction::SaveHours,
             weak,
@@ -5294,7 +5570,11 @@ fn auto_message_body<T: 'static>(
         div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
             theme,
             "business-auto-save",
-            if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
+            if props.state.saving {
+                text("common.saving", props.locale, "Saving\u{2026}").to_owned()
+            } else {
+                text("common.save", props.locale, "Save").to_owned()
+            },
             settings.can_save() && !props.state.saving,
             BusinessAction::SaveAutoMessage(kind),
             weak,
@@ -5497,7 +5777,11 @@ fn quick_reply_editor_body<T: 'static>(
         pill_button(
             theme,
             "business-quick-save",
-            if props.state.saving { "Saving\u{2026}".to_owned() } else { "Save".to_owned() },
+            if props.state.saving {
+                text("common.saving", props.locale, "Saving\u{2026}").to_owned()
+            } else {
+                text("common.save", props.locale, "Save").to_owned()
+            },
             draft.validation_error().is_none() && !props.state.saving,
             BusinessAction::SaveQuickReply,
             weak,
@@ -5796,6 +6080,285 @@ fn label_editor_body<T: 'static>(
     body
 }
 
+/// One lists roster avatar at the picker seat.
+fn lists_avatar(theme: Theme, row: &ListsRosterRow, size: f32) -> AnyElement {
+    crate::avatar::seeded(
+        theme,
+        &row.name,
+        if row.group {
+            crate::avatar::AvatarKind::Group
+        } else {
+            crate::avatar::AvatarKind::Person
+        },
+        row.photo.as_ref(),
+        size,
+        row.avatar_seed,
+    )
+}
+
+/// The lists create page and the member picker over it,
+/// the egui page whole: back header (the business
+/// header, title switching with the picker), the name
+/// field over its underline with the emoji button, the
+/// Included section with its add row and picked rows,
+/// and the create pill pinned to the foot, live once a
+/// name stands. The picker paints its search pill over
+/// the roster rows with their check discs; a search
+/// that matches nothing paints the composed empty
+/// state. Picked rows name chats the roster still
+/// holds; a picked chat that left the roster paints
+/// nothing and tags nothing on create.
+fn lists_create_body<T: 'static>(
+    props: &BusinessProps<'_>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let draft = &props.state.lists_create;
+    if draft.picker_open {
+        let needle = draft.picker_search.trim().to_lowercase();
+        let mut body = div().flex().flex_col().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3));
+        body = body.child(search_field(
+            theme,
+            "business-lists-picker-search",
+            &draft.picker_search,
+            text("chats.search_hint", locale, "Search or start new chat"),
+            FieldId::ListsPickerSearch,
+            SearchTarget::ListsPicker,
+            weak,
+            on_action,
+        ));
+        let visible: Vec<&ListsRosterRow> = props
+            .lists_roster
+            .iter()
+            .filter(|row| needle.is_empty() || row.name.to_lowercase().contains(&needle))
+            .collect();
+        if visible.is_empty() {
+            return body.child(empty_state(
+                theme,
+                Icon::Search,
+                text("chats.no_match", locale, "No chats match this filter."),
+                text("chats.no_match_caption", locale, "Try a different search or filter."),
+            ));
+        }
+        for (index, row) in visible.into_iter().enumerate() {
+            let picked = draft.picked.contains(&row.chat_id);
+            let check = if picked {
+                div()
+                    .size(px(22.0))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(colors.accent.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element_resting(Icon::Check, 14.0, colors.on_accent))
+            } else {
+                div()
+                    .size(px(22.0))
+                    .flex_none()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(colors.text_secondary.gpui())
+            };
+            body = body.child(
+                crate::a11y::checkbox(row.name.clone(), crate::a11y::TriState::from_bool(picked))
+                    .apply(
+                        div()
+                            .id(("business-lists-pick", index))
+                            .h(px(56.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(theme.spacing.s3))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colors.bg_search.gpui())),
+                    )
+                    .child(lists_avatar(theme, row, 40.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.body))
+                            .child(row.name.clone()),
+                    )
+                    .child(check)
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        BusinessAction::ToggleListsPick(row.chat_id),
+                        false,
+                    )),
+            );
+        }
+        return body;
+    }
+    let name_empty = draft.name.trim().is_empty();
+    let name_label = text("lists.name_label", locale, "List name");
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .h_full()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(name_label),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    crate::a11y::text_input(name_label, draft.name.clone(), name_label).apply(
+                        div()
+                            .id("business-lists-name")
+                            .flex_1()
+                            .min_h(px(theme.layout.search_pill))
+                            .flex()
+                            .items_center()
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.body))
+                                    .text_color(
+                                        if draft.name.is_empty() {
+                                            colors.text_secondary
+                                        } else {
+                                            colors.text_primary
+                                        }
+                                        .gpui(),
+                                    )
+                                    .child(if draft.name.is_empty() {
+                                        name_label.to_owned()
+                                    } else {
+                                        draft.name.clone()
+                                    }),
+                            )
+                            .on_click(crate::r#virtual::dispatch(
+                                weak,
+                                on_action,
+                                BusinessAction::FocusField(FieldId::ListsName),
+                                false,
+                            )),
+                    ),
+                )
+                .child(icon_button(
+                    theme,
+                    "business-lists-emoji",
+                    Icon::Smile,
+                    text("emoji.tab", locale, "Emoji"),
+                    BusinessAction::PickListsEmoji,
+                    weak,
+                    on_action,
+                )),
+        )
+        .child(
+            div().h(px(1.5)).bg(if props.state.focused == Some(FieldId::ListsName) {
+                colors.accent
+            } else {
+                colors.border
+            }
+            .gpui()),
+        )
+        .child(
+            div()
+                .pt(px(theme.spacing.s6))
+                .pb(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.caption))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_secondary.gpui())
+                .child(text("lists.includes", locale, "Included")),
+        )
+        .child(
+            div()
+                .id("business-lists-add-people")
+                .role(Role::Button)
+                .aria_label(text("lists.add_people", locale, "Add people or groups"))
+                .h(px(48.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .size(px(40.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colors.accent.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element_resting(Icon::Plus, 20.0, colors.on_accent)),
+                )
+                .child(div().text_size(px(theme.type_scale.body)).child(text(
+                    "lists.add_people",
+                    locale,
+                    "Add people or groups",
+                )))
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::OpenListsPicker,
+                    false,
+                )),
+        );
+    for (index, chat_id) in draft.picked.iter().enumerate() {
+        let Some(row) = props.lists_roster.iter().find(|row| row.chat_id == *chat_id) else {
+            continue;
+        };
+        let remove_label = format!("{}, {}", text("common.remove", locale, "Remove"), row.name);
+        body = body.child(
+            div()
+                .h(px(40.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(lists_avatar(theme, row, 40.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .child(row.name.clone()),
+                )
+                .child(
+                    icon_button(
+                        theme,
+                        ("business-lists-remove", index),
+                        Icon::X,
+                        text("common.remove", locale, "Remove"),
+                        BusinessAction::RemoveListsPick(*chat_id),
+                        weak,
+                        on_action,
+                    )
+                    .aria_label(remove_label),
+                ),
+        );
+    }
+    body.child(error_line(theme, props.state.save_failed.clone())).child(div().flex_1()).child(
+        div().flex().justify_center().pb(px(theme.spacing.s3)).child(pill_button(
+            theme,
+            "business-lists-create",
+            text("lists.create_action", locale, "Create list").to_owned(),
+            !name_empty && !props.state.saving,
+            BusinessAction::CreateList,
+            weak,
+            on_action,
+        )),
+    )
+}
+
 // ----------------------------------------------------------------
 // Payments
 // ----------------------------------------------------------------
@@ -6064,6 +6627,7 @@ mod tests {
                 order_load: None,
                 quick_replies: &[],
                 labels: &[],
+                lists_roster: &[],
                 payments: &payments,
                 payment_methods: &[],
                 payment_history: &[],
@@ -6257,7 +6821,7 @@ mod tests {
         draft.websites[0] = "example.com".to_owned();
         assert_eq!(draft.validation_error(), None);
         draft.name = "  ".to_owned();
-        assert_eq!(draft.validation_error(), Some("The business name cannot be empty."));
+        assert_eq!(draft.validation_error(), Some("business.own_name_empty"));
     }
 
     #[test]
@@ -6286,7 +6850,7 @@ mod tests {
         assert_eq!(draft.validation_error(), None);
         draft.days[3].open = "nine".to_owned();
         assert!(draft.validation_error().is_some());
-        assert_eq!(hours_summary(&HoursDraft::default()), "Add opening hours");
+        assert_eq!(hours_summary(&HoursDraft::default(), Locale::En), "Add opening hours");
     }
 
     #[test]
@@ -6339,6 +6903,36 @@ mod tests {
         let panel = Color::opaque(0xff_ffff);
         let text = Color::opaque(0x11_1b21);
         assert_ne!(label_tag_ink(label_color(2), panel, text), label_color(2));
+    }
+
+    #[test]
+    fn lists_create_draft_picks_and_business_locale_resolves() {
+        let mut state = BusinessState { page: BusinessPage::ListsCreate, ..Default::default() };
+        assert!(state.apply(BusinessAction::OpenListsPicker));
+        assert!(state.lists_create.picker_open);
+        assert!(state.apply(BusinessAction::ToggleListsPick(ChatId(3))));
+        assert!(state.apply(BusinessAction::ToggleListsPick(ChatId(5))));
+        assert!(state.apply(BusinessAction::ToggleListsPick(ChatId(3))));
+        assert_eq!(state.lists_create.picked, vec![ChatId(5)]);
+        // Back peels the picker before it leaves the page.
+        assert!(state.apply(BusinessAction::Back));
+        assert!(!state.lists_create.picker_open);
+        assert_eq!(state.page, BusinessPage::ListsCreate);
+        assert!(!state.apply(BusinessAction::Back), "the caller leaves for the chat list");
+        assert!(state.apply(BusinessAction::RemoveListsPick(ChatId(5))));
+        assert!(state.lists_create.picked.is_empty());
+        assert!(state.apply(BusinessAction::ClearSearch(SearchTarget::ListsPicker)));
+        // Catalog-keyed business wording resolves in the
+        // shell locale; unkeyed pages keep their source.
+        assert_eq!(BusinessPage::Catalog.title_in(Locale::Id), "Katalog");
+        assert_eq!(BusinessPage::ListsCreate.title_in(Locale::Id), "Buat daftar baru");
+        assert_eq!(OrderStatus::Accepted.word_in(Locale::Id), Some("Diterima"));
+        assert_eq!(order_items_text_in(2, Locale::Id), "2 item");
+        assert_eq!(ProfileField::Hours.label_in(Locale::Id), "Jam buka");
+        assert_eq!(
+            validation_error_text("business.own_name_empty", Locale::Id),
+            "Nama bisnis tidak boleh kosong."
+        );
     }
 
     #[test]
