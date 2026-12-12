@@ -1268,6 +1268,7 @@ pub enum ChannelPostKind {
     #[default]
     Text,
     Image,
+    Video,
     Voice,
     Document,
     Poll,
@@ -1302,6 +1303,13 @@ pub struct ChannelPost {
     pub body: String,
     pub sent_at: i64,
     pub media_bytes: Option<PhotoBytes>,
+    /// Video or voice length in whole seconds; 0 when the
+    /// wire stated none or the kind carries no duration.
+    /// The stream tile states it like the egui bubble.
+    pub duration_secs: u32,
+    /// A document post's file name, apart from its caption
+    /// in `body`; `None` for other kinds and unnamed files.
+    pub document_name: Option<String>,
     pub reactions: Vec<(String, u32)>,
     pub my_reaction: Option<String>,
     pub poll: Option<ChannelPoll>,
@@ -3577,6 +3585,8 @@ impl DemoModel {
             body: channel.last_post.clone(),
             sent_at: channel.last_activity,
             media_bytes: None,
+            duration_secs: 0,
+            document_name: None,
             // My reaction and its tally live in the demo
             // backend's one channel record, folded in by
             // its `channel_posts`; the model carries none.

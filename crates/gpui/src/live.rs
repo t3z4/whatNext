@@ -12095,10 +12095,12 @@ impl BackendPort for LiveBackend {
                     } else {
                         match message.kind {
                             MessageKind::Text => ChannelPostKind::Text,
-                            // A channel video post paints its
-                            // poster, the channel surface's
-                            // image shape.
-                            MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
+                            MessageKind::Image => ChannelPostKind::Image,
+                            // A channel video post keeps its
+                            // kind: the stream tile paints the
+                            // poster with its duration, never
+                            // as a plain photo.
+                            MessageKind::Video => ChannelPostKind::Video,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
                             MessageKind::Location
@@ -12113,6 +12115,12 @@ impl BackendPort for LiveBackend {
                     body: message.body.clone(),
                     sent_at: message.sent_at,
                     media_bytes: message.media_bytes.clone(),
+                    duration_secs: match message.kind {
+                        MessageKind::Video => message.video_secs,
+                        MessageKind::Voice => message.voice_secs,
+                        _ => 0,
+                    },
+                    document_name: message.document_name.clone(),
                     reactions: meta.map_or_else(Vec::new, |meta| meta.reactions.clone()),
                     my_reaction: meta.and_then(|meta| meta.my_reaction.clone()),
                     poll,
@@ -17520,6 +17528,66 @@ mod tests {
         let poll_post = posts[0].id.clone();
         let text_post = posts[1].id.clone();
 
+        // Media posts keep their kind and standing: a
+        // video is not a photo, durations ride along, and
+        // a document keeps its file name beside its caption.
+        let mut video = LiveMessage::text(
+            "video1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "",
+            1_700_000_400,
+            false,
+        );
+        video.kind = LiveMessageKind::Media {
+            media: MediaKind::Video,
+            caption: "Launch".to_owned(),
+            seconds: 95,
+            size_bytes: 10,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let mut voice = LiveMessage::text(
+            "voice1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "",
+            1_700_000_500,
+            false,
+        );
+        voice.kind = LiveMessageKind::Media {
+            media: MediaKind::Voice,
+            caption: String::new(),
+            seconds: 42,
+            size_bytes: 10,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(voice));
+        let mut document = LiveMessage::text(
+            "doc1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "",
+            1_700_000_600,
+            false,
+        );
+        document.kind = LiveMessageKind::Media {
+            media: MediaKind::Document,
+            caption: "Read this".to_owned(),
+            seconds: 0,
+            size_bytes: 10,
+        };
+        document.document_name = Some("brief".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(document));
+        let posts = live.channel_posts(channel_id);
+        assert_eq!(posts.len(), 5);
+        assert_eq!(posts[2].kind, ChannelPostKind::Video);
+        assert_eq!(posts[2].duration_secs, 95);
+        assert_eq!(posts[2].body, "Launch");
+        assert_eq!(posts[3].kind, ChannelPostKind::Voice);
+        assert_eq!(posts[3].duration_secs, 42);
+        assert_eq!(posts[4].kind, ChannelPostKind::Document);
+        assert_eq!(posts[4].document_name.as_deref(), Some("brief"));
+        assert_eq!(posts[4].body, "Read this");
+
         // Demote, transfer, and picture removal dispatch
         // exactly and change nothing before confirmation.
         live.demote_channel_admin(channel_id, "10000000001@s.whatsapp.net").unwrap();
@@ -17601,12 +17669,12 @@ mod tests {
             }
             other => panic!("expected revoke, got {other:?}"),
         }
-        assert_eq!(live.channel_posts(channel_id).len(), 2, "no apply before confirm");
+        assert_eq!(live.channel_posts(channel_id).len(), 5, "no apply before confirm");
         live.apply_wire_event(WireEvent::ChannelUpdateRevoked {
             jid: CHANNEL.to_owned(),
             message_id: "post1".to_owned(),
         });
-        assert_eq!(live.channel_posts(channel_id).len(), 1);
+        assert_eq!(live.channel_posts(channel_id).len(), 4);
         assert!(live.delete_channel_post(channel_id, &text_post).is_err());
     }
 

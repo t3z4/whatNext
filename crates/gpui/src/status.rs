@@ -2006,14 +2006,19 @@ impl StatusState {
                 let Some(viewer) = &mut self.viewer else {
                     return true;
                 };
-                if viewer.sending_reply || text.trim().is_empty() {
+                if viewer.mine || viewer.sending_reply || text.trim().is_empty() {
                     return true;
                 }
                 viewer.sending_reply = true;
                 viewer.error = None;
                 false
             }
-            StatusAction::ReactHeart { .. } => false,
+            StatusAction::ReactHeart { .. } => {
+                // No heart on my own run, the egui guard:
+                // the tap is eaten here so the caller never
+                // files a reaction to my own status.
+                self.viewer.as_ref().is_none_or(|viewer| viewer.mine)
+            }
             StatusAction::RetryMedia { .. } => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.shown_id = None;
@@ -2028,20 +2033,33 @@ impl StatusState {
                 self.close_composer();
                 true
             }
+            // The stage rests while a post is in flight,
+            // the egui composer's disabled stage: tools,
+            // the staged chip and the audience pill eat
+            // their taps instead of mutating under the post.
+            // Sheets already open stay usable there, so
+            // PickEmoji and the picker keep answering.
             StatusAction::CycleBackground => {
                 if let Some(composer) = &mut self.composer {
-                    composer.background = (composer.background + 1) % COMPOSER_BG_ARGB.len();
+                    if !composer.posting {
+                        composer.background = (composer.background + 1) % COMPOSER_BG_ARGB.len();
+                    }
                 }
                 true
             }
             StatusAction::CycleFont => {
                 if let Some(composer) = &mut self.composer {
-                    composer.font = (composer.font + 1) % COMPOSER_FONTS.len();
+                    if !composer.posting {
+                        composer.font = (composer.font + 1) % COMPOSER_FONTS.len();
+                    }
                 }
                 true
             }
             StatusAction::ToggleEmojiSheet => {
                 if let Some(composer) = &mut self.composer {
+                    if composer.posting {
+                        return true;
+                    }
                     composer.emoji_open = !composer.emoji_open;
                     if composer.emoji_open {
                         composer.privacy_open = false;
@@ -2064,14 +2082,18 @@ impl StatusState {
             }
             StatusAction::RemoveStaged => {
                 if let Some(composer) = &mut self.composer {
-                    composer.staged = None;
+                    if !composer.posting {
+                        composer.staged = None;
+                    }
                 }
                 true
             }
             StatusAction::OpenAudienceSheet => {
                 if let Some(composer) = &mut self.composer {
-                    composer.privacy_open = true;
-                    composer.emoji_open = false;
+                    if !composer.posting {
+                        composer.privacy_open = true;
+                        composer.emoji_open = false;
+                    }
                 }
                 true
             }
@@ -6349,6 +6371,26 @@ mod tests {
         assert!(state.apply(&confirm, Locale::En));
         state.note_delete_settled(0, None);
         assert!(state.viewer.is_none());
+        // My own run takes no reply and no heart: both
+        // taps are eaten here, never handed to the caller.
+        state.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En);
+        assert!(state.apply(
+            &StatusAction::SendReply {
+                id: "1".to_owned(),
+                author_id: String::new(),
+                text: "nice".to_owned(),
+            },
+            Locale::En
+        ));
+        assert!(!state.viewer.as_ref().unwrap().sending_reply);
+        assert!(state.apply(
+            &StatusAction::ReactHeart {
+                id: "1".to_owned(),
+                author_id: String::new(),
+                active: false,
+            },
+            Locale::En
+        ));
     }
 
     #[test]
@@ -6385,6 +6427,18 @@ mod tests {
         assert!(state.apply(&post, Locale::En));
         assert!(state.apply(&StatusAction::CloseComposer, Locale::En));
         assert!(state.apply(&StatusAction::CreateMedia, Locale::En));
+        // The stage rests while posting: tools, the staged
+        // chip and the audience pill mutate nothing.
+        assert!(state.apply(&StatusAction::CycleBackground, Locale::En));
+        assert!(state.apply(&StatusAction::CycleFont, Locale::En));
+        assert!(state.apply(&StatusAction::ToggleEmojiSheet, Locale::En));
+        assert!(state.apply(&StatusAction::RemoveStaged, Locale::En));
+        assert!(state.apply(&StatusAction::OpenAudienceSheet, Locale::En));
+        let composer = state.composer.as_ref().unwrap();
+        assert_eq!(composer.background, 1);
+        assert_eq!(composer.font, 1);
+        assert!(!composer.emoji_open);
+        assert!(!composer.privacy_open);
         assert!(!state.open_media_composer(StagedMedia {
             name: "a.jpg".to_owned(),
             size_label: "1 MB".to_owned(),

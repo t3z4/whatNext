@@ -11754,3 +11754,50 @@ report at `missing_tiles=0` in both. A fourth fix
   real window, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 37 media lane (branch `feat/gpui-media37`
+  over batch 36 `ed15310`), auditing the status
+  composer, the status viewer reply and channel post
+  media against egui. Three real gaps closed. A
+  channel video post was folded into the image kind
+  in the live adapter, so its stream tile painted as
+  a plain photo with no duration, and voice and
+  document posts dropped their duration and file
+  name at the same seam; the port kind now carries
+  video apart from image, the post record carries
+  the duration and document name, and the shell
+  states them on the tile and under it, the egui
+  bubble. The status composer stage stayed live
+  while a post was in flight, so the palette, font,
+  emoji toggle, staged chip and audience pill
+  mutated under the post; they now eat their taps
+  while posting, the egui disabled stage, with
+  sheets already open still answering. The viewer
+  handed a reply and a heart on my own run to the
+  caller; both are eaten in the state now, the egui
+  guards. Existing tests lock all three: the
+  channel post test grows video, voice and document
+  posts with their standing, and the status guard
+  tests grow the posting stage and the own-run
+  reply and heart. Gate once on the media box
+  (folk-media35, accurate-mouse-16181, rust large
+  aarch64, https clone reset to `ed15310` plus the
+  lane patch, patch sha256
+  ae2dff1b4bcc8a6090bb2187edf03418be91583365a1018a62865ffa389f06b6
+  identical local and box before this entry, paused
+  after; an earlier run failed fmt on one test call,
+  the dotted literal guard on a test file name and
+  two post counts the new posts moved, all fixed in
+  the patch above): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 930
+  gpui-app tests passed in the default configuration
+  with 1 failure in the scripted-status timing test
+  `fake_backend_drives_the_adapter_end_to_end`,
+  which passed in the earlier run and again alone
+  after, and 968 passed with `headless-shots` (0
+  failed; 1 ignored capture with the feature, 2
+  ignored doc tests in both). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, a live status
+  post and reply, channel media against a real
+  account, Windows and macOS.
