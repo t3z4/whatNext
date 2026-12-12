@@ -2610,6 +2610,15 @@ pub struct Shell {
     /// one-shot consume so a dev-protocol state answer
     /// names the mode it runs in.
     debug_mode: bool,
+    /// The debug inspector stands over the body, the egui
+    /// debug screen. Debug and test builds only; the
+    /// banner door and the dev navigate open it, Escape
+    /// and the banner toggle close it, and a release
+    /// build never paints it, the egui stub rule.
+    debug_inspector_open: bool,
+    /// The inspector log viewer's severity ceiling, the
+    /// egui `log_max_rank`: `None` admits every level.
+    debug_log_max_rank: Option<u8>,
     /// `--dev-protocol` stood on the launch line: the
     /// file channel polls while the window lives, debug
     /// and test builds only, inert in release.
@@ -3392,6 +3401,8 @@ impl Shell {
             mode,
             pending_diagnostics: LaunchDiagnostics::default(),
             debug_mode: false,
+            debug_inspector_open: false,
+            debug_log_max_rank: None,
             dev_protocol: false,
             last_dev_request: None,
             dev_protocol_timer: None,
@@ -10363,6 +10374,7 @@ impl Shell {
             channels_emoji: self.channels_emoji_open || self.lists_emoji_open,
             emoji_panel: self.emoji_open,
             photo_editor: self.photo_editor.is_some(),
+            debug_inspector: self.debug_inspector_open,
         }
     }
 
@@ -21417,12 +21429,16 @@ impl Shell {
     #[cfg(any(debug_assertions, test))]
     fn diagnostics_snapshot(&self) -> diagnostics::StateSnapshot {
         diagnostics::StateSnapshot {
-            screen: match self.destination {
-                Destination::Chats => "chats",
-                Destination::Surface(surface) => surface.name(),
-                Destination::NewChat => "new-chat",
-                Destination::Business => "business",
-                Destination::Connect => "connect",
+            screen: if self.debug_inspector_open {
+                "debug"
+            } else {
+                match self.destination {
+                    Destination::Chats => "chats",
+                    Destination::Surface(surface) => surface.name(),
+                    Destination::NewChat => "new-chat",
+                    Destination::Business => "business",
+                    Destination::Connect => "connect",
+                }
             },
             theme: match self.scheme {
                 Scheme::Dark => "Dark",
@@ -21776,6 +21792,7 @@ impl Shell {
         };
         if let Some(destination) = destination {
             self.close_bug_center();
+            self.debug_inspector_open = false;
             // Leaving the connect screen lands directly,
             // the connect Back door; every other landing
             // goes through the opening guard. The pairing
@@ -21799,6 +21816,7 @@ impl Shell {
         };
         if let Some(page) = page {
             self.close_bug_center();
+            self.debug_inspector_open = false;
             self.open_search_page(page.clone(), cx);
             if self.destination != Destination::Surface(Surface::Search)
                 || self.search_state.page != page
@@ -21807,7 +21825,18 @@ impl Shell {
             }
             return Ok(());
         }
+        if name == "debug" {
+            // The egui surface hook: naming the debug
+            // screen turns debug mode on with it, so the
+            // banner stands over the inspector it opened.
+            self.close_bug_center();
+            self.debug_mode = true;
+            self.debug_inspector_open = true;
+            cx.notify();
+            return Ok(());
+        }
         if name == "bug-center" {
+            self.debug_inspector_open = false;
             self.open_bug_center(cx);
             if !self.bug_open {
                 return Err(
@@ -23675,6 +23704,9 @@ impl Shell {
                 EscapeLayer::EmojiPanel => {
                     self.emoji_open = false;
                     self.text_target = TextTarget::None;
+                }
+                EscapeLayer::DebugInspector => {
+                    self.debug_inspector_open = false;
                 }
             }
             cx.notify();
@@ -29416,6 +29448,234 @@ impl Shell {
         ring_moved || caption_paint_cleared || invariant_moved
     }
 
+    /// Whether the debug banner stands: `--debug` on a
+    /// debug or test build, the egui banner rule. A
+    /// release build paints no banner whatever the flag
+    /// says, the egui stub rule, and the persisted
+    /// Advanced logging choice alone is not debug mode.
+    fn debug_banner_stands(&self) -> bool {
+        cfg!(any(debug_assertions, test)) && self.debug_mode
+    }
+
+    /// Exports the diagnostic bundle from the banner,
+    /// the one-click rule the launch flag already
+    /// answers: no dialog and no bodies, ever, with the
+    /// egui toast wording on both outcomes. The egui
+    /// export dialog with its bodies opt-in stays
+    /// unbuilt; this shell keeps no body-bearing trace
+    /// ring to opt in.
+    fn export_debug_bundle(&mut self, cx: &mut Context<Self>) {
+        #[cfg(any(debug_assertions, test))]
+        {
+            let dump = diagnostics::state_dump_json(
+                &self.diagnostics_snapshot(),
+                env!("CARGO_PKG_VERSION"),
+            );
+            match diagnostics::export_bundle(&backend_data_dir(), dump, env!("CARGO_PKG_VERSION")) {
+                Ok(path) => self.toast(
+                    ToastKind::Info,
+                    format!("Debug bundle written to {}", path.display()),
+                    None,
+                    cx,
+                ),
+                Err(error) => {
+                    self.toast(ToastKind::Error, format!("Bundle export failed: {error}"), None, cx)
+                }
+            }
+        }
+        #[cfg(not(any(debug_assertions, test)))]
+        let _ = cx;
+    }
+
+    /// The DEBUG banner strip, always visible while
+    /// debug mode stands, the egui `draw_debug_banner`
+    /// over the doors this shell paints: the inspector
+    /// toggle and the bundle export. The performance
+    /// overlay door stays unbuilt with its overlay, so
+    /// no button here promises a readout nothing
+    /// paints. The strip stands in flow over the body,
+    /// pushing it down the egui 30 pt, never covering
+    /// the rail or panel header.
+    fn debug_banner(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !self.debug_banner_stands() {
+            return None;
+        }
+        let colors = theme.colors;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            div()
+                .id(id)
+                .aria_label(label)
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.half))
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .text_size(px(theme.type_scale.caption))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(primary, |el| el.bg(colors.accent.gpui()).text_color(colors.on_accent.gpui()))
+                .when(!primary, |el| {
+                    el.bg(colors.bg_panel_alt.gpui()).text_color(colors.text_primary.gpui())
+                })
+                .child(label)
+        };
+        Some(
+            div()
+                .h(px(30.0))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .px(px(theme.spacing.s3))
+                .bg(colors.bg_panel.gpui())
+                .border_b_1()
+                .border_color(colors.border.gpui())
+                .child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.accent.gpui())
+                        .child("Debug mode"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(
+                            "tracing to data dir debug/ \u{b7} bodies stay local unless exported with opt-in",
+                        ),
+                )
+                .child(button("debug-banner-inspector", "Inspector", false).on_click(
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.debug_inspector_open = !shell.debug_inspector_open;
+                        cx.notify();
+                    }),
+                ))
+                .child(button("debug-banner-export", "Export bundle", true).on_click(
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.export_debug_bundle(cx);
+                    }),
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// The debug inspector screen, the egui
+    /// `draw_debug_screen` over the facts this shell
+    /// holds: the connection line and the live log
+    /// viewer with its severity choices, newest first
+    /// under an honest count. The trace sections, the
+    /// reveal-bodies toggle and the motion line stay
+    /// unbuilt: this shell keeps no trace ring, no
+    /// bodies and no animation counter, so painting
+    /// their headings would promise data nothing
+    /// records. The screen stands under the banner and
+    /// under every deferred overlay, and Escape peels
+    /// it last, the body-screen rule.
+    fn debug_inspector_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.debug_banner_stands() || !self.debug_inspector_open {
+            return None;
+        }
+        let colors = theme.colors;
+        let connection = match self.mode {
+            ShellMode::Demo => "Connection: demo mode".to_owned(),
+            ShellMode::Live => {
+                let status = match &self.connection {
+                    ConnectionState::Online => "Online",
+                    ConnectionState::Syncing { .. } => "Syncing",
+                    ConnectionState::SyncPaused => "SyncPaused",
+                    ConnectionState::Offline => "Offline",
+                    ConnectionState::Reconnecting => "Reconnecting",
+                    ConnectionState::Lost(_) => "Lost",
+                    ConnectionState::Crashed(_) => "Crashed",
+                    ConnectionState::Banned => "Banned",
+                };
+                format!("Connection: live \u{b7} {status}")
+            }
+        };
+        let entries = core::debug::log_ring()
+            .lock()
+            .map(|ring| ring.filtered(None, "", usize::MAX))
+            .unwrap_or_default();
+        let (heading, lines) = diagnostics::inspector_log_lines(&entries, self.debug_log_max_rank);
+        let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
+        for (label, rank) in diagnostics::LOG_SEVERITIES {
+            let selected = self.debug_log_max_rank == rank;
+            severities = severities.child(
+                div()
+                    .id(label)
+                    .aria_label(label)
+                    .px(px(theme.spacing.s2))
+                    .py(px(theme.spacing.half))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .text_size(px(theme.type_scale.caption))
+                    .when(selected, |el| {
+                        el.bg(colors.bg_panel_alt.gpui())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                    })
+                    .when(!selected, |el| el.text_color(colors.text_secondary.gpui()))
+                    .child(label)
+                    .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.debug_log_max_rank = rank;
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut body = div()
+            .id("debug-inspector-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .p(px(theme.spacing.s4))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.heading))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Debug inspector"),
+            )
+            .child(div().text_size(px(theme.type_scale.caption)).child(connection))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(heading),
+            )
+            .child(severities);
+        for line in lines {
+            body = body.child(
+                div()
+                    .font_family("monospace")
+                    .text_size(px(11.0))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(line),
+            );
+        }
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(30.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .bottom(px(0.0))
+                    .bg(colors.bg_app.gpui())
+                    .child(body),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let toast = self.toasts.current()?.clone();
         Some(
@@ -29624,6 +29884,20 @@ impl Render for Shell {
             }
         };
 
+        // The debug banner stands in flow over the body
+        // while debug mode stands, pushing it down the
+        // egui 30 pt; a plain launch paints the body
+        // whole, exactly as before.
+        let body = match self.debug_banner(theme, cx) {
+            Some(banner) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(banner)
+                .child(div().flex_1().min_h_0().child(body))
+                .into_any_element(),
+            None => body.into_any_element(),
+        };
         let mut root = div()
             .relative()
             .size_full()
@@ -29721,6 +29995,9 @@ impl Render for Shell {
             }))
             .child(body);
         if self.gate.is_none() {
+            if let Some(overlay) = self.debug_inspector_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
             if let Some(overlay) = self.status_overlay(theme, cx) {
                 root = root.child(overlay);
             }
@@ -30563,6 +30840,7 @@ struct EscapeStack {
     channels_emoji: bool,
     emoji_panel: bool,
     photo_editor: bool,
+    debug_inspector: bool,
 }
 
 /// One deferred layer Escape can peel or hold at, in
@@ -30591,6 +30869,10 @@ enum EscapeLayer {
     AttachMenu,
     ChannelsEmoji,
     EmojiPanel,
+    /// The debug inspector is a body screen under every
+    /// deferred layer, so it peels last: an overlay
+    /// raised over it answers Escape first.
+    DebugInspector,
 }
 
 /// The topmost standing deferred layer, the one
@@ -30645,6 +30927,8 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
         Some(EscapeLayer::ChannelsEmoji)
     } else if stack.emoji_panel {
         Some(EscapeLayer::EmojiPanel)
+    } else if stack.debug_inspector {
+        Some(EscapeLayer::DebugInspector)
     } else {
         None
     }
@@ -32392,6 +32676,20 @@ mod tests {
                 .expect("navigate leaves the bug center");
             assert!(!shell.bug_open);
             assert_eq!(shell.destination, Destination::Chats);
+            // The debug inspector lands through navigate,
+            // names itself in the state dump, and leaves
+            // when another surface lands.
+            shell
+                .dev_action("navigate", &serde_json::json!({"screen": "debug"}), cx)
+                .expect("the debug inspector opens");
+            assert!(shell.debug_inspector_open && shell.debug_mode);
+            let debug_state =
+                shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
+            assert_eq!(debug_state["screen"], "debug");
+            shell
+                .dev_action("navigate", &serde_json::json!({"screen": "chats"}), cx)
+                .expect("navigate leaves the inspector");
+            assert!(!shell.debug_inspector_open);
             let (chat, _) = two_chat_ids(shell);
             let selected = shell
                 .dev_action("select_chat", &serde_json::json!({"chat_id": chat.0}), cx)
