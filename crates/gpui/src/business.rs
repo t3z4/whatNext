@@ -1813,6 +1813,23 @@ impl ProfileField {
     }
 }
 
+/// The business category directory as the caller fetched
+/// it: the pickable names once landed, the in-flight and
+/// failed standings beside them, so the editor never reads
+/// an unlanded directory as no categories to add. A
+/// directory fetched earlier survives a failed refresh.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CategoryDirectory {
+    /// Pickable category names, in directory order.
+    pub names: Vec<String>,
+    /// A fetch stands in flight.
+    pub loading: bool,
+    /// The last fetch failure, in user words.
+    pub failed: Option<String>,
+    /// A fetch has landed at least once.
+    pub landed: bool,
+}
+
 /// The own business profile editor's draft: every field the
 /// profile delta can carry, seeded from the fetched own
 /// profile. The business name is the account name and saves
@@ -1831,10 +1848,9 @@ pub struct ProfileDraft {
     /// most). A trailing empty entry is a box the add-another
     /// line just opened.
     pub websites: Vec<String>,
-    /// Category names kept ([`MAX_CATEGORIES`] at most); new
-    /// categories cannot be added (the protocol offers no
-    /// directory to a linked device), so the form only
-    /// carries the ones the profile has.
+    /// Category names kept ([`MAX_CATEGORIES`] at most),
+    /// seeded from the profile and added from the fetched
+    /// category directory, the egui editor's chips.
     pub categories: Vec<String>,
 }
 
@@ -1855,6 +1871,43 @@ impl ProfileDraft {
             websites: profile.websites.iter().take(MAX_WEBSITES).cloned().collect(),
             categories: profile.categories.iter().take(MAX_CATEGORIES).cloned().collect(),
         }
+    }
+
+    /// Adds one directory category while under the native
+    /// cap. Returns whether it joined: a name already kept
+    /// and a fourth category refuse, the egui editor's rule.
+    pub fn add_category(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty()
+            || self.categories.len() >= MAX_CATEGORIES
+            || self.categories.iter().any(|kept| kept == name)
+        {
+            return false;
+        }
+        self.categories.push(name.to_owned());
+        true
+    }
+
+    /// The directory names this draft may still add, in
+    /// directory order: the kept names leave the offered
+    /// row, a repeated directory name offers once, and at
+    /// the native cap nothing offers, the egui editor.
+    #[must_use]
+    pub fn offered_categories<'a>(&self, directory: &'a CategoryDirectory) -> Vec<&'a str> {
+        if self.categories.len() >= MAX_CATEGORIES {
+            return Vec::new();
+        }
+        let mut offered: Vec<&str> = Vec::new();
+        for name in &directory.names {
+            let name = name.trim();
+            if !name.is_empty()
+                && !self.categories.iter().any(|kept| kept == name)
+                && !offered.contains(&name)
+            {
+                offered.push(name);
+            }
+        }
+        offered
     }
 
     /// Opens another website box while under the native cap.
@@ -2231,6 +2284,10 @@ pub enum BusinessAction {
     AddWebsiteBox,
     /// Remove one category from the profile draft.
     RemoveCategory(String),
+    /// Add one directory category to the profile draft.
+    AddCategory(String),
+    /// Retry the category directory fetch.
+    RetryCategories,
     /// Save the own profile draft; the caller sends the delta.
     SaveProfile,
     /// Retry the own profile fetch.
@@ -2513,6 +2570,10 @@ impl BusinessState {
                 self.profile_draft.categories.retain(|c| c != &name);
                 true
             }
+            BusinessAction::AddCategory(name) => {
+                self.profile_draft.add_category(&name);
+                true
+            }
             BusinessAction::SetDayMode { day_index, mode } => {
                 if let Some(day) = self.hours_draft.days.get_mut(day_index) {
                     // Picking specific hours keeps the typed
@@ -2609,6 +2670,9 @@ pub struct BusinessProps<'a> {
     pub quick_replies: &'a [QuickReply],
     /// Labels with their chat counts; the list sorts by name.
     pub labels: &'a [Label],
+    /// The category directory the own profile editor
+    /// offers under its kept chips.
+    pub category_directory: &'a CategoryDirectory,
     /// People and groups the lists member picker offers,
     /// in roster order; empty outside the create page.
     pub lists_roster: &'a [ListsRosterRow],
@@ -5565,7 +5629,8 @@ fn profile_field_block<T: 'static>(
 
 /// The own business profile editor: every field read-only
 /// with its Edit pill, the Links and Contact information
-/// sections, categories as removable chips, and the hours
+/// sections, categories as removable chips over the
+/// directory's offered chips, and the hours
 /// row drilling to the hours page. Save rests disabled while
 /// the draft refuses or a save is in flight.
 fn own_profile_body<T: 'static>(
@@ -5630,13 +5695,7 @@ fn own_profile_body<T: 'static>(
         ));
     body =
         body.child(section_label(theme, text("business.categories", props.locale, "Categories")));
-    if draft.categories.is_empty() {
-        body = body.child(prose(
-            theme,
-            text("business.categories_empty", props.locale, "No more categories to add.")
-                .to_owned(),
-        ));
-    } else {
+    if !draft.categories.is_empty() {
         let chips: Vec<AnyElement> = draft
             .categories
             .iter()
@@ -5645,6 +5704,8 @@ fn own_profile_body<T: 'static>(
                 let remove = name.clone();
                 div()
                     .id(("business-category", index))
+                    .role(Role::Button)
+                    .aria_label(name.clone())
                     .px(px(theme.spacing.s3))
                     .py(px(theme.spacing.s1_5))
                     .rounded_full()
@@ -5670,8 +5731,91 @@ fn own_profile_body<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        body = body
-            .child(div().px(px(theme.spacing.s4)).flex().gap(px(theme.spacing.s2)).children(chips));
+        body = body.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .flex()
+                .flex_wrap()
+                .gap(px(theme.spacing.s2))
+                .children(chips),
+        );
+    }
+    // Under the native cap the directory offers its
+    // remaining categories as outlined chips, the egui
+    // editor; an unlanded directory paints its loading or
+    // failed standing with the retry, never the empty line
+    // a landed directory with nothing left earns.
+    if draft.categories.len() < MAX_CATEGORIES {
+        let directory = props.category_directory;
+        if !directory.landed && directory.loading {
+            body = body.child(loading_rows(theme, 3));
+        } else if !directory.landed {
+            if let Some(failed) = &directory.failed {
+                body = body.child(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.danger.gpui())
+                        .child(failed.clone()),
+                );
+            }
+            body = body.child(div().px(px(theme.spacing.s4)).child(text_button(
+                theme,
+                "business-categories-retry",
+                text("business.retry", props.locale, "Retry"),
+                false,
+                BusinessAction::RetryCategories,
+                weak,
+                on_action,
+            )));
+        } else {
+            let offered = draft.offered_categories(directory);
+            if offered.is_empty() {
+                body = body.child(prose(
+                    theme,
+                    text("business.categories_empty", props.locale, "No more categories to add.")
+                        .to_owned(),
+                ));
+            } else {
+                let chips: Vec<AnyElement> = offered
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        div()
+                            .id(("business-category-offered", index))
+                            .role(Role::Button)
+                            .aria_label(name.to_owned())
+                            .px(px(theme.spacing.s3))
+                            .py(px(theme.spacing.s1_5))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(colors.border.gpui())
+                            .flex()
+                            .items_center()
+                            .text_size(px(theme.type_scale.body2))
+                            .text_color(colors.text_primary.gpui())
+                            .cursor_pointer()
+                            .child(name.to_owned())
+                            .on_click(crate::r#virtual::dispatch(
+                                weak,
+                                on_action,
+                                BusinessAction::AddCategory(name.to_owned()),
+                                false,
+                            ))
+                            .into_any_element()
+                    })
+                    .collect();
+                body = body.child(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .py(px(theme.spacing.s2))
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(theme.spacing.s2))
+                        .children(chips),
+                );
+            }
+        }
     }
     body = body.child(divider(theme)).child(nav_row(
         theme,
@@ -7140,6 +7284,7 @@ mod tests {
         let profile = ProfileLoad::Loading;
         let catalog = CatalogData::default();
         let payments = PaymentsAvailability::Loading;
+        let category_directory = CategoryDirectory::default();
         let order_action = BusinessActionAvailability::Available;
         let standing = |page, name, chat| {
             let state = BusinessState { page, ..BusinessState::default() };
@@ -7155,6 +7300,7 @@ mod tests {
                 order_load: None,
                 quick_replies: &[],
                 labels: &[],
+                category_directory: &category_directory,
                 lists_roster: &[],
                 payments: &payments,
                 payment_methods: &[],
@@ -7542,6 +7688,42 @@ mod tests {
         assert_eq!(draft.websites, profile.websites[..MAX_WEBSITES]);
         assert_eq!(draft.categories, profile.categories[..MAX_CATEGORIES]);
         assert_eq!(draft.validation_error(), None);
+    }
+
+    #[test]
+    fn profile_draft_adds_directory_categories_to_the_cap() {
+        // The egui editor: kept chips leave the offered
+        // row, a repeated directory name offers once, and
+        // the fourth category refuses at the native cap.
+        let directory = CategoryDirectory {
+            names: vec![
+                "Cafe".to_owned(),
+                "Bakery".to_owned(),
+                "Bakery".to_owned(),
+                "Books".to_owned(),
+                "Flowers".to_owned(),
+            ],
+            landed: true,
+            ..CategoryDirectory::default()
+        };
+        let mut state = BusinessState::default();
+        state.profile_draft.categories = vec!["Cafe".to_owned()];
+        assert_eq!(
+            state.profile_draft.offered_categories(&directory),
+            ["Bakery", "Books", "Flowers"]
+        );
+        assert!(state.apply(BusinessAction::AddCategory("Bakery".to_owned())));
+        assert!(!state.profile_draft.add_category("Bakery"), "already kept");
+        assert!(state.apply(BusinessAction::AddCategory("Books".to_owned())));
+        assert_eq!(state.profile_draft.categories, ["Cafe", "Bakery", "Books"]);
+        assert!(state.profile_draft.offered_categories(&directory).is_empty(), "at the cap");
+        assert!(!state.profile_draft.add_category("Flowers"), "fourth refuses");
+        assert!(state.apply(BusinessAction::RemoveCategory("Books".to_owned())));
+        assert_eq!(state.profile_draft.offered_categories(&directory), ["Books", "Flowers"]);
+        assert!(
+            !state.apply(BusinessAction::RetryCategories),
+            "the directory retry runs in the caller"
+        );
     }
 
     #[test]
