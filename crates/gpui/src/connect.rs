@@ -480,6 +480,10 @@ pub struct ConnectStrings {
     pub bug_export_bundle: &'static str,
     /// Bug center clear-all action.
     pub bug_clear_all: &'static str,
+    /// Why the bundle actions rest disabled while no issue
+    /// is visible (the catalog `bug_center.nothing_to_report`,
+    /// the egui hover reason).
+    pub bug_nothing_to_report: &'static str,
     /// Bug center privacy note.
     pub bug_privacy_note: &'static str,
     /// Bug entry crash meta.
@@ -655,6 +659,7 @@ impl ConnectStrings {
             bug_copy_bundle: i18n::t("bug_center.copy_bundle", locale),
             bug_export_bundle: i18n::t("bug_center.export_bundle", locale),
             bug_clear_all: i18n::t("bug_center.clear_all", locale),
+            bug_nothing_to_report: i18n::t("bug_center.nothing_to_report", locale),
             bug_privacy_note: i18n::t("bug_center.privacy_note", locale),
             bug_crash: i18n::t("bug_center.crash", locale),
             bug_last: i18n::t("bug_center.last", locale),
@@ -1581,6 +1586,39 @@ pub struct BugCenterView<'a> {
     pub width: f32,
     /// Panel height in points; the entry list scrolls inside.
     pub height: f32,
+}
+
+/// Which bug center whole-set actions stand enabled, decided
+/// from the counts alone so the rule is testable without a
+/// UI. The egui popup disables report-all, copy-bundle and
+/// export-bundle while no issue is visible (their hover
+/// names the reason) and only offers clear-all while entries
+/// stand; an enabled action over an empty set would copy or
+/// export an empty bundle and toast success for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BugBundleActions {
+    /// Report every visible issue.
+    pub report_all: bool,
+    /// Copy the visible bundle.
+    pub copy_bundle: bool,
+    /// Export the visible bundle.
+    pub export_bundle: bool,
+    /// Clear the whole log.
+    pub clear_all: bool,
+}
+
+/// The [`BugBundleActions`] for a log of `total_entries`
+/// entries with `visible` of them standing under the filter
+/// and query.
+#[must_use]
+pub const fn bug_bundle_actions(total_entries: usize, visible: usize) -> BugBundleActions {
+    let bundle = visible > 0;
+    BugBundleActions {
+        report_all: bundle,
+        copy_bundle: bundle,
+        export_bundle: bundle,
+        clear_all: total_entries > 0,
+    }
 }
 
 // ----------------------------------------------------------------
@@ -3738,6 +3776,8 @@ pub fn crash_recovery<T: 'static>(
                     "crash-report",
                     strings.report,
                     true,
+                    true,
+                    None,
                     ConnectAction::ReportBug(None),
                     cx,
                     on_action,
@@ -3747,6 +3787,8 @@ pub fn crash_recovery<T: 'static>(
                     "crash-copy",
                     strings.copy_details,
                     false,
+                    true,
+                    None,
                     ConnectAction::CopyBugDetails(None),
                     cx,
                     on_action,
@@ -3788,21 +3830,42 @@ pub fn crash_recovery<T: 'static>(
 }
 
 /// A quiet text action in the accent or secondary voice, the
-/// bug center's row-action shape.
+/// bug center's row-action shape. A disabled action rests in
+/// the faint voice, carries its reason as the accessibility
+/// description, and answers no click, so a blocked action
+/// looks blocked and cannot dispatch.
+#[allow(clippy::too_many_arguments)]
 fn text_action<T: 'static>(
     theme: Theme,
     id: &'static str,
     label: &str,
     accent: bool,
+    enabled: bool,
+    disabled_reason: Option<&str>,
     action: ConnectAction,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    pressable(id, a11y::button(label), action, cx, on_action)
-        .text_color(if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
-        .text_size(px(theme.type_scale.caption))
-        .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-        .child(label.to_owned())
+    let mut node = a11y::button(label).with_disabled(!enabled);
+    if !enabled {
+        if let Some(reason) = disabled_reason {
+            node = node.with_description(reason.to_owned());
+        }
+    }
+    let base =
+        node.apply(div().id(id)).text_size(px(theme.type_scale.caption)).child(label.to_owned());
+    if enabled {
+        base.cursor_pointer()
+            .text_color(
+                if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+            )
+            .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            }))
+    } else {
+        base.text_color(theme.colors.text_faint.gpui())
+    }
 }
 
 /// The bug center panel: header with the summary, search
@@ -3819,6 +3882,8 @@ pub fn bug_center<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let (total, new, critical) = view.log.summary_counts();
+    let bundle = bug_bundle_actions(total, view.visible.len());
+    let bundle_reason = (!bundle.report_all).then_some(strings.bug_nothing_to_report);
     let header = div()
         .flex()
         .items_center()
@@ -3897,6 +3962,8 @@ pub fn bug_center<T: 'static>(
                     "bug-report-all",
                     strings.bug_report_all,
                     true,
+                    bundle.report_all,
+                    bundle_reason,
                     ConnectAction::ReportAllBugs,
                     cx,
                     on_action,
@@ -3906,6 +3973,8 @@ pub fn bug_center<T: 'static>(
                     "bug-copy-bundle",
                     strings.bug_copy_bundle,
                     false,
+                    bundle.copy_bundle,
+                    bundle_reason,
                     ConnectAction::CopyBugBundle,
                     cx,
                     on_action,
@@ -3915,6 +3984,8 @@ pub fn bug_center<T: 'static>(
                     "bug-export-bundle",
                     strings.bug_export_bundle,
                     false,
+                    bundle.export_bundle,
+                    bundle_reason,
                     ConnectAction::ExportBugBundle,
                     cx,
                     on_action,
@@ -3924,6 +3995,8 @@ pub fn bug_center<T: 'static>(
                     "bug-clear-all",
                     strings.bug_clear_all,
                     false,
+                    bundle.clear_all,
+                    bundle_reason,
                     ConnectAction::ClearBugs,
                     cx,
                     on_action,
@@ -4657,6 +4730,49 @@ mod tests {
     }
 
     #[test]
+    fn bug_bundle_actions_rest_over_an_empty_visible_set() {
+        // No entries at all: nothing stands enabled, so an
+        // empty bundle is never copied, exported or cleared.
+        assert_eq!(
+            bug_bundle_actions(0, 0),
+            BugBundleActions {
+                report_all: false,
+                copy_bundle: false,
+                export_bundle: false,
+                clear_all: false,
+            }
+        );
+        // Entries stand but the filter and query hide every
+        // one: the bundle actions rest (the egui rule) while
+        // clear-all still stands over the real log.
+        assert_eq!(
+            bug_bundle_actions(3, 0),
+            BugBundleActions {
+                report_all: false,
+                copy_bundle: false,
+                export_bundle: false,
+                clear_all: true,
+            }
+        );
+        // A visible issue enables the whole set.
+        assert_eq!(
+            bug_bundle_actions(3, 1),
+            BugBundleActions {
+                report_all: true,
+                copy_bundle: true,
+                export_bundle: true,
+                clear_all: true,
+            }
+        );
+        // The disabled reason resolves in both locales.
+        let en = ConnectStrings::for_locale(Locale::En);
+        let id = ConnectStrings::for_locale(Locale::Id);
+        assert_eq!(en.bug_nothing_to_report, "No visible issues to report.");
+        assert_ne!(en.bug_nothing_to_report, id.bug_nothing_to_report);
+        assert!(!id.bug_nothing_to_report.is_empty());
+    }
+
+    #[test]
     fn default_strings_are_the_source_locale() {
         let strings = ConnectStrings::for_locale(Locale::En);
         assert_eq!(strings.title, "Scan to log in");
@@ -5075,6 +5191,12 @@ mod tests {
             ),
             ("bug_clear_all", "bug_center.clear_all", en.bug_clear_all, id.bug_clear_all),
             (
+                "bug_nothing_to_report",
+                "bug_center.nothing_to_report",
+                en.bug_nothing_to_report,
+                id.bug_nothing_to_report,
+            ),
+            (
                 "bug_privacy_note",
                 "bug_center.privacy_note",
                 en.bug_privacy_note,
@@ -5169,6 +5291,6 @@ mod tests {
         // The count is pinned so a catalog field added to
         // the struct without a mapping row fails here
         // instead of standing outside the guard.
-        assert_eq!(checked, 124, "catalog field mapping rows");
+        assert_eq!(checked, 125, "catalog field mapping rows");
     }
 }
