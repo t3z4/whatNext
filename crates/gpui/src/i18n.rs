@@ -4658,11 +4658,13 @@ mod tests {
         // The media lane document fallback names
         // message.document at two sites.
         // The shell lane header back chevron and its
-        // focus stop name common.back. 2871 at batch 34
+        // focus stop name common.back. 2875 at batch 34
         // so far: the chat row label names its mention
-        // state and the labels lane names its dropdown,
-        // bubble strip and business labels strings
-        // through the catalog.\n        assert_eq!(checked, 2871, "statically named lookup keys scanned");
+        // state, the labels lane names its dropdown,
+        // bubble strip and business labels strings, and
+        // the media lane names its viewer strings
+        // through the catalog.
+        assert_eq!(checked, 2875, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16923,11 +16925,13 @@ mod tests {
         // lookups add two.
         // The media lane document fallback sites add two.
         // The shell lane common.back sites add two.
-        // 6894 at batch 34 so far: the row mention key,
+        // 6898 at batch 34 so far: the row mention key,
         // its two catalog rows and the label lookup site,
-        // and the labels lane dropdown, bubble strip and
+        // the labels lane dropdown, bubble strip and
         // business labels lookups and their three new
-        // catalog rows.\n        assert_eq!(checked, 6894, "key-shaped literal sites scanned");
+        // catalog rows, and the media lane viewer
+        // lookups.
+        assert_eq!(checked, 6898, "key-shaped literal sites scanned");
     }
 
     #[test]

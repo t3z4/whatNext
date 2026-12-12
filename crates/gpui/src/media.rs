@@ -36,7 +36,10 @@
 //! Show in chat and Delete gated exactly like the egui gallery
 //! (view-once is never forwarded or downloaded and its content
 //! is never painted, channels carry no forward or star), the
-//! attach rows are Photo & video, Document, Camera, Audio,
+//! viewer header carries the same gating plus the egui
+//! overflow sheet (message info on my own media outside
+//! a channel, delete for me), the attach rows are Photo
+//! & video, Document, Camera, Audio,
 //! Location, Contact, Create poll and Create event, and the
 //! empty states keep the native wording. The GIF tab lists
 //! only GIFs already on this device: there is no GIPHY or any
@@ -792,6 +795,51 @@ pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
     rows
 }
 
+/// One row of the viewer's overflow menu, the egui
+/// viewer's sheet under its top bar: message info and
+/// delete for me, the remaining real per-message actions
+/// the header icons do not already carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ViewerOverflow {
+    /// The message's receipt panel.
+    MessageInfo,
+    /// Delete the message for me.
+    DeleteForMe,
+}
+
+impl ViewerOverflow {
+    /// Row label, the egui sheet's wording.
+    #[must_use]
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(
+            match self {
+                Self::MessageInfo => "menu.message_info",
+                Self::DeleteForMe => "menu.delete_for_me",
+            },
+            locale,
+        )
+    }
+}
+
+/// Which overflow rows the viewer offers one item.
+/// Message info reads my own message's receipts, so it
+/// stands only on mine outside a channel, the message
+/// menu's gate; delete for me follows the item menu's
+/// delete rule (mine anywhere, anyone's outside
+/// channels). An empty list paints no overflow button
+/// at all rather than a sheet with nothing in it.
+#[must_use]
+pub fn viewer_overflow_rows(item: &MediaItem, in_channel: bool) -> Vec<ViewerOverflow> {
+    let mut rows = Vec::new();
+    if item.mine && !in_channel {
+        rows.push(ViewerOverflow::MessageInfo);
+    }
+    if item.mine || !in_channel {
+        rows.push(ViewerOverflow::DeleteForMe);
+    }
+    rows
+}
+
 /// Viewer overlay state: which item stands open and how it is
 /// being watched. Navigation walks the viewable items the
 /// caller passes, in gallery order, and stops at both ends.
@@ -803,6 +851,10 @@ pub struct ViewerState {
     pub zoom: f32,
     /// Header and footer chrome visible.
     pub chrome: bool,
+    /// The header overflow sheet stands open. Stepping
+    /// to another item closes it, so its rows never act
+    /// on a neighbour of the item they opened over.
+    pub overflow_open: bool,
     /// The window is fullscreen, as the shell reads it
     /// from the platform; the shell owns the change and
     /// keeps this in step with the real window.
@@ -813,7 +865,7 @@ impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
     pub const fn open(current: MediaId) -> Self {
-        Self { current, zoom: 1.0, chrome: true, fullscreen: false }
+        Self { current, zoom: 1.0, chrome: true, overflow_open: false, fullscreen: false }
     }
 
     /// Position of the current item in a viewable id list.
@@ -840,6 +892,7 @@ impl ViewerState {
         }
         self.current = viewable[target as usize];
         self.zoom = 1.0;
+        self.overflow_open = false;
         true
     }
 
@@ -2504,6 +2557,15 @@ pub enum MediaAction {
     ViewerToggleFullscreen,
     /// Jump the viewer to a strip item.
     ViewerJump(MediaId),
+    /// Open or close the viewer's overflow sheet.
+    ViewerToggleOverflow,
+    /// A viewer overflow row was picked.
+    ViewerOverflow {
+        /// The item the sheet stood on.
+        id: MediaId,
+        /// The picked row.
+        action: ViewerOverflow,
+    },
     /// An attach row was picked.
     Attach(AttachKind),
     /// Close the attach menu.
@@ -4326,6 +4388,7 @@ pub fn render_viewer<T: 'static>(
         .h_full()
         .flex_1()
         .min_w(px(0.0))
+        .relative()
         .flex()
         .flex_col()
         .bg(colors.modal_backdrop.gpui())
@@ -4350,6 +4413,14 @@ pub fn render_viewer<T: 'static>(
             );
         }
         root = root.child(viewer_strip(props, cx, on_action));
+        if state.overflow_open {
+            // Last child so the sheet paints over the
+            // stage it hangs above, anchored under the
+            // header's right edge like the egui sheet.
+            if let Some(sheet) = viewer_overflow_menu(props, cx, on_action) {
+                root = root.child(sheet);
+            }
+        }
     }
     image_cache(retain_all("media-viewer")).child(root).into_any_element()
 }
@@ -4406,17 +4477,24 @@ fn viewer_header<T: 'static>(
                     ],
                 ))),
         )
-        .child(icon_button(
-            theme,
-            "media-viewer-star",
-            Icon::Star,
-            item.starred,
-            ink,
-            i18n::t("menu.star", props.locale),
-            MediaAction::Item { id, action: ItemAction::ToggleStar },
-            cx,
-            on_action,
-        ))
+        // Star, download and forward share the egui top
+        // bar's gating: a view-once item carries none of
+        // them, and a channel carries no star or forward,
+        // the item menu's rule. The star's label flips
+        // with the item, as the egui bar's does.
+        .when(!item.view_once && !props.in_channel, |header| {
+            header.child(icon_button(
+                theme,
+                "media-viewer-star",
+                Icon::Star,
+                item.starred,
+                ink,
+                i18n::t(if item.starred { "menu.unstar" } else { "menu.star" }, props.locale),
+                MediaAction::Item { id, action: ItemAction::ToggleStar },
+                cx,
+                on_action,
+            ))
+        })
         .when(!item.view_once, |header| {
             header.child(icon_button(
                 theme,
@@ -4443,6 +4521,19 @@ fn viewer_header<T: 'static>(
                 on_action,
             ))
         })
+        .when(!viewer_overflow_rows(item, props.in_channel).is_empty(), |header| {
+            header.child(icon_button(
+                theme,
+                "media-viewer-overflow",
+                Icon::MoreVert,
+                props.state.overflow_open,
+                ink,
+                i18n::t("conversation.more_options", props.locale),
+                MediaAction::ViewerToggleOverflow,
+                cx,
+                on_action,
+            ))
+        })
         .child(icon_button(
             theme,
             "media-viewer-fullscreen",
@@ -4457,6 +4548,73 @@ fn viewer_header<T: 'static>(
             cx,
             on_action,
         ))
+}
+
+/// The viewer's overflow sheet under the header: the
+/// [`viewer_overflow_rows`] in a 208 pt menu at the
+/// egui sheet's measure, rows at the context menu's
+/// height. `None` when no row applies, so an open flag
+/// left standing over an item the rows left paints
+/// nothing instead of an empty sheet.
+fn viewer_overflow_menu<T: 'static>(
+    props: &ViewerProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Option<Stateful<Div>> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let rows = viewer_overflow_rows(props.item, props.in_channel);
+    if rows.is_empty() {
+        return None;
+    }
+    let id = props.item.id;
+    let cells: Vec<AnyElement> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, action)| {
+            let action = *action;
+            let label = action.label(props.locale);
+            a11y::menu_item(label, false)
+                .apply(
+                    div()
+                        .id(("media-viewer-overflow-row", index))
+                        .h(px(CONTEXT_ROW_H))
+                        .px(px(theme.spacing.s4))
+                        .flex()
+                        .items_center()
+                        .rounded(px(theme.radius.micro))
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(colors.text_primary.gpui())
+                        .cursor_pointer()
+                        .hover(|style| style.bg(colors.context_menu_hover().gpui()))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerOverflow { id, action }, cx);
+                        })),
+                )
+                .into_any_element()
+        })
+        .collect();
+    Some(
+        a11y::menu(i18n::t("conversation.more_options", props.locale).to_owned()).apply(
+            div()
+                .id("media-viewer-overflow-menu")
+                .absolute()
+                .top(px(theme.layout.header + theme.spacing.s1))
+                .right(px(theme.spacing.s3))
+                .w(px(208.0))
+                .py(px(CONTEXT_PAD_Y))
+                .flex()
+                .flex_col()
+                .bg(colors.context_menu.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .rounded(px(theme.radius.panel))
+                .shadow_lg()
+                .children(cells),
+        ),
+    )
 }
 
 /// The stage measure for a viewer `width` wide: 86 percent
@@ -7186,6 +7344,34 @@ mod tests {
             ViewerVideoChrome::None
         );
         assert_eq!(viewer_video_chrome(false, false, None), ViewerVideoChrome::None);
+    }
+
+    #[test]
+    fn viewer_overflow_rows_gate_info_and_delete_like_the_menus() {
+        let mut mine = item(1, MediaKind::Photo);
+        mine.mine = true;
+        // Mine outside a channel: both rows, info first,
+        // the egui sheet's order.
+        assert_eq!(
+            viewer_overflow_rows(&mine, false),
+            vec![ViewerOverflow::MessageInfo, ViewerOverflow::DeleteForMe]
+        );
+        // Mine in a channel: info leaves with the
+        // receipts it would read, delete-for-me stays.
+        assert_eq!(viewer_overflow_rows(&mine, true), vec![ViewerOverflow::DeleteForMe]);
+        // Theirs outside a channel: no info over a
+        // received message, delete-for-me stands.
+        let theirs = item(2, MediaKind::Photo);
+        assert_eq!(viewer_overflow_rows(&theirs, false), vec![ViewerOverflow::DeleteForMe]);
+        // Theirs in a channel: no row applies, so the
+        // header paints no overflow button at all.
+        assert!(viewer_overflow_rows(&theirs, true).is_empty());
+        // Stepping closes an open sheet, so its rows
+        // never act on the neighbour it opened beside.
+        let mut viewer = ViewerState::open(MediaId(1));
+        viewer.overflow_open = true;
+        assert!(viewer.next(&[MediaId(1), MediaId(2)]));
+        assert!(!viewer.overflow_open);
     }
 
     #[test]

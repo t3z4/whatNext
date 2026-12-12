@@ -2663,6 +2663,12 @@ pub struct Shell {
     pending_business_save: Option<BusinessSaveKind>,
     business_delete: Option<BusinessDelete>,
     gallery_state: GalleryState,
+    /// Media saves in flight, by message: a second
+    /// save tap on a standing download dispatches
+    /// nothing, the egui downloads set. Each mark
+    /// retires only on its own `MediaSaved` or
+    /// `MediaDownloadFailed`, or with the account.
+    media_downloads: HashSet<MessageId>,
     picker_state: PickerState,
     attach_state: media::AttachState,
     media_overlay: Option<MediaOverlay>,
@@ -3213,6 +3219,7 @@ impl Shell {
             pending_business_save: None,
             business_delete: None,
             gallery_state: GalleryState::global(),
+            media_downloads: HashSet::new(),
             picker_state: PickerState::default(),
             attach_state: media::AttachState::default(),
             media_overlay: None,
@@ -3962,6 +3969,7 @@ impl Shell {
         self.pending_business_save = None;
         self.business_delete = None;
         self.gallery_state = GalleryState::global();
+        self.media_downloads.clear();
         self.picker_state = PickerState::default();
         self.attach_state = media::AttachState::default();
         self.media_overlay = None;
@@ -5016,12 +5024,22 @@ impl Shell {
                     }
                     self.pending_notices.push(message);
                 }
-                BackendEvent::MediaSaved { path, .. } => {
+                BackendEvent::MediaSaved { message_id, path } => {
+                    self.media_downloads.remove(&message_id);
                     self.pending_notices.push(i18n::tf(
                         "shell.saved_to",
                         self.locale,
                         &[("path", &path)],
                     ));
+                }
+                BackendEvent::MediaDownloadFailed { message_id, message } => {
+                    // Retire exactly this download's
+                    // in-flight mark and speak the wire's
+                    // words; nothing else standing beside
+                    // the save (a call start, a business
+                    // editor) is this failure's to settle.
+                    self.media_downloads.remove(&message_id);
+                    self.pending_notices.push(message);
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
@@ -7790,12 +7808,7 @@ impl Shell {
                     );
                 }
             }
-            MessageMenuRow::Download => match self.backend.download_media(id) {
-                Ok(()) => {
-                    self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx)
-                }
-                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
-            },
+            MessageMenuRow::Download => self.download_message_media(id, cx),
             MessageMenuRow::Delete
             | MessageMenuRow::DeleteForMe
             | MessageMenuRow::DeleteForEveryone => {
@@ -16561,7 +16574,9 @@ impl Shell {
             | MediaAction::ViewerZoomReset
             | MediaAction::ViewerToggleChrome
             | MediaAction::ViewerToggleFullscreen
-            | MediaAction::ViewerJump(_) => {
+            | MediaAction::ViewerJump(_)
+            | MediaAction::ViewerToggleOverflow
+            | MediaAction::ViewerOverflow { .. } => {
                 self.gallery_painted() && self.gallery_state.viewer.is_some()
             }
             MediaAction::RemoveStaged(_)
@@ -16737,14 +16752,7 @@ impl Shell {
             }
             MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
             MediaAction::ViewerClose => {
-                self.gallery_state.close_viewer();
-                // Closing drops the player: playback
-                // pauses by removal and the worker stops,
-                // and fullscreen leaves with the viewer.
-                self.drop_conv_video();
-                self.conv_video_timer = None;
-                self.exit_window_fullscreen(cx);
-                self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                self.close_gallery_viewer(cx);
                 cx.notify();
             }
             MediaAction::ViewerPrevious => {
@@ -16835,6 +16843,11 @@ impl Shell {
             MediaAction::ViewerToggleChrome => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.chrome = !viewer.chrome;
+                    // The sheet hangs off the chrome;
+                    // hiding the chrome dismisses it
+                    // instead of resurrecting it with
+                    // the header's return.
+                    viewer.overflow_open = false;
                 }
                 cx.notify();
             }
@@ -16843,9 +16856,19 @@ impl Shell {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.current = id;
                     viewer.zoom = 1.0;
+                    viewer.overflow_open = false;
                 }
                 self.sync_conv_video(cx);
                 cx.notify();
+            }
+            MediaAction::ViewerToggleOverflow => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.overflow_open = !viewer.overflow_open;
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerOverflow { id, action } => {
+                self.on_viewer_overflow(id, action, cx);
             }
             MediaAction::Attach(kind) => self.on_attach_kind(kind, cx),
             MediaAction::CloseAttach => {
@@ -17187,6 +17210,105 @@ impl Shell {
         }
     }
 
+    /// Close the gallery viewer whole: the player
+    /// drops with it (playback pauses by removal and
+    /// the worker stops), fullscreen leaves with the
+    /// viewer, and focus returns to the stop that
+    /// opened it. The overflow rows close through here
+    /// too, the egui viewer's info and delete order.
+    fn close_gallery_viewer(&mut self, cx: &mut Context<Self>) {
+        self.gallery_state.close_viewer();
+        self.drop_conv_video();
+        self.conv_video_timer = None;
+        self.exit_window_fullscreen(cx);
+        self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+    }
+
+    /// One viewer overflow row, revalidated against
+    /// the standing item and its chat before anything
+    /// moves: a pick after the message left, stopped
+    /// being mine, or landed in a channel scope the
+    /// row never offered opens and deletes nothing.
+    /// Info closes the viewer onto the item's chat and
+    /// stands the receipt panel over that conversation,
+    /// the egui order; delete for me closes the viewer
+    /// and deletes through the item menu's own path.
+    fn on_viewer_overflow(
+        &mut self,
+        id: media::MediaId,
+        action: media::ViewerOverflow,
+        cx: &mut Context<Self>,
+    ) {
+        let item = self.media_items().into_iter().find(|item| item.id == id);
+        let Some(item) = item else {
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.overflow_open = false;
+            }
+            cx.notify();
+            return;
+        };
+        let in_channel = item
+            .chat
+            .and_then(|chat| self.model().chat(chat))
+            .is_some_and(|chat| chat.is_channel());
+        if !media::viewer_overflow_rows(&item, in_channel).contains(&action) {
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.overflow_open = false;
+            }
+            cx.notify();
+            return;
+        }
+        match action {
+            media::ViewerOverflow::MessageInfo => {
+                let Some(chat) = item.chat else {
+                    cx.notify();
+                    return;
+                };
+                self.close_gallery_viewer(cx);
+                self.activate_chat(chat, cx);
+                // The panel stands only over its own
+                // open chat; a chat that would not open
+                // (a gate standing, the chat gone)
+                // leaves the conversation as it landed
+                // instead of trapping focus on a panel
+                // that never paints.
+                if self.open_chat == Some(chat) {
+                    self.open_message_info(chat, MessageId(id.0));
+                }
+                cx.notify();
+            }
+            media::ViewerOverflow::DeleteForMe => {
+                self.close_gallery_viewer(cx);
+                self.on_media_item(id, media::ItemAction::Delete, cx);
+            }
+        }
+    }
+
+    /// Save one message's media to the downloads
+    /// folder, the one funnel the gallery item menu,
+    /// the viewer header and the message menu share.
+    /// A save already in flight for the message
+    /// dispatches nothing a second time, the egui
+    /// downloads set; the mark arms only once the
+    /// command actually left, because it retires only
+    /// in that download's own saved or failed event,
+    /// which a refused dispatch can never produce.
+    fn download_message_media(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.media_downloads.contains(&id) {
+            cx.notify();
+            return;
+        }
+        match self.backend.download_media(id) {
+            Ok(()) => {
+                self.media_downloads.insert(id);
+                self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx);
+            }
+            Err(error) => {
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+    }
+
     fn on_media_item(
         &mut self,
         id: media::MediaId,
@@ -17226,14 +17348,7 @@ impl Shell {
                 }
             }
             media::ItemAction::Forward => self.open_forward_picker(vec![id], cx),
-            media::ItemAction::Download => match self.backend.download_media(MessageId(id.0)) {
-                Ok(()) => {
-                    self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx);
-                }
-                Err(error) => {
-                    self.toast(ToastKind::Info, error.to_string(), None, cx);
-                }
-            },
+            media::ItemAction::Download => self.download_message_media(MessageId(id.0), cx),
             media::ItemAction::Delete => {
                 if self.backend.delete_message(MessageId(id.0)).is_ok() {
                     self.drain_backend_events();
