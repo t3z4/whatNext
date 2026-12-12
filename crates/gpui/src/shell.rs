@@ -3347,6 +3347,14 @@ impl Shell {
         // so the daily gate reads the last completed
         // check across launches, not this process.
         shell.platform.update.last_check_unix = shell.backend.settings().update_last_check;
+        if mode == ShellMode::Live && !cfg!(test) {
+            // The pending crash report from a previous
+            // run lists in the bug center, its sole
+            // surface, the egui load; demo paints
+            // fixtures and never reads the real log.
+            let crash_dir = backend_data_dir().join("crashes");
+            shell.platform.bugs.load_crash_once(core::crash::unseen_report(&crash_dir));
+        }
         // A previous swap's `.old` backup is retired once
         // the new copy is running, the egui startup rule.
         crate::update::cleanup_stale_backup();
@@ -19605,6 +19613,50 @@ impl Shell {
         cx.notify();
     }
 
+    /// One entry's full report text, shared by its
+    /// Copy and Report actions so the two never drift:
+    /// a previous run's crash entry carries its report's
+    /// full text, every other entry the scrubbed
+    /// message with the version, OS and count the
+    /// report body names.
+    fn bug_entry_report_text(entry: &platform::BugEntry) -> String {
+        match &entry.crash {
+            Some(report) => report.full_text(),
+            None => format!(
+                "{}\n\n- App version: {}\n- OS: {} ({})\n- Count: {}\n",
+                core::crash::scrub_for_display(&entry.message),
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                entry.count,
+            ),
+        }
+    }
+
+    /// Records a dismissed crash report on disk, so it
+    /// does not return on the next start, the egui
+    /// dismissal. Best effort: a failed marker write
+    /// resurrects the entry next start, never blocks
+    /// the dismissal in this session.
+    fn settle_crash_report(&self, dismissed: Option<i64>) {
+        if let Some(timestamp_unix) = dismissed {
+            let crash_dir = backend_data_dir().join("crashes");
+            let _ = core::crash::mark_seen(&crash_dir, timestamp_unix);
+        }
+    }
+
+    /// Dismisses one bug entry: the expanded detail
+    /// follows its entry through the shift, and a
+    /// previous run's crash report settles on disk.
+    fn dismiss_bug(&mut self, index: usize) {
+        if index >= self.platform.bugs.entries().len() {
+            return;
+        }
+        let dismissed = self.platform.bugs.dismiss(index);
+        self.bug_expanded = platform::bug_expanded_after_removal(self.bug_expanded, index);
+        self.settle_crash_report(dismissed);
+    }
+
     /// Reports one bug entry (or the standing crash
     /// when `index` is `None`) as a prefilled GitHub
     /// issue over scrubbed text, the egui bug center:
@@ -19618,25 +19670,25 @@ impl Shell {
                     cx.notify();
                     return;
                 };
-                let title =
-                    format!("Bug report: {}", core::crash::scrub_for_display(&entry.message));
-                let body = format!(
-                    "{}\n\n- App version: {}\n- OS: {} ({})\n- Count: {}\n",
-                    core::crash::scrub_for_display(&entry.message),
-                    env!("CARGO_PKG_VERSION"),
-                    std::env::consts::OS,
-                    std::env::consts::ARCH,
-                    entry.count,
-                );
-                cx.open_url(&core::error_report::issue_url_for(&title, &body));
-                if entry.kind == platform::BugKind::Crash {
-                    self.platform.bugs.dismiss(index);
-                    // The entries below shift up: an
-                    // expansion naming the dismissed slot
-                    // must not land on the next entry.
-                    if self.bug_expanded == Some(index) {
-                        self.bug_expanded = None;
+                let url = match &entry.crash {
+                    // A previous run's crash reports
+                    // through its own prefilled issue,
+                    // backtrace and all, the egui action.
+                    Some(report) => core::crash::crash_issue_url(report),
+                    None => {
+                        let title = format!(
+                            "Bug report: {}",
+                            core::crash::scrub_for_display(&entry.message)
+                        );
+                        core::error_report::issue_url_for(
+                            &title,
+                            &Self::bug_entry_report_text(&entry),
+                        )
                     }
+                };
+                cx.open_url(&url);
+                if entry.kind == platform::BugKind::Crash {
+                    self.dismiss_bug(index);
                 } else {
                     self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
                 }
@@ -19662,7 +19714,8 @@ impl Shell {
                     // dismissed like the indexed crash
                     // path, never an older entry that
                     // happens to carry the same message.
-                    self.platform.bugs.dismiss_crash(&fingerprint);
+                    let dismissed = self.platform.bugs.dismiss_crash(&fingerprint);
+                    self.settle_crash_report(dismissed);
                 }
             }
         }
@@ -20079,8 +20132,7 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::DismissBug(index) => {
-                self.platform.bugs.dismiss(index);
-                self.bug_expanded = None;
+                self.dismiss_bug(index);
                 cx.notify();
             }
             ConnectAction::ClearBugs => {
@@ -20125,7 +20177,7 @@ impl Shell {
                 // the bundle would have masked.
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
-                    .map(|entry| core::crash::scrub_for_display(&entry.message))
+                    .map(Self::bug_entry_report_text)
                     .or_else(|| {
                         self.crash
                             .as_ref()

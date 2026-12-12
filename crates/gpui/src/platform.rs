@@ -2455,7 +2455,7 @@ impl IssueFilter {
 }
 
 /// One collected failure, newest first in the log.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BugEntry {
     pub message: String,
     pub kind: BugKind,
@@ -2469,11 +2469,16 @@ pub struct BugEntry {
     pub last_unix: i64,
     /// The version the issue was fixed in, when fixed.
     pub fixed_in: Option<String>,
+    /// The crash report behind a previous run's crash
+    /// entry, for its Copy and Report actions and the
+    /// dismissal recorded on disk. None for error entries
+    /// and for a worker crash, which carries no report.
+    pub crash: Option<core::crash::CrashReport>,
 }
 
 /// The bug log: deduplicated failures, newest first, with
 /// the pending crash report loaded once per session.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct BugLog {
     entries: Vec<BugEntry>,
     crash_loaded: bool,
@@ -2497,12 +2502,22 @@ impl BugLog {
         self.entries.truncate(MAX_BUG_ENTRIES);
     }
 
-    fn record(&mut self, kind: BugKind, message: &str, severity: Severity, now_unix: i64) {
+    fn record(
+        &mut self,
+        kind: BugKind,
+        message: &str,
+        severity: Severity,
+        now_unix: i64,
+        crash: Option<core::crash::CrashReport>,
+    ) {
         if let Some(pos) = self.entries.iter().position(|e| e.kind == kind && e.message == message)
         {
             let mut entry = self.entries.remove(pos);
             entry.count += 1;
             entry.last_unix = now_unix;
+            if entry.crash.is_none() {
+                entry.crash = crash;
+            }
             // A recurrence after a fix is a regression: the
             // issue reopens instead of staying fixed.
             if entry.state == IssueState::Fixed {
@@ -2525,6 +2540,7 @@ impl BugLog {
                     first_unix: now_unix,
                     last_unix: now_unix,
                     fixed_in: None,
+                    crash,
                 },
             );
             self.trim();
@@ -2534,7 +2550,7 @@ impl BugLog {
 
     /// Records an error the user saw.
     pub fn log_error(&mut self, message: &str, severity: Severity, now_unix: i64) {
-        self.record(BugKind::Error, message, severity, now_unix);
+        self.record(BugKind::Error, message, severity, now_unix, None);
     }
 
     /// Records a worker crash under the crash kind, so
@@ -2545,36 +2561,40 @@ impl BugLog {
     /// happens to carry the same message is never the
     /// one dismissed.
     pub fn log_crash(&mut self, message: &str, now_unix: i64) -> String {
-        self.record(BugKind::Crash, message, Severity::Critical, now_unix);
+        self.record(BugKind::Crash, message, Severity::Critical, now_unix, None);
         // `record` moves the entry to the front, fresh
         // or deduplicated, so the front entry is it.
         self.entries.first().map_or_else(String::new, BugEntry::fingerprint)
     }
 
     /// Dismisses the crash entry `fingerprint` names,
-    /// and only that entry. Returns whether it stood.
-    pub fn dismiss_crash(&mut self, fingerprint: &str) -> bool {
-        let Some(index) = self
+    /// and only that entry. Returns the dismissed
+    /// report's timestamp when the entry carried a
+    /// previous run's report, so the caller records the
+    /// dismissal on disk and it does not return on the
+    /// next start, the egui rule.
+    pub fn dismiss_crash(&mut self, fingerprint: &str) -> Option<i64> {
+        let index = self
             .entries
             .iter()
-            .position(|e| e.kind == BugKind::Crash && e.fingerprint() == fingerprint)
-        else {
-            return false;
-        };
-        self.dismiss(index);
-        true
+            .position(|e| e.kind == BugKind::Crash && e.fingerprint() == fingerprint)?;
+        self.dismiss(index)
     }
 
     /// Records the pending crash report from a previous
-    /// run, once per session. Later calls change nothing,
-    /// whatever they carry.
-    pub fn load_crash_once(&mut self, report: Option<(&str, i64)>) {
+    /// run, once per session, the report itself riding
+    /// the entry so Copy carries its full text and
+    /// Report its prefilled issue. Later calls change
+    /// nothing, whatever they carry.
+    pub fn load_crash_once(&mut self, report: Option<core::crash::CrashReport>) {
         if self.crash_loaded {
             return;
         }
         self.crash_loaded = true;
-        if let Some((message, at_unix)) = report {
-            self.record(BugKind::Crash, message, Severity::Critical, at_unix);
+        if let Some(report) = report {
+            let message = report.summary();
+            let at_unix = report.timestamp_unix;
+            self.record(BugKind::Crash, &message, Severity::Critical, at_unix, Some(report));
         }
     }
 
@@ -2632,15 +2652,26 @@ impl BugLog {
         }
     }
 
-    /// Removes one entry.
-    pub fn dismiss(&mut self, index: usize) {
+    /// Removes one entry. Returns the dismissed
+    /// report's timestamp when the entry carried a
+    /// previous run's crash report, so the caller
+    /// records the dismissal on disk; an index naming
+    /// no entry and every other entry answer `None`.
+    pub fn dismiss(&mut self, index: usize) -> Option<i64> {
         if index < self.entries.len() {
-            self.entries.remove(index);
+            let entry = self.entries.remove(index);
+            entry.crash.map(|report| report.timestamp_unix)
+        } else {
+            None
         }
     }
 
     /// Empties the log. The crash-loaded latch stays: a
-    /// cleared crash does not reload this session.
+    /// cleared crash does not reload this session, and
+    /// clearing records no dismissal on disk, so a
+    /// pending crash report returns on the next start,
+    /// the egui rule. Only dismissing or reporting the
+    /// crash entry itself settles it.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.opened = true;
@@ -2795,8 +2826,29 @@ fn issue_markdown(entry: &BugEntry) -> String {
         entry.count,
         entry.first_unix,
         entry.last_unix,
-        scrub(entry.message.trim_end()),
+        // A previous run's crash entry fences its full
+        // report text, the egui bundle; every other
+        // entry fences its scrubbed message.
+        entry.crash.as_ref().map_or_else(
+            || scrub(entry.message.trim_end()),
+            |report| scrub(report.full_text().trim_end()),
+        ),
     )
+}
+
+/// Where the bug center's expanded detail stands after
+/// the entry at `removed` leaves the log: the expanded
+/// entry itself collapses, an expansion below it shifts
+/// up with its entry, and one above it stands. Without
+/// the shift the detail lands on the next entry, a
+/// different issue than the one the user opened.
+#[must_use]
+pub fn bug_expanded_after_removal(expanded: Option<usize>, removed: usize) -> Option<usize> {
+    match expanded {
+        Some(index) if index == removed => None,
+        Some(index) if index > removed => Some(index - 1),
+        other => other,
+    }
 }
 
 impl BugEntry {
@@ -4025,6 +4077,17 @@ mod tests {
 
     // -- Crash and bug reports ----------------------------------------------
 
+    fn crash_report(message: &str, at_unix: i64) -> core::crash::CrashReport {
+        let mut report = core::crash::CrashReport::capture(
+            "0.2.0",
+            message.to_owned(),
+            None,
+            "backtrace line".to_owned(),
+        );
+        report.timestamp_unix = at_unix;
+        report
+    }
+
     #[test]
     fn bug_log_dedupes_reopens_and_caps() {
         let mut log = BugLog::new();
@@ -4048,14 +4111,21 @@ mod tests {
         assert_eq!(log.entries()[0].count, 5);
         assert_eq!(log.entries()[0].severity, Severity::High);
         // Crash loads once, critical, and never twice.
-        log.load_crash_once(Some(("panic in sync", 5)));
-        log.load_crash_once(Some(("another panic", 6)));
+        log.load_crash_once(Some(crash_report("panic in sync", 5)));
+        log.load_crash_once(Some(crash_report("another panic", 6)));
         assert_eq!(log.entries()[0].kind, BugKind::Crash);
         assert_eq!(log.entries()[0].severity, Severity::Critical);
         assert_eq!(log.summary_counts(), (2, 2, 1));
         assert_eq!(log.visible_indices(IssueFilter::New), vec![0, 1]);
-        log.dismiss(0);
+        // The report rides the entry, and dismissing it
+        // hands back its timestamp so the caller records
+        // the dismissal on disk; a plain entry and an
+        // index naming nothing hand back nothing.
+        assert_eq!(log.entries()[0].crash.as_ref().map(|r| r.timestamp_unix), Some(5));
+        assert_eq!(log.dismiss(0), Some(5));
         assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.dismiss(0), None);
+        assert_eq!(log.dismiss(99), None);
         // The cap drops the oldest entries.
         let mut storm = BugLog::new();
         for i in 0..(MAX_BUG_ENTRIES + 10) {
@@ -4073,13 +4143,17 @@ mod tests {
             Severity::High,
             10,
         );
-        log.load_crash_once(Some(("panic in sync", 5)));
+        log.load_crash_once(Some(crash_report("panic in sync", 5)));
         let bundle = log.bundle_markdown("0.2.0", &[0, 1]);
         assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
         assert!(bundle.contains("2 issue(s), 1 critical"), "{bundle}");
         assert!(bundle.contains("| Fingerprint |"), "{bundle}");
         assert!(bundle.contains("| Severity | critical |"), "{bundle}");
         assert!(bundle.contains("| Occurrences | 1 |"), "{bundle}");
+        // The crash section fences the full report, the
+        // egui bundle, not the summary line alone.
+        assert!(bundle.contains("crash report"), "{bundle}");
+        assert!(bundle.contains("backtrace line"), "{bundle}");
         assert!(!bundle.contains("6281234567890"), "identifier leaked: {bundle}");
         assert!(!bundle.contains("@s.whatsapp.net"), "JID leaked: {bundle}");
         assert!(!bundle.contains("zzz999888"), "secret leaked: {bundle}");
@@ -4110,6 +4184,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         // An empty log still bundles honestly.
         assert!(BugLog::new().bundle_markdown("0.2.0", &[]).contains("No errors recorded."));
+    }
+
+    #[test]
+    fn bug_expansion_follows_its_entry_and_crash_dismissal_names_its_report() {
+        // The expanded detail collapses with its own
+        // entry, shifts up with an entry below a removal,
+        // and stands over a removal below it.
+        assert_eq!(bug_expanded_after_removal(Some(1), 1), None);
+        assert_eq!(bug_expanded_after_removal(Some(2), 0), Some(1));
+        assert_eq!(bug_expanded_after_removal(Some(0), 2), Some(0));
+        assert_eq!(bug_expanded_after_removal(None, 0), None);
+        // Dismissing by fingerprint settles only that
+        // crash and names its report for the disk marker;
+        // a worker crash carries no report to settle.
+        let mut log = BugLog::new();
+        log.load_crash_once(Some(crash_report("panic in sync", 5)));
+        let fingerprint = log.entries()[0].fingerprint();
+        assert_eq!(log.dismiss_crash("0000000000000000"), None);
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.dismiss_crash(&fingerprint), Some(5));
+        assert!(log.entries().is_empty());
+        let worker = log.log_crash("worker died", 9);
+        assert_eq!(log.dismiss_crash(&worker), None);
+        assert!(log.entries().is_empty());
     }
 
     #[test]
@@ -4185,7 +4283,7 @@ mod tests {
     fn bug_search_matches_words_state_and_severity() {
         let mut log = BugLog::new();
         log.log_error("alpha send failed", Severity::Medium, 10);
-        log.load_crash_once(Some(("panic in sync", 5)));
+        log.load_crash_once(Some(crash_report("panic in sync", 5)));
         // Words match in any order, and the state,
         // severity and kind words the egui haystack
         // carries match too.
@@ -4469,10 +4567,13 @@ mod tests {
         log.log_error("worker died", Severity::Critical, 10);
         let fingerprint = log.log_crash("worker died", 20);
         assert_eq!(log.entries()[0].kind, BugKind::Crash);
-        assert!(log.dismiss_crash(&fingerprint));
+        // A worker crash carries no report, so no disk
+        // dismissal is owed; the entry still leaves.
+        assert_eq!(log.dismiss_crash(&fingerprint), None);
         assert_eq!(log.entries().len(), 1);
         assert_eq!(log.entries()[0].kind, BugKind::Error, "the same-message error stands");
-        assert!(!log.dismiss_crash(&fingerprint), "a settled crash settles once");
+        assert_eq!(log.dismiss_crash(&fingerprint), None, "a settled crash settles once");
+        assert_eq!(log.entries().len(), 1);
     }
 
     #[test]
