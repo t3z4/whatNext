@@ -10685,3 +10685,52 @@ report at `missing_tiles=0` in both. A fourth fix
   pixel pairs for the bubble strip and the dropdown,
   GPU window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 34 conversation lane (branch `feat/gpui-conv34`
+  over batch 33 `6604cbb`). The unread divider the egui
+  stream paints above the first unread message, named
+  still missing in the batch 33 forwarded-line entry,
+  now stands: the shell snapshots the unread count and
+  its anchor when a chat opens, before opening marks it
+  read (the initially open demo chat at construction,
+  the egui rule), bound to that chat so a stale snapshot
+  paints nothing elsewhere. The anchor walks back over
+  incoming messages alone, own messages and official
+  notices never consume the count, and the row lands
+  above the anchor under any day chip or notice it
+  opened with, breaking the sender run there; an anchor
+  inside an album run stands the divider above the
+  whole grid card instead of dropping it. The paint is
+  the egui row whole: a 28 pt hairline across the
+  stream with the system pill centred on it, the
+  catalog unread label in the accent ink, reusing the
+  badge label pair so no new wording stands and the
+  i18n pins hold. The rest of the conversation surface
+  (bubble kinds, album, quote, reactions, ticks, date
+  chip, selection, message menu, in-chat search,
+  composer interplay, pinned banner) was audited
+  against the egui stream with no further real gap
+  found; the egui 30 minute time chip stays unported,
+  the native stream carries date dividers alone. Two
+  new tests lock the anchor arithmetic with the row
+  placement, run break and album case, and the shell
+  snapshot surviving the badge clear and a rebuild
+  while a read chat opens with none. Gate on the lane
+  box (folk-conv34, settled-newt-14960, rust large
+  aarch64, https clone at `6604cbb` plus the lane patch
+  with sha256
+  4577a3530da40b0a6390f4bf72aea03fc6aa77ba4f90321c02b1e2fe2c4d2c9e
+  identical local and box before this entry, system
+  link libraries and cmake installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 909 gpui-app tests
+  passed in the default configuration and 943 with
+  `headless-shots` (0 failed in both; 1 ignored capture
+  with the feature, 2 ignored doc tests in both). No
+  capture run: the row paints through the system chip
+  and hairline paths the stream already paints
+  through. Still UNVERIFIED: native-reference pixel
+  pairs for the divider, GPU window paint and frame
+  time, the divider against a live linked account
+  whose history window lands after the open snapshot,
+  live QR pairing, Windows and macOS.

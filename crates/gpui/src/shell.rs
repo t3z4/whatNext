@@ -2502,6 +2502,14 @@ pub struct Shell {
     /// window can rest on the list with a chat already open
     /// behind it.
     open_chat: Option<ChatId>,
+    /// The unread divider snapshot taken when the open
+    /// chat was opened, bound to that chat: the count and
+    /// anchor as they stood before opening marked it
+    /// read, so the badge clearing and messages landing
+    /// mid-view never move or remove it, the egui
+    /// `unread_divider` whole. A snapshot for another
+    /// chat paints nothing.
+    unread_divider: Option<(ChatId, conversation::UnreadDivider)>,
     chat_list_state: ChatListState,
     rows: Rc<Vec<ConversationRow>>,
     list_state: ListState,
@@ -3112,6 +3120,16 @@ impl Shell {
         ];
 
         let own_photo = photo_source(view.settings.own_photo.as_ref());
+        // The initially open demo chat gets its unread
+        // divider snapshot before the mark-read below
+        // clears its badge, like any chat opened later,
+        // the egui construction rule. Live opens
+        // nothing, so no snapshot stands there.
+        let unread_divider = open_chat.and_then(|id| {
+            let unread = view.chat(id).map_or(0, |chat| chat.unread_count);
+            conversation::unread_divider_for(unread, &view.messages_for(id))
+                .map(|divider| (id, divider))
+        });
         let mut shell = Self {
             backend,
             respawn,
@@ -3143,6 +3161,7 @@ impl Shell {
             return_destination: None,
             mobile_page: MobilePage::Panel,
             open_chat,
+            unread_divider,
             chat_list_state: ChatListState::new(),
             rows: Rc::new(Vec::new()),
             list_state: conversation::new_list_state(0),
@@ -5470,6 +5489,9 @@ impl Shell {
                     self.model().now_minutes(),
                     chat.typing.then_some(chat.name.as_str()),
                     self.locale,
+                    self.unread_divider
+                        .filter(|(chat_id, _)| *chat_id == chat.id)
+                        .map(|(_, divider)| divider),
                 )
             }
             None => Vec::new(),
@@ -6459,6 +6481,14 @@ impl Shell {
         if self.view.chat(id).is_none() {
             return;
         }
+        // The unread count at open time, captured before
+        // the mark-read below clears the badge: the
+        // divider snapshot is taken from it against the
+        // loaded conversation, the egui open rule.
+        let unread_at_open = self.view.chat(id).map_or(0, |chat| chat.unread_count);
+        self.unread_divider =
+            conversation::unread_divider_for(unread_at_open, &self.view.messages_for(id))
+                .map(|divider| (id, divider));
         // The staged album belongs to its chat, the
         // egui parking rule: the leaving chat's album
         // parks and the entering chat's restores, the
@@ -29789,6 +29819,33 @@ mod tests {
     fn two_chat_ids(shell: &Shell) -> (ChatId, ChatId) {
         let chats = shell.model().visible_chats();
         (chats[0].id, chats[1].id)
+    }
+
+    /// Opening a chat with unread messages snapshots
+    /// the divider before the badge clears: the row
+    /// stands over the first unread message, a rebuild
+    /// keeps it, and opening a read chat stands none.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn opening_an_unread_chat_snapshots_the_divider() {
+        with_headless_shell(|shell, cx| {
+            // Citra stands with one unread voice note.
+            shell.activate_chat(ChatId(4), cx);
+            assert_eq!(shell.model().chat(ChatId(4)).unwrap().unread_count, 0);
+            assert!(
+                shell.rows.contains(&ConversationRow::UnreadDivider(1)),
+                "the divider stands after the badge cleared: {:?}",
+                shell.rows
+            );
+            shell.refresh_rows(RowsRefresh::Reset);
+            assert!(shell.rows.contains(&ConversationRow::UnreadDivider(1)));
+            // Bimo stands read: no divider crosses over.
+            shell.activate_chat(ChatId(3), cx);
+            assert!(
+                !shell.rows.iter().any(|row| matches!(row, ConversationRow::UnreadDivider(_))),
+                "a read chat opens without a divider"
+            );
+        });
     }
 
     /// Escape closing the conversation ends the caption
