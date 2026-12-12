@@ -901,6 +901,9 @@ pub enum FocusGroup {
     Composer,
     /// Info drawer.
     Drawer,
+    /// Standing toast action and close, after the
+    /// drawer they float over and before any menu.
+    Toast,
     /// Open menu or popover.
     Menu,
     /// Open account switcher. Trapped while present,

@@ -919,6 +919,15 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// Whether the card carries its own close button:
+    /// a busy or error toast stands until dismissed or
+    /// replaced, while an info toast dismisses itself
+    /// at its TTL and carries none, the egui notice rule.
+    #[must_use]
+    pub const fn dismissible(&self) -> bool {
+        !matches!(self.kind, ToastKind::Info)
+    }
+
     /// Whether the TTL has elapsed by `now_ms`.
     #[must_use]
     pub fn expired_at(&self, now_ms: u64) -> bool {
@@ -2010,17 +2019,25 @@ impl Render for TooltipView {
 }
 
 /// The standing toast, centered in a full-width bar the caller
-/// anchors to the bottom of the window. Error speaks in the
-/// danger token, busy carries the accent dot, and the single
-/// action rides at the trailing edge when present.
+/// anchors to the bottom of the window. The message reads in
+/// the primary ink in every voice, an error marked by its
+/// danger info glyph alone and busy by the accent dot, the
+/// egui notice anatomy. The single action rides at the
+/// trailing edge when present, and a dismissible toast (busy
+/// or error) carries its close button beside it; an info
+/// toast carries none and dismisses itself. `focused_stop`
+/// names the shell focus stop standing on the action or the
+/// close, whose ring paints here so Tab never lands unseen.
 pub fn toast<T: 'static>(
     theme: Theme,
     toast: &Toast,
+    close_label: &str,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: fn(&mut T, &mut Context<T>),
+    on_close: fn(&mut T, &mut Context<T>),
 ) -> Div {
     let colors = theme.colors;
-    let ink = if toast.kind == ToastKind::Error { colors.danger } else { colors.text_primary };
     let mut card = toast_node(toast)
         .apply(surface(theme).id("toast"))
         .px(px(theme.spacing.s4))
@@ -2029,19 +2046,54 @@ pub fn toast<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .text_size(px(theme.type_scale.body2));
-    if toast.kind == ToastKind::Busy {
-        card = card.child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()));
+    match toast.kind {
+        ToastKind::Busy => {
+            card = card.child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()));
+        }
+        ToastKind::Error => {
+            card = card.child(icons::element(Icon::Info, 20.0, colors.danger, false));
+        }
+        ToastKind::Info => {}
     }
-    card = card.child(div().text_color(ink.gpui()).child(toast.text.clone()));
+    card = card.child(div().text_color(colors.text_primary.gpui()).child(toast.text.clone()));
     if let Some(action) = &toast.action_label {
         card = card.child(
             a11y::button(action.clone())
+                .with_accessibility_id("toast-action")
                 .apply(div().id("toast-action"))
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.s1))
+                .rounded(px(theme.radius.small))
                 .text_color(colors.accent.gpui())
                 .cursor_pointer()
+                .when(focused_stop == Some("toast-action"), |button| {
+                    button.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(action.clone())
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, cx);
+                })),
+        );
+    }
+    if toast.dismissible() {
+        card = card.child(
+            a11y::button(close_label.to_owned())
+                .with_accessibility_id("toast-close")
+                .apply(div().id("toast-close"))
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                .when(focused_stop == Some("toast-close"), |button| {
+                    button.border_2().border_color(colors.focus_ring.gpui())
+                })
+                .child(icons::element(Icon::X, 18.0, colors.text_secondary, false))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_close(this, cx);
                 })),
         );
     }
@@ -2222,10 +2274,13 @@ mod tests {
         let mut toasts = ToastState::new();
         toasts.push(ToastKind::Busy, "Downloading", None, 0);
         assert!(!toasts.tick(60_000), "busy never expires");
+        assert!(toasts.current().unwrap().dismissible(), "busy carries its close");
         toasts.push(ToastKind::Info, "Saved", None, 60_000);
+        assert!(!toasts.current().unwrap().dismissible(), "info dismisses itself");
         assert!(!toasts.tick(64_999));
         assert!(toasts.tick(65_000), "info dismisses at 5 s");
         toasts.push(ToastKind::Error, "Failed", Some("Retry".into()), 0);
+        assert!(toasts.current().unwrap().dismissible(), "error carries its close");
         toasts.clear_busy();
         assert!(toasts.current().is_some(), "results survive clear_busy");
         assert!(toasts.tick(10_000), "error dismisses at 10 s");
