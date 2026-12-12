@@ -2358,7 +2358,18 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
             total: 1 + active.len(),
         });
     }
-    push_group_run(&mut items, &active, admin_view, 0);
+    // The announcement row opens this set, so the joined
+    // rows continue its numbering instead of restarting
+    // at one with a smaller set size.
+    let announcement_offset = usize::from(community.announcement.is_some());
+    push_group_run(
+        &mut items,
+        &active,
+        admin_view,
+        0,
+        announcement_offset,
+        announcement_offset + active.len(),
+    );
     // Archived subgroups sit behind the See archive
     // expander, the native partition: still the user's
     // groups, just filed away.
@@ -2367,7 +2378,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         let open = state.archive_open(&community.id);
         items.push(HomeItem::ArchiveToggle { open });
         if open {
-            push_group_run(&mut items, &archived, admin_view, 1000);
+            push_group_run(&mut items, &archived, admin_view, 1000, 0, archived.len());
         }
     }
     // The member and management sections.
@@ -2472,6 +2483,8 @@ fn push_group_run(
     groups: &[&GroupRow],
     admin_view: bool,
     id_base: usize,
+    position_offset: usize,
+    total: usize,
 ) {
     for (index, group) in groups.iter().enumerate() {
         items.push(HomeItem::Group {
@@ -2481,8 +2494,8 @@ fn push_group_run(
             subtitle: group.preview.clone(),
             trailing: if admin_view { GroupTrailing::Kebab } else { GroupTrailing::Chat },
             action: CommunitiesAction::OpenChat(group.id.clone()),
-            position: index + 1,
-            total: groups.len(),
+            position: position_offset + index + 1,
+            total,
         });
     }
 }
@@ -4046,6 +4059,44 @@ mod tests {
         assert!(!state.note_community_vanished("other"));
         assert!(state.note_community_vanished("c1"));
         assert_eq!(state.page, Page::Overview);
+    }
+
+    #[test]
+    fn home_group_positions_continue_past_the_announcement_row() {
+        let community = community();
+        let state = CommunitiesState {
+            archive_open_for: Some(community.id.clone()),
+            ..CommunitiesState::default()
+        };
+        let load = LoadState::Ready;
+        let props = CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: std::slice::from_ref(&community),
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let items = home_items(&props, &community);
+        let positions: Vec<(&str, usize, usize)> = items
+            .iter()
+            .filter_map(|item| match item {
+                HomeItem::Group { group, position, total, .. } => {
+                    Some((group.id.as_str(), *position, *total))
+                }
+                _ => None,
+            })
+            .collect();
+        // Announcement plus three active groups form one
+        // set of four; the archived group is its own set
+        // behind the expander; the joinable group is its
+        // own section.
+        assert_eq!(
+            positions,
+            [("ann", 1, 4), ("g1", 2, 4), ("g2", 3, 4), ("g3", 4, 4), ("g4", 1, 1), ("g5", 1, 1),]
+        );
     }
 
     #[test]
