@@ -11229,3 +11229,43 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 36 media lane (branch `feat/gpui-media36`
+  over `a0425c0`): the audit against the egui editor,
+  tray and view-once rows found the photo editor
+  whole (crop with aspect presets and edge and corner
+  drags, pen, text and sticker placement and drag,
+  rotate with elements and crop turning, undo and
+  redo, Delete, Ctrl+Z and Ctrl+Shift+Z) and the
+  received view-once row sealed with no open action,
+  fetch or bytes, the live rule. Two real gaps
+  closed. The staged send carried a view-once flag
+  verbatim, so a toggle armed on a lone photo rode
+  an album that grew around it, and a flag on a GIF,
+  document or audio file reached the wire; the settle
+  seam now gates view-once to the single photo or
+  video the toggle offers, the egui send rule, and
+  the toggle dispatch answers only that same case.
+  The staged album could not be reordered at all;
+  Alt+Left and Alt+Right on a tile stop now move its
+  staging id one place, the ring riding the tile,
+  edges and non-tile stops answering nothing, so the
+  send order and the caption's first file follow the
+  arranged tray. Gate once on the media box
+  (folk-media35, accurate-mouse-16181, rust large
+  aarch64, https clone reset to `a0425c0` plus the
+  lane patch, patch sha256
+  0efaa12bd16291edcec3f69a1a5d2c066f1f49d7f2f50435069440c7495c6ddb
+  identical local and box before this entry, paused
+  after; an earlier run failed the i18n dotted
+  literal guard on a new test file name and its
+  allowance count, fixed in the patch above): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 926 gpui-app tests passed in the
+  default configuration and 962 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing and a live view-once send, Windows and
+  macOS.

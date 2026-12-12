@@ -531,6 +531,12 @@ fn settle_staged_send(
     data_dir: &std::path::Path,
     mut send: impl FnMut(&OutgoingMedia) -> Result<(), String>,
 ) -> StagedSendOutcome {
+    // View-once rides only the single photo or video
+    // the toggle was offered on, the egui send gate: an
+    // album that grew after the toggle was armed, and a
+    // flag on any other kind, send plain.
+    let items: Vec<media::StagedItem> = entries.iter().map(|entry| entry.item.clone()).collect();
+    let view_once = media::staged_view_once_sent(&items);
     let mut outcome = StagedSendOutcome {
         sent: 0,
         failed: Vec::new(),
@@ -568,7 +574,7 @@ fn settle_staged_send(
             },
             file_name: Some(entry.item.name.clone()),
             seconds: 0,
-            view_once: entry.item.view_once,
+            view_once,
             waveform: None,
         };
         match send(&media) {
@@ -17083,6 +17089,7 @@ impl Shell {
             MediaAction::RemoveStaged(_)
             | MediaAction::EditStaged(_)
             | MediaAction::ToggleStagedHd(_)
+            | MediaAction::MoveStaged(_, _)
             | MediaAction::ToggleStagedViewOnce
             | MediaAction::SendStaged => self.conversation_painted(),
             MediaAction::Attach(_) => self.attach_state.open && self.conversation_painted(),
@@ -17413,9 +17420,26 @@ impl Shell {
                 }
                 cx.notify();
             }
+            MediaAction::MoveStaged(id, delta) => {
+                self.end_caption_edit();
+                if !self.staged_sending {
+                    let items: Vec<media::StagedItem> =
+                        self.staged.iter().map(|entry| entry.item.clone()).collect();
+                    if let Some(at) = items.iter().position(|item| item.id == id) {
+                        if let Some(to) =
+                            at.checked_add_signed(delta).filter(|to| *to < self.staged.len())
+                        {
+                            self.staged.swap(at, to);
+                        }
+                    }
+                }
+                cx.notify();
+            }
             MediaAction::ToggleStagedViewOnce => {
                 self.end_caption_edit();
-                if self.staged.len() == 1 {
+                let items: Vec<media::StagedItem> =
+                    self.staged.iter().map(|entry| entry.item.clone()).collect();
+                if media::view_once_offered(&items) {
                     // The pressed toggle takes the ring,
                     // so the next Tab walks from it.
                     self.focus_stop = Some("media-staged-view-once".to_owned());
@@ -23439,6 +23463,33 @@ impl Shell {
                     cx.stop_propagation();
                     return;
                 }
+            }
+        }
+
+        // Alt+Left and Alt+Right on a staged tile stop
+        // reorder the album one place, the native album
+        // arrangement; plain arrows keep walking focus.
+        // The ring names the staging id, so it rides the
+        // tile to its new place. An edge tile, a non-tile
+        // stop, a standing send or a field edit answers
+        // nothing here.
+        if matches!(key, "left" | "right")
+            && event.keystroke.modifiers.alt
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && !self.staged_sending
+        {
+            let items: Vec<media::StagedItem> =
+                self.staged.iter().map(|entry| entry.item.clone()).collect();
+            let delta = if key == "left" { -1 } else { 1 };
+            if let Some((id, _)) = self
+                .focus_stop
+                .as_deref()
+                .and_then(|stop| media::staged_reorder_target(&items, stop, delta))
+            {
+                self.on_media_action(MediaAction::MoveStaged(id, delta), cx);
+                cx.stop_propagation();
+                return;
             }
         }
 
@@ -30317,6 +30368,46 @@ mod tests {
         assert!(!sent_temp.exists(), "a sent temp is discarded");
         assert!(refused_temp.exists(), "a refused temp keeps its file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The settle seam's view-once gate, the egui send
+    /// rule: a flag armed on a lone photo does not ride
+    /// an album that grew around it, and a lone armed
+    /// photo still sends view-once.
+    #[test]
+    fn staged_send_settle_gates_view_once_to_the_single_photo() {
+        let dir = std::env::temp_dir();
+        let armed = |id, name| {
+            let mut entry = staged_entry(id, name, media::StagedKind::Photo, dir.join(name));
+            entry.item.view_once = true;
+            entry
+        };
+        let mut flags = Vec::new();
+        let outcome = settle_staged_send(
+            vec![armed(1, "first"), armed(2, "second")],
+            vec![Ok((vec![1], None)), Ok((vec![2], None))],
+            "",
+            &dir,
+            |media| {
+                flags.push(media.view_once);
+                Ok(())
+            },
+        );
+        assert_eq!(outcome.sent, 2);
+        assert_eq!(flags, [false, false], "an album sends plain");
+        let mut flags = Vec::new();
+        let outcome = settle_staged_send(
+            vec![armed(1, "first")],
+            vec![Ok((vec![1], None))],
+            "",
+            &dir,
+            |media| {
+                flags.push(media.view_once);
+                Ok(())
+            },
+        );
+        assert_eq!(outcome.sent, 1);
+        assert_eq!(flags, [true], "the lone armed photo keeps view-once");
     }
 
     /// The send worker's refusals and transforms on

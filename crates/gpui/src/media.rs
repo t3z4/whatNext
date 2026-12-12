@@ -1555,6 +1555,42 @@ pub fn view_once_offered(items: &[StagedItem]) -> bool {
     items.len() == 1 && matches!(items[0].kind, StagedKind::Photo | StagedKind::Video)
 }
 
+/// Whether a staged send may carry view-once at all:
+/// exactly the offered case, one photo or video. A flag
+/// armed while a single photo stood and then joined by
+/// more files, or standing on a GIF, document or audio
+/// file, must not reach the wire, the egui send gate
+/// (`single && kind != Document`, narrowed to the kinds
+/// the toggle offers).
+#[must_use]
+pub fn staged_view_once_sent(items: &[StagedItem]) -> bool {
+    view_once_offered(items) && items[0].view_once
+}
+
+/// The reorder an Alt+arrow press asks for on the tray
+/// stop `stop`: the staged id under the ring and the
+/// index it moves to, when the stop names a tile
+/// control (edit, remove or HD, whose ids carry the
+/// staging id) and the move stays inside the album.
+/// Caption, view-once and Send stops reorder nothing,
+/// and a tile at the album edge answers `None`, so the
+/// press falls through instead of wrapping.
+#[must_use]
+pub fn staged_reorder_target(
+    items: &[StagedItem],
+    stop: &str,
+    delta: isize,
+) -> Option<(u64, usize)> {
+    let id: u64 = ["staged-edit-", "staged-remove-", "staged-hd-"]
+        .iter()
+        .find_map(|prefix| stop.strip_prefix(prefix))?
+        .parse()
+        .ok()?;
+    let at = items.iter().position(|item| item.id == id)?;
+    let to = at.checked_add_signed(delta)?;
+    (to < items.len()).then_some((id, to))
+}
+
 // ----------------------------------------------------------------
 // Emoji, sticker and GIF picker state
 // ----------------------------------------------------------------
@@ -2581,6 +2617,11 @@ pub enum MediaAction {
     /// Flip the HD quality choice on one staged photo,
     /// the tray chip the egui stage preview carries.
     ToggleStagedHd(u64),
+    /// Move one staged item one place earlier (-1) or
+    /// later (+1) in the album, so the send order and
+    /// the caption's first file follow the tray order
+    /// the user arranged, the native album reorder.
+    MoveStaged(u64, isize),
     /// Send the staged attachments with the caption.
     SendStaged,
     /// Switch picker tab.
@@ -7867,6 +7908,63 @@ mod tests {
         assert!(!view_once_offered(&[staged(StagedKind::Document)]));
         assert!(!view_once_offered(&[staged(StagedKind::Photo), staged(StagedKind::Photo)]));
         assert!(!view_once_offered(&[]));
+    }
+
+    /// The send gate behind the toggle, the egui rule:
+    /// view-once reaches the wire only for the single
+    /// photo or video it was armed on. An album that
+    /// grew after arming, and a flag on a GIF, document
+    /// or audio file, send plain.
+    #[test]
+    fn staged_view_once_sent_only_for_the_single_armed_photo_or_video() {
+        let armed = |id, kind| StagedItem {
+            id,
+            name: "file".to_string(),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: true,
+            hd: false,
+        };
+        assert!(staged_view_once_sent(&[armed(1, StagedKind::Photo)]));
+        assert!(staged_view_once_sent(&[armed(1, StagedKind::Video)]));
+        assert!(
+            !staged_view_once_sent(&[armed(1, StagedKind::Photo), armed(2, StagedKind::Photo)]),
+            "an album sends plain even when its first file was armed alone"
+        );
+        for kind in [StagedKind::Gif, StagedKind::Document, StagedKind::Audio] {
+            assert!(!staged_view_once_sent(&[armed(1, kind)]), "{kind:?} never view-once");
+        }
+        let mut unarmed = armed(1, StagedKind::Photo);
+        unarmed.view_once = false;
+        assert!(!staged_view_once_sent(&[unarmed]));
+        assert!(!staged_view_once_sent(&[]));
+    }
+
+    /// Album reorder targets: a tile stop moves its own
+    /// staging id one place, edges and non-tile stops
+    /// answer nothing instead of wrapping.
+    #[test]
+    fn staged_reorder_target_moves_the_ring_tile_inside_the_album() {
+        let item = |id| StagedItem {
+            id,
+            name: "file".to_string(),
+            kind: StagedKind::Photo,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(7), item(9), item(11)];
+        assert_eq!(staged_reorder_target(&album, "staged-edit-9", -1), Some((9, 0)));
+        assert_eq!(staged_reorder_target(&album, "staged-remove-9", 1), Some((9, 2)));
+        assert_eq!(staged_reorder_target(&album, "staged-hd-7", 1), Some((7, 1)));
+        assert_eq!(staged_reorder_target(&album, "staged-edit-7", -1), None, "left edge");
+        assert_eq!(staged_reorder_target(&album, "staged-edit-11", 1), None, "right edge");
+        assert_eq!(staged_reorder_target(&album, "media-staged-caption", 1), None);
+        assert_eq!(staged_reorder_target(&album, "media-staged-send", -1), None);
+        assert_eq!(staged_reorder_target(&album, "staged-edit-99", 1), None, "unknown id");
+        assert_eq!(staged_reorder_target(&album, "staged-edit-x", 1), None, "unparsable id");
     }
 
     #[test]
